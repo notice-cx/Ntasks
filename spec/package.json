@@ -12,11 +12,11 @@
     "conformance:ntasks": "node conformance/ntasks/run.ts"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
     "typescript": "6.0.3",
-    "vitest": "5.1.0",
+    "vitest": "5.1.2",
     "wrangler": "4.158.0"
   }
 }
