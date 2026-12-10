@@ -169,6 +169,16 @@ export const PARENT_CONTEXT_LIMITS = Object.freeze({ pinned: 10, closedSiblings:
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 export type JsonObject = { readonly [key: string]: Json };
 
+declare const areaIdBrand: unique symbol;
+
+/** The identity of an Area, the long-lived container that grants can name. */
+export type AreaId = string & { readonly [areaIdBrand]: true };
+
+/** Obtains an Area ID from the workspace container returned by the legacy engine. */
+export function areaIdOfLegacyProject(project: Pick<Project, 'id' | 'key' | 'prefix'>): AreaId {
+  return project.id as AreaId;
+}
+
 export interface Project {
   readonly id: string;
   /** The name people know the project by, such as a domain or a repository. */

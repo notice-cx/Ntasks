@@ -5,6 +5,7 @@
  * gives reaches some workspaces (workspaces.ts); a workspace's store sees the
  * sender as a Principal scoped to that workspace.
  */
+import { areaIdOfLegacyProject, type AreaId, type Project } from '@ntasks/domain';
 import type { Sender } from './workspaces.ts';
 
 /** What a signed-in sender may do. */
@@ -25,8 +26,9 @@ export const SCOPES = Object.freeze({
   manage: 'workspace:manage',
 });
 
-/** How far a sender may go in one project. Write includes read. */
-export type ProjectAccess = 'read' | 'write';
+/** How far a sender may go in one Area. Write includes read. */
+export type AreaAccess = 'read' | 'write';
+export type ProjectAccess = AreaAccess;
 
 /** A signed-in sender, as one workspace's store sees it. */
 export interface Principal {
@@ -47,18 +49,26 @@ export interface Principal {
   readonly app?: string;
 }
 
-/** Whether the sender may read the project's tasks, or with `write`, change them. */
-export function mayReach(principal: Principal, projectId: string, needed: ProjectAccess = 'read'): boolean {
+/** Whether the sender may read the Area's tasks, or with `write`, change them. */
+export function mayReachArea(principal: Principal, areaId: AreaId, needed: AreaAccess = 'read'): boolean {
   if (principal.projects === 'all') return true;
-  const access = principal.projects.get(projectId);
+  const access = principal.projects.get(areaId);
   return access === 'write' || (access === 'read' && needed === 'read');
+}
+
+/** Legacy calls pass the Area scope as a project ID. */
+export function mayReach(principal: Principal, projectId: string, needed: ProjectAccess = 'read'): boolean {
+  return mayReachArea(principal, projectId as AreaId, needed);
 }
 
 /** The projects of `projects` that the sender may read, in the same order. A
  * project it may not reach is answered as if it did not exist, so a sender
  * learns nothing of another's projects. */
-export function reachable<T extends { readonly id: string }>(principal: Principal, projects: readonly T[]): T[] {
-  return projects.filter((project) => mayReach(principal, project.id));
+export function reachable<T extends Pick<Project, 'id' | 'key' | 'prefix'>>(
+  principal: Principal,
+  projects: readonly T[],
+): T[] {
+  return projects.filter((project) => mayReachArea(principal, areaIdOfLegacyProject(project)));
 }
 
 export interface Authenticator {

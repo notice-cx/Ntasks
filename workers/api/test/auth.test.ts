@@ -29,7 +29,7 @@ describe('mayReach', () => {
   });
 
   it('keeps the reachable projects in their order', () => {
-    const projects = [{ id: 'c' }, { id: 'a' }, { id: 'b' }];
+    const projects = ['c', 'a', 'b'].map((id) => ({ id, key: id, prefix: id }));
     expect(
       reachable(
         sender(
@@ -40,7 +40,7 @@ describe('mayReach', () => {
         ),
         projects,
       ),
-    ).toEqual([{ id: 'c' }, { id: 'b' }]);
+    ).toEqual([projects[0], projects[2]]);
     expect(reachable(sender('all'), projects)).toEqual(projects);
   });
 });

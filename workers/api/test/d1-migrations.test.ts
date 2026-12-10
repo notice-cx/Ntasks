@@ -5,9 +5,10 @@
 import { applyD1Migrations } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { setAgentGrants } from '../src/access/grants.ts';
 import { D1_MIGRATIONS } from '../src/d1-migrations.ts';
 import { WORKSPACE_HEADER } from '../src/workspaces.ts';
-import { Browser, call } from './access/client.ts';
+import { Browser, call, connectAgent, createProject, meWithToken, OWNER_GITHUB_ID, userIdOf } from './access/client.ts';
 import { standInForGitHub } from './access/github.ts';
 import { TEST_WORKSPACE } from './store.ts';
 
@@ -125,5 +126,69 @@ it('answers a sign-in that fails on a missing table with the migrations it lacks
       env.DB.prepare('ALTER TABLE auth_verification_kept RENAME TO auth_verification'),
       env.DB.prepare('INSERT INTO d1_migrations (name) VALUES (?)').bind(first),
     ]);
+  }
+});
+
+it('keeps grants and revocations while the running Worker crosses the Area column rename', async () => {
+  const projectId = await createProject('Existing area');
+  const other = await createProject('Other area');
+  const owner = new Browser();
+  await owner.signInAsOwner();
+  const { client, tokens } = await connectAgent(owner, [projectId]);
+  const newService = async (name: string, access: 'read' | 'write') => {
+    const response = await owner.fetchJson('/api/access/services', { name, grants: [{ projectId, access }] });
+    expect(response.status).toBe(201);
+    return (await response.json<{ service: { id: string; token: string } }>()).service;
+  };
+  const service = await newService('Reader', 'read');
+  const revoked = await newService('Revoked writer', 'write');
+  expect((await owner.fetch(`/api/access/services/${revoked.id}/revoke`, { method: 'POST' })).status).toBe(200);
+
+  const checkGrant = async (token: string, id: string, access: 'read' | 'write') => {
+    const response = await meWithToken(token);
+    expect(response.status).toBe(200);
+    expect((await response.json<{ projects: unknown[] }>()).projects).toEqual([
+      { workspaceId: TEST_WORKSPACE.id, projectId: id, access },
+    ]);
+  };
+  await checkGrant(tokens.access_token, projectId, 'write');
+  await checkGrant(service.token, projectId, 'read');
+
+  const rename = async (from: 'project_id' | 'area_id', to: 'project_id' | 'area_id') =>
+    env.DB.batch(
+      ['access_agent_grants', 'access_service_grants'].map((table) =>
+        env.DB.prepare(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`),
+      ),
+    );
+
+  // Keep the same Worker and populated store running while D1 changes under it,
+  // as in the interval between "wrangler d1 migrations apply" and "wrangler deploy".
+  await rename('project_id', 'area_id');
+  try {
+    await checkGrant(tokens.access_token, projectId, 'write');
+    await checkGrant(service.token, projectId, 'read');
+    expect((await meWithToken(revoked.token)).status).toBe(401);
+
+    const replacement = { workspaceId: TEST_WORKSPACE.id, projectId: other, access: 'read' } as const;
+    const userId = await userIdOf(OWNER_GITHUB_ID);
+    if (userId === null) throw new Error('The owner should be signed in');
+    await setAgentGrants(env.DB, userId, client.clientId, [replacement]);
+    await checkGrant(tokens.access_token, other, 'read');
+    const agentList = await owner.fetch('/api/access/agents');
+    expect(await agentList.json()).toMatchObject({ agents: [{ clientId: client.clientId, grants: [replacement] }] });
+
+    const writer = await newService('New writer', 'write');
+    await checkGrant(writer.token, projectId, 'write');
+    const serviceList = await owner.fetch('/api/access/services');
+    expect(await serviceList.json()).toMatchObject({
+      services: expect.arrayContaining([
+        expect.objectContaining({ id: writer.id, grants: [{ projectId, access: 'write' }] }),
+      ]),
+    });
+
+    expect((await owner.fetch(`/api/access/agents/${client.clientId}/revoke`, { method: 'POST' })).status).toBe(200);
+    expect((await meWithToken(tokens.access_token)).status).toBe(401);
+  } finally {
+    await rename('area_id', 'project_id');
   }
 });

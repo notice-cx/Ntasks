@@ -8,6 +8,7 @@ import { NTASKS_ACTOR } from '@ntasks/domain';
 import { workspaceStore, type StoreBinding } from '../store/index.ts';
 import type { Workspace } from '../workspaces.ts';
 import { hex, randomSecret, sha256 } from './crypto.ts';
+import { withGrantAreaColumn } from './grant-scope.ts';
 import type { ProjectAccess } from './principal.ts';
 import { notAnApp } from './protocol.ts';
 import { serviceToken } from './service-token.ts';
@@ -150,20 +151,22 @@ export async function setAgentGrants(
   grants: readonly AgentGrant[],
 ): Promise<void> {
   const now = new Date().toISOString();
-  await db.batch([
-    db.prepare('DELETE FROM access_agent_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
-    ...grants.map((grant) =>
-      db
-        // Only while the person is still a member: a removal between reading
-        // the approval page and writing here leaves no grant behind.
-        .prepare(
-          `INSERT INTO access_agent_grants (user_id, client_id, workspace_id, project_id, access, created_at)
+  await withGrantAreaColumn((column) =>
+    db.batch([
+      db.prepare('DELETE FROM access_agent_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
+      ...grants.map((grant) =>
+        db
+          // Only while the person is still a member: a removal between reading
+          // the approval page and writing here leaves no grant behind.
+          .prepare(
+            `INSERT INTO access_agent_grants (user_id, client_id, workspace_id, ${column}, access, created_at)
            SELECT ?1, ?2, ?3, ?4, ?5, ?6
            WHERE EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?3 AND user_id = ?1)`,
-        )
-        .bind(userId, clientId, grant.workspaceId, grant.projectId, grant.access, now),
-    ),
-  ]);
+          )
+          .bind(userId, clientId, grant.workspaceId, grant.projectId, grant.access, now),
+      ),
+    ]),
+  );
 }
 
 export interface ConnectedAgent {
@@ -177,24 +180,26 @@ export interface ConnectedAgent {
 
 /** The agents a person approved and has not revoked. The connected apps they signed in to are listed with their workspace's apps (apps.ts). */
 export async function listAgents(db: D1Database, userId: string): Promise<ConnectedAgent[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT k.client_id, c.name, c.uri, k.scopes, max(k.updated_at) AS approved_at,
-         (SELECT json_group_array(json_object('workspaceId', g.workspace_id, 'projectId', g.project_id, 'access', g.access))
+  const { results } = await withGrantAreaColumn((column) =>
+    db
+      .prepare(
+        `SELECT k.client_id, c.name, c.uri, k.scopes, max(k.updated_at) AS approved_at,
+         (SELECT json_group_array(json_object('workspaceId', g.workspace_id, 'projectId', g.${column}, 'access', g.access))
            FROM access_agent_grants g WHERE g.user_id = k.user_id AND g.client_id = k.client_id) AS grants
        FROM auth_oauth_consent k JOIN auth_oauth_client c ON c.client_id = k.client_id
        WHERE k.user_id = ? AND ${notAnApp('c.reference_id')}
        GROUP BY k.client_id ORDER BY approved_at DESC LIMIT 200`,
-    )
-    .bind(userId)
-    .all<{
-      client_id: string;
-      name: string | null;
-      uri: string | null;
-      scopes: string;
-      approved_at: string;
-      grants: string;
-    }>();
+      )
+      .bind(userId)
+      .all<{
+        client_id: string;
+        name: string | null;
+        uri: string | null;
+        scopes: string;
+        approved_at: string;
+        grants: string;
+      }>(),
+  );
   return results.map((row) => ({
     clientId: row.client_id,
     name: row.name,
@@ -284,28 +289,22 @@ export async function createServiceCredential(
   const id = crypto.randomUUID();
   const secret = randomSecret(32);
   const createdAt = new Date().toISOString();
+  const secretHash = hex(await sha256(secret));
   try {
-    await db.batch([
-      db
-        .prepare(
-          'INSERT INTO access_service_credentials (id, workspace_id, name, secret_hash, created_by, created_at, backup, restore) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        )
-        .bind(
-          id,
-          input.workspaceId,
-          name,
-          hex(await sha256(secret)),
-          input.createdBy,
-          createdAt,
-          backup ? 1 : 0,
-          restore ? 1 : 0,
-        ),
-      ...grants.map((grant) =>
+    await withGrantAreaColumn((column) =>
+      db.batch([
         db
-          .prepare('INSERT INTO access_service_grants (credential_id, project_id, access) VALUES (?, ?, ?)')
-          .bind(id, grant.projectId, grant.access),
-      ),
-    ]);
+          .prepare(
+            'INSERT INTO access_service_credentials (id, workspace_id, name, secret_hash, created_by, created_at, backup, restore) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          )
+          .bind(id, input.workspaceId, name, secretHash, input.createdBy, createdAt, backup ? 1 : 0, restore ? 1 : 0),
+        ...grants.map((grant) =>
+          db
+            .prepare(`INSERT INTO access_service_grants (credential_id, ${column}, access) VALUES (?, ?, ?)`)
+            .bind(id, grant.projectId, grant.access),
+        ),
+      ]),
+    );
   } catch (error) {
     // The unique key is the workspace and the name: another workspace may use the same name.
     if (String(error).includes('UNIQUE constraint failed: access_service_credentials.workspace_id')) {
@@ -321,24 +320,26 @@ export const SERVICE_LIST_LIMIT = 200;
 
 /** A workspace's service credentials: the live ones newest first, then the revoked ones newest first. */
 export async function listServiceCredentials(db: D1Database, workspaceId: string): Promise<ServiceCredential[]> {
-  const { results } = await db
-    .prepare(
-      `SELECT c.id, c.name, c.created_at, c.revoked_at, c.backup, c.restore,
-         (SELECT json_group_array(json_object('projectId', g.project_id, 'access', g.access)) FROM access_service_grants g
+  const { results } = await withGrantAreaColumn((column) =>
+    db
+      .prepare(
+        `SELECT c.id, c.name, c.created_at, c.revoked_at, c.backup, c.restore,
+         (SELECT json_group_array(json_object('projectId', g.${column}, 'access', g.access)) FROM access_service_grants g
            WHERE g.credential_id = c.id) AS grants
        FROM access_service_credentials c WHERE c.workspace_id = ?
        ORDER BY c.revoked_at IS NOT NULL, c.created_at DESC LIMIT ${SERVICE_LIST_LIMIT}`,
-    )
-    .bind(workspaceId)
-    .all<{
-      id: string;
-      name: string;
-      created_at: string;
-      revoked_at: string | null;
-      backup: number;
-      restore: number;
-      grants: string;
-    }>();
+      )
+      .bind(workspaceId)
+      .all<{
+        id: string;
+        name: string;
+        created_at: string;
+        revoked_at: string | null;
+        backup: number;
+        restore: number;
+        grants: string;
+      }>(),
+  );
   return results.map((row) => ({
     id: row.id,
     name: row.name,

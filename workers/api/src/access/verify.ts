@@ -32,6 +32,7 @@ import { isTimeZone } from '@ntasks/domain';
 import { COOKIE_PREFIX } from './auth.ts';
 import { isSecure, originOf, signInSecrets, storedOrigin, type Secrets, type SignInSecrets } from './config.ts';
 import { base64url, fromHex, sameBytes, sha256, verifyCookieSignature } from './crypto.ts';
+import { withGrantAreaColumn } from './grant-scope.ts';
 import {
   displayName,
   type AgentPrincipal,
@@ -331,11 +332,12 @@ async function verifyOAuthToken(
 ): Promise<AgentPrincipal | PersonPrincipal | null> {
   // Better Auth stores an opaque token as base64url(SHA-256(token)).
   const stored = base64url(await sha256(token));
-  const row = await db
-    .prepare(
-      `SELECT t.client_id, t.user_id, t.scopes, t.resources, c.name AS client_name, c.reference_id,
+  const row = await withGrantAreaColumn((column) =>
+    db
+      .prepare(
+        `SELECT t.client_id, t.user_id, t.scopes, t.resources, c.name AS client_name, c.reference_id,
          u.name AS person_name, u.time_zone,
-         (SELECT json_group_array(json_array(g.workspace_id, w.name, g.project_id, g.access))
+         (SELECT json_group_array(json_array(g.workspace_id, w.name, g.${column}, g.access))
            FROM access_agent_grants g
            JOIN workspace_members m ON m.workspace_id = g.workspace_id AND m.user_id = g.user_id
            JOIN workspaces w ON w.id = g.workspace_id
@@ -350,24 +352,25 @@ async function verifyOAuthToken(
        JOIN auth_user u ON u.id = t.user_id
        WHERE t.token = ? AND t.revoked IS NULL AND t.expires_at > ? AND t.user_id IS NOT NULL
          AND EXISTS (SELECT 1 FROM auth_oauth_consent k WHERE k.client_id = t.client_id AND k.user_id = t.user_id)`,
-    )
-    .bind(appReference(''), stored, new Date().toISOString())
-    .first<{
-      client_id: string;
-      user_id: string;
-      scopes: string;
-      resources: string | null;
-      client_name: string | null;
-      reference_id: string | null;
-      person_name: string | null;
-      time_zone: string | null;
-      grants: string | null;
-      app_membership: string | null;
-      github_ids: string | null;
-      recorded_admin: number;
-      stored_origin: string | null;
-      member: number;
-    }>();
+      )
+      .bind(appReference(''), stored, new Date().toISOString())
+      .first<{
+        client_id: string;
+        user_id: string;
+        scopes: string;
+        resources: string | null;
+        client_name: string | null;
+        reference_id: string | null;
+        person_name: string | null;
+        time_zone: string | null;
+        grants: string | null;
+        app_membership: string | null;
+        github_ids: string | null;
+        recorded_admin: number;
+        stored_origin: string | null;
+        member: number;
+      }>(),
+  );
   if (!row || (row.member !== 1 && !isAdmin(secrets, row.recorded_admin, row.github_ids))) return null;
   const origin = originFrom(secrets, row.stored_origin);
   if (origin === null) return null;
@@ -427,24 +430,26 @@ function appPerson(
 async function verifyServiceToken(db: D1Database, token: string): Promise<ServicePrincipal | null> {
   const parsed = parseServiceToken(token);
   if (!parsed) return null;
-  const row = await db
-    .prepare(
-      `SELECT c.name, c.secret_hash, c.backup, c.restore, c.workspace_id, w.name AS workspace_name,
-         (SELECT json_group_array(json_array(g.project_id, g.access)) FROM access_service_grants g
+  const row = await withGrantAreaColumn((column) =>
+    db
+      .prepare(
+        `SELECT c.name, c.secret_hash, c.backup, c.restore, c.workspace_id, w.name AS workspace_name,
+         (SELECT json_group_array(json_array(g.${column}, g.access)) FROM access_service_grants g
            WHERE g.credential_id = c.id) AS grants
        FROM access_service_credentials c JOIN workspaces w ON w.id = c.workspace_id
        WHERE c.id = ? AND c.revoked_at IS NULL`,
-    )
-    .bind(parsed.id)
-    .first<{
-      name: string;
-      secret_hash: string;
-      backup: number;
-      restore: number;
-      workspace_id: string;
-      workspace_name: string;
-      grants: string | null;
-    }>();
+      )
+      .bind(parsed.id)
+      .first<{
+        name: string;
+        secret_hash: string;
+        backup: number;
+        restore: number;
+        workspace_id: string;
+        workspace_name: string;
+        grants: string | null;
+      }>(),
+  );
   const expected = row ? fromHex(row.secret_hash) : null;
   if (!row || !expected || !sameBytes(expected, await sha256(parsed.secret))) return null;
   return Object.freeze({
