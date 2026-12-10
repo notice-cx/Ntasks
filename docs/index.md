@@ -42,3 +42,9 @@ these headings (apps/site/lib/docs-index.ts). List a new page here. -->
   agent harnesses can implement.
 - [Embed the web app](embed.md): rendering the web app's pages inside another
   site's page with the npm package `@notice-cx/ntasks-ui`.
+
+## Proposals
+
+- [Epic state and Waiting for you](proposal-epic-state.md): a proposal, not
+  built: what an epic states before its tasks are filed, one state for each
+  epic, and a Waiting for you list that shows what each answer releases.
