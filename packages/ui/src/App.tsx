@@ -73,12 +73,6 @@ export function App({
             <TasksApiProvider api={api} signIn={signIn}>
               <GivenTimeZone zone={timeZone}>
                 <Routes>
-                  {paths.legacyAreaBases.map((base) => (
-                    <Route key={base}>
-                      <Route path={`${routeBase(base)}/:area`} element={<MovedArea />} />
-                      <Route path={`${routeBase(base)}/:area/tasks`} element={<MovedArea tasks />} />
-                    </Route>
-                  ))}
                   <Route element={<WorkspaceGate />}>
                     <Route element={<Shell sidebar={sidebar} />}>
                       <Route path={atSiteRoot ? paths.board : undefined}>
@@ -99,6 +93,12 @@ export function App({
                       </Route>
                     </Route>
                   </Route>
+                  {paths.legacyAreaBases.map((base) => (
+                    <Route key={base}>
+                      <Route path={`${routeBase(base)}/:area`} element={<MovedArea />} />
+                      <Route path={`${routeBase(base)}/:area/tasks`} element={<MovedArea tasks />} />
+                    </Route>
+                  ))}
                   {atSiteRoot ? <Route path="*" element={<Navigate to={paths.board} replace />} /> : null}
                 </Routes>
                 <AppToaster />

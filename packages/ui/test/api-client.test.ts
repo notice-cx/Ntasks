@@ -134,6 +134,50 @@ describe('the HTTP Tasks API client', () => {
     ]);
   });
 
+  it('refreshes capabilities on demand while scoped reads reuse the negotiated format', async () => {
+    let upgraded = false;
+    let capabilityRequests = 0;
+    let taskPath: string | undefined;
+    const api = createHttpTasksApi(async (path) => {
+      if (path === '/api/tasks/capabilities') {
+        capabilityRequests += 1;
+        return Response.json({
+          live: true,
+          writable: upgraded,
+          areas: upgraded,
+          operations: upgraded ? ['create'] : [],
+        });
+      }
+      if (path === '/api/tasks/projects') return Response.json(PROJECTS);
+      if (path === '/api/areas')
+        return Response.json({ areas: [{ areaId: 'a-web', key: 'web', name: 'Example web app', prefix: 'web' }] });
+      taskPath = path;
+      return Response.json({ project: 'web', tasks: [] });
+    });
+    api.selectWorkspace('ws-a');
+    const stopped = new Error('The caller stopped waiting.');
+    await expect(api.capabilities(AbortSignal.abort(stopped))).rejects.toBe(stopped);
+    await expect(Promise.all([api.capabilities(), api.capabilities()])).resolves.toEqual([
+      expect.objectContaining({ writable: false, operations: [] }),
+      expect.objectContaining({ writable: false, operations: [] }),
+    ]);
+    await api.board('web');
+    await api.task('web-a1b2', 'web');
+    expect(capabilityRequests).toBe(1);
+
+    upgraded = true;
+    api.selectWorkspace('ws-b');
+    api.selectWorkspace('ws-a');
+    await expect(Promise.all([api.capabilities(), api.capabilities()])).resolves.toEqual([
+      expect.objectContaining({ writable: true, operations: ['create'] }),
+      expect.objectContaining({ writable: true, operations: ['create'] }),
+    ]);
+    await api.board('web');
+    await api.task('web-a1b2', 'web');
+    expect(capabilityRequests).toBe(2);
+    expect(taskPath).toBe('/api/tasks/web-a1b2?area=a-web');
+  });
+
   it('searches every project in one read, and refuses an answer without its tasks', async () => {
     const { api, sent } = server(() => Response.json({ readAt: '2026-11-06T12:00:00.000Z', total: 0, tasks: [] }));
     expect(await api.search('docs-a1b2 claim')).toEqual({ readAt: '2026-11-06T12:00:00.000Z', total: 0, tasks: [] });
