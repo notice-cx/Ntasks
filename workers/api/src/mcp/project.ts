@@ -34,7 +34,7 @@ export async function projectForNew(reader: Reader, args: Args, named: readonly 
   if (first !== undefined) return (await projectOfTask(reader, first)).id;
   const { engine, principal } = reader;
   // A disabled project takes no new tasks, so it is never the one a task goes to unnamed.
-  const writable = reachable(principal, await engine.listProjects()).filter(
+  const writable = reachable(principal, await engine.listAreas()).filter(
     (project) => project.disabledAt === null && mayReach(principal, project.id, 'write'),
   );
   if (writable.length === 1) return writable[0]!.id;

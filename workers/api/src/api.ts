@@ -11,8 +11,8 @@ import { SCOPES, type Principal } from './auth.ts';
 import { backupRoute } from './http/backup.ts';
 import {
   deliveryRoute,
-  projectIconRoute,
-  projectSettingsRoute,
+  areaIconRoute,
+  areaSettingsRoute,
   repositoriesRoute,
   repositorySettingsRoute,
 } from './http/delivery.ts';
@@ -39,7 +39,7 @@ import {
   fieldsRoute,
   gatePath,
   historyRoute,
-  projects,
+  listAreasRoute,
   searchRoute,
   taskPath,
   taskRoute,
@@ -49,7 +49,7 @@ import {
 import {
   closeRoute,
   commentRoute,
-  createProjectRoute,
+  createAreaRoute,
   createRoute,
   defineFieldRoute,
   FORMER_PROJECT_HEADER,
@@ -107,15 +107,15 @@ type Routes = Readonly<{ GET?: Route; POST?: Route; PATCH?: Route; scope?: strin
 const PATHS: Readonly<Record<string, Routes>> = Object.freeze({
   '/api/tasks': { GET: boardRoute, POST: createRoute },
   [AREAS_PATH]: {
-    GET: projects,
-    POST: createProjectRoute,
-    PATCH: projectSettingsRoute,
+    GET: listAreasRoute,
+    POST: createAreaRoute,
+    PATCH: areaSettingsRoute,
     scope: { POST: SCOPES.manage, PATCH: SCOPES.manage },
   },
   '/api/tasks/projects': {
-    GET: projects,
-    POST: createProjectRoute,
-    PATCH: projectSettingsRoute,
+    GET: listAreasRoute,
+    POST: createAreaRoute,
+    PATCH: areaSettingsRoute,
     scope: { POST: SCOPES.manage, PATCH: SCOPES.manage },
   },
   '/api/tasks/repositories': { GET: repositoriesRoute, PATCH: repositorySettingsRoute, scope: SCOPES.manage },
@@ -147,7 +147,7 @@ function routesOf(pathname: string): Routes | null {
   const retire = RETIRE_PATH.exec(pathname);
   if (retire) return { POST: (context, url, request) => retireFieldRoute(context, url, request, retire[1]!) };
   const icon = ICON_PATH.exec(pathname);
-  if (icon) return { GET: (context, url) => projectIconRoute(context, url, icon[1]!) };
+  if (icon) return { GET: (context, url) => areaIconRoute(context, url, icon[1]!) };
   const gate = gatePath(pathname);
   if (gate !== null) {
     const { gateId } = gate;
@@ -245,15 +245,17 @@ async function followingMove(
   if (former === undefined) return null;
   // Only compared with what the request names, so a sender who no longer reaches the old project still reaches the task.
   const prefix = id.slice(0, id.indexOf('-'));
-  const before = (await reader.engine.listProjects()).find((project) => project.prefix === prefix)?.id;
+  const before = (await reader.engine.listAreas()).find((project) => project.prefix === prefix)?.id;
   const now = new URL(url);
   now.pathname = url.pathname
     .split('/')
     .map((part) => (part === id ? former.taskId : part))
     .join('/');
-  for (const field of ['area', 'project']) {
-    const values = now.searchParams.getAll(field);
-    if (values.length === 1 && values[0] === before) now.searchParams.set(field, former.projectId);
+  const scopes = ['area', 'project'].flatMap((name) => now.searchParams.getAll(name));
+  if (before !== undefined && scopes.every((value) => value === before)) {
+    for (const field of ['area', 'project']) {
+      if (now.searchParams.getAll(field).length === 1) now.searchParams.set(field, former.projectId);
+    }
   }
   if (request.body === null) return { request: new Request(now, request), url: now };
   const headers = new Headers(request.headers);

@@ -581,12 +581,8 @@ export interface CommentResult {
   readonly replayed: boolean;
 }
 
-export interface TaskEngine {
-  listAreas(): Promise<readonly Area[]>;
-  area(areaId: AreaId): Promise<Area | null>;
-  createArea(input: CreateAreaInput): Promise<Area>;
-  updateArea(areaId: AreaId, change: AreaChange): Promise<Area>;
-  areaIcon(areaId: AreaId, scheme: IconScheme): Promise<StoredAreaIcon | null>;
+/** Container methods retained for consumers of the original engine interface. */
+export interface LegacyAreaMethods {
   /** Legacy name for the Areas of this workspace. */
   listProjects(): Promise<readonly Area[]>;
   createProject(input: CreateProjectInput): Promise<Area>;
@@ -594,6 +590,14 @@ export interface TaskEngine {
   updateProject(projectId: string, change: ProjectChange): Promise<Area>;
   /** The project's icon for the colour scheme, or null when it has none. */
   projectIcon(projectId: string, scheme: IconScheme): Promise<StoredProjectIcon | null>;
+}
+
+export interface TaskEngine extends LegacyAreaMethods {
+  listAreas(): Promise<readonly Area[]>;
+  area(areaId: AreaId): Promise<Area | null>;
+  createArea(input: CreateAreaInput): Promise<Area>;
+  updateArea(areaId: AreaId, change: AreaChange): Promise<Area>;
+  areaIcon(areaId: AreaId, scheme: IconScheme): Promise<StoredAreaIcon | null>;
   /** The repositories whose changes moved a task, by name. */
   listRepositories(): Promise<readonly Repository[]>;
   /**

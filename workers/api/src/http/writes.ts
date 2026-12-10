@@ -451,7 +451,7 @@ function oneLine(text: string): boolean {
  * keeps no retry record: sent again with an idempotency key, it answers the
  * project that already has exactly this name, prefix and key.
  */
-export async function createProjectRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
+export async function createAreaRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'create_project', {});
   only(body, ['name', 'prefix', 'key']);
   const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -484,16 +484,16 @@ export async function createProjectRoute(context: WriteContext, url: URL, reques
     if (same) return 'prefix';
     return projects.some((row) => row.key === key) ? 'key' : null;
   };
-  const found = clash(await context.engine.listProjects());
+  const found = clash(await context.engine.listAreas());
   if (typeof found === 'string') throw taken(found);
   if (found !== null) return answer(found, true);
   let project: Area;
   try {
-    project = await context.engine.createProject({ id: crypto.randomUUID(), key, name, prefix });
+    project = await context.engine.createArea({ id: crypto.randomUUID(), key, name, prefix });
   } catch (error) {
     if (!(error instanceof TaskRefused && error.refusal === 'invalid')) throw error;
     // Another request may have made a project with this prefix or key since the check above.
-    const since = clash(await context.engine.listProjects());
+    const since = clash(await context.engine.listAreas());
     if (since === null) throw error;
     if (typeof since === 'string') throw taken(since);
     return answer(since, true);

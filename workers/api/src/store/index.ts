@@ -292,7 +292,7 @@ export class TaskStore extends DurableObject<Env> {
   > {
     try {
       const deployed = async () =>
-        new Set((await this.tasks.listProjects()).filter((project) => project.deploys).map((project) => project.id));
+        new Set((await this.tasks.listAreas()).filter((project) => project.deploys).map((project) => project.id));
       const before = options?.turnOnDeploys === undefined ? null : await deployed();
       const context = { engine: this.tasks, principal, now: () => new Date().toISOString() };
       const closes = await closeMerged(context, signal);

@@ -253,7 +253,7 @@ export async function wins(
   if (window === null) return null;
   const { engine, principal } = context;
   const projects: readonly Area[] =
-    projectId === undefined ? reachable(principal, await engine.listProjects()) : [await projectOf(context, projectId)];
+    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await projectOf(context, projectId)];
   const closedSince = iso(Date.parse(window.from) - WIN_MERGE_LAG_DAYS * DAY);
   const read = await engine.listWins(
     projects.map((project) => project.id),

@@ -46,7 +46,7 @@ export interface ReadContext {
 /** The project a request names, among those the sender reaches. */
 async function projectOf({ engine, principal }: ReadContext, projectId: string | undefined): Promise<Area> {
   if (!projectId) invalidRequest('project is required: a projectId from /api/tasks/projects');
-  const project = reachable(principal, await engine.listProjects()).find((candidate) => candidate.id === projectId);
+  const project = reachable(principal, await engine.listAreas()).find((candidate) => candidate.id === projectId);
   return project ?? notFound(`no project ${projectId}; /api/tasks/projects lists them`);
 }
 
@@ -88,10 +88,10 @@ export async function burndownRoute(context: ReadContext, url: URL): Promise<Res
   return json(await burndown(context, query.project, query.timeZone));
 }
 
-/** GET /api/tasks/projects */
-export async function projects({ engine, principal }: ReadContext, url: URL): Promise<Response> {
+/** List accessible Areas in the shape published at the requested address. */
+export async function listAreasRoute({ engine, principal }: ReadContext, url: URL): Promise<Response> {
   queryOf(url, []);
-  const areas = reachable(principal, await engine.listProjects());
+  const areas = reachable(principal, await engine.listAreas());
   return url.pathname === AREAS_PATH
     ? json({ areas: areas.map(areaView) })
     : json({ projects: areas.map(legacyProjectView) });
@@ -291,7 +291,7 @@ export async function searchRoute(context: ReadContext, url: URL): Promise<Respo
   if (text === '' || text.length > SEARCH_TEXT)
     invalidRequest(`q must hold 1 to ${SEARCH_TEXT} characters besides spaces`);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, SEARCH_PAGE);
-  const projects = reachable(principal, await engine.listProjects());
+  const projects = reachable(principal, await engine.listAreas());
   const keys = new Map<string, string>(projects.map((project) => [project.id, project.key]));
   const named = isTaskId(text)
     ? projects.find((project) => project.prefix === text.slice(0, text.indexOf('-')))

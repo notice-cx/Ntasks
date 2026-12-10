@@ -11,7 +11,7 @@ import {
   REPOSITORY_NAME,
   TaskRefused,
   type IconScheme,
-  type ProjectChange,
+  type AreaChange,
   type Repository,
 } from '@ntasks/domain';
 import { AREAS_PATH, areaView, iconVersion, legacyProjectView } from '../area-view.ts';
@@ -45,13 +45,13 @@ export async function deliveryRoute(context: WriteContext, url: URL, request: Re
  * A website is read for its icon before anything is written, and `""` or
  * null clears it. Answers the project.
  */
-export async function projectSettingsRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
+export async function areaSettingsRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
   const { body } = await writeOf(request, url, 'update_project', {});
   const canonical = url.pathname === AREAS_PATH;
   const nameField = canonical ? 'name' : 'displayName';
   only(body, ['projectId', nameField, 'deploys', 'disabled', 'websiteUrl']);
   const project = await projectOf(context, projectArg(body, 'projectId', 'http'));
-  const change: { -readonly [K in keyof ProjectChange]: ProjectChange[K] } = {};
+  const change: { -readonly [K in keyof AreaChange]: AreaChange[K] } = {};
   const proposedName = body[nameField];
   if (proposedName !== undefined) {
     const name = typeof proposedName === 'string' ? proposedName.trim() : '';
@@ -80,7 +80,7 @@ export async function projectSettingsRoute(context: WriteContext, url: URL, requ
   }
   if (Object.keys(change).length === 0)
     refuse(`invalid arguments: name at least one of ${nameField}, deploys, disabled and websiteUrl`);
-  const area = await context.engine.updateProject(project.id, change);
+  const area = await context.engine.updateArea(project.id, change);
   return json(canonical ? { area: areaView(area) } : { project: legacyProjectView(area) });
 }
 
@@ -129,12 +129,12 @@ export async function repositorySettingsRoute(context: WriteContext, url: URL, r
  * project list gives it, may be kept as long as a browser likes: a new icon
  * has a new address.
  */
-export async function projectIconRoute(context: ReadContext, url: URL, projectId: string): Promise<Response> {
+export async function areaIconRoute(context: ReadContext, url: URL, projectId: string): Promise<Response> {
   const { v, scheme = 'light' } = queryOf(url, ['v', 'scheme']);
   if (!(ICON_SCHEMES as readonly string[]).includes(scheme))
     throw new HttpRefused(400, 'invalid_request', `scheme is ${ICON_SCHEMES.join(' or ')}`, 'scheme');
   const project = await projectOf(context, projectId);
-  const icon = await context.engine.projectIcon(project.id, scheme as IconScheme);
+  const icon = await context.engine.areaIcon(project.id, scheme as IconScheme);
   if (icon === null) return json({ error: 'not_found', detail: `${project.name} has no icon` }, 404);
   const current = v === iconVersion(icon.readAt);
   return new Response(icon.bytes, {

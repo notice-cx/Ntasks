@@ -931,7 +931,7 @@ async function taskOfPullRequest(context: ToolContext, args: Args, pr: string): 
   const { engine, principal } = context;
   const wanted = pullRequestUrl(pr) ?? pr;
   const scope = args.project === undefined ? null : (await projectOf(context, projectArg(args))).id;
-  const reached = new Set<string>(reachable(principal, await engine.listProjects()).map((project) => project.id));
+  const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
   const names = (url: string | undefined) => url !== undefined && pullRequestUrl(url) === wanted;
   const matches = (await engine.listBoard(scope, { statuses: OPEN_STATUSES }))
     .filter((task) => reached.has(task.projectId))

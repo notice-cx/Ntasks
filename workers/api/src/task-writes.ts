@@ -214,7 +214,7 @@ function openBlockers(task: Task): string[] {
 async function openGates({ engine }: Reader, project: Area, task: Task): Promise<Task[]> {
   const ids = openBlockers(task);
   if (ids.length === 0) return [];
-  const projects = await engine.listProjects();
+  const projects = await engine.listAreas();
   const owner = (id: string) =>
     projects.find((candidate) => candidate.prefix === id.slice(0, id.indexOf('-')))?.id ?? project.id;
   const blockers = await Promise.all(ids.map((id) => engine.getTask(owner(id), id)));
@@ -939,7 +939,7 @@ export async function moveTasks(
   const retry = await retryOf(context.principal, retryRequest);
   const finished = async (found: MoveResult): Promise<MovedTasks> => {
     // A replay reads the tasks where they are now, which may be a project the sender cannot reach.
-    const reached = new Set(reachable(context.principal, await context.engine.listProjects()).map((one) => one.prefix));
+    const reached = new Set(reachable(context.principal, await context.engine.listAreas()).map((one) => one.prefix));
     const seen = (id: string) => reached.has(id.slice(0, id.indexOf('-')));
     const result: MoveResult = {
       ...found,
@@ -1158,7 +1158,7 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
   // As a delivery records it, only a signal that names one commit names the merge commit.
   const mergeCommit = signal.commits.length === 1 ? signal.commits[0] : undefined;
   const projects = new Map<string, Area>(
-    (await context.engine.listProjects())
+    (await context.engine.listAreas())
       .filter((project) => mayReach(context.principal, project.id, 'write'))
       .map((project) => [project.id, project]),
   );

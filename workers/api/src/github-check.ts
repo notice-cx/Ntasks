@@ -157,7 +157,7 @@ async function changesOf(
   const closedSince = new Date(now - CLOSED_LOOKBACK_MS).toISOString();
   const mergedSince = new Date(now - DEPLOY_WINDOW_MS).toISOString();
   const optedOut = new Set(detected.projects);
-  const deploying = (await engine.listProjects()).filter((project) => project.deploys || !optedOut.has(project.id));
+  const deploying = (await engine.listAreas()).filter((project) => project.deploys || !optedOut.has(project.id));
   const tasks: Task[] = [];
   for (const project of deploying) {
     tasks.push(
@@ -347,7 +347,7 @@ async function moveDeployed(
   const webhook = await githubWebhookOf(env.DB, secret, workspaceId);
   const names = { typed: webhook?.deployChecks ?? [], detected: detected.checks };
   const deploying = new Set<string>(
-    (await context.engine.listProjects()).filter((project) => project.deploys).map((project) => project.id),
+    (await context.engine.listAreas()).filter((project) => project.deploys).map((project) => project.id),
   );
   const live = async (signal: Omit<DeliverySignal, 'stage' | 'pullRequests'>) => {
     const delivered = await reportDelivery(context, { stage: 'live', pullRequests: [], ...signal }, undefined, {

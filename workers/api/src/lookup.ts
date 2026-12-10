@@ -32,7 +32,7 @@ export async function projectOf(
   projectId: string,
   access: ProjectAccess = 'read',
 ): Promise<Area> {
-  const projects = reachable(principal, await engine.listProjects());
+  const projects = reachable(principal, await engine.listAreas());
   const project =
     projects.find((candidate) => candidate.id === projectId) ??
     projects.find((candidate) => candidate.key === projectId) ??
@@ -61,7 +61,7 @@ async function missing({ engine, principal }: Reader, project: Area, taskId: str
   const owner =
     prefix === project.prefix
       ? undefined
-      : reachable(principal, await engine.listProjects()).find((candidate) => candidate.prefix === prefix);
+      : reachable(principal, await engine.listAreas()).find((candidate) => candidate.prefix === prefix);
   return owner
     ? new Refused(
         'not_found',
@@ -93,7 +93,7 @@ export async function tasksIn(reader: Reader, project: Area, taskIds: readonly s
 /** The project a task id's prefix names among those the sender reaches, or undefined. */
 export async function ownerOf({ engine, principal }: Reader, taskId: string): Promise<Area | undefined> {
   const prefix = taskId.slice(0, taskId.indexOf('-'));
-  return reachable(principal, await engine.listProjects()).find((candidate) => candidate.prefix === prefix);
+  return reachable(principal, await engine.listAreas()).find((candidate) => candidate.prefix === prefix);
 }
 
 /** The project a task id's prefix names, or the refusal of a task the sender
@@ -122,7 +122,7 @@ export async function formerIdsOf(
   if (named.length === 0) return new Map();
   const found = await engine.formerIds(named);
   if (found.length === 0) return new Map();
-  const reached = new Set<string>(reachable(principal, await engine.listProjects()).map((project) => project.id));
+  const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
   return new Map(found.filter((former) => reached.has(former.projectId)).map((former) => [former.formerId, former]));
 }
 
@@ -144,7 +144,7 @@ const EVERY_LINK: LinkView = Object.freeze({ task: (task: Task) => task, event: 
  */
 export async function linksSeenBy({ engine, principal }: Reader): Promise<LinkView> {
   if (principal.projects === 'all') return EVERY_LINK;
-  const prefixes = new Set(reachable(principal, await engine.listProjects()).map((project) => project.prefix));
+  const prefixes = new Set(reachable(principal, await engine.listAreas()).map((project) => project.prefix));
   const seen = (taskId: unknown) => typeof taskId === 'string' && prefixes.has(taskId.slice(0, taskId.indexOf('-')));
   const links = <T extends { readonly taskId: string }>(list: readonly T[]) => list.filter((link) => seen(link.taskId));
   return {

@@ -127,7 +127,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     annotations: READ,
     scope: 'tasks:read',
     async run({ engine, principal }) {
-      return { areas: reachable(principal, await engine.listProjects()).map(areaSummary) };
+      return { areas: reachable(principal, await engine.listAreas()).map(areaSummary) };
     },
   },
   {
@@ -138,7 +138,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     scope: 'tasks:read',
     async run({ engine, principal }) {
       return {
-        projects: reachable(principal, await engine.listProjects()).map((area) => {
+        projects: reachable(principal, await engine.listAreas()).map((area) => {
           const { areaId: projectId, ...fields } = areaSummary(area);
           return { projectId, ...fields };
         }),
@@ -392,7 +392,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         refuse('invalid arguments: fields (name a project: each project defines its own fields)');
       // Every project in one read, each task then naming its project.
       const [projects, everything] = await Promise.all([
-        engine.listProjects(),
+        engine.listAreas(),
         board(engine, null, statuses as TaskStatus[], closedDays, filters, () => readAt),
       ]);
       const reached = new Set<string>(reachable(principal, projects).map((project) => project.id));
