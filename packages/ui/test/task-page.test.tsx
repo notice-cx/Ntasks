@@ -726,8 +726,9 @@ describe('a task page', () => {
     renderApp('/tasks/web-k3m9.2', api);
     await enabledButton('Priority: High');
     await waitFor(() => expect(asked).toBeGreaterThan(0));
-    const customArea = screen.getByText('Accessibility').closest<HTMLElement>('[data-fact="Area"]')!;
-    expect(customArea).toBeTruthy();
+    expect(within(fact('Area')).getByRole('link', { name: 'Example web app' })).toBeTruthy();
+    const customArea = fact('Area (custom field)');
+    expect(within(customArea).getByText('Accessibility')).toBeTruthy();
     expect(within(customArea).queryByRole('button')).toBeNull();
     expect(within(fact('Story points')).getByText('3')).toBeTruthy();
     expect(fact('Team')).toBeNull();

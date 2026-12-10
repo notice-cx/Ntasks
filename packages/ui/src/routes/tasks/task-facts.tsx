@@ -668,7 +668,7 @@ function CustomFieldFact({
   onSave: (next: TaskFieldValue | null, before: TaskFieldValue | undefined) => Promise<boolean>;
 }) {
   const zone = useTimeZone();
-  const label = field?.name ?? fieldKeyName(fieldKey);
+  const label = field?.name ?? (fieldKey === 'area' ? 'Area (custom field)' : fieldKeyName(fieldKey));
   const type = field?.type ?? null;
   const text = type === 'date' && typeof value === 'string' ? calendarDay(value, nowMs, zone) : fieldValueText(value);
   const editor = editable && field ? customFieldEditor(field, value, nowMs, zone) : null;
