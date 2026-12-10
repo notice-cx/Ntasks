@@ -65,12 +65,7 @@ export function AreasSection() {
         <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Areas">
           {catalog.data.map((area) => (
             <li key={area.key}>
-              <AreaRow
-                area={area}
-                owner={owner}
-                editing={editing === area.key}
-                onEdit={() => setEditing(area.key)}
-              />
+              <AreaRow area={area} owner={owner} editing={editing === area.key} onEdit={() => setEditing(area.key)} />
               {owner && editing === area.key ? (
                 <AreaEditor key={area.key} area={area} onDone={() => setEditing(null)} />
               ) : null}
