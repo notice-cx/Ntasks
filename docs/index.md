@@ -11,6 +11,8 @@ these headings (apps/site/lib/docs-index.ts). List a new page here. -->
 ## Start here
 
 - [Why Ntasks](why-ntasks.md): the problems Ntasks solves, with their sources.
+- [Who maintains the work](self-maintaining-linear.md) explains what agents
+  can take off your plate and which decisions need you.
 - [Concepts](concepts.md): projects, tasks, dependencies, claims, decisions
   and approvals, and how Ntasks differs from Beads.
 

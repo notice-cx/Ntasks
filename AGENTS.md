@@ -21,8 +21,15 @@ invariants. A change that weakens one is the owner's decision, not a refactor.
 
 ## Product principles
 
-Every feature and every change to an existing one meets all five:
+Every feature and every change to an existing one follows these principles.
 
+- **Build a self-maintaining Linear.** A person sets the outcome and makes
+  the tradeoffs that need their judgment. Agents use the agreed priorities,
+  task history and delivery evidence to plan the work, keep it moving and
+  keep the task list accurate. Before adding a status, setting or prompt,
+  name the job the operator can stop doing and check whether an agent can
+  already do it. [Who maintains the work](docs/self-maintaining-linear.md)
+  applies this principle to a quiet project and a crowded decision list.
 - **It fills a real gap.** A feature exists because people or agents hit the
   problem it solves, and the task that adds it cites that evidence.
 - **It is easy to understand.** One sentence in the web app or the agent
