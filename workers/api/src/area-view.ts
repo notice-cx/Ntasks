@@ -1,4 +1,4 @@
-import type { IconScheme, Project as Area } from '@ntasks/domain';
+import type { IconScheme, Area } from '@ntasks/domain';
 
 export const AREAS_PATH = '/api/areas';
 

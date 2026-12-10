@@ -2,7 +2,7 @@
 // its name, whether it takes new tasks, and its website, whose icon the
 // Worker reads and serves (GET /api/tasks/projects/:id/icon). Every website
 // here is invented, and the fetch the Worker reads it with answers in its place.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 type Listed = { projects: Record<string, unknown>[] };
-const listed = async (project: Project) =>
+const listed = async (project: Area) =>
   ((await get(writer, '/api/tasks/projects')).body as Listed).projects.find((row) => row.projectId === project.id);
 const patch = (target: TestApi, body: Record<string, unknown>) => send(target, 'PATCH', '/api/tasks/projects', body);
 

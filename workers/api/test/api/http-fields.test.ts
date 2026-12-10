@@ -1,6 +1,6 @@
 // Custom fields over HTTP: the field routes, values on a filed or changed
 // task, and a board narrowed by a field.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
 import { api, get, granted, send, WRITER, type TestApi } from './helpers.ts';
@@ -8,7 +8,7 @@ import { api, get, granted, send, WRITER, type TestApi } from './helpers.ts';
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
+let project: Area;
 
 beforeAll(async () => {
   target = api({ principal: WRITER, now: time.now });

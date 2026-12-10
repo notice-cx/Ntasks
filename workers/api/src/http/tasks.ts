@@ -12,7 +12,7 @@ import {
   TASK_LIMITS,
   TASK_STATUSES,
   type EpicProgress,
-  type Project,
+  type Area,
   type TaskEngine,
   type TaskEvent,
   type TaskStatus,
@@ -44,7 +44,7 @@ export interface ReadContext {
 }
 
 /** The project a request names, among those the sender reaches. */
-async function projectOf({ engine, principal }: ReadContext, projectId: string | undefined): Promise<Project> {
+async function projectOf({ engine, principal }: ReadContext, projectId: string | undefined): Promise<Area> {
   if (!projectId) invalidRequest('project is required: a projectId from /api/tasks/projects');
   const project = reachable(principal, await engine.listProjects()).find((candidate) => candidate.id === projectId);
   return project ?? notFound(`no project ${projectId}; /api/tasks/projects lists them`);
@@ -292,7 +292,7 @@ export async function searchRoute(context: ReadContext, url: URL): Promise<Respo
     invalidRequest(`q must hold 1 to ${SEARCH_TEXT} characters besides spaces`);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, SEARCH_PAGE);
   const projects = reachable(principal, await engine.listProjects());
-  const keys = new Map(projects.map((project) => [project.id, project.key]));
+  const keys = new Map<string, string>(projects.map((project) => [project.id, project.key]));
   const named = isTaskId(text)
     ? projects.find((project) => project.prefix === text.slice(0, text.indexOf('-')))
     : undefined;
@@ -322,7 +322,7 @@ const FIELD_PARAM = 'field.';
  * takes it: a number, true or false, or text. */
 async function fieldParams(
   context: ReadContext,
-  project: Project,
+  project: Area,
   query: Readonly<Record<string, string>>,
 ): Promise<Record<string, string | number | boolean> | undefined> {
   const given = Object.entries(query).filter(([name]) => name.startsWith(FIELD_PARAM));
@@ -348,7 +348,7 @@ export async function fieldsRoute(context: ReadContext, url: URL): Promise<Respo
   return json({ project: project.key, fields: fields.map(fieldView) });
 }
 
-async function taskIn(engine: TaskEngine, project: Project, taskId: string) {
+async function taskIn(engine: TaskEngine, project: Area, taskId: string) {
   return (await engine.getTask(project.id, taskId)) ?? notFound(`no task ${taskId} in project ${project.id}`);
 }
 

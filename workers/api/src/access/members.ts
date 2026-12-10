@@ -239,7 +239,7 @@ export async function removeMember(
       .bind(workspaceId, userId),
     db
       .prepare(
-        `DELETE FROM access_agent_grants WHERE workspace_id = ?1 AND user_id = ?2
+        `DELETE FROM access_agent_area_grants WHERE workspace_id = ?1 AND user_id = ?2
          AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2)`,
       )
       .bind(workspaceId, userId),
@@ -270,7 +270,7 @@ export async function removeMember(
     db
       .prepare(
         `DELETE FROM auth_oauth_consent WHERE user_id = ?2
-           AND client_id NOT IN (SELECT client_id FROM access_agent_grants WHERE user_id = ?2)
+           AND client_id NOT IN (SELECT client_id FROM access_agent_area_grants WHERE user_id = ?2)
            AND client_id NOT IN (SELECT client_id FROM auth_oauth_client
              WHERE substr(reference_id, 1, length(?3)) = ?3 AND reference_id <> ?3 || ?1)
            AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2)`,

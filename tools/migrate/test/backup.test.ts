@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
+  LEGACY_BACKUP_FORMAT,
   BACKUP_TABLES,
   backupKey,
   backupPageSql,
@@ -60,11 +62,11 @@ const task = {
 
 const TASKS: TaskRow[] = [
   // A child whose parent's id sorts after its own.
-  { ...task, id: 'acme-a1', project_id: ACME, parent_id: 'acme-z9', title: 'Child', description: 'Ünïcode, "quotes"' },
+  { ...task, id: 'acme-a1', area_id: ACME, parent_id: 'acme-z9', title: 'Child', description: 'Ünïcode, "quotes"' },
   {
     ...task,
     id: 'acme-z9',
-    project_id: ACME,
+    area_id: ACME,
     type: 'epic',
     title: 'Parent',
     notes: 'Notes so far.',
@@ -76,7 +78,7 @@ const TASKS: TaskRow[] = [
   {
     ...task,
     id: 'acme-b2',
-    project_id: ACME,
+    area_id: ACME,
     title: 'Filed twice',
     status: 'closed',
     version: 2,
@@ -90,18 +92,18 @@ const TASKS: TaskRow[] = [
   {
     ...task,
     id: 'acme-c3',
-    project_id: ACME,
+    area_id: ACME,
     type: 'decision',
     title: 'Pick one',
     choices: JSON.stringify({ question: 'Which?', options: [{ key: 'a', label: 'A', recommended: true }] }),
     choice: JSON.stringify({ key: 'a', by: 'owner', at: LATER }),
     metadata: JSON.stringify({ noticeos_card: { usd: 100 } }),
   },
-  { ...task, id: 'beta-g1', project_id: BETA, type: 'gate', await_type: 'human', title: 'Approve it' },
+  { ...task, id: 'beta-g1', area_id: BETA, type: 'gate', await_type: 'human', title: 'Approve it' },
   {
     ...task,
     id: 'beta-d1',
-    project_id: BETA,
+    area_id: BETA,
     status: 'deferred',
     priority: 0,
     title: 'Later',
@@ -115,13 +117,13 @@ const TASKS: TaskRow[] = [
 
 /** A row of every kind the store keeps. */
 const ROWS: BackupRows = {
-  projects: [
+  areas: [
     { id: ACME, key: 'acme.example.com', name: 'Acme', prefix: 'acme', created_at: AT },
     { id: BETA, key: 'beta.example.com', name: 'Beta', prefix: 'beta', created_at: AT },
   ],
   custom_fields: [
     {
-      project_id: ACME,
+      area_id: ACME,
       key: 'points',
       name: 'Points',
       type: 'number',
@@ -168,7 +170,7 @@ const ROWS: BackupRows = {
     ...TASKS.map((row, index) => ({
       seq: index + 1,
       task_id: row.id,
-      project_id: row.project_id,
+      area_id: row.area_id,
       version: 1,
       kind: 'created',
       actor: 'agent-a',
@@ -179,7 +181,7 @@ const ROWS: BackupRows = {
     {
       seq: 7,
       task_id: 'acme-b2',
-      project_id: ACME,
+      area_id: ACME,
       version: 2,
       kind: 'closed',
       actor: 'owner',
@@ -190,7 +192,7 @@ const ROWS: BackupRows = {
     {
       seq: 8,
       task_id: 'acme-a1',
-      project_id: ACME,
+      area_id: ACME,
       version: 1,
       kind: 'commented',
       actor: 'owner',
@@ -204,7 +206,7 @@ const ROWS: BackupRows = {
       principal: 'service:noticeos/agent',
       operation: 'create_task',
       idempotency_key: 'key-00000001',
-      project_id: ACME,
+      area_id: ACME,
       request_hash: 'a'.repeat(64),
       result: JSON.stringify({ taskId: 'acme-a1', created: [] }),
       created_at: AT,
@@ -299,7 +301,7 @@ describe('a backup through the command line', () => {
     expect(taken.err).toEqual([]);
     expect(taken.code).toBe(0);
     expect(taken.out[0]).toBe(
-      `Backed up 2 projects, 0 repositories, 1 custom_fields, 6 tasks, 3 task_labels, 5 task_edges, 2 task_external_links, 1 task_comments, 8 task_events, 0 task_aliases, 1 write_receipts, as the store stood at ${AT}, in 23 pages.`,
+      `Backed up 2 areas, 0 repositories, 1 custom_fields, 6 tasks, 3 task_labels, 5 task_edges, 2 task_external_links, 1 task_comments, 8 task_events, 0 task_aliases, 1 write_receipts, as the store stood at ${AT}, in 23 pages.`,
     );
     expect((await stat(taken.file)).mode & 0o777).toBe(0o600);
 
@@ -319,6 +321,40 @@ describe('a backup through the command line', () => {
     const verified = io();
     expect(await main(['verify', '--from', taken.file, '--store', restored], verified.io)).toBe(0);
     expect(verified.out).toContain('0 differences.');
+  });
+
+  it('restores a populated v1 backup and upgrades its Areas, task aliases and receipts', async () => {
+    source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");
+    const legacyTables = Object.fromEntries(
+      BACKUP_TABLES.map((table) => [
+        table === 'areas' ? 'projects' : table,
+        source
+          .read(table)
+          .map(({ area_id, ...row }) => (area_id === undefined ? row : { ...row, project_id: area_id })),
+      ]),
+    );
+    const migrations = storeMigrations();
+    const old = path.join(folder, 'legacy.json');
+    await writeFile(
+      old,
+      JSON.stringify({
+        format: LEGACY_BACKUP_FORMAT,
+        takenAt: AT,
+        migrations: migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION)),
+        tables: legacyTables,
+      }),
+    );
+    const restored = path.join(folder, 'restored.sqlite');
+    const run = io();
+    expect(await main(['restore', '--from', old, '--store', restored], run.io)).toBe(0);
+    expect(run.out).toContain('0 differences.');
+    const copy = await openLocalStore(restored, { create: false });
+    try {
+      expect(copy.migrations()).toEqual(migrations);
+      for (const table of BACKUP_TABLES) expect(copy.read(table), table).toEqual(source.read(table));
+    } finally {
+      copy.close();
+    }
   });
 
   it('starts again when the store changes during a backup, and gives up after three tries', async () => {
@@ -360,7 +396,7 @@ describe('a backup through the command line', () => {
       BackupTable,
       BackupRow[]
     >;
-    tables.projects = ROWS.projects.map((row) => ({ ...row }));
+    tables.areas = ROWS.areas.map((row) => ({ ...row }));
     tables.write_receipts = [spaced, split];
     const file: BackupFile = { format: BACKUP_FORMAT, takenAt: AT, migrations: storeMigrations(), tables };
     const report = await verifyBackup(file, (table) => (table === 'write_receipts' ? [split] : tables[table]));

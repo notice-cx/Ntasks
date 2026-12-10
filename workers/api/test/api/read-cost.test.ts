@@ -50,7 +50,7 @@ async function seed(projectId: string, prefix: string, total: number, active: nu
   const id = (expression: string) => `?2 || '-t' || (${expression})`;
   const statements = [
     `${numbers}
-     INSERT INTO tasks (id, project_id, parent_id, type, status, priority, title, description, acceptance, defer_until,
+     INSERT INTO tasks (id, area_id, parent_id, type, status, priority, title, description, acceptance, defer_until,
        created_at, updated_at, closed_at, resolution, close_reason, filed_by)
      SELECT ${id('i')}, ?1,
        CASE WHEN i <= ?4 AND i % 25 <> 1 AND i % 2 = 0 THEN ${id('i - ((i - 1) % 25)')} END,
@@ -78,7 +78,7 @@ async function seed(projectId: string, prefix: string, total: number, active: nu
      FROM n WHERE i % 4 = 2`,
     ...(first === 1
       ? [
-          `INSERT INTO custom_fields (project_id, key, name, type, options, created_at) VALUES
+          `INSERT INTO custom_fields (area_id, key, name, type, options, created_at) VALUES
              (?1, 'severity', 'Severity', 'single-choice', '["low","medium","high"]', ?5),
              (?1, 'points', 'Points', 'number', NULL, ?5)`,
         ]
@@ -86,7 +86,7 @@ async function seed(projectId: string, prefix: string, total: number, active: nu
     `UPDATE tasks SET version = version + 1, field_values = json_object(
        'severity', CASE CAST(substr(id, length(?2) + 3) AS INTEGER) % 3 WHEN 0 THEN 'low' WHEN 1 THEN 'medium' ELSE 'high' END,
        'points', CAST(substr(id, length(?2) + 3) AS INTEGER) % 8)
-     WHERE project_id = ?1 AND ${added}`,
+     WHERE area_id = ?1 AND ${added}`,
     // One in ten of these is built, waiting for its merge; the rest are live.
     `UPDATE tasks SET version = version + 1,
        delivery_stage = CASE WHEN CAST(substr(id, length(?2) + 3) AS INTEGER) % 40 = 2 THEN 'built' ELSE 'live' END,
@@ -95,7 +95,7 @@ async function seed(projectId: string, prefix: string, total: number, active: nu
          % 4294967296) || lower(hex(?2)),
        built_at = closed_at,
        live_at = CASE WHEN CAST(substr(id, length(?2) + 3) AS INTEGER) % 40 = 2 THEN NULL ELSE closed_at END
-     WHERE project_id = ?1 AND status = 'closed' AND CAST(substr(id, length(?2) + 3) AS INTEGER) % 4 = 2 AND ${added}`,
+     WHERE area_id = ?1 AND status = 'closed' AND CAST(substr(id, length(?2) + 3) AS INTEGER) % 4 = 2 AND ${added}`,
     `${numbers}
      INSERT INTO task_labels (task_id, label)
      SELECT ${id('i')}, 'area-' || (i % 7) FROM n UNION ALL SELECT ${id('i')}, 'seo' FROM n WHERE i % 5 = 0`,
@@ -103,7 +103,7 @@ async function seed(projectId: string, prefix: string, total: number, active: nu
      INSERT INTO task_comments (id, task_id, author, text, created_at)
      SELECT ?2 || '-c' || i || '-' || j, ${id('i')}, 'seed', 'Progress note ' || j, ?5 FROM n, k WHERE j = 1 OR i % 4 = 0`,
     `${numbers}
-     INSERT INTO task_events (task_id, project_id, version, kind, actor, at, changes)
+     INSERT INTO task_events (task_id, area_id, version, kind, actor, at, changes)
      SELECT ${id('i')}, ?1, 1, 'created', 'seed', ?5, json_object('title', 'Seeded task ' || i) FROM n`,
   ];
   const values = [projectId, prefix, total, active, NOW, RECENTLY_CLOSED, first];
@@ -222,7 +222,7 @@ function linkedProject(): Promise<{ id: string }> {
     await db
       .prepare(
         `${numbers}
-         INSERT INTO tasks (id, project_id, type, status, priority, title, created_at, updated_at, filed_by)
+         INSERT INTO tasks (id, area_id, type, status, priority, title, created_at, updated_at, filed_by)
          SELECT ?2 || '-t' || i, ?1, 'task', 'open', 2, 'Linked task ' || i,
            strftime('%Y-%m-%dT%H:%M:%fZ', ?4, '-' || i || ' minutes'), ?4, 'seed' FROM n`,
       )

@@ -4,7 +4,7 @@
 // them, how a retry is answered, and what each refusal says. The rules of a
 // pick and an answer are ported from NoticeOS's
 // scripts/hosted-task-command.test.mjs (choiceSteps and answerSteps).
-import { TASK_LIMITS, WORK_DETAILS, WORK_LIMITS, type Project, type Task, type TaskEngine } from '@ntasks/domain';
+import { TASK_LIMITS, WORK_DETAILS, WORK_LIMITS, type Area, type Task, type TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { createEngine } from '../../src/engine/index.ts';
@@ -26,7 +26,7 @@ const PERSON: Principal = Object.freeze({
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
+let project: Area;
 
 beforeAll(async () => {
   target = api({ principal: PERSON, now: time.now });

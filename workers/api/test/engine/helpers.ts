@@ -3,7 +3,7 @@
 import {
   TaskRefused,
   type Actor,
-  type Project,
+  type Area,
   type Task,
   type TaskEngine,
   type TaskFilters,
@@ -33,7 +33,7 @@ export function engine(options: EngineOptions = {}): TaskEngine {
 }
 
 /** A project with a prefix no other test uses, so tests never see each other's tasks. */
-export async function newProject(tasks: TaskEngine): Promise<Project> {
+export async function newProject(tasks: TaskEngine): Promise<Area> {
   const id = crypto.randomUUID();
   return tasks.createProject({
     id,

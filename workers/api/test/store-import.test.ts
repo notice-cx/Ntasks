@@ -58,7 +58,7 @@ function created(id: string, fields: Record<string, unknown>): string {
 }
 
 const task = {
-  project_id: PROJECT,
+  area_id: PROJECT,
   parent_id: null,
   type: 'task',
   await_type: null,
@@ -88,7 +88,7 @@ const task = {
 } as const;
 
 const ROWS: StoreRows = {
-  projects: [{ id: PROJECT, key: 'acme.example.com', name: 'Acme', prefix: 'acme', created_at: AT }],
+  areas: [{ id: PROJECT, key: 'acme.example.com', name: 'Acme', prefix: 'acme', created_at: AT }],
   tasks: [
     { ...task, id: 'acme-e1', type: 'epic', title: 'Launch' },
     {
@@ -114,7 +114,7 @@ const ROWS: StoreRows = {
   // A retired field with the value it had: an import loads both.
   custom_fields: [
     {
-      project_id: PROJECT,
+      area_id: PROJECT,
       key: 'audience',
       name: 'Audience',
       type: 'multiple-choice',
@@ -140,7 +140,7 @@ const ROWS: StoreRows = {
     {
       seq: 1,
       task_id: 'acme-e1',
-      project_id: PROJECT,
+      area_id: PROJECT,
       version: 1,
       kind: 'created',
       actor: 'agent-a',
@@ -151,7 +151,7 @@ const ROWS: StoreRows = {
     {
       seq: 2,
       task_id: 'acme-e1.1',
-      project_id: PROJECT,
+      area_id: PROJECT,
       version: 1,
       kind: 'created',
       actor: 'agent-a',
@@ -167,7 +167,7 @@ const ROWS: StoreRows = {
     {
       seq: 3,
       task_id: 'acme-e1.1',
-      project_id: PROJECT,
+      area_id: PROJECT,
       version: 2,
       kind: 'closed',
       actor: 'agent-a',
@@ -181,7 +181,7 @@ const ROWS: StoreRows = {
     {
       seq: 4,
       task_id: 'acme-e1.1',
-      project_id: PROJECT,
+      area_id: PROJECT,
       version: 2,
       kind: 'commented',
       actor: 'owner',
@@ -200,7 +200,7 @@ describe('an import into the task store', () => {
     expect(result.rowsWritten).toBeGreaterThanOrEqual(12);
     const stored: StoreRows = {
       ...ROWS,
-      projects: ROWS.projects.map((row) => ({ deploys: 0, disabled_at: null, website_url: null, ...row })),
+      areas: ROWS.areas.map((row) => ({ deploys: 0, disabled_at: null, website_url: null, ...row })),
       tasks: ROWS.tasks.map((row) => ({
         notes: '',
         design: '',

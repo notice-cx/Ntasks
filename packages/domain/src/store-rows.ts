@@ -7,7 +7,7 @@
 
 /** The tables that hold tasks, in an order their foreign keys accept. */
 export const STORE_TABLES = [
-  'projects',
+  'areas',
   // Before tasks: a task loaded at merged or live adds its repository, which must not take the loaded row's place.
   'repositories',
   'custom_fields',
@@ -21,7 +21,7 @@ export const STORE_TABLES = [
 ] as const;
 export type StoreTable = (typeof STORE_TABLES)[number];
 
-export interface ProjectRow {
+export interface AreaRow {
   readonly id: string;
   readonly key: string;
   readonly name: string;
@@ -37,7 +37,7 @@ export interface ProjectRow {
 
 export interface TaskRow {
   readonly id: string;
-  readonly project_id: string;
+  readonly area_id: string;
   readonly parent_id: string | null;
   readonly type: string;
   readonly await_type: string | null;
@@ -108,7 +108,7 @@ export interface EdgeRow {
 }
 
 export interface CustomFieldRow {
-  readonly project_id: string;
+  readonly area_id: string;
   readonly key: string;
   readonly name: string;
   readonly type: string;
@@ -158,7 +158,7 @@ export interface EventRow {
   /** Kept as given, so an imported history keeps its order. */
   readonly seq: number;
   readonly task_id: string;
-  readonly project_id: string;
+  readonly area_id: string;
   readonly version: number;
   readonly kind: string;
   readonly actor: string;
@@ -173,7 +173,7 @@ export interface EventRow {
 
 /** Every row of the tables that hold tasks. A task's parent and the task it duplicates come before it. */
 export interface StoreRows {
-  readonly projects: readonly ProjectRow[];
+  readonly areas: readonly AreaRow[];
   readonly tasks: readonly TaskRow[];
   readonly task_labels: readonly LabelRow[];
   readonly task_edges: readonly EdgeRow[];
@@ -193,10 +193,10 @@ type RowOf<T extends StoreTable> = NonNullable<StoreRows[T]>[number];
 
 /** Each table's columns, in the order the statements below name them. */
 export const STORE_COLUMNS: { readonly [T in StoreTable]: readonly (keyof RowOf<T> & string)[] } = Object.freeze({
-  projects: ['id', 'key', 'name', 'prefix', 'created_at', 'deploys', 'disabled_at', 'website_url'],
+  areas: ['id', 'key', 'name', 'prefix', 'created_at', 'deploys', 'disabled_at', 'website_url'],
   tasks: [
     'id',
-    'project_id',
+    'area_id',
     'parent_id',
     'type',
     'await_type',
@@ -246,22 +246,12 @@ export const STORE_COLUMNS: { readonly [T in StoreTable]: readonly (keyof RowOf<
   task_labels: ['task_id', 'label'],
   task_edges: ['task_id', 'depends_on_id', 'type', 'created_at', 'created_by'],
   task_external_links: ['task_id', 'url', 'title', 'kind', 'created_at', 'created_by'],
-  custom_fields: [
-    'project_id',
-    'key',
-    'name',
-    'type',
-    'options',
-    'created_at',
-    'created_by',
-    'retired_at',
-    'retired_by',
-  ],
+  custom_fields: ['area_id', 'key', 'name', 'type', 'options', 'created_at', 'created_by', 'retired_at', 'retired_by'],
   task_comments: ['id', 'task_id', 'author', 'text', 'created_at', 'pinned', 'test'],
   task_events: [
     'seq',
     'task_id',
-    'project_id',
+    'area_id',
     'version',
     'kind',
     'actor',
@@ -277,12 +267,12 @@ export const STORE_COLUMNS: { readonly [T in StoreTable]: readonly (keyof RowOf<
 
 /** The order a table's rows are read back in: its primary key, which storeKey gives as columns. */
 const STORE_ORDER: { readonly [T in StoreTable]: string } = Object.freeze({
-  projects: 'id',
+  areas: 'id',
   tasks: 'id',
   task_labels: 'task_id, label',
   task_edges: 'task_id, depends_on_id',
   task_external_links: 'task_id, url',
-  custom_fields: 'project_id, key',
+  custom_fields: 'area_id, key',
   task_comments: 'id',
   task_events: 'seq',
   task_aliases: 'alias',

@@ -20,13 +20,13 @@ import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { BACKUP_FORMAT, type BackupFile } from '@ntasks/domain';
+import { isBackupFormat, type BackupFile } from '@ntasks/domain';
 import {
-  backupFrom,
   backupSummary,
   backupUrl,
   checkMigrations,
   downloadBackup,
+  readBackupFile,
   restoreBackup,
   rowCounts,
 } from './backup.ts';
@@ -102,7 +102,7 @@ function printRefusals(refusals: readonly Refusal[], io: Io) {
 
 function planSummary(plan: ImportPlan): string {
   return [
-    `${count(plan.projects.length)} projects`,
+    `${count(plan.areas.length)} projects`,
     `${count(plan.tasks.length)} tasks`,
     `${count(plan.task_events.length)} history events`,
     `${count(plan.task_comments.length)} comments`,
@@ -123,7 +123,7 @@ async function loadFile(
   file: string,
 ): Promise<{ kind: 'export'; data: BeadsExport } | { kind: 'backup'; data: BackupFile }> {
   const value: unknown = JSON.parse(await readFile(file, 'utf8'));
-  if (isJsonObject(value) && value.format === BACKUP_FORMAT) return { kind: 'backup', data: backupFrom(value) };
+  if (isJsonObject(value) && isBackupFormat(value.format)) return { kind: 'backup', data: await readBackupFile(value) };
   return { kind: 'export', data: exportFrom(value) };
 }
 

@@ -14,8 +14,9 @@ import { TEST_WORKSPACE } from './store.ts';
 
 standInForGitHub();
 
-/** The latest migration, which adds the column `withoutLatest` drops. */
-const LATEST = '0004_user_time_zone.sql';
+/** The time zone migration, which adds the column this test drops. */
+const TIME_ZONE = '0004_user_time_zone.sql';
+const AREA_GRANTS = '0005_area_grants.sql';
 
 type Body = Record<string, unknown>;
 
@@ -23,11 +24,11 @@ async function answer(response: Response): Promise<{ status: number; body: Body 
   return { status: response.status, body: await response.json<Body>() };
 }
 
-/** Runs `run` on the database as a deploy that skipped LATEST leaves it, then applies LATEST again. */
-async function withoutLatest(run: () => Promise<void>): Promise<void> {
+/** Runs `run` on the database as a deploy that skipped TIME_ZONE leaves it, then applies TIME_ZONE again. */
+async function withoutTimeZone(run: () => Promise<void>): Promise<void> {
   await env.DB.batch([
     env.DB.prepare('ALTER TABLE auth_user DROP COLUMN time_zone'),
-    env.DB.prepare('DELETE FROM d1_migrations WHERE name = ?').bind(LATEST),
+    env.DB.prepare('DELETE FROM d1_migrations WHERE name = ?').bind(TIME_ZONE),
   ]);
   try {
     await run();
@@ -45,7 +46,7 @@ it('lists every file in the migrations folder, in order', () => {
   expect(D1_MIGRATIONS).toEqual(env.TEST_MIGRATIONS.map((migration) => migration.name));
 });
 
-describe('a database that lacks the latest migration', () => {
+describe('a database that lacks the time zone migration', () => {
   let owner: Browser;
 
   beforeEach(async () => {
@@ -54,27 +55,27 @@ describe('a database that lacks the latest migration', () => {
   });
 
   it('fails the health check, naming the migration', async () => {
-    await withoutLatest(async () => {
+    await withoutTimeZone(async () => {
       const health = await answer(await call('/healthz'));
 
       expect(health.status).toBe(503);
-      expect(health.body).toMatchObject({ ok: false, error: 'database_behind', missing: [LATEST] });
-      expect(health.body.detail).toContain(LATEST);
+      expect(health.body).toMatchObject({ ok: false, error: 'database_behind', missing: [TIME_ZONE] });
+      expect(health.body.detail).toContain(TIME_ZONE);
     });
   });
 
   it("answers Settings' GitHub read with the migration it lacks", async () => {
-    await withoutLatest(async () => {
+    await withoutTimeZone(async () => {
       const github = await settingsGitHub(owner);
 
       expect(github.status).toBe(503);
-      expect(github.body).toMatchObject({ error: 'database_behind', missing: [LATEST] });
-      expect(github.body.detail).toContain(LATEST);
+      expect(github.body).toMatchObject({ error: 'database_behind', missing: [TIME_ZONE] });
+      expect(github.body.detail).toContain(TIME_ZONE);
     });
   });
 
   it('answers a signed-in task read with the migration, not a sign-in', async () => {
-    await withoutLatest(async () => {
+    await withoutTimeZone(async () => {
       const tasks = await answer(
         await owner.fetch('/api/tasks', {
           headers: { [WORKSPACE_HEADER]: TEST_WORKSPACE.id, accept: 'application/json' },
@@ -82,12 +83,12 @@ describe('a database that lacks the latest migration', () => {
       );
 
       expect(tasks.status).toBe(503);
-      expect(tasks.body).toMatchObject({ error: 'database_behind', missing: [LATEST] });
+      expect(tasks.body).toMatchObject({ error: 'database_behind', missing: [TIME_ZONE] });
     });
   });
 
   it('answers as before once the migration is applied', async () => {
-    await withoutLatest(async () => {
+    await withoutTimeZone(async () => {
       await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
 
       expect(await answer(await call('/healthz'))).toEqual({ status: 200, body: { ok: true } });
@@ -129,7 +130,7 @@ it('answers a sign-in that fails on a missing table with the migrations it lacks
   }
 });
 
-it('keeps grants and revocations while the running Worker crosses the Area column rename', async () => {
+it('keeps grants and revocations when a populated identity database applies the Area migration', async () => {
   const projectId = await createProject('Existing area');
   const other = await createProject('Other area');
   const owner = new Browser();
@@ -154,17 +155,21 @@ it('keeps grants and revocations while the running Worker crosses the Area colum
   await checkGrant(tokens.access_token, projectId, 'write');
   await checkGrant(service.token, projectId, 'read');
 
-  const rename = async (from: 'project_id' | 'area_id', to: 'project_id' | 'area_id') =>
-    env.DB.batch(
-      ['access_agent_grants', 'access_service_grants'].map((table) =>
-        env.DB.prepare(`ALTER TABLE ${table} RENAME COLUMN ${from} TO ${to}`),
-      ),
-    );
-
-  // Keep the same Worker and populated store running while D1 changes under it,
-  // as in the interval between "wrangler d1 migrations apply" and "wrangler deploy".
-  await rename('project_id', 'area_id');
+  await env.DB.batch([
+    env.DB.prepare('DROP VIEW access_agent_grants'),
+    env.DB.prepare('DROP VIEW access_service_grants'),
+    env.DB.prepare('ALTER TABLE access_agent_area_grants RENAME COLUMN area_id TO project_id'),
+    env.DB.prepare('ALTER TABLE access_agent_area_grants RENAME TO access_agent_grants'),
+    env.DB.prepare('ALTER TABLE access_service_area_grants RENAME COLUMN area_id TO project_id'),
+    env.DB.prepare('ALTER TABLE access_service_area_grants RENAME TO access_service_grants'),
+    env.DB.prepare('DELETE FROM d1_migrations WHERE name = ?').bind(AREA_GRANTS),
+  ]);
   try {
+    const stored = await env.DB.prepare('SELECT project_id FROM access_agent_grants WHERE client_id = ?')
+      .bind(client.clientId)
+      .first<{ project_id: string }>();
+    expect(stored?.project_id).toBe(projectId);
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
     await checkGrant(tokens.access_token, projectId, 'write');
     await checkGrant(service.token, projectId, 'read');
     expect((await meWithToken(revoked.token)).status).toBe(401);
@@ -172,6 +177,23 @@ it('keeps grants and revocations while the running Worker crosses the Area colum
     const replacement = { workspaceId: TEST_WORKSPACE.id, projectId: other, access: 'read' } as const;
     const userId = await userIdOf(OWNER_GITHUB_ID);
     if (userId === null) throw new Error('The owner should be signed in');
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM access_agent_grants WHERE user_id = ? AND client_id = ?').bind(
+        userId,
+        client.clientId,
+      ),
+      env.DB.prepare(
+        'INSERT INTO access_agent_grants (user_id, client_id, workspace_id, project_id, access, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      ).bind(
+        userId,
+        client.clientId,
+        replacement.workspaceId,
+        replacement.projectId,
+        'write',
+        new Date().toISOString(),
+      ),
+    ]);
+    await checkGrant(tokens.access_token, other, 'write');
     await setAgentGrants(env.DB, userId, client.clientId, [replacement]);
     await checkGrant(tokens.access_token, other, 'read');
     const agentList = await owner.fetch('/api/access/agents');
@@ -189,6 +211,6 @@ it('keeps grants and revocations while the running Worker crosses the Area colum
     expect((await owner.fetch(`/api/access/agents/${client.clientId}/revoke`, { method: 'POST' })).status).toBe(200);
     expect((await meWithToken(tokens.access_token)).status).toBe(401);
   } finally {
-    await rename('area_id', 'project_id');
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
   }
 });

@@ -12,7 +12,7 @@ import {
 } from '../src/index.ts';
 
 const EMPTY = {
-  projects: [],
+  areas: [],
   tasks: [],
   task_labels: [],
   task_edges: [],
@@ -25,7 +25,7 @@ function page(fields: Partial<BackupPage>): BackupPage {
     format: BACKUP_FORMAT,
     takenAt: '2026-03-02T09:00:00.000Z',
     migrations: ['0001_task_store'],
-    table: 'projects',
+    table: 'areas',
     rows: [],
     next: null,
     ...fields,
@@ -49,10 +49,10 @@ describe('backup rows', () => {
       'SELECT task_id, label FROM task_labels WHERE (task_id, label) >= (?, ?) ORDER BY task_id, label LIMIT ? OFFSET ?',
     );
     expect(backupPageSql('task_events', 'first')).toBe(
-      'SELECT seq, task_id, project_id, version, kind, actor, model, at, changes, actor_for, session FROM task_events ORDER BY seq LIMIT ? OFFSET ?',
+      'SELECT seq, task_id, area_id, version, kind, actor, model, at, changes, actor_for, session FROM task_events ORDER BY seq LIMIT ? OFFSET ?',
     );
     expect(backupSelectSql('write_receipts')).toBe(
-      'SELECT principal, operation, idempotency_key, project_id, request_hash, result, created_at FROM write_receipts ORDER BY principal, operation, idempotency_key',
+      'SELECT principal, operation, idempotency_key, area_id, request_hash, result, created_at FROM write_receipts ORDER BY principal, operation, idempotency_key',
     );
   });
 
@@ -61,18 +61,18 @@ describe('backup rows', () => {
       principal: 'service:x',
       operation: 'create_task',
       idempotency_key: 'key-00000001',
-      project_id: 'p1',
+      area_id: 'p1',
       request_hash: 'a'.repeat(64),
       result: '{}',
       created_at: '2026-03-02T09:00:00.000Z',
     };
     const statements = loadStatements({
       ...EMPTY,
-      projects: [{ id: 'p1', key: 'web.example.com', name: 'Web', prefix: 'web', created_at: receipt.created_at }],
+      areas: [{ id: 'p1', key: 'web.example.com', name: 'Web', prefix: 'web', created_at: receipt.created_at }],
       write_receipts: [receipt],
     });
     expect(statements.map((statement) => statement.sql.split(' (')[0])).toEqual([
-      'INSERT INTO projects',
+      'INSERT INTO areas',
       'INSERT INTO write_receipts',
     ]);
     expect(statements[1]?.values).toEqual(Object.values(receipt));
@@ -88,7 +88,7 @@ describe('collecting a backup', () => {
     ]);
     const { file, pages: count } = await collectBackup(async (token) => pages.get(token));
     expect(count).toBe(3);
-    expect(file.tables.projects).toEqual([{ id: 'p1' }]);
+    expect(file.tables.areas).toEqual([{ id: 'p1' }]);
     expect(file.tables.tasks).toEqual([{ id: 'web-a1' }, { id: 'web-a2' }]);
     expect(file.tables.write_receipts).toEqual([]);
     expect(file).toMatchObject({ format: BACKUP_FORMAT, migrations: ['0001_task_store'] });

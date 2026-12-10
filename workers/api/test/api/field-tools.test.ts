@@ -2,7 +2,7 @@
 // define_field and retire_field, the fields argument of create_task,
 // create_tasks, update_task and list_tasks, who may define and retire, and
 // retries.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { clock, newProject } from '../engine/helpers.ts';
 import { api, granted, READER, read, refusal, write, WORKSPACE, WRITER, type TestApi } from './helpers.ts';
@@ -27,7 +27,7 @@ interface FieldView {
   retiredAt: string | null;
 }
 
-async function define(project: Project, field: Record<string, unknown>) {
+async function define(project: Area, field: Record<string, unknown>) {
   return write<{ field: FieldView; replayed: boolean }>(target, 'define_field', {
     project: project.id,
     ...field,

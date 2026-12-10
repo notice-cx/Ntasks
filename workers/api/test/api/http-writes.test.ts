@@ -1,7 +1,7 @@
 // The HTTP writes the web app uses: filing, changing, commenting on and
 // closing a task, in the shapes NoticeOS's Tasks API took, with who may make
 // them, how a retry is answered and what each refusal answers.
-import { NEXT_LABEL, type Project, type Task, type TaskEngine } from '@ntasks/domain';
+import { NEXT_LABEL, type Area, type Task, type TaskEngine } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -10,7 +10,7 @@ import { api, get, granted, ORIGIN, read, READER, send, worker, WRITER, type Tes
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
+let project: Area;
 
 beforeAll(async () => {
   target = api({ principal: WRITER, now: time.now });

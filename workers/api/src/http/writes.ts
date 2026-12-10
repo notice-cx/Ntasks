@@ -12,7 +12,7 @@ import {
   WORK_DETAILS,
   type DefineFieldInput,
   type JsonObject,
-  type Project,
+  type Area,
   type TaskStatus,
 } from '@ntasks/domain';
 import {
@@ -467,7 +467,7 @@ export async function createProjectRoute(context: WriteContext, url: URL, reques
   const noun = canonical ? 'area' : 'project';
   const taken = (which: 'prefix' | 'key') =>
     new HttpRefused(409, `${noun}_exists`, `another ${noun} in this workspace uses this ${which}`, which);
-  const answer = (made: Project, replayed: boolean) =>
+  const answer = (made: Area, replayed: boolean) =>
     writtenJson(
       {
         ...(canonical
@@ -478,7 +478,7 @@ export async function createProjectRoute(context: WriteContext, url: URL, reques
       replayed,
       201,
     );
-  const clash = (projects: readonly Project[]): Project | 'prefix' | 'key' | null => {
+  const clash = (projects: readonly Area[]): Area | 'prefix' | 'key' | null => {
     const same = projects.find((row) => row.prefix === prefix);
     if (same && retry({}) !== undefined && same.key === key && same.name === name) return same;
     if (same) return 'prefix';
@@ -487,7 +487,7 @@ export async function createProjectRoute(context: WriteContext, url: URL, reques
   const found = clash(await context.engine.listProjects());
   if (typeof found === 'string') throw taken(found);
   if (found !== null) return answer(found, true);
-  let project: Project;
+  let project: Area;
   try {
     project = await context.engine.createProject({ id: crypto.randomUUID(), key, name, prefix });
   } catch (error) {

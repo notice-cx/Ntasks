@@ -188,7 +188,10 @@ describe('a service credential', () => {
     const project = await createProject('Checked');
     const browser = new Browser();
     await browser.signInAsOwner();
-    expect((await createService(browser, 'taken', [{ projectId: project, access: 'read' }])).status).toBe(201);
+    const created = await createService(browser, 'taken', [{ areaId: project, access: 'read' }]);
+    expect(created.status).toBe(201);
+    const { service } = await created.json<{ service: CreatedService }>();
+    expect(service.grants).toEqual([{ projectId: project, access: 'read' }]);
     /** The status and body of a refused credential, whose `message` repeats `detail` for older clients. */
     const refusalOf = async (response: Response) => {
       const { message, ...body } = await response.json<Record<string, unknown>>();
@@ -210,6 +213,19 @@ describe('a service credential', () => {
     });
     expect(
       await refusalOf(await createService(browser, 'bad access', [{ projectId: project, access: 'admin' }])),
+    ).toEqual({ status: 400, body: { error: 'invalid_request', detail: said, field: 'grants' } });
+    expect(
+      await refusalOf(
+        await createService(browser, 'conflicting', [{ areaId: project, projectId: 'other', access: 'read' }]),
+      ),
+    ).toEqual({ status: 400, body: { error: 'invalid_request', detail: said, field: 'grants' } });
+    expect(
+      await refusalOf(
+        await createService(browser, 'duplicated', [
+          { areaId: project, access: 'read' },
+          { projectId: project, access: 'write' },
+        ]),
+      ),
     ).toEqual({ status: 400, body: { error: 'invalid_request', detail: said, field: 'grants' } });
     expect(await refusalOf(await createService(browser, '', [{ projectId: project, access: 'read' }]))).toEqual({
       status: 400,

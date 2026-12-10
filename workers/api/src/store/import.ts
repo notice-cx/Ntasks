@@ -30,7 +30,7 @@ export function loadRows(storage: DurableObjectStorage, rows: BackupRows, meter?
   return storage.transactionSync(() => {
     storage.sql.exec('PRAGMA defer_foreign_keys = ON');
     const [held] = storage.sql
-      .exec<{ n: number }>('SELECT (SELECT COUNT(*) FROM projects) + (SELECT COUNT(*) FROM tasks) AS n')
+      .exec<{ n: number }>('SELECT (SELECT COUNT(*) FROM areas) + (SELECT COUNT(*) FROM tasks) AS n')
       .toArray();
     if (Number(held?.n) !== 0) {
       throw new ImportRefused('The store already holds projects or tasks. An import writes only into an empty store.');

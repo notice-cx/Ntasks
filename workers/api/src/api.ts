@@ -83,7 +83,7 @@ export interface ApiContext {
 }
 
 export interface LoadPort {
-  begin(migrations: unknown, by: string): Promise<ReturnType<typeof beginLoad>>;
+  begin(migrations: unknown, by: string, format?: unknown): Promise<ReturnType<typeof beginLoad>>;
   rows(load: unknown, table: unknown, rows: unknown): Promise<ReturnType<typeof stageRows>>;
   commit(load: unknown, counts: unknown): Promise<ReturnType<typeof commitLoad>>;
   abort(load: unknown): Promise<ReturnType<typeof abortLoad>>;

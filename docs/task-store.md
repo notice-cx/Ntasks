@@ -37,22 +37,22 @@ or prefix, since no query reads across stores.
 
 | Table | Holds |
 |---|---|
-| `projects` | Each project's id, key, name and task id prefix, whether its changes go live by a deploy (`deploys`), when an owner disabled it (`disabled_at`, null while it takes new tasks), and its website (`website_url`) |
-| `project_icons` | The icons read from each project's website, one for each colour scheme it declares one for, `light` or `dark`: the address it came from, its image type, its bytes and when it was read. A new website replaces them, and a backup leaves them out ([API](api.md#a-projects-website-and-icon)) |
+| `areas` | Each Area's id, key, name and task id prefix, whether its changes go live by a deploy (`deploys`), when an owner disabled it (`disabled_at`, null while it takes new tasks), and its website (`website_url`) |
+| `area_icons` | The icons read from each Area's website, one for each colour scheme it declares one for, `light` or `dark`: the address it came from, its image type, its bytes and when it was read. A new website replaces them, and a backup leaves them out ([API](api.md#a-projects-website-and-icon)) |
 | `tasks` | One row per task: its fields, its current close and delivery, its version |
 | `task_labels` | A task's labels, one row each |
 | `task_edges` | Links between tasks: `blocks`, `related`, `discovered-from`, `duplicates`, `supersedes` and `merges-after` |
 | `task_external_links` | Links from a task to pages outside Ntasks: a URL, a title and optionally a kind, `pull-request`, `document` or `other` |
-| `custom_fields` | The custom fields each project defines: key, name, type, options, and when it was retired |
+| `custom_fields` | The custom fields each Area defines: key, name, type, options, and when it was retired |
 | `task_comments` | Comments, in the order they were added, each marked when it is pinned, with the test run it reported in `test` |
 | `task_events` | Every change to every task, in order, each with the helper agent (`actor_for`) and agent session (`session`) it was made through |
-| `task_aliases` | Each former id of a task that moved to another project, and the task's id now |
+| `task_aliases` | Each former id of a task that moved to another Area, and the task's id now |
 | `repositories` | Each repository whose changes moved a task, as owner/name in lowercase, and whether a merge there is the change going live (`merges_live`), which an owner sets in Settings |
 | `write_receipts` | Retry records: a write's idempotency key, its request and its answer |
 | `pushed_commits` | Each commit a push brought onto a repository's default branch in the last day, with the repository, the push's newest commit and its time, so a task closed with that commit after the push moves to merged at its close. Older rows are removed as each push is recorded, and a backup leaves them out |
 | `store_loads`, `store_load_pages` | A load into the empty store that waits to be committed, and its pages of rows. They hold nothing once a load ends, and a backup leaves them out. |
 
-A task's parent is the `parent_id` column, not a link. Sign-in, workspaces
+The `parent_id` column holds a task's parent. Sign-in, workspaces
 and access grants have their own tables, in D1 ([Sign-in](sign-in.md#tables)).
 
 A task's text is in four Markdown columns of `tasks`: `description`,
@@ -96,13 +96,13 @@ prefix, and its old id becomes a row of `task_aliases` naming the new one. A
 trigger records it in the statement that changes the task's id, and moves
 the task's labels, links in both directions, external links, comments and
 history to the new id in the same statement; each history event keeps the
-`project_id` the task was in when it was recorded, so a read of a task's
+`area_id` the task was in when it was recorded, so a read of a task's
 history reads its events by task, not by project. A task that moves again
 keeps each former id, each naming its id now. The tasks that name a moved
 task as their parent or the task they duplicate are the engine's to change,
 each with a new version and a history event, so the batch defers foreign
 keys until it commits. The move's own event is written twice, once in each
-project's `project_id`, so each project's changes show it, the one in the
+project's `area_id`, so each project's changes show it, the one in the
 project it left with the task's `formerId` there; a read of the task's
 history keeps the one the project it joined recorded. A retry record
 answers for its task wherever the task moved since.
@@ -229,8 +229,8 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   totals of each.
   `listWork` reads, for the projects named, the tasks in progress or blocked
   and those closed from a time, with only the columns agent statistics count:
-  one statement, through the `(project_id, status)` and
-  `(project_id, closed_at)` indexes.
+  one statement, through the `(area_id, status)` and
+  `(area_id, closed_at)` indexes.
   `listBoard` reads a whole board, in one project or in every project, in
   one round trip. A caller that returns a page of it, as `list_tasks` does,
   reads the board with `withoutExternalLinks: true`, then the page's external

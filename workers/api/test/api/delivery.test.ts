@@ -2,7 +2,7 @@
 // starts it at built, and a repository's signal moves it to merged and live,
 // over MCP (close_task, report_delivery, list_tasks) and HTTP (POST
 // /api/delivery, PATCH /api/tasks/projects).
-import type { Project, Task, TaskDelivery, TaskEngine } from '@ntasks/domain';
+import type { Area, Task, TaskDelivery, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -26,7 +26,7 @@ beforeAll(() => {
 
 const key = () => `key-${crypto.randomUUID()}`;
 
-async function closedWith(project: Project, shipped: Record<string, string>): Promise<string> {
+async function closedWith(project: Area, shipped: Record<string, string>): Promise<string> {
   const { task } = await engine.createTask(project.id, { title: 'Ship it' }, OWNER);
   await write(target, 'close_task', {
     project: project.id,
@@ -38,7 +38,7 @@ async function closedWith(project: Project, shipped: Record<string, string>): Pr
   return task.id;
 }
 
-async function deliveryOf(project: Project, id: string): Promise<TaskDelivery | undefined> {
+async function deliveryOf(project: Area, id: string): Promise<TaskDelivery | undefined> {
   const { task } = await read<{ task: { delivery?: TaskDelivery } }>(target, 'get_task', {
     project: project.id,
     task: id,
@@ -50,7 +50,7 @@ async function signal(sender: TestApi, body: Record<string, unknown>) {
   return send(sender, 'POST', '/api/delivery', body);
 }
 
-async function deployingProject(): Promise<Project> {
+async function deployingProject(): Promise<Area> {
   const project = await newProject(engine);
   return engine.updateProject(project.id, { deploys: true });
 }
@@ -359,7 +359,7 @@ describe('a repository whose merges go live', () => {
 
 describe('a close that ships no code', () => {
   type Built = { tasks: { id: string }[] };
-  const waitingIn = async (project: Project) =>
+  const waitingIn = async (project: Area) =>
     (await read<Built>(target, 'list_tasks', { project: project.id, stage: 'built' })).tasks.map((task) => task.id);
 
   it('starts no delivery when it names only a link, whatever its work details name', async () => {

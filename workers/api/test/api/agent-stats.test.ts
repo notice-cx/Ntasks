@@ -1,7 +1,7 @@
 // Agent statistics: the counts get_agent_stats and GET /api/tasks/agent-stats
 // give, in the shape NoticeOS's Agents page reads: work in hand, closes and
 // the changes that shipped, by model, with no ranking or award.
-import type { Project, TaskEngine, WorkItem } from '@ntasks/domain';
+import type { Area, TaskEngine, WorkItem } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { canonicalAgentModel, readAgentStats } from '../../src/agent-stats.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -216,8 +216,8 @@ describe('get_agent_stats and GET /api/tasks/agent-stats', () => {
   const time = clock('2026-11-06T12:00:00.000Z');
   let target: TestApi;
   let engine: TaskEngine;
-  let project: Project;
-  let hidden: Project;
+  let project: Area;
+  let hidden: Area;
   const shippedPr = 'https://github.com/example/app/pull/3';
 
   beforeAll(async () => {
@@ -227,7 +227,7 @@ describe('get_agent_stats and GET /api/tasks/agent-stats', () => {
     hidden = await newProject(engine);
     const claude = { name: 'agent:claude', model: 'claude-opus-5-5' };
     const codex = { name: 'agent:codex', model: 'gpt-5-3-codex-high' };
-    const make = async (where: Project, title: string, input: object = {}) =>
+    const make = async (where: Area, title: string, input: object = {}) =>
       (await engine.createTask(where.id, { title, ...input }, OWNER)).task;
     // Closed ten days ago by codex: last week's.
     time.advance(-10 * 24 * 60);

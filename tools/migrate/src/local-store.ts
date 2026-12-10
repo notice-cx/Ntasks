@@ -42,19 +42,16 @@ export function storeMigrations(): string[] {
 }
 
 /** Applies the store's migration files in name order, each once and in one transaction, as the store does (schema.ts). */
-function migrate(db: DatabaseSync) {
+export function migrateLocalStore(db: DatabaseSync, names = storeMigrations()) {
   db.exec('CREATE TABLE IF NOT EXISTS store_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL) STRICT');
   const applied = new Set(
     (db.prepare('SELECT name FROM store_migrations').all() as { name: string }[]).map((row) => row.name),
   );
-  for (const file of readdirSync(STORE_MIGRATIONS)
-    .filter((name) => name.endsWith('.sql'))
-    .sort()) {
-    const name = file.slice(0, -'.sql'.length);
+  for (const name of names) {
     if (applied.has(name)) continue;
     db.exec('BEGIN');
     try {
-      db.exec(readFileSync(path.join(STORE_MIGRATIONS, file), 'utf8'));
+      db.exec(readFileSync(path.join(STORE_MIGRATIONS, `${name}.sql`), 'utf8'));
       db.prepare('INSERT INTO store_migrations (name, applied_at) VALUES (?, ?)').run(name, new Date().toISOString());
       db.exec('COMMIT');
     } catch (error) {
@@ -81,7 +78,7 @@ export async function openLocalStore(file: string, options: { readonly create: b
   if (!memory && options.create) closeSync(openSync(file, 'wx', 0o600));
   const db = new DatabaseSync(file, { readOnly: !options.create && !memory });
   db.exec('PRAGMA foreign_keys = ON');
-  if (options.create) migrate(db);
+  if (options.create) migrateLocalStore(db);
   return {
     raw: db,
     description: memory ? 'a store in memory' : `the store copy ${file}`,
@@ -90,7 +87,7 @@ export async function openLocalStore(file: string, options: { readonly create: b
       try {
         // Checked at COMMIT, as the store does: a backup lists tasks by id, and a parent's id can sort after its child's.
         db.exec('PRAGMA defer_foreign_keys = ON');
-        const held = db.prepare('SELECT (SELECT COUNT(*) FROM projects) + (SELECT COUNT(*) FROM tasks) AS n').get() as {
+        const held = db.prepare('SELECT (SELECT COUNT(*) FROM areas) + (SELECT COUNT(*) FROM tasks) AS n').get() as {
           n: number;
         };
         if (held.n !== 0)

@@ -293,10 +293,14 @@ Two commands back up a deployed task store and check the backup:
    node tools/migrate/src/cli.ts restore --from backup.json --store restored.sqlite
    ```
 
-   The copy is made with this checkout's store migrations, which must be
-   exactly the backup's; restore a backup with the version of Ntasks it was
-   taken from. It loads every row in one transaction and prints `0
-   differences.` when every table holds exactly the backup's rows.
+   The backup manifest identifies the schema used to read each row. The
+   current format, `ntasks-backup-v2`, uses `areas` and `area_id`. A
+   `ntasks-backup-v1` file uses `projects` and `project_id` for its Areas.
+   For an older v1 backup, the command restores the file into its original
+   schema in memory and applies the workspace migrations before making the
+   local copy. It prints `0 differences.` when the copy holds the upgraded
+   rows.
+
 
 `verify --from backup.json --store restored.sqlite` compares a store copy
 with a backup again. The backup file holds every task: keep it private.
@@ -317,8 +321,8 @@ holds nothing yet, through its restore routes
    file: an export through the import's verifier, a backup row by row. It
    prints `0 differences.` when they match.
 
-The store must run the same version of Ntasks as this checkout: the load is
-refused when its migrations differ. The credential needs the restore choice,
+The target store must have the same migrations as this checkout. The tool
+upgrades an older v1 backup locally before asking the target to load it. The credential needs the restore choice,
 to load, and the backup choice, to read the store back.
 
 ### The cutover from a Beads hub

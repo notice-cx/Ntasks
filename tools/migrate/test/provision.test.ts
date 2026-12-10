@@ -108,8 +108,8 @@ describe('a provision', () => {
       expect(match?.[1]).toBe(credential.id);
       expect(createHash('sha256').update(match![2]!).digest('hex')).toBe(credential.secret_hash);
     }
-    expect(db.prepare('SELECT project_id, access FROM access_service_grants').all()).toEqual([
-      { project_id: PROJECT, access: 'write' },
+    expect(db.prepare('SELECT area_id, access FROM access_service_area_grants').all()).toEqual([
+      { area_id: PROJECT, access: 'write' },
     ]);
   });
 

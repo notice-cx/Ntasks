@@ -5,7 +5,7 @@
  * reaches. It shows the open workload beside the wins and scores nobody.
  * `@ntasks/domain`'s burndown.ts holds how a day is counted.
  */
-import { burndownDays, burndownWindow, type BurndownDay, type Project } from '@ntasks/domain';
+import { burndownDays, burndownWindow, type BurndownDay, type Area } from '@ntasks/domain';
 import { reachable } from './auth.ts';
 import { projectOf, type Reader } from './lookup.ts';
 
@@ -34,7 +34,7 @@ export async function burndown(
   const readAt = context.now();
   const window = burndownWindow(Date.parse(readAt), timeZone);
   const { engine, principal } = context;
-  const projects: readonly Project[] =
+  const projects: readonly Area[] =
     projectId === undefined ? reachable(principal, await engine.listProjects()) : [await projectOf(context, projectId)];
   const read = await engine.listBurndown(
     projects.map((project) => project.id),

@@ -175,12 +175,12 @@ declare const areaIdBrand: unique symbol;
 export type AreaId = string & { readonly [areaIdBrand]: true };
 
 /** Obtains an Area ID from the workspace container returned by the legacy engine. */
-export function areaIdOfLegacyProject(project: Pick<Project, 'id' | 'key' | 'prefix'>): AreaId {
+export function areaIdOfLegacyProject(project: Pick<Area, 'key' | 'prefix'> & { readonly id: string }): AreaId {
   return project.id as AreaId;
 }
 
-export interface Project {
-  readonly id: string;
+export interface Area {
+  readonly id: AreaId;
   /** The name people know the project by, such as a domain or a repository. */
   readonly key: string;
   readonly name: string;
@@ -232,9 +232,11 @@ export interface ProjectIcons {
 }
 
 /** A project's icon as the store keeps it. */
-export interface StoredProjectIcon extends ProjectIcon {
+export interface StoredAreaIcon extends ProjectIcon {
   readonly readAt: string;
 }
+
+export type StoredProjectIcon = StoredAreaIcon;
 
 /** Another task this one links to, with enough of it to show the link. */
 export interface TaskLink {

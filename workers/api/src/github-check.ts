@@ -346,7 +346,7 @@ async function moveDeployed(
   let retry = false;
   const webhook = await githubWebhookOf(env.DB, secret, workspaceId);
   const names = { typed: webhook?.deployChecks ?? [], detected: detected.checks };
-  const deploying = new Set(
+  const deploying = new Set<string>(
     (await context.engine.listProjects()).filter((project) => project.deploys).map((project) => project.id),
   );
   const live = async (signal: Omit<DeliverySignal, 'stage' | 'pullRequests'>) => {

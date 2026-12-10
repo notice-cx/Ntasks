@@ -6,7 +6,7 @@ import {
   requiredSections,
   TASK_TYPES,
   type HeldTask,
-  type Project,
+  type Area,
   type TaskEngine,
 } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
@@ -48,8 +48,8 @@ import {
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
-let other: Project;
+let project: Area;
+let other: Area;
 /** Task ids by role in the fixture. */
 const ids: Record<string, string> = {};
 
@@ -1058,7 +1058,7 @@ describe('the instructions an agent reads when it connects', () => {
     projects: 'all',
   });
   /** Files a task held by `name`, with its helper and work details, then moves the clock on. */
-  const held = async (where: Project, name: string, title: string, work: Record<string, string> = {}) => {
+  const held = async (where: Area, name: string, title: string, work: Record<string, string> = {}) => {
     const { task } = await engine.createTask(where.id, { title }, OWNER);
     await engine.writeTask(
       where.id,

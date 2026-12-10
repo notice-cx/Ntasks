@@ -5,7 +5,7 @@ import {
   burndownWindow,
   type BurndownDay,
   type BurndownItem,
-  type Project,
+  type Area,
   type TaskEngine,
 } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -158,8 +158,8 @@ describe('GET /api/tasks/burndown', () => {
   const time = clock('2026-11-03T12:00:00.000Z');
   let target: TestApi;
   let engine: TaskEngine;
-  let project: Project;
-  let hidden: Project;
+  let project: Area;
+  let hidden: Area;
   let reopened: string;
 
   beforeAll(async () => {
@@ -167,7 +167,7 @@ describe('GET /api/tasks/burndown', () => {
     engine = target.engine;
     project = await newProject(engine);
     hidden = await newProject(engine);
-    const make = async (where: Project, title: string) => (await engine.createTask(where.id, { title }, OWNER)).task;
+    const make = async (where: Area, title: string) => (await engine.createTask(where.id, { title }, OWNER)).task;
     const close = (id: string, version: number) =>
       engine.writeTask(
         project.id,

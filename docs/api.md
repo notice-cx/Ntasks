@@ -1779,8 +1779,8 @@ the board only when an event arrives.
 
 `GET /api/backup` hands out every row the request's workspace's task store
 keeps, page by page: the rows of each table
-[the task store](task-store.md#tables) lists, retry records included, exactly
-as stored, so a backup loads into an empty store as the same rows. It holds
+[the task store](task-store.md#tables) lists, retry records included, so a
+backup loads into an empty store as the same rows. It holds
 no row of any other workspace. It needs the `tasks:backup` scope, which the
 workspace owner's browser session holds, and a service credential of the
 workspace holds when its owner made it with `"backup": true`
@@ -1792,17 +1792,22 @@ whatever projects the sender was granted. Any other sender gets `403` with
 |---|---|
 | `GET /api/backup` | The first page |
 | `GET /api/backup?page=<next>` | The page after the one whose `next` this is |
+| `GET /api/backup?format=ntasks-backup-v2` | The first page with Area table and column names. Include the same `format` on later requests. |
 
 Each page is a JSON object:
 
 | Field | Holds |
 |---|---|
-| `format` | `ntasks-backup-v1` |
+| `format` | `ntasks-backup-v1` by default, or `ntasks-backup-v2` when requested |
 | `takenAt` | When the first page was read. Every page holds the store as it stood then. |
 | `migrations` | The names of the store's schema migrations. A backup loads only into a store with exactly these. |
 | `table` | The table the rows are from. The tables come in the order the task store lists them. |
 | `rows` | Rows of that table in primary key order, each with every column |
 | `next` | The token that asks for the next page, or null after the last |
+
+In `ntasks-backup-v1`, the Area table is called `projects` and the Area ID
+column is called `project_id`. The format `ntasks-backup-v2` uses `areas`
+and `area_id`. Both formats carry the actual store migration names.
 
 A page holds at most 500 rows, or rows holding about 512 KB of values,
 whichever comes first, so one request stays well inside the free plan's
@@ -1837,7 +1842,7 @@ query.
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /api/restore` | `migrations`: the names of the store migrations the rows were made with | `{ load }`: the load's id. Refused unless the store holds no row in any table a backup holds, and has exactly these migrations. A load that was waiting is dropped. |
+| `POST /api/restore` | `migrations`: the names of the store migrations the rows were made with. `format` is `ntasks-backup-v1` by default. Send `ntasks-backup-v2` for Area table and column names. | `{ load }`: the load's id. Refused unless the store holds no row in any table a backup holds, and has exactly these migrations. A load that was waiting is dropped. |
 | `POST /api/restore/rows` | `load`, `table` and `rows`: 1 to 500 rows of that table, each an object holding exactly the table's columns, as GET /api/backup gives them | `{ table, page, rows }`: the page's number and its rows |
 | `POST /api/restore/commit` | `load` and `counts`: the rows sent for each table | `{ rows, rowsWritten }`: the rows written, and the rows Cloudflare counts as written for them, index entries included |
 | `POST /api/restore/abort` | `load` | `{ aborted: true }`: the waiting load and its pages are gone |
@@ -1853,6 +1858,13 @@ The commit writes nothing unless every check passes:
 | `409` with `no_such_load` | No load with this id is waiting |
 | `500` with `load_failed` | The store could not write the load for a reason other than its rows, named in `detail`. Nothing was written, and the load keeps waiting. |
 | `400` with `invalid_request` | A page names another table, holds no row or more than 500, or a row lacks a column, has one the table lacks, or holds a value that is not text, a number or null |
+
+When the workspace applies the Area migration, it abandons a restore that
+was still waiting to commit. The old load ID gets `409` with
+`no_such_load`. Start again from the original backup file using the current
+`tools/migrate load` command, which upgrades an earlier backup locally
+before sending rows. A restore that had already committed is migrated
+with the rest of the workspace.
 
 The commit runs in one request, within the 30 seconds of CPU time Cloudflare
 gives a Durable Object request by default. A commit stopped at that limit

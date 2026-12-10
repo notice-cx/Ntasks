@@ -5,7 +5,7 @@
  * gives reaches some workspaces (workspaces.ts); a workspace's store sees the
  * sender as a Principal scoped to that workspace.
  */
-import { areaIdOfLegacyProject, type AreaId, type Project } from '@ntasks/domain';
+import { areaIdOfLegacyProject, type AreaId, type Area } from '@ntasks/domain';
 import type { Sender } from './workspaces.ts';
 
 /** What a signed-in sender may do. */
@@ -64,7 +64,7 @@ export function mayReach(principal: Principal, projectId: string, needed: Projec
 /** The projects of `projects` that the sender may read, in the same order. A
  * project it may not reach is answered as if it did not exist, so a sender
  * learns nothing of another's projects. */
-export function reachable<T extends Pick<Project, 'id' | 'key' | 'prefix'>>(
+export function reachable<T extends Pick<Area, 'key' | 'prefix'> & { readonly id: string }>(
   principal: Principal,
   projects: readonly T[],
 ): T[] {

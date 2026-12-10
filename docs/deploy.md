@@ -79,6 +79,26 @@ connected to a repository still deploys that repository on each push, so
 disconnect it in the Cloudflare dashboard under Workers & Pages, the Worker,
 Settings, Builds.
 
+#### Area storage upgrade and rollback
+
+The release containing workspace migration `0015_areas` keeps the IDs,
+keys, prefixes, settings, tasks and history of the containers it now
+calls Areas. D1 migration `0005_area_grants.sql` keeps the same access
+and revocations. Its compatibility views point to the same grant rows,
+so you can update directly from an earlier release while its Worker is
+still serving requests.
+
+Each workspace applies its storage migration the first time its new
+Durable Object starts. Once any workspace has applied `0015_areas`, use
+the release containing that migration or a later release that supports
+the workspace's current schema. A Cloudflare Worker rollback replaces
+code and leaves stored data at its current schema. If you need to recover
+task data, use a workspace backup and the local restore-and-upgrade
+procedure before loading it into an empty workspace. Workspace backups
+and D1 identity records are separate. [Cloudflare rollback
+behavior](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+· [Back up and restore](../tools/migrate/README.md#back-up-and-restore)
+
 ### Deploy with the button
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/notice-cx/Ntasks)

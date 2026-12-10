@@ -1,7 +1,7 @@
 // Moving tasks as an agent and the web app do it: move_tasks and POST
 // /api/tasks/move, and the old id of a task moved to another project, which
 // every tool and task route still reads as the task.
-import type { Project, Task, TaskEngine } from '@ntasks/domain';
+import type { Area, Task, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { newProject, OWNER } from '../engine/helpers.ts';
 import { api, get, granted, read, refusal, send, write, WRITER, type TestApi } from './helpers.ts';
@@ -16,11 +16,11 @@ beforeAll(() => {
   engine = target.engine;
 });
 
-async function task(project: Project, input: Parameters<TaskEngine['createTask']>[1] = { title: 'A task' }) {
+async function task(project: Area, input: Parameters<TaskEngine['createTask']>[1] = { title: 'A task' }) {
   return (await engine.createTask(project.id, input, OWNER)).task;
 }
 
-async function stored(project: Project, ids: readonly string[]): Promise<readonly Task[]> {
+async function stored(project: Area, ids: readonly string[]): Promise<readonly Task[]> {
   return engine.getTasks(project.id, ids);
 }
 

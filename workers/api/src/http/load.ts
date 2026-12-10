@@ -38,8 +38,8 @@ function answer<T>(
 }
 
 export async function loadBeginRoute(context: RouteContext, url: URL, request: Request): Promise<Response> {
-  const body = await bodyOf(request, url, ['migrations']);
-  return answer(await context.load.begin(body.migrations, context.principal.name));
+  const body = await bodyOf(request, url, ['migrations', 'format']);
+  return answer(await context.load.begin(body.migrations, context.principal.name, body.format));
 }
 
 export async function loadRowsRoute(context: RouteContext, url: URL, request: Request): Promise<Response> {

@@ -19,7 +19,8 @@ import {
   type Actor,
   type CommentPins,
   type CommentResult,
-  type CreateProjectInput,
+  type Area,
+  type CreateAreaInput,
   type CreateTaskInput,
   type CustomField,
   type DefineFieldInput,
@@ -36,8 +37,7 @@ import {
   type MovedId,
   type MoveResult,
   type JsonObject,
-  type Project,
-  type ProjectChange,
+  type AreaChange,
   type IconScheme,
   type RepositoryResult,
   type ProjectIcon,
@@ -89,7 +89,7 @@ const DERIVED_NEW_TASK_HOURS = 24;
 const STALE = (dayAgo: string) => `((json_extract(result, '$.newTask') = 1 AND created_at < ${dayAgo}) OR EXISTS (
   SELECT 1 FROM json_each(write_receipts.result, '$.left') AS l
   WHERE json_extract(l.value, '$.version') IS NOT (
-    SELECT version FROM tasks WHERE id = json_extract(l.value, '$.taskId') AND project_id = write_receipts.project_id)))`;
+    SELECT version FROM tasks WHERE id = json_extract(l.value, '$.taskId') AND area_id = write_receipts.area_id)))`;
 /** How many times a write tries again, with a new task id or a fresh read,
  * after another write took its id or changed a task it also changes. */
 const ATTEMPTS = 5;
@@ -244,8 +244,8 @@ const DELIVERY_CANDIDATES = `WITH matched(id) AS (
   -- A moved task's old id, such as on a Refs: line written before the move, still names it.
   SELECT a.task_id FROM json_each(?4) w CROSS JOIN task_aliases a ON a.alias = w.value
 )
-SELECT t.*, p.deploys AS deploys FROM matched CROSS JOIN tasks t ON t.id = matched.id JOIN projects p ON p.id = t.project_id
-WHERE t.project_id IN (SELECT value FROM json_each(?1)) AND t.delivery_stage IN ('built', 'merged')
+SELECT t.*, p.deploys AS deploys FROM matched CROSS JOIN tasks t ON t.id = matched.id JOIN areas p ON p.id = t.area_id
+WHERE t.area_id IN (SELECT value FROM json_each(?1)) AND t.delivery_stage IN ('built', 'merged')
 ORDER BY t.id`;
 
 /**
@@ -421,7 +421,7 @@ export class Writes {
   ) {
     return this.#insert('task_events', {
       task_id: task.id,
-      project_id: task.projectId,
+      area_id: task.projectId,
       version,
       kind,
       actor: actor.name,
@@ -465,8 +465,8 @@ export class Writes {
       version === null
         ? this.#db
             .prepare(
-              `INSERT INTO task_events (task_id, project_id, version, kind, actor, model, at, changes, actor_for, session)
-               SELECT id, project_id, version, 'commented', ?2, ?3, ?4, ?5,
+              `INSERT INTO task_events (task_id, area_id, version, kind, actor, model, at, changes, actor_for, session)
+               SELECT id, area_id, version, 'commented', ?2, ?3, ?4, ?5,
                  CASE WHEN assignee = ?2 THEN assignee_for END,
                  CASE WHEN assignee = ?2 THEN json_extract(work, '$.session') END
                FROM tasks WHERE id = ?1`,
@@ -522,7 +522,7 @@ export class Writes {
     return this.#db
       .prepare(
         `INSERT INTO write_guard (ok, refusal) SELECT NOT EXISTS (
-           SELECT 1 FROM json_each(?2) k CROSS JOIN custom_fields f ON f.project_id = ?1 AND f.key = k.value
+           SELECT 1 FROM json_each(?2) k CROSS JOIN custom_fields f ON f.area_id = ?1 AND f.key = k.value
            WHERE f.retired_at IS NOT NULL
          ), 'version_conflict'`,
       )
@@ -646,7 +646,7 @@ export class Writes {
     return [
       this.#insert('tasks', {
         id: gateId,
-        project_id: projectId,
+        area_id: projectId,
         type: 'gate',
         await_type: 'human',
         status: 'open',
@@ -720,15 +720,15 @@ export class Writes {
     if (retry === undefined) return null;
     const row = await this.#db
       .prepare(
-        `SELECT project_id, request_hash, result, ${STALE('?5')} AS stale FROM write_receipts
+        `SELECT area_id, request_hash, result, ${STALE('?5')} AS stale FROM write_receipts
          WHERE principal = ?1 AND operation = ?2 AND idempotency_key = ?3 AND created_at >= ?4`,
       )
       .bind(retry.principal, retry.operation, retry.key, this.#cutoff(), this.#cutoff(DERIVED_NEW_TASK_HOURS))
-      .first<{ project_id: string; request_hash: string; result: string; stale: number }>();
+      .first<{ area_id: string; request_hash: string; result: string; stale: number }>();
     if (row === null) return null;
     if (row.request_hash !== retry.requestHash) refuse('retry_conflict');
     const recorded = JSON.parse(row.result) as Record<string, Json>;
-    if (projectId !== null && row.project_id !== projectId) {
+    if (projectId !== null && row.area_id !== projectId) {
       const [moved] = typeof recorded.taskId === 'string' ? await this.#tasksNow([recorded.taskId]) : [];
       if (moved?.projectId !== projectId) refuse('retry_conflict');
     }
@@ -775,10 +775,10 @@ export class Writes {
       retry.derived === true
         ? this.#db
             .prepare(
-              `INSERT INTO write_receipts (principal, operation, idempotency_key, project_id, request_hash, result, created_at)
+              `INSERT INTO write_receipts (principal, operation, idempotency_key, area_id, request_hash, result, created_at)
                VALUES (?1, ?2, ?3, ?4, ?5, json_set(?6, '$.left', json((
                  SELECT json_group_array(json_object('taskId', id, 'version', version)) FROM tasks
-                 WHERE project_id = ?4 AND id IN (SELECT value FROM json_each(?8))))), ?7)`,
+                 WHERE area_id = ?4 AND id IN (SELECT value FROM json_each(?8))))), ?7)`,
             )
             .bind(
               retry.principal,
@@ -794,7 +794,7 @@ export class Writes {
             principal: retry.principal,
             operation: retry.operation,
             idempotency_key: retry.key,
-            project_id: projectId,
+            area_id: projectId,
             request_hash: retry.requestHash,
             result: JSON.stringify(result),
             created_at: at,
@@ -872,7 +872,7 @@ export class Writes {
         this.#db
           .prepare(
             `INSERT INTO write_guard (ok, refusal) SELECT EXISTS (
-               SELECT 1 FROM tasks WHERE id = ?1 AND project_id = ?2
+               SELECT 1 FROM tasks WHERE id = ?1 AND area_id = ?2
              ), 'not_found'`,
           )
           .bind(taskId, projectId),
@@ -881,7 +881,7 @@ export class Writes {
         this.#db
           .prepare(
             `INSERT INTO write_guard (ok, refusal) SELECT EXISTS (
-               SELECT 1 FROM tasks WHERE id = ?1 AND project_id = ?2 AND version = ?3
+               SELECT 1 FROM tasks WHERE id = ?1 AND area_id = ?2 AND version = ?3
              ), 'version_conflict'`,
           )
           .bind(taskId, projectId, expectedVersion),
@@ -897,8 +897,8 @@ export class Writes {
     return this.#result(projectId, taskId, [], false);
   }
 
-  async #projectOf(projectId: string): Promise<Project> {
-    return (await this.#reads.project(projectId)) ?? refuse('not_found', 'The project does not exist.');
+  async #areaOf(projectId: string): Promise<Area> {
+    return (await this.#reads.area(projectId)) ?? refuse('not_found', 'The project does not exist.');
   }
 
   /** The id the parent's next child takes: its id, a dot and one more than the highest child number used. */
@@ -925,7 +925,7 @@ export class Writes {
     const { results } = await this.#db
       .prepare(
         `SELECT t.* FROM (SELECT DISTINCT value AS id FROM json_each(?1)) wanted CROSS JOIN tasks t ON t.id = wanted.id` +
-          (projectId === null ? '' : ' WHERE t.project_id = ?2'),
+          (projectId === null ? '' : ' WHERE t.area_id = ?2'),
       )
       .bind(...(projectId === null ? [JSON.stringify(taskIds)] : [JSON.stringify(taskIds), projectId]))
       .all<StoredTaskRow>();
@@ -971,7 +971,7 @@ export class Writes {
     }
     const checks = new Map<string, number>();
     type EpicRow = {
-      readonly project_id: string;
+      readonly area_id: string;
       readonly status: TaskStatus;
       readonly parent_id: string | null;
       readonly closed_by: string | null;
@@ -994,7 +994,7 @@ export class Writes {
           await this.#db
             .prepare(
               // A move leaves an epic of another project; any other write's epics are in its project.
-              `SELECT project_id, status, parent_id, closed_by, assignee_for, work,
+              `SELECT area_id, status, parent_id, closed_by, assignee_for, work,
                  EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?2) AS kept
                FROM tasks WHERE id = ?1 AND type = 'epic'`,
             )
@@ -1085,9 +1085,9 @@ export class Writes {
               `UPDATE tasks SET status = 'closed', closed_at = ?1, close_reason = ?2, resolution = ?3,
                  duplicate_of = NULL, closed_by = ?4, closed_model = NULL, close_link = NULL, close_acceptance = NULL, close_test = NULL,
                  assignee_for = NULL, work = '{}', version = version + 1, updated_at = ?1
-               WHERE id = ?5 AND project_id = ?6 AND status <> 'closed'`,
+               WHERE id = ?5 AND area_id = ?6 AND status <> 'closed'`,
             )
-            .bind(at, placed.reason, placed.resolution, NTASKS_ACTOR, epicId, epic.project_id),
+            .bind(at, placed.reason, placed.resolution, NTASKS_ACTOR, epicId, epic.area_id),
           this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
           this.#eventAtVersion(epicId, 'closed', actor, at, {
             status: 'closed',
@@ -1116,9 +1116,9 @@ export class Writes {
                  duplicate_of = NULL, closed_by = NULL, closed_model = NULL, close_link = NULL, close_acceptance = NULL, close_test = NULL,
                  ${DELIVERY_COLUMNS.map((column) => `${column} = NULL`).join(', ')},
                  version = version + 1, updated_at = ?1
-               WHERE id = ?2 AND project_id = ?3 AND status = 'closed' AND closed_by = ?4`,
+               WHERE id = ?2 AND area_id = ?3 AND status = 'closed' AND closed_by = ?4`,
             )
-            .bind(at, epicId, epic.project_id, NTASKS_ACTOR),
+            .bind(at, epicId, epic.area_id, NTASKS_ACTOR),
           this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
           this.#eventAtVersion(epicId, 'reopened', actor, at, { status: 'open', close: null }),
         );
@@ -1131,13 +1131,13 @@ export class Writes {
   #eventAtVersion(taskId: string, kind: TaskEventKind, actor: Actor, at: string, changes: JsonObject): Statement {
     return this.#db
       .prepare(
-        `INSERT INTO task_events (task_id, project_id, version, kind, actor, model, at, changes)
-         SELECT id, project_id, version, ?2, ?3, ?4, ?5, ?6 FROM tasks WHERE id = ?1`,
+        `INSERT INTO task_events (task_id, area_id, version, kind, actor, model, at, changes)
+         SELECT id, area_id, version, ?2, ?3, ?4, ?5, ?6 FROM tasks WHERE id = ?1`,
       )
       .bind(taskId, kind, actor.name, actor.model ?? null, at, JSON.stringify(changes));
   }
 
-  async createProject(input: CreateProjectInput): Promise<Project> {
+  async createArea(input: CreateAreaInput): Promise<Area> {
     const id = check.text(input?.id, 'id', 64, true);
     const key = check.text(input.key, 'key', 128, true);
     const name = check.text(input.name, 'name', 128, true);
@@ -1145,19 +1145,19 @@ export class Writes {
       check.invalid('prefix must be 1 to 32 lowercase letters or digits, with no hyphen');
     }
     try {
-      await this.#insert('projects', { id, key, name, prefix: input.prefix, created_at: this.#now() }).run();
+      await this.#insert('areas', { id, key, name, prefix: input.prefix, created_at: this.#now() }).run();
     } catch (error) {
       if (error instanceof Error && error.message.includes('UNIQUE constraint failed'))
         check.invalid('another project already uses this id, key or prefix');
       throw error;
     }
-    return this.#projectOf(id);
+    return this.#areaOf(id);
   }
 
-  async updateProject(projectId: string, change: ProjectChange): Promise<Project> {
-    await this.#projectOf(projectId);
+  async updateArea(projectId: string, change: AreaChange): Promise<Area> {
+    await this.#areaOf(projectId);
     const set = (column: string, value: Bindable) =>
-      this.#db.prepare(`UPDATE projects SET ${column} = ?2 WHERE id = ?1`).bind(projectId, value);
+      this.#db.prepare(`UPDATE areas SET ${column} = ?2 WHERE id = ?1`).bind(projectId, value);
     const statements: Statement[] = [];
     if (change.name !== undefined) {
       const name = check.text(change.name, 'name', 128, true).trim();
@@ -1173,7 +1173,7 @@ export class Writes {
       // Disabling a disabled project keeps the time it was first disabled.
       statements.push(
         this.#db
-          .prepare('UPDATE projects SET disabled_at = CASE WHEN ?2 THEN coalesce(disabled_at, ?3) END WHERE id = ?1')
+          .prepare('UPDATE areas SET disabled_at = CASE WHEN ?2 THEN coalesce(disabled_at, ?3) END WHERE id = ?1')
           .bind(projectId, change.disabled, this.#now()),
       );
     }
@@ -1182,14 +1182,14 @@ export class Writes {
       if (change.website !== null && url === null) check.invalid('website must be an http or https URL');
       statements.push(set('website_url', url));
       // The icons belong to the website they were read from: a new website, or none, replaces them.
-      statements.push(this.#db.prepare('DELETE FROM project_icons WHERE project_id = ?1').bind(projectId));
+      statements.push(this.#db.prepare('DELETE FROM area_icons WHERE area_id = ?1').bind(projectId));
       for (const scheme of ICON_SCHEMES) {
         const icon = change.website?.icons[scheme] ?? null;
         if (icon !== null) statements.push(this.#iconInsert(projectId, scheme, icon));
       }
     }
     if (statements.length > 0) await this.#db.batch(statements);
-    return this.#projectOf(projectId);
+    return this.#areaOf(projectId);
   }
 
   #iconInsert(projectId: string, scheme: IconScheme, icon: ProjectIcon): Statement {
@@ -1204,7 +1204,7 @@ export class Writes {
       check.invalid(`icon.bytes must hold 1 to ${PROJECT_ICON_MAX_BYTES} bytes`);
     return this.#db
       .prepare(
-        'INSERT INTO project_icons (project_id, scheme, source_url, content_type, bytes, read_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
+        'INSERT INTO area_icons (area_id, scheme, source_url, content_type, bytes, read_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
       )
       .bind(projectId, scheme, sourceUrl, icon.contentType, icon.bytes, this.#now());
   }
@@ -1257,11 +1257,11 @@ export class Writes {
         const repository = repositoryOf({ ...current, repository: recorded });
         // A repository whose merges go live has no deploy: nothing waits between its merge and live.
         const mergesLive = repository !== null && repositories.get(repository) === true;
-        const turnsOn = turnOn !== undefined && row.deploys !== 1 && !kept.has(row.project_id);
-        if (turnsOn && !turnedOn.has(row.project_id)) {
-          turnedOn.add(row.project_id);
+        const turnsOn = turnOn !== undefined && row.deploys !== 1 && !kept.has(row.area_id);
+        if (turnsOn && !turnedOn.has(row.area_id)) {
+          turnedOn.add(row.area_id);
           statements.push(
-            this.#db.prepare('UPDATE projects SET deploys = 1 WHERE id = ?1 AND deploys = 0').bind(row.project_id),
+            this.#db.prepare('UPDATE areas SET deploys = 1 WHERE id = ?1 AND deploys = 0').bind(row.area_id),
           );
         }
         // A project that does not deploy has nothing after merged.
@@ -1280,7 +1280,7 @@ export class Writes {
           liveAt: stage === 'live' ? reached : null,
         };
         statements.push(...this.#delivered(row, next, actor, at));
-        moves.push({ taskId: row.id, projectId: row.project_id, stage });
+        moves.push({ taskId: row.id, projectId: row.area_id, stage });
       }
       statements.push(...this.#pushed(signal, reached, at));
       if (statements.length === 0) return [];
@@ -1315,7 +1315,7 @@ export class Writes {
         )
         .bind(next.stage, next.mergeCommit, next.mergedAt, next.liveAt, at, row.id, row.version, next.repository),
       this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
-      this.#event({ id: row.id, projectId: row.project_id }, row.version + 1, 'updated', actor, at, {
+      this.#event({ id: row.id, projectId: row.area_id }, row.version + 1, 'updated', actor, at, {
         delivery: deliveryJson(next),
       }),
     ];
@@ -1345,7 +1345,7 @@ export class Writes {
           statements.push(
             ...this.#delivered(row, { ...current, stage: 'live', liveAt: current.mergedAt ?? at }, actor, at),
           );
-          moves.push({ taskId: row.id, projectId: row.project_id, stage: 'live' });
+          moves.push({ taskId: row.id, projectId: row.area_id, stage: 'live' });
         }
       }
       try {
@@ -1413,7 +1413,7 @@ export class Writes {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     const fields = check.createInput(input);
-    const project = await this.#projectOf(projectId);
+    const project = await this.#areaOf(projectId);
     const replayed = await this.#replay(retry, projectId);
     if (replayed !== null) return replayed;
     if (fields.parentId !== null) await this.#existing(projectId, [fields.parentId]);
@@ -1465,7 +1465,7 @@ export class Writes {
         ...this.#staleReceipt(retry),
         this.#insert('tasks', {
           id,
-          project_id: projectId,
+          area_id: projectId,
           parent_id: fields.parentId,
           type: fields.type,
           status: filed.status,
@@ -1607,7 +1607,7 @@ export class Writes {
     const write = check.write(writeInput);
     if (write.others.some((other) => other.taskId === taskId))
       refuse('invalid', 'others names other tasks than the one written');
-    const project = await this.#projectOf(projectId);
+    const project = await this.#areaOf(projectId);
     const rows = await this.#reads.taskRows(projectId, [taskId, ...write.others.map((other) => other.taskId)]);
     const row = rows.find((candidate) => candidate.id === taskId);
     if (row === undefined) refuse('not_found');
@@ -1692,11 +1692,11 @@ export class Writes {
     const now = new Map(taskIds.map((id) => [id, id]));
     for (const former of await this.#reads.formerIds(taskIds)) now.set(former.formerId, former.taskId);
     const { results } = await this.#db
-      .prepare('SELECT t.id, t.project_id FROM json_each(?1) w CROSS JOIN tasks t ON t.id = w.value')
+      .prepare('SELECT t.id, t.area_id FROM json_each(?1) w CROSS JOIN tasks t ON t.id = w.value')
       .bind(JSON.stringify([...new Set(now.values())]))
-      .all<{ id: string; project_id: string }>();
+      .all<{ id: string; area_id: string }>();
     const byProject = new Map<string, string[]>();
-    for (const row of results) byProject.set(row.project_id, [...(byProject.get(row.project_id) ?? []), row.id]);
+    for (const row of results) byProject.set(row.area_id, [...(byProject.get(row.area_id) ?? []), row.id]);
     const tasks = new Map<string, Task>();
     for (const [projectId, ids] of byProject)
       for (const row of await this.#reads.taskRows(projectId, ids)) tasks.set(row.id, toTask(row));
@@ -1751,7 +1751,7 @@ export class Writes {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     const placements = check.placements(placementsInput);
-    const project = await this.#projectOf(projectId);
+    const project = await this.#areaOf(projectId);
     const replayed = await this.#replayMove(retry);
     if (replayed !== null) return replayed;
 
@@ -1779,7 +1779,7 @@ export class Writes {
         placed.add(placement.taskId);
       }
     }
-    const leaving = placements.filter(({ taskId }) => rows.get(taskId)!.project_id !== projectId);
+    const leaving = placements.filter(({ taskId }) => rows.get(taskId)!.area_id !== projectId);
     if (leaving.length > 0) {
       const { results } = await this.#db
         .prepare(
@@ -1798,7 +1798,7 @@ export class Writes {
       const newIds = new Map<string, string>();
       const children = new Map<string, number>();
       for (const { taskId, parentId } of ordered) {
-        if (rows.get(taskId)!.project_id === projectId) continue;
+        if (rows.get(taskId)!.area_id === projectId) continue;
         const parent = parentId === null ? null : (newIds.get(parentId) ?? parentId);
         if (parent === null) {
           newIds.set(taskId, await this.#freeId(project.prefix, new Set(newIds.values())));
@@ -1856,7 +1856,7 @@ export class Writes {
         statements.push(
           this.#db
             .prepare(
-              `UPDATE tasks SET id = ?1, project_id = ?2, parent_id = ?3, duplicate_of = ?4, version = version + 1,
+              `UPDATE tasks SET id = ?1, area_id = ?2, parent_id = ?3, duplicate_of = ?4, version = version + 1,
                  updated_at = ?5 WHERE id = ?6 AND version = ?7`,
             )
             .bind(id, projectId, parent, duplicateOf, at, taskId, row.version),
@@ -1867,7 +1867,7 @@ export class Writes {
             ? []
             : [
                 this.#event(
-                  { id, projectId: row.project_id },
+                  { id, projectId: row.area_id },
                   row.version + 1,
                   'updated',
                   actor,
@@ -1899,8 +1899,8 @@ export class Writes {
             .bind(to, at, from),
           this.#db
             .prepare(
-              `INSERT INTO task_events (task_id, project_id, version, kind, actor, model, at, changes)
-               SELECT id, project_id, version, 'updated', ?2, ?3, ?4, json_object('close', json_object(
+              `INSERT INTO task_events (task_id, area_id, version, kind, actor, model, at, changes)
+               SELECT id, area_id, version, 'updated', ?2, ?3, ?4, json_object('close', json_object(
                  'at', closed_at, 'reason', close_reason, 'resolution', resolution, 'duplicateOf', duplicate_of,
                  'by', closed_by, 'model', closed_model, 'link', close_link, 'acceptance', json(close_acceptance)))
                FROM tasks WHERE duplicate_of = ?1 AND id NOT IN (SELECT value FROM json_each(?5))`,
@@ -2230,7 +2230,7 @@ export class Writes {
           this.#db
             .prepare(
               `INSERT INTO write_guard (ok, refusal) SELECT EXISTS (
-                 SELECT 1 FROM tasks WHERE id = ?1 AND project_id = ?2 AND version = ?3
+                 SELECT 1 FROM tasks WHERE id = ?1 AND area_id = ?2 AND version = ?3
                ), 'version_conflict'`,
             )
             .bind(taskId, projectId, current.version),
@@ -2261,7 +2261,7 @@ export class Writes {
         this.#db
           .prepare(
             `UPDATE tasks SET ${[...assignments, 'version = version + 1', `updated_at = ?${values.length + 1}`].join(', ')}
-             WHERE id = ?${values.length + 2} AND project_id = ?${values.length + 3} AND version = ?${values.length + 4}`,
+             WHERE id = ?${values.length + 2} AND area_id = ?${values.length + 3} AND version = ?${values.length + 4}`,
           )
           .bind(...values, at, taskId, projectId, current.version),
         this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
@@ -2333,9 +2333,9 @@ export class Writes {
       .join(' OR ');
     const { results } = await this.#db
       .prepare(
-        `SELECT t.id, t.description, t.acceptance, t.notes, t.design FROM projects p
-           CROSS JOIN tasks t INDEXED BY tasks_by_project_status
-             ON t.project_id = p.id AND t.status IN ('open', 'in_progress', 'blocked', 'deferred')
+        `SELECT t.id, t.description, t.acceptance, t.notes, t.design FROM areas p
+           CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+             ON t.area_id = p.id AND t.status IN ('open', 'in_progress', 'blocked', 'deferred')
          WHERE t.id <> ?1 AND (${names})
          ORDER BY t.updated_at DESC, t.id`,
       )
@@ -2391,7 +2391,7 @@ export class Writes {
   /** The project's field with this key, or null. */
   async #field(projectId: string, key: string): Promise<CustomField | null> {
     const row = await this.#db
-      .prepare('SELECT * FROM custom_fields WHERE project_id = ?1 AND key = ?2')
+      .prepare('SELECT * FROM custom_fields WHERE area_id = ?1 AND key = ?2')
       .bind(projectId, key)
       .first<FieldRow>();
     return row === null ? null : toField(row);
@@ -2416,7 +2416,7 @@ export class Writes {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     const definition = check.fieldDefinition(input);
-    await this.#projectOf(projectId);
+    await this.#areaOf(projectId);
     const replayed = await this.#recordedField(retry, projectId);
     if (replayed !== null) return replayed;
     const at = this.#now();
@@ -2426,9 +2426,9 @@ export class Writes {
         // guard reports a field the limit kept out as not_found, which the catch below reads as the limit.
         this.#db
           .prepare(
-            `INSERT INTO custom_fields (project_id, key, name, type, options, created_at, created_by)
+            `INSERT INTO custom_fields (area_id, key, name, type, options, created_at, created_by)
              SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-             WHERE (SELECT count(*) FROM custom_fields WHERE project_id = ?1) < ?8`,
+             WHERE (SELECT count(*) FROM custom_fields WHERE area_id = ?1) < ?8`,
           )
           .bind(
             projectId,
@@ -2461,7 +2461,7 @@ export class Writes {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     if (!check.isFieldKey(key)) check.invalid('key must be a field key, such as severity');
-    await this.#projectOf(projectId);
+    await this.#areaOf(projectId);
     const replayed = await this.#recordedField(retry, projectId);
     if (replayed !== null) return replayed;
     const at = this.#now();
@@ -2470,7 +2470,7 @@ export class Writes {
         this.#db
           .prepare(
             `INSERT INTO write_guard (ok, refusal) SELECT EXISTS (
-               SELECT 1 FROM custom_fields WHERE project_id = ?1 AND key = ?2
+               SELECT 1 FROM custom_fields WHERE area_id = ?1 AND key = ?2
              ), 'not_found'`,
           )
           .bind(projectId, key),
@@ -2478,7 +2478,7 @@ export class Writes {
         this.#db
           .prepare(
             `UPDATE custom_fields SET retired_at = ?3, retired_by = ?4
-             WHERE project_id = ?1 AND key = ?2 AND retired_at IS NULL`,
+             WHERE area_id = ?1 AND key = ?2 AND retired_at IS NULL`,
           )
           .bind(projectId, key, at, actor.name),
         ...this.#receipt(retry, projectId, { fieldKey: key }, at),
@@ -2526,7 +2526,7 @@ export class Writes {
       await this.#db.batch([
         ...this.#staleReceipt(retry),
         // A write may land between the read above and this batch: the event records the version then.
-        ...this.#comment({ id: taskId, projectId: row.project_id }, null, id, text, pins, test, actor, at),
+        ...this.#comment({ id: taskId, projectId: row.area_id }, null, id, text, pins, test, actor, at),
         ...this.#receipt(retry, projectId, { commentId: id }, at, [taskId]),
       ]);
     } catch (error) {

@@ -17,7 +17,7 @@ import {
   type AcceptedCriterion,
   type Json,
   type JsonObject,
-  type Project,
+  type Area,
   type Task,
   type TaskComment,
   type TaskFieldChanges,
@@ -1376,7 +1376,7 @@ async function told(context: WriteContext, answer: ApprovalAnswer | null): Promi
 }
 
 /** What a decision on `task` reads besides it, in one read of the tasks it touches. */
-async function surroundings(context: WriteContext, project: Project, task: Task): Promise<Surroundings> {
+async function surroundings(context: WriteContext, project: Area, task: Task): Promise<Surroundings> {
   const { engine } = context;
   const blockerIds = task.dependencies
     .filter((link) => link.type === 'blocks' && link.status !== 'closed')

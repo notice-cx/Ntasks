@@ -17,7 +17,7 @@ describe('a store copy', () => {
     try {
       store.raw.exec('BEGIN');
       store.raw.exec(
-        "INSERT INTO projects (id, key, name, prefix, created_at) VALUES ('p1', 'web.example.com', 'Web', 'web', '2026-01-01T00:00:00.000Z')",
+        "INSERT INTO areas (id, key, name, prefix, created_at) VALUES ('p1', 'web.example.com', 'Web', 'web', '2026-01-01T00:00:00.000Z')",
       );
       const names = await readdir(folder);
       // The rollback journal exists only while the write is open.

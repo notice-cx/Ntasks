@@ -502,7 +502,11 @@ describe('a service', () => {
 /** Every page of a backup read through the Worker with a bearer token. */
 async function backupWith(token: string): Promise<BackupFile> {
   const { file } = await collectBackup(async (page) => {
-    const answer = await withToken(token, 'GET', page === null ? '/api/backup' : `/api/backup?page=${page}`);
+    const answer = await withToken(
+      token,
+      'GET',
+      page === null ? '/api/backup?format=ntasks-backup-v2' : `/api/backup?format=ntasks-backup-v2&page=${page}`,
+    );
     if (answer.status !== 200) throw new Error(JSON.stringify(answer));
     return answer.body;
   });
@@ -514,7 +518,7 @@ describe('a backup', () => {
     const { ana, cai, one, projectOne, projectTwo, taskOne, taskTwo } = await world();
     const token = await service(ana, one.id, { name: 'backup-one', backup: true });
     const file = await backupWith(token);
-    expect(file.tables.projects.map((row) => row.id)).toEqual([projectOne]);
+    expect(file.tables.areas.map((row) => row.id)).toEqual([projectOne]);
     expect(file.tables.tasks.map((row) => row.id)).toContain(taskOne);
     const text = JSON.stringify(file);
     for (const other of [projectTwo, taskTwo, 'Filed in Two', 'A task of Two']) expect(text).not.toContain(other);

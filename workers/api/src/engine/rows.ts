@@ -1,4 +1,5 @@
 // The database's rows, and how each becomes a record of the engine contract.
+import { areaIdOfLegacyProject } from '@ntasks/domain';
 import type {
   ClosedSibling,
   CustomField,
@@ -11,7 +12,7 @@ import type {
   FieldValue,
   HeldTask,
   JsonObject,
-  Project,
+  Area,
   ProjectIconType,
   StoredProjectIcon,
   Task,
@@ -34,7 +35,7 @@ import type {
 /** A `tasks` row as the table stores it. */
 export interface StoredTaskRow {
   readonly id: string;
-  readonly project_id: string;
+  readonly area_id: string;
   readonly parent_id: string | null;
   readonly type: TaskType;
   readonly await_type: 'human' | null;
@@ -104,7 +105,7 @@ export interface TaskRow extends StoredTaskRow {
 }
 
 export interface FieldRow {
-  readonly project_id: string;
+  readonly area_id: string;
   readonly key: string;
   readonly name: string;
   readonly type: FieldType;
@@ -125,7 +126,7 @@ interface LinkJson {
   readonly closedAt: string | null;
 }
 
-export interface ProjectRow {
+export interface AreaRow {
   readonly id: string;
   readonly key: string;
   readonly name: string;
@@ -134,12 +135,12 @@ export interface ProjectRow {
   readonly deploys: number;
   readonly disabled_at: string | null;
   readonly website_url: string | null;
-  /** From project_icons, joined in: when its light and its dark icon were read. */
+  /** From area_icons, joined in: when its light and its dark icon were read. */
   readonly icon_at: string | null;
   readonly dark_icon_at: string | null;
 }
 
-export interface ProjectIconRow {
+export interface AreaIconRow {
   readonly source_url: string;
   readonly content_type: string;
   readonly bytes: ArrayBuffer;
@@ -173,7 +174,7 @@ export interface ClosedSiblingRow {
 export interface EventRow {
   readonly seq: number;
   readonly task_id: string;
-  readonly project_id: string;
+  readonly area_id: string;
   readonly version: number;
   readonly kind: TaskEventKind;
   readonly actor: string;
@@ -257,7 +258,7 @@ export function toTask(row: TaskRow): Task {
   const dependents = JSON.parse(row.dependents_json) as LinkJson[];
   return {
     id: row.id,
-    projectId: row.project_id,
+    projectId: row.area_id,
     parentId: row.parent_id,
     type: row.type,
     awaitType: row.await_type,
@@ -314,7 +315,7 @@ export function toTask(row: TaskRow): Task {
 
 export function toField(row: FieldRow): CustomField {
   return {
-    projectId: row.project_id,
+    projectId: row.area_id,
     key: row.key,
     name: row.name,
     type: row.type,
@@ -326,9 +327,9 @@ export function toField(row: FieldRow): CustomField {
   };
 }
 
-export function toProject(row: ProjectRow): Project {
+export function toArea(row: AreaRow): Area {
   return {
-    id: row.id,
+    id: areaIdOfLegacyProject(row),
     key: row.key,
     name: row.name,
     prefix: row.prefix,
@@ -341,7 +342,7 @@ export function toProject(row: ProjectRow): Project {
   };
 }
 
-export function toProjectIcon(row: ProjectIconRow): StoredProjectIcon {
+export function toProjectIcon(row: AreaIconRow): StoredProjectIcon {
   return {
     sourceUrl: row.source_url,
     contentType: row.content_type as ProjectIconType,
@@ -380,7 +381,7 @@ export function toEvent(row: EventRow): TaskEvent {
   return {
     seq: row.seq,
     taskId: row.task_id,
-    projectId: row.project_id,
+    projectId: row.area_id,
     version: row.version,
     kind: row.kind,
     actor: row.actor,
@@ -396,7 +397,7 @@ export function toEvent(row: EventRow): TaskEvent {
 export type WorkRow = Pick<
   StoredTaskRow,
   | 'id'
-  | 'project_id'
+  | 'area_id'
   | 'type'
   | 'await_type'
   | 'status'
@@ -419,7 +420,7 @@ export type WorkRow = Pick<
 export function toWork(row: WorkRow): WorkItem {
   return {
     id: row.id,
-    projectId: row.project_id,
+    projectId: row.area_id,
     type: row.type,
     awaitType: row.await_type,
     status: row.status,
@@ -444,7 +445,7 @@ export function toWork(row: WorkRow): WorkItem {
 export type WinRow = Pick<
   StoredTaskRow,
   | 'id'
-  | 'project_id'
+  | 'area_id'
   | 'type'
   | 'title'
   | 'status'
@@ -464,7 +465,7 @@ export type WinRow = Pick<
 export function toWin(row: WinRow, done: number): WinItem {
   return {
     id: row.id,
-    projectId: row.project_id,
+    projectId: row.area_id,
     type: row.type,
     title: row.title,
     status: row.status,
@@ -484,14 +485,14 @@ export function toWin(row: WinRow, done: number): WinItem {
 }
 
 /** The columns of a `tasks` row a holder's list shows, with its last activity. */
-export type HeldRow = Pick<StoredTaskRow, 'id' | 'project_id' | 'title' | 'priority' | 'assignee_for' | 'work'> & {
+export type HeldRow = Pick<StoredTaskRow, 'id' | 'area_id' | 'title' | 'priority' | 'assignee_for' | 'work'> & {
   readonly last_activity_at: string | null;
 };
 
 export function toHeld(row: HeldRow): HeldTask {
   return {
     id: row.id,
-    projectId: row.project_id,
+    projectId: row.area_id,
     title: row.title,
     priority: row.priority,
     assigneeFor: row.assignee_for,

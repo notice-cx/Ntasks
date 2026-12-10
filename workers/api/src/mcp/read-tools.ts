@@ -395,9 +395,9 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         engine.listProjects(),
         board(engine, null, statuses as TaskStatus[], closedDays, filters, () => readAt),
       ]);
-      const reached = new Set(reachable(principal, projects).map((project) => project.id));
+      const reached = new Set<string>(reachable(principal, projects).map((project) => project.id));
       const found = { ...everything, ...kept(everything.tasks.filter((task) => reached.has(task.projectId))) };
-      const where = new Map(
+      const where = new Map<string, { project: string; projectId: string; projectName: string }>(
         projects.map((project) => [
           project.id,
           { project: project.key, projectId: project.id, projectName: project.name },

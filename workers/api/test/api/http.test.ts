@@ -1,6 +1,6 @@
 // The HTTP reads the web app uses: their shapes, their parameters, and who
 // may call them.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { env, exports } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -9,8 +9,8 @@ import { api, get, grantedOnly, NOBODY, ORIGIN, worker, type TestApi } from './h
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
-let other: Project;
+let project: Area;
+let other: Area;
 const ids: Record<string, string> = {};
 const DRAFT = { url: 'https://example.com/pull/1', title: 'The draft', kind: 'pull-request' } as const;
 

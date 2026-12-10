@@ -18,10 +18,15 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
   const reads = new Reads(db, now);
   const writes = new Writes(db, reads, { now, newKey: options.newKey ?? (() => randomKey()) });
   return {
-    listProjects: () => reads.listProjects(),
-    createProject: (input) => writes.createProject(input),
-    updateProject: (projectId, change) => writes.updateProject(projectId, change),
-    projectIcon: (projectId, scheme) => reads.projectIcon(projectId, scheme),
+    listAreas: () => reads.listAreas(),
+    area: (areaId) => reads.area(areaId),
+    listProjects: () => reads.listAreas(),
+    createArea: (input) => writes.createArea(input),
+    createProject: (input) => writes.createArea(input),
+    updateArea: (areaId, change) => writes.updateArea(areaId, change),
+    updateProject: (projectId, change) => writes.updateArea(projectId, change),
+    areaIcon: (areaId, scheme) => reads.areaIcon(areaId, scheme),
+    projectIcon: (projectId, scheme) => reads.areaIcon(projectId, scheme),
     listRepositories: () => reads.listRepositories(),
     setRepository: (name, mergesLive, actor) => writes.setRepository(name, mergesLive, actor),
     getTask: (projectId, taskId) => reads.getTask(projectId, taskId),

@@ -30,7 +30,7 @@ import {
   type JsonObject,
   type MoveResult,
   type NewTaskLink,
-  type Project,
+  type Area,
   type Retry,
   type Task,
   type TaskComment,
@@ -211,7 +211,7 @@ function openBlockers(task: Task): string[] {
 
 /** The open gates among the tasks this one waits on, each read in the project its id names, which a move can leave
  * other than the task's: a close must find every approval it waits on. */
-async function openGates({ engine }: Reader, project: Project, task: Task): Promise<Task[]> {
+async function openGates({ engine }: Reader, project: Area, task: Task): Promise<Task[]> {
   const ids = openBlockers(task);
   if (ids.length === 0) return [];
   const projects = await engine.listProjects();
@@ -222,11 +222,7 @@ async function openGates({ engine }: Reader, project: Project, task: Task): Prom
 }
 
 /** The answer an earlier write with this retry identity gave, or null. */
-export async function recorded(
-  reader: Reader,
-  project: Project,
-  retry: Retry | undefined,
-): Promise<WriteResult | null> {
+export async function recorded(reader: Reader, project: Area, retry: Retry | undefined): Promise<WriteResult | null> {
   const { engine, principal } = reader;
   if (retry === undefined) return null;
   let replay: WriteResult | null;
@@ -249,7 +245,7 @@ export async function recorded(
  * (the request runs again), or does not exist. */
 export async function retryStanding(
   context: Reader,
-  project: Project,
+  project: Area,
   request: RetryRequest,
 ): Promise<'answers' | 'stale' | 'none'> {
   const retry = (await retryOf(context.principal, request))!;
@@ -297,7 +293,7 @@ export async function bindRetry(
  */
 export async function changing(
   context: WriteContext,
-  project: Project,
+  project: Area,
   first: Task,
   actor: Actor,
   retry: Retry | undefined,
@@ -333,7 +329,7 @@ const ACROSS_PROJECTS: readonly DependencyType[] = Object.freeze([
 /** The task ids a new task or a change links to, each in its project. */
 async function linkTargets(
   context: WriteContext,
-  project: Project,
+  project: Area,
   links: readonly { readonly taskId: string; readonly type: DependencyType }[],
 ): Promise<void> {
   const local: string[] = [];
@@ -396,7 +392,7 @@ export interface NewTask {
 }
 
 export interface Written {
-  readonly project: Project;
+  readonly project: Area;
   readonly result: WriteResult;
 }
 
@@ -791,7 +787,7 @@ export interface MovedTasks {
 }
 
 /** The project a move goes to, which must take new tasks; a name no project here has is refused as another workspace's. */
-async function destinationOf(context: WriteContext, move: TaskMove): Promise<Project> {
+async function destinationOf(context: WriteContext, move: TaskMove): Promise<Area> {
   const parent = move.parent ?? null;
   const parentProject = parent === null ? null : await projectOfTask(context, parent);
   if (move.project === undefined && parentProject === null)
@@ -800,7 +796,7 @@ async function destinationOf(context: WriteContext, move: TaskMove): Promise<Pro
       'invalid arguments: project (required unless parent names the task they go under)',
       'Name the project the tasks go to, or the task they go under.',
     );
-  let project: Project;
+  let project: Area;
   try {
     project = await projectOf(context, move.project ?? parentProject!.id, 'write');
   } catch (error) {
@@ -833,8 +829,8 @@ async function destinationOf(context: WriteContext, move: TaskMove): Promise<Pro
  * project, under its own parent. A task leaving its project with tasks under
  * it, without `withChildren`, is refused.
  */
-async function placementsOf(context: WriteContext, project: Project, move: TaskMove): Promise<TaskPlacement[]> {
-  const owners = new Map<string, { readonly project: Project; readonly ids: string[] }>();
+async function placementsOf(context: WriteContext, project: Area, move: TaskMove): Promise<TaskPlacement[]> {
+  const owners = new Map<string, { readonly project: Area; readonly ids: string[] }>();
   for (const id of move.tasks) {
     const owner = await projectOf(context, (await projectOfTask(context, id)).id, 'write');
     const group = owners.get(owner.id) ?? { project: owner, ids: [] };
@@ -1113,7 +1109,7 @@ export function neverClosedByMerge(task: Pick<Task, 'type' | 'labels'>): string 
 /** Why a merge of `pullRequest` leaves this task as it is, or null when it closes it. */
 async function keptByMerge(
   context: WriteContext,
-  project: Project,
+  project: Area,
   task: Task,
   pullRequest: string,
 ): Promise<string | null> {
@@ -1161,7 +1157,7 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
   const merged = new Set(signal.pullRequests);
   // As a delivery records it, only a signal that names one commit names the merge commit.
   const mergeCommit = signal.commits.length === 1 ? signal.commits[0] : undefined;
-  const projects = new Map(
+  const projects = new Map<string, Area>(
     (await context.engine.listProjects())
       .filter((project) => mayReach(context.principal, project.id, 'write'))
       .map((project) => [project.id, project]),
@@ -1277,7 +1273,7 @@ export async function commentOnTask(
   model?: string,
   pins?: CommentPins,
   test?: TaskTestResult,
-): Promise<{ readonly project: Project; readonly comment: TaskComment; readonly replayed: boolean }> {
+): Promise<{ readonly project: Area; readonly comment: TaskComment; readonly replayed: boolean }> {
   const project = await projectOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
@@ -1516,7 +1512,7 @@ export async function fieldsOf(
   context: Reader,
   projectId: string,
 ): Promise<{
-  readonly project: Project;
+  readonly project: Area;
   readonly fields: readonly CustomField[];
 }> {
   const project = await projectOf(context, projectId);
@@ -1527,7 +1523,7 @@ export async function fieldsOf(
  * read unless the caller has read them: `at` names the argument in a refusal. */
 export async function fieldFiltersOf(
   context: Reader,
-  project: Project,
+  project: Area,
   values: unknown,
   at: string,
   fields?: readonly CustomField[],
@@ -1542,7 +1538,7 @@ export async function defineField(
   input: DefineFieldInput,
   retryRequest?: RetryRequest,
   model?: string,
-): Promise<{ readonly project: Project; readonly field: CustomField; readonly replayed: boolean }> {
+): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
   const project = await projectOf(context, projectId, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   const { field, replayed } = await engineChecked(() =>
@@ -1558,7 +1554,7 @@ export async function retireField(
   key: string,
   retryRequest?: RetryRequest,
   model?: string,
-): Promise<{ readonly project: Project; readonly field: CustomField; readonly replayed: boolean }> {
+): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
   const project = await projectOf(context, projectId, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   try {

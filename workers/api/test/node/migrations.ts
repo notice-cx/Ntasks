@@ -11,8 +11,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
 const FOLDER = new URL('../../src/store/migrations/', import.meta.url);
+const AREA_RENAME = '0015_areas.sql';
 const FILES = readdirSync(FOLDER)
-  .filter((name) => name.endsWith('.sql'))
+  .filter((name) => name.endsWith('.sql') && name !== AREA_RENAME)
   .sort();
 const AT = '2026-11-06T12:00:00.000Z';
 const LATER = '2026-11-06T12:05:00.000Z';
@@ -100,12 +101,42 @@ test('every later migration applies to a store that holds rows, and keeps them',
   db.exec('PRAGMA foreign_keys = ON');
   migrated(db, FILES.slice(0, 1));
   heldRows(db);
-  const before = rowCounts(db);
-
+  const counts = rowCounts(db);
   migrated(db, FILES.slice(1));
+  const beforeRename = rowCounts(db);
+  for (const [table, rows] of Object.entries(counts)) assert.equal(beforeRename[table], rows, table);
+  db.exec("UPDATE projects SET deploys = 1, website_url = 'https://example.com/' WHERE id = 'p1'");
+  db.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'web-a1')");
+  db.exec(`INSERT INTO project_icons (project_id, scheme, source_url, content_type, bytes, read_at)
+    VALUES ('p1', 'dark', 'https://example.com/icon.png', 'image/png', X'0102', '${AT}')`);
+  insert(db, 'store_loads', { id: 'waiting', started_at: AT, started_by: 'owner' });
+  insert(db, 'store_load_pages', { load_id: 'waiting', page: 1, table_name: 'projects', rows: '[{"id":"other"}]' });
 
-  const after = rowCounts(db);
-  for (const [table, rows] of Object.entries(before)) assert.equal(after[table], rows, `${table} keeps its rows`);
+  const renames = new Map([
+    ['projects', 'areas'],
+    ['project_icons', 'area_icons'],
+  ]);
+  const rowsOf = (table: string) => db.prepare(`SELECT * FROM ${table}`).all();
+  const before = Object.fromEntries(
+    Object.keys(rowCounts(db))
+      .filter((table) => table !== 'store_loads' && table !== 'store_load_pages')
+      .map((table) => [table, rowsOf(table)]),
+  );
+
+  migrated(db, [AREA_RENAME]);
+
+  for (const [table, rows] of Object.entries(before)) {
+    const expected = rows.map(({ project_id, ...held }) =>
+      project_id === undefined ? held : { ...held, area_id: project_id },
+    );
+    assert.deepEqual(
+      rowsOf(renames.get(table) ?? table).map((row) => ({ ...row })),
+      expected,
+      table,
+    );
+  }
+  assert.deepEqual(rowsOf('store_loads'), []);
+  assert.deepEqual(rowsOf('store_load_pages'), []);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
   db.close();
 });

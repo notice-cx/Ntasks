@@ -71,6 +71,7 @@ export {
 export type {
   AcceptedCriterion,
   Activity,
+  Area,
   AreaId,
   ClosedSibling,
   CustomField,
@@ -87,11 +88,11 @@ export type {
   JsonObject,
   IconScheme,
   ParentContext,
-  Project,
   ProjectIcon,
   ProjectIcons,
   ProjectIconType,
   StepMark,
+  StoredAreaIcon,
   StoredProjectIcon,
   Task,
   TaskAcceptance,
@@ -119,6 +120,8 @@ export type {
   ChangePage,
   CommentPins,
   CommentResult,
+  AreaChange,
+  CreateAreaInput,
   CreateProjectInput,
   CreateTaskInput,
   DefineFieldInput,
@@ -160,7 +163,7 @@ export type {
   EventRow,
   ExternalLinkRow,
   LabelRow,
-  ProjectRow,
+  AreaRow,
   RepositoryRow,
   StoreRows,
   StoreStatement,
@@ -169,17 +172,33 @@ export type {
   TaskRow,
 } from './store-rows.ts';
 export {
+  AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
   BACKUP_TABLES,
+  LEGACY_BACKUP_FORMAT,
   backupColumns,
   backupKey,
   backupPageSql,
   BackupRefused,
   backupSelectSql,
+  backupTableOf,
   collectBackup,
+  fromLegacyBackupRow,
+  isBackupFormat,
   isBackupTable,
+  legacyBackupPage,
+  legacyBackupTable,
   loadStatements,
 } from './backup.ts';
-export type { BackupFile, BackupPage, BackupRow, BackupRows, BackupStart, BackupTable, ReceiptRow } from './backup.ts';
+export type {
+  BackupFile,
+  BackupFormat,
+  BackupPage,
+  BackupRow,
+  BackupRows,
+  BackupStart,
+  BackupTable,
+  ReceiptRow,
+} from './backup.ts';
 export { LOAD_PAGE, LoadRefused, sendLoad } from './load.ts';
 export type { LoadPost, LoadResult } from './load.ts';

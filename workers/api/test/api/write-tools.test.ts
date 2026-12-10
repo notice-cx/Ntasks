@@ -1,7 +1,7 @@
 // The MCP tools that change tasks, as an agent calls them: their schemas,
 // what each one changes and answers, the sentences each refusal returns, and
 // retries. Names and arguments are NoticeOS's task tools'.
-import { TaskRefused, type Project, type Task, type TaskEngine } from '@ntasks/domain';
+import { TaskRefused, type Area, type Task, type TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { WORK_ARGS } from '../../src/args.ts';
 import { canonical, sha256 } from '../../src/task-writes.ts';
@@ -57,11 +57,11 @@ beforeAll(() => {
 /** A fresh key for one call. */
 const key = () => `key-${crypto.randomUUID()}`;
 
-async function task(project: Project, input: Parameters<TaskEngine['createTask']>[1] = { title: 'A task' }) {
+async function task(project: Area, input: Parameters<TaskEngine['createTask']>[1] = { title: 'A task' }) {
   return (await engine.createTask(project.id, input, OWNER)).task;
 }
 
-async function current(project: Project, id: string): Promise<Task> {
+async function current(project: Area, id: string): Promise<Task> {
   return (await engine.getTask(project.id, id))!;
 }
 
@@ -1198,7 +1198,7 @@ describe('claim_task', () => {
   it('lists the other work in progress that touches the same files, never refusing the claim', async () => {
     const project = await newProject(engine);
     const elsewhere = await newProject(engine);
-    const holding = async (where: Project, title: string, touches: string[], status: 'in_progress' | 'blocked') => {
+    const holding = async (where: Area, title: string, touches: string[], status: 'in_progress' | 'blocked') => {
       const held = await task(where, { title });
       await engine.writeTask(
         where.id,
@@ -1374,7 +1374,7 @@ describe('claim_task', () => {
 
 describe('the work a task shows', () => {
   type Shown = Record<string, unknown>;
-  const getTask = async (project: Project, id: string) =>
+  const getTask = async (project: Area, id: string) =>
     (await read<{ task: Shown }>(target, 'get_task', { project: project.id, task: id })).task;
 
   it('shows the helper and work details a claim names, and the holder’s last activity, in get_task and list_tasks', async () => {
@@ -2323,7 +2323,7 @@ describe('comment_on_task', () => {
 
 describe('link_tasks', () => {
   type Linked = Record<string, unknown>;
-  const links = async (project: Project, id: string) =>
+  const links = async (project: Area, id: string) =>
     (await current(project, id)).dependencies.map((link) => [link.taskId, link.type]);
 
   it('records which pull request merges first, on both tasks, holding neither out of ready work', async () => {

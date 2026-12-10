@@ -28,7 +28,7 @@ import {
   type ApprovalRequest,
   type DependencyType,
   type NewTaskStep,
-  type Project,
+  type Area,
   type Task,
   type TaskStatus,
 } from '@ntasks/domain';
@@ -673,7 +673,7 @@ async function entryKey(key: string, index: number, generation = 0): Promise<str
  */
 async function batchGeneration(
   context: ToolContext,
-  project: Project,
+  project: Area,
   entries: number,
   entry: (generation: number, index: number) => Promise<RetryRequest>,
 ): Promise<number> {
@@ -931,7 +931,7 @@ async function taskOfPullRequest(context: ToolContext, args: Args, pr: string): 
   const { engine, principal } = context;
   const wanted = pullRequestUrl(pr) ?? pr;
   const scope = args.project === undefined ? null : (await projectOf(context, projectArg(args))).id;
-  const reached = new Set(reachable(principal, await engine.listProjects()).map((project) => project.id));
+  const reached = new Set<string>(reachable(principal, await engine.listProjects()).map((project) => project.id));
   const names = (url: string | undefined) => url !== undefined && pullRequestUrl(url) === wanted;
   const matches = (await engine.listBoard(scope, { statuses: OPEN_STATUSES }))
     .filter((task) => reached.has(task.projectId))

@@ -10,7 +10,7 @@ import type {
   EventRow,
   ExternalLinkRow,
   LabelRow,
-  ProjectRow,
+  AreaRow,
   StoreRows,
   TaskRow,
 } from '@ntasks/domain';
@@ -182,7 +182,7 @@ export function taskRow(state: TaskState, version: number, createdAt: string, up
   const close = state.close;
   return {
     id: state.id,
-    project_id: state.projectId,
+    area_id: state.projectId,
     parent_id: state.parentId,
     type: state.type,
     await_type: state.awaitType,
@@ -265,7 +265,7 @@ export function planImport(data: BeadsExport): {
   const histories = new Map<string, TaskHistory>();
   const commentsByTask = new Map<string, CommentRecord[]>();
   const auditByTask = new Map<string, BeadsProject['rows']['events'][number][]>();
-  const projects: ProjectRow[] = [];
+  const projects: AreaRow[] = [];
 
   const seen = {
     id: new Set<string>(),
@@ -442,7 +442,7 @@ export function planImport(data: BeadsExport): {
   const events = sequence(perTask).map((event, index): EventRow => ({
     seq: index + 1,
     task_id: event.taskId,
-    project_id: event.projectId,
+    area_id: event.projectId,
     version: event.version,
     kind: event.kind,
     actor: event.actor,
@@ -452,7 +452,7 @@ export function planImport(data: BeadsExport): {
   }));
   return {
     plan: {
-      projects,
+      areas: projects,
       tasks,
       task_labels: labels,
       task_edges: edges,

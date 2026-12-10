@@ -1,6 +1,6 @@
 // GET /api/tasks with `label`: every task of a project carrying one label, in
 // every status and closed of any age, by id, a page at a time.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AGENT, clock, OWNER } from '../engine/helpers.ts';
 import { api, get, grantedOnly, type TestApi } from './helpers.ts';
@@ -9,11 +9,11 @@ import { api, get, grantedOnly, type TestApi } from './helpers.ts';
 const time = clock('2026-01-05T09:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
-let near: Project;
+let project: Area;
+let near: Area;
 const ids: Record<string, string> = {};
 
-async function projectWith(prefix: string): Promise<Project> {
+async function projectWith(prefix: string): Promise<Area> {
   return engine.createProject({
     id: crypto.randomUUID(),
     key: `${prefix}.example.com`,
