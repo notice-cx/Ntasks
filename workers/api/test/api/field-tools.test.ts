@@ -163,7 +163,7 @@ describe('values through the task tools', () => {
       await refusal(target, 'list_tasks', { workspace: WORKSPACE.id, project: project.id, fields: { points: 'x' } }),
     ).toBe('invalid arguments: fields.points must be a number: Points is a number field');
     expect(await refusal(target, 'list_tasks', { workspace: WORKSPACE.id, fields: { points: 3 } })).toBe(
-      'invalid arguments: fields (name a project: each project defines its own fields)',
+      'invalid arguments: fields (name an Area to filter by its custom fields)',
     );
     expect(await refusal(target, 'update_task', { ...base, task: id, fields: { points: { n: 3 } } })).toBe(
       'invalid arguments: fields (an object of at most 64 values by field key: text, a number, true or false, or a list of options, or null to take one off)',

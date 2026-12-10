@@ -31,7 +31,6 @@ export {
   ACTIVE_WITHIN_MS,
   ACTIVITIES,
   activityOf,
-  areaIdOfLegacyProject,
   CHOICE_FIELD_TYPES,
   COMMENT_SUMMARY_MAX,
   COMMIT_SHA,

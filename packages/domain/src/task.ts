@@ -174,17 +174,12 @@ declare const areaIdBrand: unique symbol;
 /** The identity of an Area, the long-lived container that grants can name. */
 export type AreaId = string & { readonly [areaIdBrand]: true };
 
-/** Obtains an Area ID from the workspace container returned by the legacy engine. */
-export function areaIdOfLegacyProject(project: Pick<Area, 'key' | 'prefix'> & { readonly id: string }): AreaId {
-  return project.id as AreaId;
-}
-
 export interface Area {
   readonly id: AreaId;
-  /** The name people know the project by, such as a domain or a repository. */
+  /** The name people know the Area by, such as a domain or a repository. */
   readonly key: string;
   readonly name: string;
-  /** Starts every task id in the project. */
+  /** Starts every task id in the Area. */
   readonly prefix: string;
   /** Its changes go live by a deploy; when false, merged is the last stage of a task's delivery. */
   readonly deploys: boolean;

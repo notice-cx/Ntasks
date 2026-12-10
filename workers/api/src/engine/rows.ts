@@ -1,5 +1,4 @@
 // The database's rows, and how each becomes a record of the engine contract.
-import { areaIdOfLegacyProject } from '@ntasks/domain';
 import type {
   ClosedSibling,
   CustomField,
@@ -128,7 +127,7 @@ interface LinkJson {
 }
 
 export interface AreaRow {
-  readonly id: string;
+  readonly id: AreaId;
   readonly key: string;
   readonly name: string;
   readonly prefix: string;
@@ -330,7 +329,7 @@ export function toField(row: FieldRow): CustomField {
 
 export function toArea(row: AreaRow): Area {
   return {
-    id: areaIdOfLegacyProject(row),
+    id: row.id,
     key: row.key,
     name: row.name,
     prefix: row.prefix,
