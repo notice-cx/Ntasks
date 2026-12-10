@@ -730,7 +730,7 @@ export class Writes {
     const recorded = JSON.parse(row.result) as Record<string, Json>;
     if (projectId !== null && row.area_id !== projectId) {
       const [moved] = typeof recorded.taskId === 'string' ? await this.#tasksNow([recorded.taskId]) : [];
-      if (moved?.projectId !== projectId) refuse('retry_conflict');
+      if (moved?.areaId !== projectId) refuse('retry_conflict');
     }
     if (retry.derived === true && row.stale) return null;
     return recorded;

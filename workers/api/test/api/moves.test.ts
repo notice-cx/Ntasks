@@ -56,7 +56,7 @@ describe('move_tasks', () => {
     await write(target, 'link_tasks', { task: other.id, to: moving.id, type: 'related' });
     const [linked] = await stored(to, [other.id]);
     expect(linked!.dependencies).toMatchObject([{ taskId: newId, type: 'related' }]);
-    expect((await stored(to, [newId]))[0]).toMatchObject({ priority: 0, projectId: to.id });
+    expect((await stored(to, [newId]))[0]).toMatchObject({ priority: 0, areaId: to.id });
   });
 
   it('moves an epic with the tasks under it only with with_children, refusing first and moving nothing', async () => {
