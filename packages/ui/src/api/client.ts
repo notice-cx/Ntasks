@@ -758,31 +758,43 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
 function workspaceCalls(fetch: Fetch): WorkspaceCalls {
   // No one caller owns the signal for shared reads of workspace capabilities and its Areas.
   let capabilityRead: Promise<TasksCapabilities> | undefined;
-  let missingCapabilities = false;
+  // Keep the answer's wire format for scoped calls, even between explicit capability reads.
+  let areaSupport: boolean | undefined;
   let catalog: Promise<readonly TaskArea[]> | undefined;
 
-  function capabilities(signal?: AbortSignal): Promise<TasksCapabilities> {
-    if (capabilityRead === undefined) {
-      const reading = readJson<unknown>(fetch, '/api/tasks/capabilities', 'What this sign-in may do').then(
-        readCapabilities,
-      );
-      capabilityRead = reading;
-      void reading.catch(() => {
-        if (capabilityRead === reading) capabilityRead = undefined;
-      });
+  function rememberAreaSupport(canonical: boolean): void {
+    if (areaSupport !== undefined && areaSupport !== canonical) catalog = undefined;
+    areaSupport = canonical;
+  }
+
+  const noCapabilities = (error: unknown) =>
+    error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501);
+
+  async function readCurrentCapabilities(): Promise<TasksCapabilities> {
+    try {
+      const answer = await readJson<unknown>(fetch, '/api/tasks/capabilities', 'What this sign-in may do');
+      const result = readCapabilities(answer);
+      rememberAreaSupport(result.areas === true);
+      return result;
+    } catch (error) {
+      if (noCapabilities(error)) rememberAreaSupport(false);
+      throw error;
+    } finally {
+      capabilityRead = undefined;
     }
-    return until(capabilityRead, signal);
+  }
+
+  function capabilities(signal?: AbortSignal): Promise<TasksCapabilities> {
+    if (signal?.aborted) return Promise.reject(signal.reason as Error);
+    return until((capabilityRead ??= readCurrentCapabilities()), signal);
   }
 
   async function usesAreas(signal?: AbortSignal): Promise<boolean> {
-    if (missingCapabilities) return false;
+    if (areaSupport !== undefined) return areaSupport;
     try {
       return (await capabilities(signal)).areas === true;
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501)) {
-        missingCapabilities = true;
-        return false;
-      }
+      if (noCapabilities(error)) return false;
       throw error;
     }
   }
