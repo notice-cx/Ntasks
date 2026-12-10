@@ -46,6 +46,7 @@ import {
   workArgs,
   type Args,
 } from '../args.ts';
+import { AREAS_PATH, areaView } from '../area-view.ts';
 import { strictJson } from '../mcp/protocol.ts';
 import { TASK_CHANGE_CLASSES } from '../noticeos-fields.ts';
 import {
@@ -462,12 +463,16 @@ export async function createProjectRoute(context: WriteContext, url: URL, reques
   }
   const key = body.key === undefined ? prefix : typeof body.key === 'string' ? body.key.trim() : '';
   if (!oneLine(key)) throw new HttpRefused(400, 'invalid_request', 'key is one line of 1 to 128 characters', 'key');
+  const canonical = url.pathname === AREAS_PATH;
+  const noun = canonical ? 'area' : 'project';
   const taken = (which: 'prefix' | 'key') =>
-    new HttpRefused(409, 'project_exists', `another project in this workspace uses this ${which}`, which);
+    new HttpRefused(409, `${noun}_exists`, `another ${noun} in this workspace uses this ${which}`, which);
   const answer = (made: Project, replayed: boolean) =>
     writtenJson(
       {
-        project: { projectId: made.id, logicalKey: made.key, displayName: made.name, prefix: made.prefix },
+        ...(canonical
+          ? { area: areaView(made) }
+          : { project: { projectId: made.id, logicalKey: made.key, displayName: made.name, prefix: made.prefix } }),
         ...(replayed ? { replayed: true } : {}),
       },
       replayed,

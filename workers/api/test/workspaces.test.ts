@@ -4,7 +4,7 @@
 // a backup and a load.
 import { collectBackup, sendLoad, type BackupFile } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
-import { projectChoice } from '../src/access/pages.ts';
+import { areaChoice } from '../src/access/pages.ts';
 import { WORKSPACE_HEADER } from '../src/workspaces.ts';
 import { addMember, Browser, call, connectAgent, userIdOf } from './access/client.ts';
 import { standInForGitHub } from './access/github.ts';
@@ -353,7 +353,7 @@ describe('renaming a workspace', () => {
       body: { error: 'insufficient_scope', detail: 'only an owner of this workspace may do this' },
     };
     expect(await rename(cai, { workspaceId: one.id, name: 'Taken over' })).toEqual(refused);
-    const { tokens } = await connectAgent(ana, [projectChoice(one.id, projectOne)]);
+    const { tokens } = await connectAgent(ana, [areaChoice(one.id, projectOne)]);
     const writer = await service(ana, one.id, {
       name: 'not-an-owner',
       grants: [{ projectId: projectOne, access: 'write' }],
@@ -400,7 +400,7 @@ describe('renaming a workspace', () => {
 describe('an agent', () => {
   it('reaches only the workspaces of the projects it was granted, over MCP and HTTP', async () => {
     const { cai, one, two, three, projectOne, projectTwo, taskTwo } = await world();
-    const { tokens } = await connectAgent(cai, [projectChoice(one.id, projectOne)]);
+    const { tokens } = await connectAgent(cai, [areaChoice(one.id, projectOne)]);
     const token = tokens.access_token;
 
     expect((await tool(token, 'list_workspaces')).value?.workspaces).toEqual([

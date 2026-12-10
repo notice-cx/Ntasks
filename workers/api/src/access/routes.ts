@@ -85,7 +85,7 @@ import {
   setupEndPage,
   setupPage,
   signInPage,
-  type WorkspaceProjects,
+  type WorkspaceAreas,
 } from './pages.ts';
 import { ownSession, type PersonPrincipal, type Principal } from './principal.ts';
 import {
@@ -772,7 +772,8 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   if (decision === 'deny') return answerConsent(request, env, config, oauthQuery, false);
   const reaches = reachesOf(person);
   const many = reaches.length > APPROVAL_WORKSPACES;
-  const chosen = form?.getAll('project') ?? [];
+  // An approval page opened before the Area rename posts the previous field name.
+  const chosen = form?.getAll(form.has('area') ? 'area' : 'project') ?? [];
   /** The workspace each chosen project names: the part before its slash. */
   const chosenWorkspaces = new Set(chosen.map((choice) => choice.slice(0, Math.max(0, choice.indexOf('/')))));
   // Allow lists the workspaces its projects are in, to check them; any other answer, the ones the person chose to show.
@@ -781,11 +782,11 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   const tooMany = picked.length > APPROVAL_WORKSPACES;
   const listing = (picked.length === 0 ? reaches : picked).slice(0, APPROVAL_WORKSPACES);
   // One store read for each workspace listed, APPROVAL_WORKSPACES at most.
-  const workspaces: WorkspaceProjects[] = await Promise.all(
+  const workspaces: WorkspaceAreas[] = await Promise.all(
     listing.map(async ({ workspace }) => ({
       id: workspace.id,
       name: workspace.name,
-      projects: await listProjects(env, workspace.id),
+      areas: await listProjects(env, workspace.id),
     })),
   );
   const show = (error: string | null) =>
@@ -805,18 +806,18 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   if (decision === 'show') return show(tooMany ? overLimit : null);
   if (decision !== 'allow') return show('Choose Allow or Deny.');
   if (access === null) return show('This agent asks for no access to tasks.');
-  if (chosen.length === 0) return show('Choose at least one project.');
+  if (chosen.length === 0) return show('Choose at least one Area.');
   if (tooMany) return show(overLimit);
   const grants = chosen.map((choice): AgentGrant | null => {
     const slash = choice.indexOf('/');
     const workspace = workspaces.find((candidate) => candidate.id === choice.slice(0, slash));
     const projectId = choice.slice(slash + 1);
-    return slash > 0 && workspace?.projects.some((project) => project.id === projectId)
+    return slash > 0 && workspace?.areas.some((project) => project.id === projectId)
       ? { workspaceId: workspace.id, projectId, access }
       : null;
   });
   if (!grants.every((grant): grant is AgentGrant => grant !== null))
-    return show('A chosen project no longer exists. Choose again.');
+    return show('A chosen Area no longer exists. Choose again.');
   // Grants first: a consent without grants would let the agent reach nothing.
   await setAgentGrants(env.DB, person.userId, clientId, grants);
   return answerConsent(request, env, config, oauthQuery, true);

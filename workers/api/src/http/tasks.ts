@@ -32,7 +32,7 @@ import {
 import { fieldFiltersOf } from '../task-writes.ts';
 import { WIN_HISTORY_DAYS, wins } from '../wins.ts';
 import { commentView, fieldView, historyView, parentView, proposalOf, proposalVersionOf, webTasks } from '../views.ts';
-import { projectView } from './delivery.ts';
+import { AREAS_PATH, areaView, legacyProjectView } from '../area-view.ts';
 import { invalidRequest, json, notFound, queryOf, wholeOf } from './respond.ts';
 import { DECISION_OPERATIONS, EDITABLE_FIELDS, WRITE_OPERATIONS } from './writes.ts';
 
@@ -91,7 +91,10 @@ export async function burndownRoute(context: ReadContext, url: URL): Promise<Res
 /** GET /api/tasks/projects */
 export async function projects({ engine, principal }: ReadContext, url: URL): Promise<Response> {
   queryOf(url, []);
-  return json({ projects: reachable(principal, await engine.listProjects()).map(projectView) });
+  const areas = reachable(principal, await engine.listProjects());
+  return url.pathname === AREAS_PATH
+    ? json({ areas: areas.map(areaView) })
+    : json({ projects: areas.map(legacyProjectView) });
 }
 
 /** GET /api/tasks/capabilities: what the web app may offer this sender. It
@@ -106,6 +109,7 @@ export function capabilities({ principal }: ReadContext, url: URL): Response {
   return json({
     live: true,
     writable,
+    areas: true,
     projectSelection: true,
     operations: writable ? [...WRITE_OPERATIONS, ...(decides ? DECISION_OPERATIONS : [])] : [],
     editableFields: writable ? EDITABLE_FIELDS : [],

@@ -33,6 +33,7 @@ describe('GET /api/tasks/capabilities', () => {
     const writes = {
       live: true,
       writable: true,
+      areas: true,
       projectSelection: true,
       operations: ['create', 'update', 'comment', 'close', 'move', 'deliver', 'next'],
       editableFields: [
@@ -64,7 +65,14 @@ describe('GET /api/tasks/capabilities', () => {
     expect(
       (await get(api({ principal: granted({ [project.id]: 'write' }), engine }), '/api/tasks/capabilities')).body,
     ).toEqual(writes);
-    const none = { live: true, writable: false, projectSelection: true, operations: [], editableFields: [] };
+    const none = {
+      live: true,
+      writable: false,
+      areas: true,
+      projectSelection: true,
+      operations: [],
+      editableFields: [],
+    };
     expect(
       (await get(api({ principal: granted({ [project.id]: 'read' }), engine }), '/api/tasks/capabilities')).body,
     ).toEqual(none);

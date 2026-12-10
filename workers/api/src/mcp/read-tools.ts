@@ -24,6 +24,7 @@ import {
   type TaskStatus,
   type TaskType,
 } from '@ntasks/domain';
+import { areaSummary } from '../area-view.ts';
 import { reachable, type Principal } from '../auth.ts';
 import { linksSeenBy, projectOf, taskOf } from '../lookup.ts';
 import {
@@ -120,23 +121,27 @@ export function schema(properties: Record<string, unknown>, required: readonly s
 
 export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
   {
+    name: 'list_areas',
+    description: 'List the Areas you can access. An Area groups work with a shared task prefix and access permissions.',
+    inputSchema: schema({}),
+    annotations: READ,
+    scope: 'tasks:read',
+    async run({ engine, principal }) {
+      return { areas: reachable(principal, await engine.listProjects()).map(areaSummary) };
+    },
+  },
+  {
     name: 'list_projects',
-    description:
-      'List the task projects in this workspace, each with its website. A disabled project takes no new tasks; its tasks stay readable.',
+    description: 'List Areas using the original projectId field. New clients use list_areas.',
     inputSchema: schema({}),
     annotations: READ,
     scope: 'tasks:read',
     async run({ engine, principal }) {
       return {
-        projects: reachable(principal, await engine.listProjects()).map((project) => ({
-          projectId: project.id,
-          key: project.key,
-          name: project.name,
-          prefix: project.prefix,
-          deploys: project.deploys,
-          disabled: project.disabledAt !== null,
-          websiteUrl: project.websiteUrl,
-        })),
+        projects: reachable(principal, await engine.listProjects()).map((area) => {
+          const { areaId: projectId, ...fields } = areaSummary(area);
+          return { projectId, ...fields };
+        }),
       };
     },
   },

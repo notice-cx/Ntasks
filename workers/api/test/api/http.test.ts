@@ -98,6 +98,7 @@ describe('GET /api/tasks/projects and /api/tasks/capabilities', () => {
     expect((await get(target, '/api/tasks/capabilities')).body).toEqual({
       live: true,
       writable: false,
+      areas: true,
       projectSelection: true,
       operations: [],
       editableFields: [],
