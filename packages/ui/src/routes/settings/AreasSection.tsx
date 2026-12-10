@@ -20,7 +20,7 @@ import { newAreaRequested } from '../../lib/page-state';
 import { usePaths } from '../../lib/paths';
 
 /**
- * Settings's Projects tab: the workspace's projects, each its icon, name and
+ * Settings's Areas tab: the workspace's Areas, each its icon, name and
  * prefix. An owner creates one with New Area (`N`) and, with Edit,
  * renames one, sets its website, whose icon then stands for it, says whether
  * its changes go live by a deploy, and enables or disables it.
@@ -63,16 +63,16 @@ export function AreasSection() {
     body = (
       <SettingsGroup>
         <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Areas">
-          {catalog.data.map((project) => (
-            <li key={project.key}>
+          {catalog.data.map((area) => (
+            <li key={area.key}>
               <AreaRow
-                project={project}
+                area={area}
                 owner={owner}
-                editing={editing === project.key}
-                onEdit={() => setEditing(project.key)}
+                editing={editing === area.key}
+                onEdit={() => setEditing(area.key)}
               />
-              {owner && editing === project.key ? (
-                <AreaEditor key={project.key} project={project} onDone={() => setEditing(null)} />
+              {owner && editing === area.key ? (
+                <AreaEditor key={area.key} area={area} onDone={() => setEditing(null)} />
               ) : null}
             </li>
           ))}
@@ -108,38 +108,38 @@ export function AreasSection() {
   );
 }
 
-/** A project's line: its icon, its name, a link to its board while it is enabled, its prefix and what is set. */
+/** An Area's line: its icon, its name, a link to its board while it is enabled, its prefix and what is set. */
 function AreaRow({
-  project,
+  area,
   owner,
   editing,
   onEdit,
 }: {
-  project: TaskArea;
+  area: TaskArea;
   owner: boolean;
   editing: boolean;
   onEdit: () => void;
 }) {
   const paths = usePaths();
-  const disabled = project.disabled === true;
+  const disabled = area.disabled === true;
   return (
-    <Row data-project-row={project.key} className="border-b-0 ps-4 pe-2">
-      <AreaIcon project={project} size={20} />
+    <Row data-project-row={area.key} className="border-b-0 ps-4 pe-2">
+      <AreaIcon area={area} size={20} />
       <RowTitle className={disabled ? 'text-ink-3' : undefined}>
         {disabled ? (
-          project.name
+          area.name
         ) : (
-          <Link to={paths.area(project.key)} className="text-ink no-underline outline-none focus-visible:underline">
-            {project.name}
+          <Link to={paths.area(area.key)} className="text-ink no-underline outline-none focus-visible:underline">
+            {area.name}
           </Link>
         )}
       </RowTitle>
-      <RowMeta>{project.prefix}</RowMeta>
+      <RowMeta>{area.prefix}</RowMeta>
       <RowSpacer />
-      {project.deploys === true ? <Badge className="max-sm:hidden">Deploys</Badge> : null}
+      {area.deploys === true ? <Badge className="max-sm:hidden">Deploys</Badge> : null}
       {disabled ? <Badge>Disabled</Badge> : null}
       {owner && !editing ? (
-        <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Edit ${project.name}`}>
+        <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Edit ${area.name}`}>
           Edit
         </Button>
       ) : null}
@@ -148,25 +148,25 @@ function AreaRow({
 }
 
 /**
- * An owner's settings of one project, saved together: Name, required;
+ * An owner's settings of one area, saved together: Name, required;
  * Website, whose icon the server reads when it changes; whether its changes
  * go live by a deploy; and whether it is enabled. Save sends only what
  * changed. A refusal shows under the field it is about.
  */
-function AreaEditor({ project, onDone }: { project: TaskArea; onDone: () => void }) {
+function AreaEditor({ area, onDone }: { area: TaskArea; onDone: () => void }) {
   const update = useUpdateArea();
   const errorId = useId();
-  const [name, setName] = useState(project.name);
-  const [website, setWebsite] = useState(project.websiteUrl ?? '');
-  const [deploys, setDeploys] = useState(project.deploys === true);
-  const [enabled, setEnabled] = useState(project.disabled !== true);
+  const [name, setName] = useState(area.name);
+  const [website, setWebsite] = useState(area.websiteUrl ?? '');
+  const [deploys, setDeploys] = useState(area.deploys === true);
+  const [enabled, setEnabled] = useState(area.disabled !== true);
   const edit: AreaEdit = {
-    ...(name.trim() !== project.name ? { name: name.trim() } : {}),
-    ...(website.trim() !== (project.websiteUrl ?? '')
+    ...(name.trim() !== area.name ? { name: name.trim() } : {}),
+    ...(website.trim() !== (area.websiteUrl ?? '')
       ? { websiteUrl: website.trim() === '' ? null : website.trim() }
       : {}),
-    ...(deploys !== (project.deploys === true) ? { deploys } : {}),
-    ...(enabled !== (project.disabled !== true) ? { disabled: !enabled } : {}),
+    ...(deploys !== (area.deploys === true) ? { deploys } : {}),
+    ...(enabled !== (area.disabled !== true) ? { disabled: !enabled } : {}),
   };
   const changed = Object.keys(edit).length > 0;
   const ready = changed && name.trim() !== '' && !update.isPending;
@@ -181,7 +181,7 @@ function AreaEditor({ project, onDone }: { project: TaskArea; onDone: () => void
   function save() {
     if (!ready) return;
     update.mutate(
-      { area: project.key, edit },
+      { area: area.key, edit },
       {
         onSuccess: (saved) => {
           if (typeof edit.websiteUrl === 'string' && !saved.iconUrl)
@@ -196,8 +196,8 @@ function AreaEditor({ project, onDone }: { project: TaskArea; onDone: () => void
   return (
     <form
       className="flex flex-col gap-3 border-t border-border bg-surface px-4 py-3.5"
-      aria-label={`Edit ${project.name}`}
-      data-project-editor={project.key}
+      aria-label={`Edit ${area.name}`}
+      data-project-editor={area.key}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -245,14 +245,14 @@ function AreaEditor({ project, onDone }: { project: TaskArea; onDone: () => void
           checked={deploys}
           disabled={update.isPending}
           onChange={setDeploys}
-          data-project-deploys={project.key}
+          data-project-deploys={area.key}
         />
         <Checkbox
           label="Enabled"
           checked={enabled}
           disabled={update.isPending}
           onChange={setEnabled}
-          data-project-enabled={project.key}
+          data-project-enabled={area.key}
         />
       </div>
       {said !== null && refused === null ? <FieldError id={errorId}>{said}</FieldError> : null}

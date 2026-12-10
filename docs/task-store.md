@@ -2,7 +2,7 @@
 
 The task store is the Durable Object behind Ntasks: one Cloudflare object
 for each workspace, with its own SQLite database, which holds the tables of
-that workspace's projects and tasks, enforces the rules on them, and runs the
+that workspace's Areas and tasks, enforces the rules on them, and runs the
 engine that every part of Ntasks reads and writes through. This page is
 written for contributors working on the engine, the API or the import from
 Beads. Read [Concepts](concepts.md) first for the task model, and
@@ -13,9 +13,9 @@ workspace's id (`workspaceStore` in
 [`store/index.ts`](../workers/api/src/store/index.ts)), created by the first
 request that reaches it. Every store has the same schema and engine, and
 neither knows of workspaces: the Worker picks the store, and hands it the
-sender with its scopes and projects in that workspace. A store answers an
+sender with its scopes and Areas in that workspace. A store answers an
 HTTP request with `serve` and an MCP tool call with `callTool`, both over
-Durable Object RPC. Two workspaces may each hold a project with the same id
+Durable Object RPC. Two workspaces may each hold an Area with the same id
 or prefix, since no query reads across stores.
 
 | Part | Where |
@@ -91,20 +91,20 @@ A link in `task_edges` reads from `task_id` to `depends_on_id`: `web-2`
 has. Only `blocks` holds a
 task out of ready work. A task links to another task once, whatever the type.
 
-A task that moves to another project takes an id with that project's
+A task that moves to another Area takes an id with that Area's
 prefix, and its old id becomes a row of `task_aliases` naming the new one. A
 trigger records it in the statement that changes the task's id, and moves
 the task's labels, links in both directions, external links, comments and
 history to the new id in the same statement; each history event keeps the
 `area_id` the task was in when it was recorded, so a read of a task's
-history reads its events by task, not by project. A task that moves again
+history reads its events by task, not by Area. A task that moves again
 keeps each former id, each naming its id now. The tasks that name a moved
 task as their parent or the task they duplicate are the engine's to change,
 each with a new version and a history event, so the batch defers foreign
 keys until it commits. The move's own event is written twice, once in each
-project's `area_id`, so each project's changes show it, the one in the
-project it left with the task's `formerId` there; a read of the task's
-history keeps the one the project it joined recorded. A retry record
+Area's `area_id`, so each Area's changes show it, the one in the
+Area it left with the task's `formerId` there; a read of the task's
+history keeps the one the Area it joined recorded. A retry record
 answers for its task wherever the task moved since.
 
 A task's external links are http or https URLs, kept as the URL standard
@@ -119,9 +119,9 @@ columns of `tasks`: `delivery_stage` (`built`, `merged` or `live`),
 check of GitHub reads a commit's deploy checks through), and `built_at`,
 `merged_at` and `live_at`. A signal names pull requests and
 commits, and reaches the tasks carrying them through one index on each of the
-three, never through a project's history: a commit matches by prefix, so it
+three, never through an Area's history: a commit matches by prefix, so it
 reads the range of the index that shares its first 7 characters.
-`tasks_by_project_stage` reaches a project's tasks at a stage, whenever they
+`tasks_by_area_stage` reaches an Area's tasks at a stage, whenever they
 closed. A close as done may also name a link, a URL that shows work no commit
 or pull request shows, in `close_link`; like the rest of the close, only a
 task closed as done has one, and a reopen clears it.
@@ -140,7 +140,7 @@ The open tasks one holder holds are read through `tasks_by_assignee`, one
 entry for each task held, with each task's last activity from
 `task_events_by_actor`: the list an agent reads when it connects.
 
-A task's values of its project's custom fields are the `field_values` column
+A task's values of its Area's custom fields are the `field_values` column
 of `tasks`: one JSON object by field key, holding text, a number, true or false,
 or a list of options. Being part of the task's row, they cost a read no row of
 its own, and a filter by them tests rows the read reaches through its index
@@ -181,9 +181,9 @@ These hold whatever code writes to the database. Each has a test in
 - A task's helper and work details are empty while nobody holds it, and once
   it is closed.
 - Every update of a task raises its `version` by exactly one.
-- A task keeps its creation time. It keeps its id and its project too, except
-  in a move to another project, where it takes an id that starts with that
-  project's prefix and is no task's former id.
+- A task keeps its creation time. It keeps its id and its Area too, except
+  in a move to another Area, where it takes an id that starts with that
+  Area's prefix and is no task's former id.
 - A move records the task's old id in `task_aliases`. A former id is never
   removed, never becomes a new task's id, and changes only the task id it
   names, to the id that task moved to.
@@ -191,8 +191,8 @@ These hold whatever code writes to the database. Each has a test in
   comments are never edited. The one change a comment takes is being
   unpinned, and a comment once unpinned is never pinned again; beyond that,
   a comment and a history event follow their task's move to its new id.
-- A project prefix has no hyphen, and a task never depends on itself.
-- A custom field keeps its project, key, type and options, stays retired once
+- An Area prefix has no hyphen, and a task never depends on itself.
+- A custom field keeps its Area, key, type and options, stays retired once
   retired, and is never deleted. A choice field has options and no other
   field does. A task's `field_values` is a JSON object.
 
@@ -227,11 +227,11 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   parent's newest pinned comments through `task_comments_pinned`, and its most
   recently closed other children through `tasks_closed_by_parent`, with the
   totals of each.
-  `listWork` reads, for the projects named, the tasks in progress or blocked
+  `listWork` reads, for the Areas named, the tasks in progress or blocked
   and those closed from a time, with only the columns agent statistics count:
   one statement, through the `(area_id, status)` and
   `(area_id, closed_at)` indexes.
-  `listBoard` reads a whole board, in one project or in every project, in
+  `listBoard` reads a whole board, in one Area or in every Area, in
   one round trip. A caller that returns a page of it, as `list_tasks` does,
   reads the board with `withoutExternalLinks: true`, then the page's external
   links with `listExternalLinks`.
@@ -248,7 +248,7 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   `writeTask` takes everything one change does at once: field changes
   (the holder's helper and work details among them), labels, links,
   metadata, a close or a reopen, an approval request and a comment, which
-  its result returns, and in `others` changes to at most 500 other tasks of the project
+  its result returns, and in `others` changes to at most 500 other tasks of the Area
   (`TASK_LIMITS.others`), such as the comment and hand-back a decision on an
   approval gives the tasks waiting on it. Each of those names the version it
   read, as the write does, and the whole batch fails as `version_conflict`
@@ -256,8 +256,8 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   version as `addComment` does, and so does a write whose comment comes with
   a helper and work details that change nothing.
   `moveTasks` puts up to 50 tasks (`TASK_LIMITS.move`), each named with the
-  version it read and the task it goes under, into one project in one batch.
-  A task from another project takes its new parent's next child id, which
+  version it read and the task it goes under, into one Area in one batch.
+  A task from another Area takes its new parent's next child id, which
   counts the child ids former ids hold, or a new key, and moves only with
   every task under it among the tasks placed. `recordedMove` answers a
   retried move as `recordedWrite` answers a retried write.
@@ -272,13 +272,13 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   its batch replaces the stale record. The record carries this rule, so
   `recordedWrite` reads it as the write does. A key a caller chose keeps
   rule 3 unchanged.
-- **Projects:** `listProjects`, `createProject`, which
-  `POST /api/tasks/projects` ([API](api.md#writes)) calls, `updateProject`,
-  which renames a project, sets whether it deploys and whether it is
+- **Areas:** `listAreas`, `createArea`, which
+  `POST /api/areas` ([API](api.md#writes)) calls, `updateArea`,
+  which renames an Area, sets whether it deploys and whether it is
   disabled, and replaces its website with the icon read from it in one
-  batch, and `projectIcon`, which reads that icon; an import writes its
-  projects' rows itself.
-- **Delivery:** `reportDelivery` moves the closed tasks of the projects named
+  batch, and `areaIcon`, which reads that icon; an import writes its
+  Areas' rows itself.
+- **Delivery:** `reportDelivery` moves the closed tasks of the Areas named
   whose pull request, commit or merge commit a signal matches, each move with
   its history, in one batch ([API](api.md#delivery)). A close as done that
   carries `commit` or `pullRequest` starts a task's delivery, and a reopen
@@ -287,9 +287,9 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   writes a retry record when the call carries a retry identity (every MCP
   call, keyed by its `idempotency_key` or else by its arguments, and an HTTP
   write with an `Idempotency-Key` header); without one, a repeated definition
-  is refused rather than replayed. A key the project has
+  is refused rather than replayed. A key the Area has
   used, retired or not, is refused as
-  `invalid`, and so is a field past the project's 64.
+  `invalid`, and so is a field past the Area's 64.
 
 The engine checks the task model's rules. It does not check who may act: the
 API layer signs the sender in and passes the engine an `Actor`.
@@ -301,11 +301,11 @@ refused write is stored.
 
 | Refusal | When |
 |---|---|
-| `not_found` | The project, the task or a task the write names does not exist |
+| `not_found` | The Area, the task or a task the write names does not exist |
 | `version_conflict` | The task changed after the caller read it (rule 2) |
 | `cycle` | A `blocks` link or a parent would make tasks wait on each other in a loop |
 | `held` | A claim on a task someone else holds (rule 1) |
-| `retry_conflict` | An idempotency key reused for a different request or project (rule 3) |
+| `retry_conflict` | An idempotency key reused for a different request or Area (rule 3) |
 | `invalid` | An input breaks the model or `TASK_LIMITS`; the message names the field |
 
 ### Ready work
@@ -353,7 +353,7 @@ decisions and of the owner answers agents record.
 | `dispute` | One `writeTask`: the withdrawn record in metadata, the comment and `reopen` on the gate, and in `others` a comment on each task waiting on it |
 | `respond`, `choose`, `record-choice` | One `writeTask`: the choice, the comment, and the close or hand-back |
 | `maintain`, `record-maintenance` | One `writeTask`: the maintenance record in metadata, the comment, the close or hand-back, and in `others` the comments, links and hand-backs of the tasks waiting on it |
-| Agent statistics | `listWork`, where NoticeOS read two boards of each project |
+| Agent statistics | `listWork`, where NoticeOS read two boards of each Area |
 
 ### Where NoticeOS's task metadata goes
 

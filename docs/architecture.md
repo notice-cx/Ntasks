@@ -1,7 +1,7 @@
 # Architecture
 
 Ntasks is one Cloudflare Worker and a task store for each workspace. A
-**workspace** is the set of projects, people, agents and services that work
+**workspace** is the set of Areas, people, agents and services that work
 together; one deployment holds several, and none reaches another's tasks. The
 **task store** is a SQLite-backed Durable Object that holds one workspace's
 tasks and runs the task engine beside them. Sign-in, the workspaces and their
@@ -18,25 +18,25 @@ Ntasks is in active development ahead of its first release.
 | Part | Today |
 |---|---|
 | Worker | Answers a health check at `/healthz` and the MCP endpoint, signs each API request in, and hands it to the task store of the workspace it reaches |
-| Web app | The task pages: the board, a task's page, focus and the composer; a workspace switcher, and the Settings page, whose tabs are where an owner renames the workspace, creates, renames, disables and sets the website of projects, invites people, connects GitHub, registers its connected apps and makes and revokes its service credentials. It reads and writes through the Worker's routes. The pages are the package [`@notice-cx/ntasks-ui`](../packages/ui/README.md), which another site renders in its own page with the signed-in person's token; `pnpm --filter @notice-cx/ntasks-ui dev` serves them with invented tasks instead |
+| Web app | The task pages: the board, a task's page, focus and the composer; a workspace switcher, and the Settings page, whose tabs are where an owner renames the workspace, creates, renames, disables and sets the website of Areas, invites people, connects GitHub, registers its connected apps and makes and revokes its service credentials. It reads and writes through the Worker's routes. The pages are the package [`@notice-cx/ntasks-ui`](../packages/ui/README.md), which another site renders in its own page with the signed-in person's token; `pnpm --filter @notice-cx/ntasks-ui dev` serves them with invented tasks instead |
 | Task model | The task id format, the vocabulary and the engine contract |
 | Workspaces | One deployment holds several workspaces, each with its own task store, people, agents and service credentials; a request reaches only its sender's workspaces |
 | Task store | One Durable Object for each workspace, which holds its tasks, applies its schema, enforces the database rules and answers repeated reads from memory |
 | Task engine | Reads and writes tasks, works out ready work, and makes writes safe to retry |
-| API | The MCP endpoint's tools and the HTTP routes that read tasks and change them: filing, claiming, changing, commenting, closing, links, approval requests and each project's custom fields; where a closed task's change is (built, merged or live), which a repository's signals and GitHub's webhook move on; a person's answers, picks, dismissals, approvals and disputes; owner answers an agent records; and agent statistics ([the API](api.md)) |
-| Sign-in | A new deployment registers its GitHub App on its setup page; people sign in with GitHub, AI agents connect over OAuth 2.1, and services use revocable credentials of one workspace, each reaching only the projects granted to it; a person signs in through a workspace's connected app, such as another product's page, which then acts as them in that workspace |
+| API | The MCP endpoint's tools and the HTTP routes that read tasks and change them: filing, claiming, changing, commenting, closing, links, approval requests and each Area's custom fields; where a closed task's change is (built, merged or live), which a repository's signals and GitHub's webhook move on; a person's answers, picks, dismissals, approvals and disputes; owner answers an agent records; and agent statistics ([the API](api.md)) |
+| Sign-in | A new deployment registers its GitHub App on its setup page; people sign in with GitHub, AI agents connect over OAuth 2.1, and services use revocable credentials of one workspace, each reaching only the Areas granted to it; a person signs in through a workspace's connected app, such as another product's page, which then acts as them in that workspace |
 | Deploys and updates | The npm package [`ntasks`](../tools/cli/README.md) holds a release: the bundled Worker, the web app's build and the D1 migrations. `npx ntasks deploy` deploys it to a Cloudflare account with wrangler and updates the deployment there, finding the Worker by name and keeping the D1 database it is bound to. A version tag publishes the package |
 | Backups and loads | A workspace's owner, or a service credential made for backups, reads the workspace's whole store page by page; [`tools/migrate`](../tools/migrate/README.md#back-up-and-restore) writes it to one file, restores it into a local copy of the store, and loads an import or a backup into an empty deployed store |
 
 Every API and MCP request is signed in, and an agent or a service reaches only
-the projects granted to it. A new deployment refuses every request until its
+the Areas granted to it. A new deployment refuses every request until its
 sign-in is set up; [SECURITY.md](../SECURITY.md) has the details, including
 which credentials keep working after `AUTH_SECRET` changes.
 
 ## At a glance
 
 <img src="images/how-ntasks-works.svg"
-  alt="AI agents, people in the web app and services send task requests to the Ntasks Worker on Cloudflare. The Worker signs in each caller, checks their access and routes each request to its workspace. Workspace A and workspace B each have their own task store, a Durable Object with a SQLite database for tasks, links, history and a change feed. D1 holds sign-in data and project grants. The web app reads changes from the selected workspace through /api/changes.">
+  alt="AI agents, people in the web app and services send task requests to the Ntasks Worker on Cloudflare. The Worker signs in each caller, checks their access and routes each request to its workspace. Workspace A and workspace B each have their own task store, a Durable Object with a SQLite database for tasks, links, history and a change feed. D1 holds sign-in data and Area grants. The web app reads changes from the selected workspace through /api/changes.">
 
 Every task request goes through the Worker, which signs it in before the task
 store answers it.
@@ -99,7 +99,7 @@ An API request goes from the Worker to one workspace's task store. The Worker
 answers `404` for a path the API does not serve, signs the sender in, and
 picks the workspace the request reaches ([below](#workspaces)). It then hands
 an HTTP request to that workspace's store, with the sender as the store sees
-it: its scopes and projects in that workspace and nothing of any other. The
+it: its scopes and Areas in that workspace and nothing of any other. The
 store answers it with the task engine, whose queries run beside the data with
 no network trip. Each workspace has its own store, the Durable Object named
 `workspace:` followed by the workspace's id, so no query of one workspace can
@@ -116,7 +116,7 @@ A workspace has an id, a UUID, and a name. The name is only shown, and an
 owner can change it; the task store and every request name the workspace by
 its id. Its people belong to it as its **owner** or as a **member**: both
 read, write and decide there, and an owner also invites and removes its
-people, creates its projects, renames it, makes its service credentials, and
+people, creates its Areas, renames it, makes its service credentials, and
 backs it up and loads it. The deployment's admins, the GitHub account that ran
 the setup page and any in `OWNER_GITHUB_IDS` ([Sign-in](sign-in.md#settings)),
 create workspaces, and each becomes the owner of the workspaces they create.
@@ -140,7 +140,7 @@ A request reaches one workspace:
 
 Ntasks is designed to be reachable from the internet, so authentication is its
 boundary. Every API and MCP request names who sends it, and the Worker checks
-which workspaces that sender reaches and what it may do in the project the
+which workspaces that sender reaches and what it may do in the Area the
 request names. Only the health check, the sign-in steps themselves and the
 GitHub receiver answer without it; the receiver reads a delivery only when
 it is signed with the workspace's webhook secret.
@@ -152,10 +152,10 @@ it is signed with the workspace's webhook secret.
   workspace's owner; a person who signs in through one lets it act as them
   in that workspace ([Sign-in](sign-in.md#connected-apps)).
 - **AI agents** connect with OAuth 2.1, the sign-in method MCP clients use,
-  and the person who approves an agent chooses which projects of their
+  and the person who approves an agent chooses which Areas of their
   workspaces it may reach.
 - **Services**, such as a NoticeOS installation, use a named credential of
-  one workspace with access to named projects, which the workspace's owner
+  one workspace with access to named Areas, which the workspace's owner
   can revoke.
 - **Visitors** send no credential and read one workspace, the deployment's
   public workspace, when it has one, such as a product demo's; they change
@@ -205,7 +205,7 @@ store. When a daily limit is reached, operations of that kind fail until
   reloading whole lists;
 - keeps CPU time per request low, because time spent waiting on the database
   does not count but parsing and serializing large answers does;
-- lists the projects of at most 10 workspaces on the agent approval page,
+- lists the Areas of at most 10 workspaces on the agent approval page,
   one task store call each, and none to deny, so a person in many
   workspaces chooses which to list instead of one request reaching every
   store ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects));

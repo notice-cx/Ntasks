@@ -35,12 +35,12 @@ export default function AreaRoute() {
   const paths = usePaths();
   const queue = paths.areaTasks(key);
   const board = useBoard(NO_FILTERS);
-  const project = board.available.find((item) => item.key === key);
-  const tasks = useOutlet(project);
+  const area = board.available.find((item) => item.key === key);
+  const tasks = useOutlet(area);
   const onTasks = tasks !== null;
   const writable = writesAvailable(useCapabilities());
 
-  const showingTasks = onTasks && project !== undefined && board.readFailure === null;
+  const showingTasks = onTasks && area !== undefined && board.readFailure === null;
   let content: ReactNode;
   if (board.readFailure !== null) {
     content = (
@@ -51,9 +51,9 @@ export default function AreaRoute() {
         onRetry={() => void board.refetch()}
       />
     );
-  } else if (board.catalog.isPending || (project && !onTasks && !project.ok && project.error === null)) {
+  } else if (board.catalog.isPending || (area && !onTasks && !area.ok && area.error === null)) {
     content = <PageSkeleton shape="page" />;
-  } else if (!project) {
+  } else if (!area) {
     content = (
       <EmptyState
         icon={<Layers />}
@@ -65,11 +65,11 @@ export default function AreaRoute() {
         }
       />
     );
-  } else if (!onTasks && !project.ok) {
+  } else if (!onTasks && !area.ok) {
     content = (
       <ReadFailed
         title="Couldn't load this Area"
-        error={project.error === null ? null : new Error(project.error)}
+        error={area.error === null ? null : new Error(area.error)}
         retrying={board.fetching}
         onRetry={() => void board.refetch()}
       />
@@ -77,26 +77,26 @@ export default function AreaRoute() {
   } else if (onTasks) {
     content = tasks;
   } else {
-    content = <Overview project={project} statuses={board.statuses} held={board.held} />;
+    content = <Overview area={area} statuses={board.statuses} held={board.held} />;
   }
 
   return (
     <div data-project-page={key} className="flex min-h-full min-w-0 flex-col">
-      {showingTasks ? null : <AreaTitle name={project?.name ?? 'Area'} />}
+      {showingTasks ? null : <AreaTitle name={area?.name ?? 'Area'} />}
       <div className="border-b border-border bg-surface">
         <TopBar
           className="h-auto min-h-16 border-b-0 pt-2 pb-1 sm:min-h-20 sm:px-7 xl:px-10"
           title={
             <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
-              {project ? <AreaIcon project={project} size={32} className="shrink-0 shadow-raise" /> : null}
+              {area ? <AreaIcon area={area} size={32} className="shrink-0 shadow-raise" /> : null}
               <h1 className="m-0 min-w-0 text-[22px]/7 font-semibold tracking-[-0.035em] text-ink [overflow-wrap:anywhere] sm:text-[28px]/9">
-                {project?.name ?? 'Area'}
+                {area?.name ?? 'Area'}
               </h1>
             </div>
           }
         >
           <BarSpacer />
-          {!onTasks && project && writable ? (
+          {!onTasks && area && writable ? (
             <Button
               asChild
               variant="primary"
@@ -112,9 +112,9 @@ export default function AreaRoute() {
             </Button>
           ) : null}
         </TopBar>
-        {project ? (
+        {area ? (
           <nav aria-label="Area views" className="flex gap-5 px-4 sm:gap-6 sm:px-7 xl:px-10">
-            <NavLink end to={paths.area(project.key)} className={TAB}>
+            <NavLink end to={paths.area(area.key)} className={TAB}>
               <Layers aria-hidden size={15} /> Overview
             </NavLink>
             <NavLink end to={queue} className={TAB}>
@@ -134,32 +134,32 @@ function AreaTitle({ name }: { name: string }) {
 }
 
 function Overview({
-  project,
+  area,
   statuses,
   held,
 }: {
-  project: BoardArea;
+  area: BoardArea;
   statuses: ReadonlyMap<string, string>;
   held: ReadonlySet<string>;
 }) {
   const paths = usePaths();
   const now = useNow();
   const hides = useAnswerHides();
-  const read = useMemo(() => readEpics(project, statuses, held), [project, statuses, held]);
+  const read = useMemo(() => readEpics(area, statuses, held), [area, statuses, held]);
   const { waiting, blocked, loose } = useMemo(
     () => ({
-      waiting: project.waiting.filter((task) => !hides(task.id, project.fetchedAt)),
-      blocked: project.tasks.filter((task) => isWork(task) && statusMarkFor(task, statuses, held) === 'blocked'),
-      loose: project.tasks.filter(
+      waiting: area.waiting.filter((task) => !hides(task.id, area.fetchedAt)),
+      blocked: area.tasks.filter((task) => isWork(task) && statusMarkFor(task, statuses, held) === 'blocked'),
+      loose: area.tasks.filter(
         (task) =>
           isWork(task) &&
           (task.parent === null || !read.byId.has(task.parent)) &&
           ['open', 'in-progress'].includes(statusMarkFor(task, statuses, held)),
       ),
     }),
-    [project, statuses, held, hides, read],
+    [area, statuses, held, hides, read],
   );
-  const queue = paths.areaTasks(project.key);
+  const queue = paths.areaTasks(area.key);
 
   return (
     <div
@@ -226,14 +226,14 @@ function Overview({
               title="Waiting for you"
               mark="waiting"
               items={waiting}
-              project={project}
+              area={area}
               more={`${queue}?view=waiting`}
             />
             <AttentionGroup
               title="Blocked"
               mark="blocked"
               items={blocked}
-              project={project}
+              area={area}
               more={`${queue}?status=blocked`}
             />
           </div>
@@ -318,13 +318,13 @@ function AttentionGroup({
   title,
   mark,
   items,
-  project,
+  area,
   more,
 }: {
   title: string;
   mark: 'waiting' | 'blocked';
   items: readonly BoardTask[];
-  project: BoardArea;
+  area: BoardArea;
   more: string;
 }) {
   const paths = usePaths();
@@ -338,7 +338,7 @@ function AttentionGroup({
       </h3>
       <ul className="m-0 list-none divide-y divide-border p-0">
         {items.slice(0, TASK_PREVIEW_LIMIT).map((task) => {
-          const parent = task.parent === null ? undefined : project.epicNames.get(task.parent);
+          const parent = task.parent === null ? undefined : area.epicNames.get(task.parent);
           return (
             <li key={task.id}>
               <Link

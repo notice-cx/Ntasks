@@ -5,8 +5,11 @@ The Worker answers under `/api` in two ways, both over the same task engine:
 - **The MCP endpoint** at `/api/mcp` is for AI agents. The
   [Model Context Protocol](https://modelcontextprotocol.io) (MCP) is the
   standard way an agent calls the tools a server offers.
-- **The HTTP routes** under `/api/tasks` and `/api/changes` are for the web
+- **The HTTP routes** under `/api/areas`, `/api/tasks` and `/api/changes` are for the web
   app.
+
+Use `list_areas` over MCP or `GET /api/areas` over HTTP to discover the Areas a sign-in can reach.
+Older routes, tools and serialized task history use `project` or `projectId` for that same Area.
 
 `/api/workspaces` lists the workspaces a sender reaches, creates one and
 renames one ([below](#workspaces)). `/api/version` answers the API's version

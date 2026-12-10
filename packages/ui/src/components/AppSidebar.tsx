@@ -184,7 +184,7 @@ export function AppSidebar() {
             <NavItem
               key={project.key}
               asChild
-              icon={<AreaIcon project={project} />}
+              icon={<AreaIcon area={project} />}
               count={project.ok ? projects.get(project.key) : undefined}
               active={
                 pathname === paths.area(project.key) ||

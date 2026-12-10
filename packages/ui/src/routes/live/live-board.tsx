@@ -254,7 +254,7 @@ function Card({
       <div className="flex min-w-0 items-center gap-1.5 text-meta text-ink-3">
         {project ? (
           <>
-            <AreaIcon project={project} size={16} />
+            <AreaIcon area={project} size={16} />
             <span className="sr-only">{project.name}</span>
           </>
         ) : null}

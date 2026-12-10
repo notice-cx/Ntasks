@@ -51,7 +51,7 @@ export function TaskPath({
       {project ? (
         <>
           <Link to={project.to} aria-label={project.name} className={cn(crumb, 'max-sm:hidden')}>
-            <AreaIcon project={project} />
+            <AreaIcon area={project} />
             <span className="truncate">{project.name}</span>
           </Link>
           <ChevronRight aria-hidden size={14} className="shrink-0 max-sm:hidden" />

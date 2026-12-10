@@ -219,17 +219,17 @@ A new deployment, or `pnpm dev`, needs `AUTH_SECRET` first
    that creates the app is the deployment's admin.
 2. **Create a workspace.** An admin who belongs to no workspace sees one
    step, New workspace, and owns the workspace it creates. A workspace keeps
-   its own projects, tasks and members apart from every other. Its owner
+   its own Areas, tasks and members apart from every other. Its owner
    renames it in Settings, Workspace.
-3. **Create a project.** Settings, Projects opens with New project: a name and
-   a prefix, the letters and digits that start every task id in the project
+3. **Create an Area.** Settings, Areas opens with New Area: a name and
+   a prefix, the letters and digits that start every task id in the Area
    (`web` gives `web-a1b2`). In Settings, Members, an owner invites people by
    GitHub username; each joins when they first sign in.
 4. **Connect an agent.** Run
    `curl -fsSL https://raw.githubusercontent.com/notice-cx/Ntasks/main/install.sh | bash`
    on the agent's machine, or add the MCP endpoint, `<address>/api/mcp`, to
    an MCP client by hand ([Connect an agent](agents.md)). The client signs in
-   with OAuth, and you allow it and choose its projects on the approval page
+   with OAuth, and you allow it and choose its Areas on the approval page
    ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects)).
 
 A person in two or more workspaces switches between them from the workspace

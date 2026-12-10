@@ -176,7 +176,7 @@ steps, such as 5, 7, 9 and 22 px, where a component's alignment needs them.
 
 | Utility | Radius | Use |
 |---|---|---|
-| `rounded-sm` | 4 px | Keys, project badges, menu items |
+| `rounded-sm` | 4 px | Keys, Area badges, menu items |
 | `rounded-md` | 6 px | Buttons, fields, tabs |
 | `rounded-lg` | 8 px | Menus, popovers, decision options |
 | `rounded-xl` | 12 px | Panels and cards |
@@ -501,7 +501,7 @@ is the question, an `OptionList`, then a Note field, whatever the page seats
 beside it (Not now on Focus) and Answer with its `↵`. Answer is disabled
 until an option is selected; Enter sends the selected option, and Enter on a
 focused option sends that one. Focus draws it on a card with `shadow-pop`,
-headed by Your choice, the id, the project and the age; a task's page draws
+headed by Your choice, the id, the Area and the age; a task's page draws
 it under the description. On Focus, an approval that gates a pull request
 shows the same auto-merge line as a task's page just above its buttons.
 
@@ -545,7 +545,7 @@ disabled and each carries the reason as its description (`aria-describedby`;
 Surface, 36 px. The Waiting for you group is Waiting text on Waiting soft.
 The Waiting for you view ends with two groups of closed tasks headed in Text
 with a 14 px icon in Text 3: Waiting for merge (`git-pull-request`), the
-built ones, and Waiting for deploy (`git-merge`), the merged ones of a project
+built ones, and Waiting for deploy (`git-merge`), the merged ones of an Area
 whose changes go live by a deploy. A
 group that folds starts with a chevron and is a button with `aria-expanded`.
 
@@ -569,8 +569,8 @@ group that folds starts with a chevron and is a button with `aria-expanded`.
 `AppShell` puts a 236 px `Sidebar` on Canvas beside the page on Background.
 The sidebar holds `SidebarHeader` (the workspace's icon and name, and the
 search button), `NavItem`s (a 16 px icon, a name and a count; the current
-one on Hover), `NavSection`s with their headings (Projects, People),
-`ProjectBadge` (the icon read from a project's website, or its prefix's
+one on Hover), `NavSection`s with their headings (Areas, People),
+`ProjectBadge` (the icon read from an Area's website, or its prefix's
 first letter in a ringed square) and `SidebarSpacer`, which pushes Settings
 and Source code to the foot. `NavItem asChild` makes a router link the item. For a person in
 two or more workspaces, and for a deployment admin, the name is a `WorkspaceButton`: the name and a
@@ -583,7 +583,7 @@ workspace, which shows the first step's New workspace form in place of the page.
 search and actions. Below 768 px the board's views leave the top bar for a
 row of their own under it. On a task or epic detail page, the bar takes the
 status tint and the path ends with the task ID, its copy button and the task
-name. Phones show the project and epic in Facts. The path can truncate long
+name. Phones show the Area and epic in Facts. The path can truncate long
 names, and Close or Close as shows its icon alone when another button is the
 main action. For a closed task with delivery details, the stage, pull request
 and short commit SHA sit before the header actions, or on a second line in
@@ -616,10 +616,10 @@ you"), and the action that fills it, when there is one.
 
 ### A task's page
 
-The top bar holds the task's path: its project's badge and name, its epic's
+The top bar holds the task's path: its Area's badge and name, its epic's
 id, then its id. Its end holds Copy link, the More menu (claim the task, add or edit the
 description, Done when, design and notes, add a link, move the task to
-another project or epic, copy the id or the link) and the task's verbs. When the task
+another Area or epic, copy the id or the link) and the task's verbs. When the task
 can be added to Next and the server supports it, Add to Next is the primary button
 after Close; it opens a popover with Note for the agent and Add to Next. A task
 already in Next shows Remove from Next as a secondary button. A closed task
@@ -682,7 +682,7 @@ Branch, Pull request (a link), Commit, Worktree and Session (a link when it
 is a URL), each only when recorded.
 
 After the task's own facts come the custom fields the task holds a value
-for, under the names the project gave them, in the order it defined them.
+for, under the names the Area gave them, in the order it defined them.
 Each field in use opens the menu its type takes: its options for a single
 choice, its options to turn on and off for a multiple choice, Yes and No, a
 date with Today, Tomorrow and In a week, or a field for text, a number or a
@@ -692,15 +692,15 @@ fields in use that the task holds no value for; picking one shows that
 field's menu in its place, and the value saved gives the field its line. It
 takes no room when the task holds a value for every field, or when the
 sign-in may not change fields. A retired field shows the value a task keeps
-as words. Until the project's fields are read, a value is named from its key
+as words. Until the Area's fields are read, a value is named from its key
 (`story_points` is Story points) and is not pressable.
 
-The board's Filter menu offers the custom fields of the one project in view
-(the Project filter's, or the only project there is), after the other
+The board's Filter menu offers the custom fields of the one Area in view
+(the Area filter's, or the only Area there is), after the other
 filters: a choice of a field's options, or of Yes and No, each with its
 count, a date, or a typed value that applies on Enter. Each filter by a
 field is part of the address (`field.<key>=<value>`, as the API takes it),
-shows as a badge that clears it, and is dropped when another project is
+shows as a badge that clears it, and is dropped when another Area is
 picked.
 
 The Sort menu (`src/routes/tasks/sort-menu.tsx`), a secondary button before
@@ -754,28 +754,25 @@ days unless the address says `?shipped=day`.
 |---|---|---|---|
 | In progress | tasks in progress that have yet to record a pull request, and decisions and approvals in progress | Active, then Quiet, then Stalled, each the latest activity first | 6, 3 on a phone |
 | Waiting to ship | tasks in progress with a pull request recorded on their work, closed tasks waiting for a merge, and merged tasks waiting for a deploy, whenever they closed | latest activity for tasks still in progress or latest delivery time for closed tasks, newest first | 5, 3 on a phone |
-| Live | closed tasks whose change went live, and merged tasks of a project that does not deploy, that reached that stage in the last 24 hours or 7 days | latest stage reached first | 4, 2 on a phone |
+| Live | closed tasks whose change went live, and merged tasks of an Area that does not deploy, that reached that stage in the last 24 hours or 7 days | latest stage reached first | 4, 2 on a phone |
 
 A card in Waiting to ship says the step left in Text 3: Not merged yet, Not
-pushed yet for a task closed with a commit and no pull request, as in a
-project that commits straight to its default branch, or Not deployed yet. A
-merge or a push moves a card within the column; a deploy, or a merge in a
-project that does not deploy, moves it to Live.
+pushed yet for a task closed with a commit and no pull request, as in an Area that commits straight to its default branch, or Not deployed yet. A
+merge or a push moves a card within the column; a deploy, or a merge in an Area that does not deploy, moves it to Live.
 
 A decision or an approval ships no code and has no card in the closed
 columns. A board with no card in any column shows `EmptyState`'s No tasks in
 progress or shipped this week; one the 24-hour window leaves empty stays, so
 its switch can widen it again. The List view still includes every task in
-progress, including tasks waiting on a pull request. When the read of a
-project's work waiting for a merge or a deploy fails, a banner over the board names the project, with
-Retry, as the Tasks board does for a project it could not read; a task the
+progress, including tasks waiting on a pull request. When the read of an Area's work waiting for a merge or a deploy fails, a banner over the board names the Area, with
+Retry, as the Tasks board does for an Area it could not read; a task the
 board read itself holds is placed by that read, never by an older read of
 waiting work. A closed card names who closed it only when the close records
 them.
 
 A card is a Background panel with a Border edge, 8 px corners and the raise
-shadow. Its first line is its project's icon at 16 px (`ProjectIcon`), with
-the project's name for a screen reader, the
+shadow. Its first line is its Area's icon at 16 px (`AreaIcon`), with
+the Area's name for a screen reader, the
 task's id in Text 3 and, at the end, the pull request's number as a link
 after `git-pull-request`. Then the title as a link, two lines at most. Its
 last line, in Text 3, is what is next for it: in the In progress column, Next and
@@ -841,15 +838,15 @@ change, end the row. On a phone the row takes two lines: the mark, the
 title, the avatar and the age, then the holder's name and the next step in
 Text 3.
 
-### Project overview and epic detail
+### Area overview and epic detail
 
-Project links in the sidebar open `/projects/<project>`. The project
+Area links in the sidebar open `/areas/<key>`. The Area
 name and icon sit above the Overview and Tasks links. Overview gives open
 epics a card each, with their status breakdown, done count and changes this
 week. Needs attention links to specific tasks waiting for you or blocked.
 On narrow screens it sits above the epic cards. Work outside epics previews
-open and in-progress tasks in no open epic. Tasks opens the project's
-board at `/projects/<project>/tasks` with the same status groups and
+open and in-progress tasks in no open epic. Tasks opens the Area's
+board at `/areas/<key>/tasks` with the same status groups and
 filters as the workspace board.
 
 In the task list, a neutral badge with the Layers icon and the word Epic
@@ -859,11 +856,11 @@ by status and links to the epic's direct children, including child epics.
 
 ### Epics on a filtered board
 
-While one project is in view, the board's views end with Epics
-(`?view=epics`): the project's open epics, one line each. An epic counts the
+While one Area is in view, the board's views end with Epics
+(`?view=epics`): the Area's open epics, one line each. An epic counts the
 tasks directly in it and the tasks of its open sub-epics, all the way down; a
 closed sub-epic counts as one done task. The top bar holds how many of the
-project's top epics wait for you, move and do not move (from 1024 px wide),
+Area's top epics wait for you, move and do not move (from 1024 px wide),
 the search, which lists every epic, sub-epics included, whose id or title
 holds its words, and New task; the Filter menu's filters narrow tasks, so the
 view leaves it out and keeps them in the address for the other views.
@@ -898,8 +895,8 @@ its parent's. On a phone the facts take a second line.
 After the groups, Closed this week folds the epics closed in the board's
 window, each with its age, and No epic is one line for the open tasks in no
 open epic: how many wait for you and are blocked, how many are open, and how
-many closed this week. A project with neither epics nor such tasks shows
-`EmptyState`'s No epics in this project; a search that matches no epic, No
+many closed this week. An Area with neither epics nor such tasks shows
+`EmptyState`'s No epics in this Area; a search that matches no epic, No
 epics match this search with Clear search.
 
 ### Productivity
@@ -911,8 +908,8 @@ tasks it closed), an answer a person gave to a task's choices, or an epic
 closed as done. No win is a task closed, and nobody is ranked; the chart of
 open tasks below shows closes only as context for the open work. The
 `TopBar` titled Productivity says Last 7 days (from 640 px wide) and ends
-with the project menu: All projects, then each project, the one in view
-ticked; a project chosen is kept in the address as `?project=`.
+with the Area menu: All Areas, then each Area, the one in view
+ticked; an Area chosen is kept in the address as `?area=`.
 
 Under the bar, the seven days, today and the six before it in the person's
 time zone ([Dates](#dates)), form a strip
@@ -928,7 +925,7 @@ were recorded on when none shipped before.
 Between the counts and the feed, between two Border lines, Open tasks
 (`BurndownChart.tsx`, from `GET /api/tasks/burndown`,
 [Burn-down](api.md#burn-down)) shows the open workload of the last eight
-weeks for the project in view: context for the wins, not a score. Its
+weeks for the Area in view: context for the wins, not a score. Its
 heading says Last 8 weeks and ends with its key, on a line of its own on a
 phone: Open, Created, Done and Closed, not done. Under it, the open count now in
 `text-heading` and, in Text 3, how it changed since the first recorded day
@@ -949,11 +946,11 @@ The dates under the panels are today and each day a week before it, every
 other one on a phone. A day that ended before anything was recorded is a band
 in Surface across both panels, which says Not recorded where it spans eight
 days or more; the line starts after it, and the band is never drawn as zero.
-A project with no tasks in the eight weeks shows No tasks in the last 8 weeks
+An Area with no tasks in the eight weeks shows No tasks in the last 8 weeks
 in Text 3 instead of the chart. A visually hidden table, Open tasks by day,
 last 8 weeks, holds every day's counts for a screen reader. While it loads, a
 skeleton the chart's height holds its place; a failed read shows
-`ReadFailed` there, with Retry, and the wins stay; another project's chart
+`ReadFailed` there, with Retry, and the wins stay; another Area's chart
 keeps the last one dimmed until it arrives.
 
 Then each day with wins, newest first, under a `GroupHeader` naming the day
@@ -976,7 +973,7 @@ from Oct 28 to Nov 3.
 ### Settings and the first workspace
 
 Settings is one tab at a time under a `TopBar` whose `TabLinks` name the
-tabs: Workspace, Projects, Members, GitHub, Apps, Services and You, each at
+tabs: Workspace, Areas, Members, GitHub, Apps, Services and You, each at
 its own address; a member has no Members, GitHub or Services tab. Below 1024 px the tabs leave
 the top bar for a row of their own under it, which scrolls sideways with the
 current tab in view. Each tab is a `SettingsSection` (`settings.tsx`), 720 px
@@ -995,10 +992,10 @@ with the browser's zone named; it applies to the person in every workspace,
 is saved with their account as soon as it is picked, and a toast names the
 zone dates now show in.
 
-Projects lists each project as a `Row`: its 20 px `ProjectBadge`, its name as
+Areas lists each Area as a `Row`: its 20 px `ProjectBadge`, its name as
 a link to its board, its prefix in Text 3, a Deploys `Badge` when its changes
 go live by a deploy and a Disabled one when it takes no new tasks. An owner's
-New project (`N`) opens a Surface panel above the list: Name\* and Prefix\*.
+New Area (`N`) opens a Surface panel above the list: Name\* and Prefix\*.
 Each row's Edit opens a Surface panel under it: Name\* and Website side by
 side, then the checkboxes Changes go live by a deploy and Enabled, 15 px
 native boxes filled in Accent once ticked, then Save and Cancel. Save sends
@@ -1010,8 +1007,8 @@ while any are pending, one of invitation rows: a member's row is an
 asks again in the row before it removes; an invitation's row is the
 username, its role, its age and Revoke.
 
-`ProjectBadge` draws the icon read from a project's website, through
-`ProjectIcon`, which reads it with the page's sign-in, and the prefix's
+`ProjectBadge` draws the icon read from an Area's website, through
+`AreaIcon`, which reads it with the page's sign-in, and the prefix's
 letter in a ringed square until it is read or when there is none. In a dark
 `ThemeScope` it draws the icon the website declares for a dark scheme, else
 the light one; in a light one, only the light one.
@@ -1066,7 +1063,7 @@ Each action's key:
 | `A` | Assign the task to someone |
 | `P` | Set the task's priority |
 | `Z` | Park the task |
-| `N` | New project, in Settings, Projects |
+| `N` | New Area, in Settings, Areas |
 | `I` | Invite, in Settings, Members |
 | `a` to `f` | Select a decision's option, on the Focus page or where a decision has focus |
 | `→` | Skip a decision on the Focus page |
@@ -1096,7 +1093,7 @@ any other way.
 Each page sets the browser tab's title with `usePageTitle`
 (`src/lib/page-title.tsx`), the most specific part first and `— Ntasks`
 last: a task's id then its title (`web-b2r6 · Fix the broken reset link …`),
-a view then its count then the one project in view (`Waiting for you (3) ·
+a view then its count then the one Area in view (`Waiting for you (3) ·
 Example web app`), a search (`Search “sign-in”`), `Live (6)`, `Focus (2)`,
 `Productivity · Example docs`, `Settings`. What follows the first part is cut with an ellipsis so the title
 before `— Ntasks` stays within 60 characters; the first part is never cut.
