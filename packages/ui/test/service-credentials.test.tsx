@@ -35,7 +35,7 @@ describe('service credentials on the Settings page', () => {
     await waitFor(() => access(first.displayName));
     fireEvent.change(access(first.displayName), { target: { value: 'write' } });
     fireEvent.change(access(second.displayName), { target: { value: 'read' } });
-    fireEvent.click(within(form).getByRole('checkbox', { name: 'Back up every project' }));
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Back up the workspace' }));
     fireEvent.click(submit);
 
     const shown = await screen.findByRole('region', { name: 'Token for noticeos-laptop' });
@@ -135,7 +135,7 @@ describe('service credentials on the Settings page', () => {
     renderApp('/tasks/settings/services', api);
     const form = await openForm();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: 'nightly-backup' } });
-    fireEvent.click(within(form).getByRole('checkbox', { name: 'Back up every project' }));
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Back up the workspace' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Make credential' }));
     await waitFor(() => expect(api.createServiceCredential).toHaveBeenCalled());
     fireEvent.keyDown(form, { key: 'Escape' });
@@ -154,7 +154,7 @@ describe('service credentials on the Settings page', () => {
     renderApp('/tasks/settings/services', api);
     const form = await openForm();
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: 'nightly-backup' } });
-    fireEvent.click(within(form).getByRole('checkbox', { name: 'Back up every project' }));
+    fireEvent.click(within(form).getByRole('checkbox', { name: 'Back up the workspace' }));
     fireEvent.click(within(form).getByRole('button', { name: 'Make credential' }));
     const [lost] = await waitFor(async () => {
       const listed = await api.serviceCredentials();

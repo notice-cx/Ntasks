@@ -1,7 +1,7 @@
 import { ArrowRight, ChevronRight, Layers, List, Plus } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
 import { Link, NavLink, useOutlet, useParams } from 'react-router-dom';
-import { ProjectIcon } from '../components/ProjectIcon';
+import { AreaIcon } from '../components/AreaIcon';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { ProgressBar } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
@@ -12,7 +12,7 @@ import { StatusMark } from '../components/ui/symbols';
 import { useBoard } from '../hooks/useBoard';
 import { useNow } from '../hooks/useNow';
 import { useAnswerHides, useCapabilities, writesAvailable } from '../hooks/useTasks';
-import { isWork, NO_FILTERS, type BoardProject } from '../lib/board-read';
+import { isWork, NO_FILTERS, type BoardArea } from '../lib/board-read';
 import { EPIC_STATE_LABELS, readEpics, type EpicSummary, type EpicsRead } from '../lib/epics';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { COMPOSE_STATE } from '../lib/page-state';
@@ -30,10 +30,10 @@ const LINK =
   'text-ink no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent';
 const TASK_PREVIEW_LIMIT = 3;
 
-export default function ProjectRoute() {
-  const { project: key = '' } = useParams();
+export default function AreaRoute() {
+  const { area: key = '' } = useParams();
   const paths = usePaths();
-  const queue = paths.projectTasks(key);
+  const queue = paths.areaTasks(key);
   const board = useBoard(NO_FILTERS);
   const project = board.available.find((item) => item.key === key);
   const tasks = useOutlet(project);
@@ -45,7 +45,7 @@ export default function ProjectRoute() {
   if (board.readFailure !== null) {
     content = (
       <ReadFailed
-        title="Couldn't load your projects"
+        title="Couldn't load your Areas"
         error={board.readFailure}
         retrying={board.fetching}
         onRetry={() => void board.refetch()}
@@ -57,7 +57,7 @@ export default function ProjectRoute() {
     content = (
       <EmptyState
         icon={<Layers />}
-        title="Project not found"
+        title="Area not found"
         action={
           <Button asChild size="sm">
             <Link to={paths.board}>Go to Tasks</Link>
@@ -68,7 +68,7 @@ export default function ProjectRoute() {
   } else if (!onTasks && !project.ok) {
     content = (
       <ReadFailed
-        title="Couldn't load this project"
+        title="Couldn't load this Area"
         error={project.error === null ? null : new Error(project.error)}
         retrying={board.fetching}
         onRetry={() => void board.refetch()}
@@ -82,15 +82,15 @@ export default function ProjectRoute() {
 
   return (
     <div data-project-page={key} className="flex min-h-full min-w-0 flex-col">
-      {showingTasks ? null : <ProjectTitle name={project?.name ?? 'Project'} />}
+      {showingTasks ? null : <AreaTitle name={project?.name ?? 'Area'} />}
       <div className="border-b border-border bg-surface">
         <TopBar
           className="h-auto min-h-16 border-b-0 pt-2 pb-1 sm:min-h-20 sm:px-7 xl:px-10"
           title={
             <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
-              {project ? <ProjectIcon project={project} size={32} className="shrink-0 shadow-raise" /> : null}
+              {project ? <AreaIcon project={project} size={32} className="shrink-0 shadow-raise" /> : null}
               <h1 className="m-0 min-w-0 text-[22px]/7 font-semibold tracking-[-0.035em] text-ink [overflow-wrap:anywhere] sm:text-[28px]/9">
-                {project?.name ?? 'Project'}
+                {project?.name ?? 'Area'}
               </h1>
             </div>
           }
@@ -113,8 +113,8 @@ export default function ProjectRoute() {
           ) : null}
         </TopBar>
         {project ? (
-          <nav aria-label="Project views" className="flex gap-5 px-4 sm:gap-6 sm:px-7 xl:px-10">
-            <NavLink end to={paths.project(project.key)} className={TAB}>
+          <nav aria-label="Area views" className="flex gap-5 px-4 sm:gap-6 sm:px-7 xl:px-10">
+            <NavLink end to={paths.area(project.key)} className={TAB}>
               <Layers aria-hidden size={15} /> Overview
             </NavLink>
             <NavLink end to={queue} className={TAB}>
@@ -128,7 +128,7 @@ export default function ProjectRoute() {
   );
 }
 
-function ProjectTitle({ name }: { name: string }) {
+function AreaTitle({ name }: { name: string }) {
   usePageTitle(name);
   return null;
 }
@@ -138,7 +138,7 @@ function Overview({
   statuses,
   held,
 }: {
-  project: BoardProject;
+  project: BoardArea;
   statuses: ReadonlyMap<string, string>;
   held: ReadonlySet<string>;
 }) {
@@ -159,7 +159,7 @@ function Overview({
     }),
     [project, statuses, held, hides, read],
   );
-  const queue = paths.projectTasks(project.key);
+  const queue = paths.areaTasks(project.key);
 
   return (
     <div
@@ -324,7 +324,7 @@ function AttentionGroup({
   title: string;
   mark: 'waiting' | 'blocked';
   items: readonly BoardTask[];
-  project: BoardProject;
+  project: BoardArea;
   more: string;
 }) {
   const paths = usePaths();

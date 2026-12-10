@@ -1,10 +1,12 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
 import { createAnswerQueue, type AnswerQueue } from '../lib/answer-queue';
+import { areaCalls, type AreaCalls } from './areas';
 import { SIGN_IN_PATH, type TasksApi } from './client';
 import type { TokenSource } from './connection';
 
 interface TasksRuntime {
   api: TasksApi;
+  areas: AreaCalls;
   answers: AnswerQueue;
   signIn: TokenSource['signIn'];
 }
@@ -24,7 +26,7 @@ export function TasksApiProvider({
   const answers = useMemo(() => createAnswerQueue(), []);
   // Attached in an effect, so a render React discards attaches nothing and a remount attaches again.
   useEffect(() => answers.attach(window), [answers]);
-  const value = useMemo(() => ({ api, answers, signIn }), [api, answers, signIn]);
+  const value = useMemo(() => ({ api, areas: areaCalls(api), answers, signIn }), [api, answers, signIn]);
   return <Runtime.Provider value={value}>{children}</Runtime.Provider>;
 }
 
@@ -36,6 +38,10 @@ function useRuntime(): TasksRuntime {
 
 export function useTasksApi(): TasksApi {
   return useRuntime().api;
+}
+
+export function useAreaApi(): AreaCalls {
+  return useRuntime().areas;
 }
 
 export function useAnswerQueue(): AnswerQueue {

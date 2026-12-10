@@ -166,7 +166,7 @@ describe('the burn-down on the Productivity page', () => {
     const every = await screen.findByRole('region', { name: 'Open tasks' });
     expect(every.querySelector('[data-burndown-gap]')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /All projects/ }));
+    fireEvent.click(screen.getByRole('button', { name: /All Areas/ }));
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Example docs' }));
     await waitFor(() => expect(document.querySelector('[data-burndown-gap]')).not.toBeNull());
     const docs = await api.burndown({ project: 'docs', timeZone: 'UTC' });

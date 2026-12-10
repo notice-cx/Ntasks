@@ -5,7 +5,7 @@
 import { GitBranch, GitMerge, GitPullRequest } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
-import { ProjectIcon } from '../../components/ProjectIcon';
+import { AreaIcon } from '../../components/AreaIcon';
 import { Avatar } from '../../components/ui/avatar';
 import { StatusMark } from '../../components/ui/symbols';
 import { Tooltip } from '../../components/ui/tooltip';
@@ -17,7 +17,7 @@ import { useMedia } from '../../hooks/useMedia';
 import { pullRequestLabel } from '../../lib/wins';
 import { httpUrl } from '../../lib/custom-fields';
 import { ageMs, formatAge, formatInt } from '../../lib/format';
-import type { BoardProject } from '../../lib/board-read';
+import type { BoardArea } from '../../lib/board-read';
 import {
   ACTIVITY_LABELS,
   activityOf,
@@ -81,7 +81,7 @@ export function LiveBoardView({
 }: {
   columns: LiveBoard;
   /** The projects in view, by key, whose icons lead their tasks' cards. */
-  projects: ReadonlyMap<string, BoardProject>;
+  projects: ReadonlyMap<string, BoardArea>;
   nowMs: number;
   /** How far back the Live column reaches, which its heading switches. */
   shipped: ShippedWindow;
@@ -141,7 +141,7 @@ function Column({
   shown: number;
   nowMs: number;
   recent: ReadonlyMap<string, RecentChange>;
-  projects: ReadonlyMap<string, BoardProject>;
+  projects: ReadonlyMap<string, BoardArea>;
   /** What ends the heading, such as the Live column's switch. */
   end: ReactNode;
 }) {
@@ -210,7 +210,7 @@ function Card({
   /** The task's latest change the feed brought, which the card names for a moment. */
   change: RecentChange | undefined;
   /** The project the task is in, whose icon leads the card. */
-  project: BoardProject | undefined;
+  project: BoardArea | undefined;
 }) {
   const paths = usePaths();
   const held = task.status === 'in_progress';
@@ -254,7 +254,7 @@ function Card({
       <div className="flex min-w-0 items-center gap-1.5 text-meta text-ink-3">
         {project ? (
           <>
-            <ProjectIcon project={project} size={16} />
+            <AreaIcon project={project} size={16} />
             <span className="sr-only">{project.name}</span>
           </>
         ) : null}

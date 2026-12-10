@@ -107,12 +107,10 @@ describe('a host page', () => {
     );
     const sidebar = await screen.findByRole('navigation', { name: 'Ntasks' });
     const project = await within(sidebar).findByRole('link', { name: /Example web app/ });
-    expect(project.getAttribute('href')).toBe('/work/tasks/projects/web');
+    expect(project.getAttribute('href')).toBe('/work/tasks/areas/web');
     fireEvent.click(project);
-    const views = await screen.findByRole('navigation', { name: 'Project views' });
-    expect(within(views).getByRole('link', { name: 'Tasks' }).getAttribute('href')).toBe(
-      '/work/tasks/projects/web/tasks',
-    );
+    const views = await screen.findByRole('navigation', { name: 'Area views' });
+    expect(within(views).getByRole('link', { name: 'Tasks' }).getAttribute('href')).toBe('/work/tasks/areas/web/tasks');
   });
 
   it('keeps its sidebar, with the source-code link, behind the Sidebar button when the host has its own navigation', async () => {

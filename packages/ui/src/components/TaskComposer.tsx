@@ -3,7 +3,7 @@ import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type Rea
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { NewTask, TaskProject } from '../api/types';
+import type { NewTask, TaskArea } from '../api/types';
 import { Badge } from './ui/badge';
 import { Button, IconButton } from './ui/button';
 import { Tabs } from './ui/choice';
@@ -121,7 +121,7 @@ export function TaskComposer({
 }: {
   open: boolean;
   onClose: () => void;
-  projects: readonly TaskProject[];
+  projects: readonly TaskArea[];
   /** The project list is still on its way: nothing can be filed against it yet. */
   loading?: boolean;
   prefill?: ComposerPrefill | null;
@@ -179,7 +179,7 @@ export function TaskComposer({
   // composer, `project` still holds the value from before the seeding above.
   useEffect(() => {
     if (!open || project !== '' || prefill?.project || projects.length !== 1) return;
-    setProject(projects[0]?.logicalKey ?? '');
+    setProject(projects[0]?.key ?? '');
   }, [open, project, prefill, projects]);
 
   useEffect(() => {
@@ -199,7 +199,7 @@ export function TaskComposer({
 
   if (!open) return null;
 
-  const chosen = projects.find((entry) => entry.logicalKey === project) ?? null;
+  const chosen = projects.find((entry) => entry.key === project) ?? null;
 
   function addLabel() {
     const value = labelDraft.trim();
@@ -222,18 +222,18 @@ export function TaskComposer({
     const next: Record<string, string> = {};
     const cleanTitle = title.trim();
     const cleanParent = parent.trim();
-    if (!chosen) next.project = 'No project chosen.';
+    if (!chosen) next.project = 'Choose an Area.';
     if (!cleanTitle) next.title = 'No title.';
     // A parent from another project cannot hold this task.
     if (cleanParent && chosen && !cleanParent.startsWith(`${chosen.prefix}-`))
-      next.parent = `A parent in ${chosen.displayName} starts with ${chosen.prefix}-.`;
+      next.parent = `A parent in ${chosen.name} starts with ${chosen.prefix}-.`;
     setErrors(next);
     if (next.parent) setMore(true);
     if (Object.keys(next).length > 0 || !chosen) return;
 
     const acceptance = acceptanceText(lines);
     const input: NewTask = {
-      project: chosen.logicalKey,
+      project: chosen.key,
       title: cleanTitle,
       type,
       priority,
@@ -310,12 +310,12 @@ export function TaskComposer({
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
-            <Field label="Project" required error={errors.project}>
+            <Field label="Area" required error={errors.project}>
               <Select value={project} onChange={(event) => setProject(event.target.value)} data-composer-project="">
                 <option value="" disabled hidden />
                 {projects.map((entry) => (
-                  <option key={entry.logicalKey} value={entry.logicalKey}>
-                    {entry.displayName}
+                  <option key={entry.key} value={entry.key}>
+                    {entry.name}
                   </option>
                 ))}
               </Select>

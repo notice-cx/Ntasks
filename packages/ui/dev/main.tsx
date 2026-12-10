@@ -22,7 +22,7 @@ createRoot(root).render(
     <BrowserRouter>
       <Routes>
         <Route path="design" element={<DesignGallery />} />
-        <Route path="*" element={<NtasksApp api={api} projectBasePath="/projects" />} />
+        <Route path="*" element={<NtasksApp api={api} areaBasePath="/areas" />} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,

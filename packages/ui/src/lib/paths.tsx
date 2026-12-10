@@ -4,9 +4,9 @@ import { createContext, useContext, type ReactNode } from 'react';
  * The addresses of the app's pages. The board is the base path itself, a task is
  * `<base>/<id>`, and workspace views include `<base>/focus`, `<base>/live`,
  * `<base>/productivity` and `<base>/settings`, whose tabs are
- * `<base>/settings/<tab>`, Projects and Members among them.
- * `<base>/projects` and `<base>/members` open those tabs. A task id always
- * holds a hyphen, so none of those words is ever a task's address.
+ * `<base>/settings/<tab>`, Areas and Members among them. An Area's overview
+ * and task queue share the Area base path. Older Area addresses still open
+ * the same pages.
  */
 export interface AppPaths {
   /** The board: the base path itself. */
@@ -14,18 +14,19 @@ export interface AppPaths {
   readonly focus: string;
   readonly live: string;
   readonly productivity: string;
-  /** Settings's Projects tab. */
-  readonly projects: string;
+  /** Settings's Areas tab. */
+  readonly areas: string;
   /** Settings's Members tab. */
   readonly members: string;
   readonly settings: string;
   /** One of Settings's tabs. */
   settingsTab(tab: string): string;
-  /** The prefix shared by project pages. */
-  readonly projectBase: string;
-  /** The project's landing page and its task queue. */
-  project(key: string): string;
-  projectTasks(key: string): string;
+  /** The prefix shared by Area pages. */
+  readonly areaBase: string;
+  /** Bases in use before Areas were renamed. */
+  readonly legacyAreaBases: readonly string[];
+  area(key: string): string;
+  areaTasks(key: string): string;
   /** Whether a path is Settings or one of its tabs. */
   isSettings(pathname: string): boolean;
   task(id: string): string;
@@ -44,28 +45,49 @@ export function normalBasePath(basePath: string): string {
   return `/${trimmed}`;
 }
 
-export function appPaths(basePath: string, projectBasePath?: string): AppPaths {
+export function appPaths(basePath: string, areaBasePath?: string, legacyProjectBasePath?: string): AppPaths {
   const board = normalBasePath(basePath);
   const under = (rest: string) => `${board}/${rest}`;
-  const projectBase = projectBasePath === undefined ? under('projects') : normalBasePath(projectBasePath);
-  const project = (key: string) => `${projectBase}/${encodeURIComponent(key)}`;
+  const areaBase = areaBasePath === undefined ? under('areas') : normalBasePath(areaBasePath);
+  const oldBases = [
+    under('projects'),
+    ...(areaBasePath === undefined ? [] : ['/projects']),
+    ...(legacyProjectBasePath === undefined ? [] : [normalBasePath(legacyProjectBasePath)]),
+  ];
+  const legacyAreaBases = [...new Set(oldBases)].filter((base) => base !== areaBase);
+  const area = (key: string) => `${areaBase}/${encodeURIComponent(key)}`;
   return {
     board,
     focus: under('focus'),
     live: under('live'),
     productivity: under('productivity'),
-    projects: under('settings/projects'),
+    areas: under('settings/areas'),
     members: under('settings/members'),
     settings: under('settings'),
     settingsTab: (tab) => under(`settings/${encodeURIComponent(tab)}`),
-    projectBase,
-    project,
-    projectTasks: (key) => `${project(key)}/tasks`,
+    areaBase,
+    legacyAreaBases,
+    area,
+    areaTasks: (key) => `${area(key)}/tasks`,
     isSettings: (pathname) => pathname === under('settings') || pathname.startsWith(`${under('settings')}/`),
     task: (id) => under(encodeURIComponent(id)),
     isAppPage: (pathname) =>
-      pathname === board || pathname.startsWith(`${board}/`) || pathname.startsWith(`${projectBase}/`),
+      pathname === board ||
+      pathname.startsWith(`${board}/`) ||
+      [areaBase, ...legacyAreaBases].some((base) => pathname === base || pathname.startsWith(`${base}/`)),
   };
+}
+
+/** Decode a scope from current links and links made before the Area rename. */
+export function areaFilter(params: URLSearchParams): string | null {
+  return params.get('area') ?? params.get('project');
+}
+
+/** New links use one spelling, even when the reader opened an older link. */
+export function setAreaFilter(params: URLSearchParams, area: string | null): void {
+  params.delete('project');
+  if (area === null) params.delete('area');
+  else params.set('area', area);
 }
 
 const Paths = createContext<AppPaths>(appPaths('/tasks'));

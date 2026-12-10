@@ -316,10 +316,10 @@ describe('the project overview', () => {
 
   it('keeps the task queue in its project when clearing filters and labels its epic rows', async () => {
     renderApp('/projects/web/tasks?project=docs&q=unfindable');
-    const views = await screen.findByRole('navigation', { name: 'Project views' });
-    expect(within(views).getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('/projects/web');
+    const views = await screen.findByRole('navigation', { name: 'Area views' });
+    expect(within(views).getByRole('link', { name: 'Overview' }).getAttribute('href')).toBe('/areas/web');
     const tasks = within(views).getByRole('link', { name: 'Tasks' });
-    expect(tasks.getAttribute('href')).toBe('/projects/web/tasks');
+    expect(tasks.getAttribute('href')).toBe('/areas/web/tasks');
     expect(tasks.getAttribute('aria-current')).toBe('page');
     const clear = await screen.findAllByRole('button', { name: 'Clear filters' });
     fireEvent.click(clear[0]!);
@@ -331,10 +331,10 @@ describe('the project overview', () => {
 
   it('uses the project task queue for the keyboard search shortcut from Overview', async () => {
     renderApp('/projects/web');
-    const views = await screen.findByRole('navigation', { name: 'Project views' });
+    const views = await screen.findByRole('navigation', { name: 'Area views' });
     fireEvent.keyDown(document.body, { key: '/' });
     const tasks = await within(views).findByRole('link', { name: 'Tasks', current: 'page' });
-    expect(tasks.getAttribute('href')).toBe('/projects/web/tasks');
+    expect(tasks.getAttribute('href')).toBe('/areas/web/tasks');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Search tasks'));
   });
 });

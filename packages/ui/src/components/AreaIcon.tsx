@@ -1,4 +1,4 @@
-import { useProjectIcon } from '../hooks/useTasks';
+import { useAreaIcon } from '../hooks/useTasks';
 import { useScopeTheme } from '../lib/theme';
 import { ProjectBadge } from './ui/shell';
 
@@ -10,16 +10,16 @@ import { ProjectBadge } from './ui/shell';
  * background. The page's theme is the app's own, light, dark or the
  * system's, not only the system's.
  */
-export function ProjectIcon({
+export function AreaIcon({
   project,
   size,
   className,
 }: {
-  project: { readonly prefix: string; readonly icon?: string | null; readonly darkIcon?: string | null };
+  project: { readonly prefix: string; readonly iconUrl?: string | null; readonly darkIconUrl?: string | null };
   size?: number;
   className?: string;
 }) {
   const dark = useScopeTheme() === 'dark';
-  const src = useProjectIcon((dark ? project.darkIcon : null) ?? project.icon);
+  const src = useAreaIcon((dark ? project.darkIconUrl : null) ?? project.iconUrl);
   return <ProjectBadge prefix={project.prefix} src={src} size={size} className={className} />;
 }

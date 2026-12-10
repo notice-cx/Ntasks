@@ -83,7 +83,7 @@ describe('the board groups', () => {
   it('put a task a pending approval holds in Blocked, and count only the approval as waiting', () => {
     const approval = task({ id: 'web-g1', issueType: 'gate', awaitType: 'human', ready: false });
     const held = task({ id: 'web-h1', labels: ['human'], dependencies: [blocks('web-g1', 'open')] });
-    const project = { projectId: 'p-web', logicalKey: 'web', displayName: 'Example web app', prefix: 'web' };
+    const project = { areaId: 'p-web', key: 'web', name: 'Example web app', prefix: 'web' };
     const payload = {
       project: 'web',
       prefix: 'web',
@@ -191,7 +191,7 @@ describe('one agent recorded under several names', () => {
   const held = spellings.map((assignee, index) =>
     task({ id: `web-${index + 1}`, assignee, assigneeModel: index === 2 ? 'claude-opus-5.5' : null }),
   );
-  const project = { projectId: 'p-web', logicalKey: 'web', displayName: 'Example web app', prefix: 'web' };
+  const project = { areaId: 'p-web', key: 'web', name: 'Example web app', prefix: 'web' };
   const reads = new Map([
     [
       'web',

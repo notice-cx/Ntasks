@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Component, lazy, Suspense, useState, type ReactNode } from 'react';
 import { LucideProvider } from 'lucide-react';
-import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate } from 'react-router-dom';
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
 import { retryRead, type TasksApi } from './api/client';
 import type { TokenSource } from './api/connection';
 import { TasksApiProvider } from './api/context';
@@ -29,7 +29,7 @@ const FocusRoute = lazy(() => import('./routes/FocusRoute'));
 const LiveRoute = lazy(() => import('./routes/LiveRoute'));
 const ProductivityRoute = lazy(() => import('./routes/ProductivityRoute'));
 const SettingsRoute = lazy(() => import('./routes/SettingsRoute'));
-const ProjectRoute = lazy(() => import('./routes/ProjectRoute'));
+const AreaRoute = lazy(() => import('./routes/AreaRoute'));
 
 export function newQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: retryRead } } });
@@ -63,6 +63,7 @@ export function App({
   sidebar?: SidebarPlace;
 }) {
   const [client] = useState(() => queryClient ?? newQueryClient());
+  const routeBase = (path: string) => (atSiteRoot ? path : path.slice(paths.board.length + 1));
   return (
     <QueryClientProvider client={client}>
       {/* Every icon is drawn at 16 px with a 1.75 stroke unless its control sizes it (docs/design.md). */}
@@ -72,6 +73,12 @@ export function App({
             <TasksApiProvider api={api} signIn={signIn}>
               <GivenTimeZone zone={timeZone}>
                 <Routes>
+                  {paths.legacyAreaBases.map((base) => (
+                    <Route key={base}>
+                      <Route path={`${routeBase(base)}/:area`} element={<MovedArea />} />
+                      <Route path={`${routeBase(base)}/:area/tasks`} element={<MovedArea tasks />} />
+                    </Route>
+                  ))}
                   <Route element={<WorkspaceGate />}>
                     <Route element={<Shell sidebar={sidebar} />}>
                       <Route path={atSiteRoot ? paths.board : undefined}>
@@ -80,15 +87,14 @@ export function App({
                         <Route path=":id" element={<TaskRoute />} />
                         <Route path="live" element={<LiveRoute />} />
                         <Route path="productivity" element={<ProductivityRoute />} />
-                        <Route path="projects" element={<MovedTo page="projects" />} />
+                        <Route path="areas" element={<MovedTo page="areas" />} />
+                        <Route path="projects" element={<MovedTo page="areas" />} />
+                        <Route path="settings/projects" element={<MovedTo page="areas" />} />
                         <Route path="members" element={<MovedTo page="members" />} />
                         <Route path="settings/:tab?" element={<SettingsRoute />} />
                         <Route path="*" element={<NoPage />} />
                       </Route>
-                      <Route
-                        path={atSiteRoot ? `${paths.projectBase}/:project` : 'projects/:project'}
-                        element={<ProjectRoute />}
-                      >
+                      <Route path={`${routeBase(paths.areaBase)}/:area`} element={<AreaRoute />}>
                         <Route path="tasks" element={<TasksBoard scoped />} />
                       </Route>
                     </Route>
@@ -133,8 +139,8 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
   const navigate = useNavigate();
   const paths = usePaths();
   const writable = writesAvailable(useCapabilities());
-  const project = useMatch(`${paths.projectBase}/:project/*`)?.params.project;
-  const queue = project === undefined ? paths.board : paths.projectTasks(project);
+  const area = useMatch(`${paths.areaBase}/:area/*`)?.params.area;
+  const queue = area === undefined ? paths.board : paths.areaTasks(area);
   const board = `${queue}${pathname === queue ? search : ''}`;
   useShortcut('c', () => void navigate(board, { state: { [COMPOSE_STATE]: true } }), writable);
   useShortcut('/', () => void navigate(board, { state: { [SEARCH_STATE]: Date.now() } }));
@@ -169,11 +175,20 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
   );
 }
 
-/** Projects and Members once had pages of their own; a link to one opens its tab in Settings, with what it carried. */
-function MovedTo({ page }: { page: 'projects' | 'members' }) {
+/** Older settings links keep their query, hash and navigation state. */
+function MovedTo({ page }: { page: 'areas' | 'members' }) {
   const paths = usePaths();
   const { search, hash, state } = useLocation();
   return <Navigate to={{ pathname: paths[page], search, hash }} state={state} replace />;
+}
+
+/** An old overview or queue address still opens the same Area. */
+function MovedArea({ tasks = false }: { tasks?: boolean }) {
+  const paths = usePaths();
+  const { area = '' } = useParams();
+  const { search, hash, state } = useLocation();
+  const pathname = tasks ? paths.areaTasks(area) : paths.area(area);
+  return <Navigate to={{ pathname, search, hash }} state={state} replace />;
 }
 
 function NoPage() {
