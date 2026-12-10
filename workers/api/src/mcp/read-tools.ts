@@ -396,7 +396,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         board(engine, null, statuses as TaskStatus[], closedDays, filters, () => readAt),
       ]);
       const reached = new Set<string>(reachable(principal, projects).map((project) => project.id));
-      const found = { ...everything, ...kept(everything.tasks.filter((task) => reached.has(task.projectId))) };
+      const found = { ...everything, ...kept(everything.tasks.filter((task) => reached.has(task.areaId))) };
       const where = new Map<string, { project: string; projectId: string; projectName: string }>(
         projects.map((project) => [
           project.id,
@@ -410,7 +410,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         total: found.tasks.length,
         ...stageCounts(found.tasks),
         ...(found.activities === undefined ? {} : { activities: found.activities }),
-        tasks: page.map((task) => ({ id: task.id, ...where.get(task.projectId), ...summary(task) })),
+        tasks: page.map((task) => ({ id: task.id, ...where.get(task.areaId), ...summary(task) })),
         nextOffset: nextOf(page.length, found.tasks.length),
       };
     },

@@ -301,7 +301,7 @@ export async function searchRoute(context: ReadContext, url: URL): Promise<Respo
     named === undefined ? null : engine.getTask(named.id, text),
     linksSeenBy(context),
   ]);
-  const matched = found.tasks.filter((match) => keys.has(match.projectId) && match.id !== task?.id);
+  const matched = found.tasks.filter((match) => keys.has(match.areaId) && match.id !== task?.id);
   const page = [
     ...(task ? [task] : []),
     ...(await withExternalLinks(engine, matched.slice(0, task ? limit - 1 : limit))),
@@ -311,7 +311,7 @@ export async function searchRoute(context: ReadContext, url: URL): Promise<Respo
     readAt: found.readAt,
     closedSince: found.closedSince,
     total: matched.length + (task ? 1 : 0),
-    tasks: views.map((view, index) => ({ ...view, project: keys.get(page[index]!.projectId) })),
+    tasks: views.map((view, index) => ({ ...view, project: keys.get(page[index]!.areaId) })),
   });
 }
 

@@ -934,7 +934,7 @@ async function taskOfPullRequest(context: ToolContext, args: Args, pr: string): 
   const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
   const names = (url: string | undefined) => url !== undefined && pullRequestUrl(url) === wanted;
   const matches = (await engine.listBoard(scope, { statuses: OPEN_STATUSES }))
-    .filter((task) => reached.has(task.projectId))
+    .filter((task) => reached.has(task.areaId))
     .filter(
       (task) =>
         names(task.work.pr) || task.externalLinks.some((link) => link.kind === 'pull-request' && names(link.url)),
@@ -1569,7 +1569,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const { result } = await updateTask(context, projectId, taskId, { claim: true, ...work }, model, retry);
       const [answer, parent, overlaps] = await Promise.all([
         written(context, detail, result.task, ['status', 'assignee', ...workShown(work)], result.replayed),
-        result.task.parentId === null ? null : context.engine.parentContext(result.task.projectId, result.task.id),
+        result.task.parentId === null ? null : context.engine.parentContext(result.task.areaId, result.task.id),
         overlapsOf(context, result.task),
       ]);
       return {

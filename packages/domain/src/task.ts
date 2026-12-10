@@ -389,7 +389,7 @@ export interface TaskDelivery {
 
 export interface Task {
   readonly id: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
   readonly parentId: string | null;
   readonly type: TaskType;
   /** For a gate: who answers it. */

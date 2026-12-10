@@ -28,7 +28,7 @@ describe('creating and reading a task', () => {
     expect(isTaskId(task.id)).toBe(true);
     expect(task.id.startsWith(`${project.prefix}-`)).toBe(true);
     expect(task).toMatchObject({
-      projectId: project.id,
+      areaId: project.id,
       type: 'task',
       status: 'open',
       priority: 1,

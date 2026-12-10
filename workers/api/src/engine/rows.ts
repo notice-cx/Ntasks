@@ -13,6 +13,7 @@ import type {
   HeldTask,
   JsonObject,
   Area,
+  AreaId,
   ProjectIconType,
   StoredProjectIcon,
   Task,
@@ -35,7 +36,7 @@ import type {
 /** A `tasks` row as the table stores it. */
 export interface StoredTaskRow {
   readonly id: string;
-  readonly area_id: string;
+  readonly area_id: AreaId;
   readonly parent_id: string | null;
   readonly type: TaskType;
   readonly await_type: 'human' | null;
@@ -258,7 +259,7 @@ export function toTask(row: TaskRow): Task {
   const dependents = JSON.parse(row.dependents_json) as LinkJson[];
   return {
     id: row.id,
-    projectId: row.area_id,
+    areaId: row.area_id,
     parentId: row.parent_id,
     type: row.type,
     awaitType: row.await_type,

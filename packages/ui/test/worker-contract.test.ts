@@ -1,4 +1,4 @@
-import type { JsonObject, Task } from '@ntasks/domain';
+import type { AreaId, JsonObject, Task } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import type { LiveTask, LiveTasksPayload, TaskChoices } from '@/api/types';
 import { NO_FILTERS, readBoard } from '@/lib/board-read';
@@ -16,7 +16,7 @@ function overTheWire(tasks: readonly Task[]): LiveTask[] {
 
 function task(fields: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
   return {
-    projectId: 'p-web',
+    areaId: 'p-web' as AreaId,
     parentId: null,
     type: 'task',
     awaitType: null,
@@ -107,6 +107,8 @@ describe("the Worker's task answers", () => {
       epics: [],
       actors: [],
     };
+    expect(payload.tasks[0]).not.toHaveProperty('areaId');
+    expect(payload.tasks[0]).not.toHaveProperty('projectId');
     const read = readBoard(
       [{ areaId: 'p-web', key: 'web', name: 'Example web app', prefix: 'web' }],
       new Map([['web', { data: payload, error: null, fetchedAt: Date.parse(NOW) }]]),

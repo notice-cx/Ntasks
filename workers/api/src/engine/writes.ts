@@ -411,7 +411,7 @@ export class Writes {
   }
 
   #event(
-    task: { id: string; projectId: string },
+    task: { id: string; areaId: string },
     version: number,
     kind: TaskEventKind,
     actor: Actor,
@@ -421,7 +421,7 @@ export class Writes {
   ) {
     return this.#insert('task_events', {
       task_id: task.id,
-      area_id: task.projectId,
+      area_id: task.areaId,
       version,
       kind,
       actor: actor.name,
@@ -443,7 +443,7 @@ export class Writes {
    * and session then.
    */
   #comment(
-    task: { id: string; projectId: string },
+    task: { id: string; areaId: string },
     version: number | null,
     id: string,
     text: string,
@@ -661,7 +661,7 @@ export class Writes {
         updated_at: at,
         steps: steps === null ? null : JSON.stringify(steps),
       }),
-      this.#event({ id: gateId, projectId }, 1, 'created', actor, at, {
+      this.#event({ id: gateId, areaId: projectId }, 1, 'created', actor, at, {
         id: gateId,
         projectId,
         parentId: null,
@@ -834,7 +834,7 @@ export class Writes {
       replayed: true,
     };
     if (typeof recorded.commentId !== 'string') return result;
-    const comment = (await this.#reads.listComments(task.projectId, task.id)).find(
+    const comment = (await this.#reads.listComments(task.areaId, task.id)).find(
       (candidate) => candidate.id === recorded.commentId,
     );
     return comment === undefined ? result : { ...result, comment };
@@ -1315,7 +1315,7 @@ export class Writes {
         )
         .bind(next.stage, next.mergeCommit, next.mergedAt, next.liveAt, at, row.id, row.version, next.repository),
       this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
-      this.#event({ id: row.id, projectId: row.area_id }, row.version + 1, 'updated', actor, at, {
+      this.#event({ id: row.id, areaId: row.area_id }, row.version + 1, 'updated', actor, at, {
         delivery: deliveryJson(next),
       }),
     ];
@@ -1531,7 +1531,7 @@ export class Writes {
         );
       }
       statements.push(
-        this.#event({ id, projectId }, 1, 'created', actor, at, {
+        this.#event({ id, areaId: projectId }, 1, 'created', actor, at, {
           id,
           projectId,
           parentId: fields.parentId,
@@ -1867,7 +1867,7 @@ export class Writes {
             ? []
             : [
                 this.#event(
-                  { id, projectId: row.area_id },
+                  { id, areaId: row.area_id },
                   row.version + 1,
                   'updated',
                   actor,
@@ -1876,7 +1876,7 @@ export class Writes {
                   through,
                 ),
               ]),
-          this.#event({ id, projectId }, row.version + 1, 'updated', actor, at, changes, through),
+          this.#event({ id, areaId: projectId }, row.version + 1, 'updated', actor, at, changes, through),
         );
         if (parent !== null) loops.push(this.#noParentLoop(parent, id));
         const closed = row.status === 'closed';
@@ -2526,7 +2526,7 @@ export class Writes {
       await this.#db.batch([
         ...this.#staleReceipt(retry),
         // A write may land between the read above and this batch: the event records the version then.
-        ...this.#comment({ id: taskId, projectId: row.area_id }, null, id, text, pins, test, actor, at),
+        ...this.#comment({ id: taskId, areaId: row.area_id }, null, id, text, pins, test, actor, at),
         ...this.#receipt(retry, projectId, { commentId: id }, at, [taskId]),
       ]);
     } catch (error) {
