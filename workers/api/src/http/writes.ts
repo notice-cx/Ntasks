@@ -29,6 +29,7 @@ import {
   fieldsArg,
   instantArg,
   labelsArg,
+  legacyAreaInput,
   only,
   pinsArg,
   priorityArg,
@@ -158,7 +159,7 @@ export async function writeOf(
     ...(formerProject !== null && sent.projectId !== undefined ? { projectId: formerProject } : {}),
   });
   return {
-    body: body as Args,
+    body: legacyAreaInput(body as Args, 'projectId'),
     // The route names the task, so a key sent again for another task is another request.
     retry: (sent) => (key === null ? undefined : { operation, key, request: asSent(sent) }),
   };

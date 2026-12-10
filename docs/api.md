@@ -430,6 +430,13 @@ answer starts with `staleClient`, a sentence telling the agent to reconnect.
 These are the rules NoticeOS's task tools kept, and the HTTP writes keep them
 too.
 
+An Area is the long-lived container for tasks. On the existing MCP tools that
+take `project`, callers can send `area` with the same identifier. On HTTP
+writes whose JSON body takes `projectId`, callers can send `areaId`. When
+both spellings are present their values must match. Retrying the same write
+with the other spelling reuses its existing receipt. Responses keep their
+published field names.
+
 - **A claim** takes an open task. It is refused when someone else holds the
   task, when the task is closed, and when its status is `blocked`, `deferred`
   or `in_progress` with nobody holding it.

@@ -59,6 +59,8 @@ import {
 } from './http/writes.ts';
 import { readBoundedBytes } from './http/json-body.ts';
 import { formerIdsOf, type Reader } from './lookup.ts';
+import { legacyAreaInput } from './args.ts';
+import { strictJson } from './mcp/protocol.ts';
 import { notAPerson } from './owner-answers.ts';
 import { Refused, type RefusalKind } from './refused.ts';
 import type { BackupAnswer } from './store/backup.ts';
@@ -257,9 +259,9 @@ async function followingMove(
     body = '';
   }
   try {
-    const sent: unknown = JSON.parse(body);
+    const sent = strictJson(body);
     if (sent !== null && typeof sent === 'object' && !Array.isArray(sent) && before !== undefined) {
-      const fields = sent as Record<string, unknown>;
+      const fields = legacyAreaInput(sent as Record<string, unknown>, 'projectId');
       if (fields.projectId === before) {
         body = JSON.stringify({ ...fields, projectId: former.projectId });
         headers.set(FORMER_PROJECT_HEADER, before);

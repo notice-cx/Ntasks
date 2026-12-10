@@ -269,7 +269,11 @@ describe('POST /api/tasks', () => {
       metadata: { noticeos_panel_asset: 'example.com', noticeos_change_class: 'copy' },
     });
 
-    expect(await send(target, 'POST', '/api/tasks', body, headers)).toEqual(first);
+    const { projectId, ...fields } = body;
+    expect(await send(target, 'POST', '/api/tasks', { areaId: projectId, ...fields }, headers)).toEqual(first);
+    expect(await send(target, 'POST', '/api/tasks', { ...body, areaId: 'another' }, headers)).toMatchObject({
+      status: 400,
+    });
     expect(await send(target, 'POST', '/api/tasks', { ...body, title: 'Another' }, headers)).toEqual({
       status: 409,
       body: {
