@@ -41,14 +41,14 @@ export async function projectForNew(reader: Reader, args: Args, named: readonly 
   if (writable.length === 0) {
     throw new Refused(
       'forbidden',
-      'refused: you may file tasks in no project of this workspace; list_workspaces shows what you may do in each.',
+      'refused: you cannot file tasks in any Area of this workspace; list_workspaces shows what you may do in each.',
     );
   }
   const names = writable.slice(0, LISTED).map((project) => `${project.key} (prefix ${project.prefix})`);
   const more = writable.length - names.length;
   throw new Refused(
     'invalid',
-    `invalid arguments: project (required: you may file tasks in ${writable.length} projects; name one by key or prefix: ` +
+    `invalid arguments: area (required: you may file tasks in ${writable.length} Areas; name one by key or prefix: ` +
       `${more > 0 ? `${names.join(', ')} and ${more} more, which list_projects lists` : listed(names)})`,
   );
 }

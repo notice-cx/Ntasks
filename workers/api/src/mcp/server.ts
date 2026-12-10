@@ -105,7 +105,7 @@ function inWorkspace(tool: TaskTool): McpTool {
             ...properties,
             area: {
               type: 'string',
-              description: 'The Area to use for this tool. Accepts the same ID, key or prefix as project.',
+              description: 'The Area ID, key or prefix from list_areas.',
             },
           }
         : properties,

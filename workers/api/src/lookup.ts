@@ -22,7 +22,7 @@ export interface Reader {
   readonly principal: Principal;
 }
 
-export const projectNamed = (project: Area) => `projectId ${project.id} (${project.name})`;
+export const projectNamed = (project: Area) => `Area ${project.name} (${project.key}, prefix ${project.prefix})`;
 
 /** The project a call names by its projectId, key or prefix, in that order,
  * or a refusal that says how to find one. With `write`, a project the sender
@@ -40,8 +40,8 @@ export async function projectOf(
   if (!project) {
     throw new Refused(
       'not_found',
-      `refused: project ${projectId} names no project in this workspace; list_projects lists each one's projectId, key and prefix.`,
-      `no project ${projectId}; /api/tasks/projects lists them`,
+      `refused: no accessible Area matches ${projectId}. Use an Area ID, key or prefix from list_areas.`,
+      `no accessible Area matches ${projectId}; /api/areas lists them`,
     );
   }
   if (!mayReach(principal, project.id, access)) {
@@ -104,7 +104,7 @@ export async function projectOfTask(reader: Reader, taskId: string): Promise<Are
   const prefix = taskId.slice(0, taskId.indexOf('-'));
   throw new Refused(
     'not_found',
-    `refused: no project you can reach has prefix ${prefix}, so ${taskId} names no task; list_projects lists each one's prefix.`,
+    `refused: no accessible Area has prefix ${prefix}, so ${taskId} names no task. Use list_areas to see the prefixes.`,
     `no task ${taskId}`,
   );
 }

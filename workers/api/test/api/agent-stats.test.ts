@@ -363,7 +363,7 @@ describe('get_agent_stats and GET /api/tasks/agent-stats', () => {
     const reached = await read<{ projects: number; stats: { week: number } }>(limited, 'get_agent_stats');
     expect(reached).toMatchObject({ projects: 1, stats: { week: 1 } });
     expect((await callTool(limited, 'get_agent_stats', { workspace: WORKSPACE.id, project: hidden.id })).refused).toBe(
-      `refused: project ${hidden.id} names no project in this workspace; list_projects lists each one's projectId, key and prefix.`,
+      `refused: no accessible Area matches ${hidden.id}. Use an Area ID, key or prefix from list_areas.`,
     );
   });
 

@@ -113,7 +113,7 @@ describe('move_tasks', () => {
     const missing = await refusal(agent, 'move_tasks', { tasks: [unseen.id], project: to.key });
 
     expect(readOnly).toContain('this call needs tasks:write');
-    expect(missing).toContain(`no project you can reach has prefix ${hidden.prefix}`);
+    expect(missing).toContain(`no accessible Area has prefix ${hidden.prefix}`);
     expect(await stored(from, [readable.id])).toEqual([expect.objectContaining({ version: readable.version })]);
     expect(await stored(hidden, [unseen.id])).toEqual([expect.objectContaining({ version: unseen.version })]);
   });

@@ -90,7 +90,7 @@ export const READ = Object.freeze({ readOnlyHint: true, idempotentHint: true, op
 export const PROJECT = Object.freeze({
   type: 'string',
   description:
-    "The projectId, key or prefix from list_projects. A call that names a task may leave it out: the task id's prefix names its project.",
+    'Legacy name for the Area ID, key or prefix. Use area with a value from list_areas. A task ID identifies its Area.',
 });
 export const TASK = Object.freeze({ type: 'string', description: 'The task id, such as abc-1x2.' });
 /** The answer for a task of a batched get_task whose read failed for a reason no refusal names. */
@@ -148,15 +148,15 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'list_tasks',
     description:
-      'List tasks, most urgent first: every open one and those closed in the last 7 days, in one project or, ' +
-      'with no project, in every project of the workspace, each then naming its project. ' +
+      'List tasks, most urgent first: every open one and those closed in the last 7 days, in one Area or, ' +
+      'with no area, across accessible Areas. Each result then identifies its Area with the legacy project fields. ' +
       'Each is a summary, leaving out fields with no value; get_task reads one in full. Filters narrow it live, so search here ' +
       'rather than keeping a copy. Answers a page at a time: pass nextOffset as offset for the next. ' +
       'sort reads them in another order.',
     inputSchema: schema({
       project: {
         ...PROJECT,
-        description: 'The projectId, key or prefix from list_projects; leave it out to list every project.',
+        description: 'Legacy name for area. Leave both out to list work across accessible Areas.',
       },
       query: {
         type: 'string',
@@ -253,8 +253,8 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         maxProperties: TASK_LIMITS.fields,
         additionalProperties: { type: ['string', 'number', 'boolean'] },
         description:
-          "Only tasks whose custom fields hold these values, by key, as list_fields lists the project's fields; " +
-          'for a multiple-choice field, an option the task has. Needs project.',
+          "Only tasks whose custom fields hold these values, by key, as list_fields lists the Area's fields; " +
+          'for a multiple-choice field, an option the task has. Requires an Area.',
       },
     }),
     annotations: READ,

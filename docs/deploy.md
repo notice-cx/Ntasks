@@ -89,7 +89,9 @@ so you can update directly from an earlier release while its Worker is
 still serving requests.
 
 Each workspace applies its storage migration the first time its new
-Durable Object starts. Once any workspace has applied `0015_areas`, use
+Durable Object starts. A restore that was still uploading pages must restart
+from its original backup file. Completed restores and backups keep their data.
+Once any workspace has applied `0015_areas`, use
 the release containing that migration or a later release that supports
 the workspace's current schema. A Cloudflare Worker rollback replaces
 code and leaves stored data at its current schema. If you need to recover

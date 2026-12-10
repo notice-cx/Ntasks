@@ -174,7 +174,7 @@ describe('GET /api/tasks', () => {
     expect((await get(target, `/api/tasks?project=${project.id}&status=done`)).status).toBe(400);
     expect(await get(target, '/api/tasks?project=missing')).toEqual({
       status: 404,
-      body: { error: 'not_found', detail: 'no project missing; /api/tasks/projects lists them' },
+      body: { error: 'not_found', detail: 'no accessible Area matches missing; /api/areas lists them' },
     });
   });
 });
@@ -288,7 +288,7 @@ describe('a sender granted some projects', () => {
     ]) {
       expect(await get(granted, path), path).toEqual({
         status: 404,
-        body: { error: 'not_found', detail: `no project ${other.id}; /api/tasks/projects lists them` },
+        body: { error: 'not_found', detail: `no accessible Area matches ${other.id}; /api/areas lists them` },
       });
     }
     expect((await get(granted, `/api/tasks?project=${project.id}`)).status).toBe(200);

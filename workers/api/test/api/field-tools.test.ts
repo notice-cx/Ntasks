@@ -241,7 +241,9 @@ describe('retire_field', () => {
         field: 'nothing',
         idempotency_key: key(),
       }),
-    ).toBe(`refused: projectId ${project.id} (${project.name}) has no field nothing; list_fields lists its fields.`);
+    ).toBe(
+      `refused: Area ${project.name} (${project.key}, prefix ${project.prefix}) has no field nothing; list_fields lists its fields.`,
+    );
   });
 });
 
@@ -250,7 +252,7 @@ describe('who may define and retire', () => {
     const project = await newProject(engine);
     await define(project, { key: 'size', name: 'Size', type: 'number' });
     const readOnly = api({ principal: granted({ [project.id]: 'read' }), engine });
-    const forbidden = `refused: this call needs tasks:write in projectId ${project.id} (${project.name}), where you have tasks:read.`;
+    const forbidden = `refused: this call needs tasks:write in Area ${project.name} (${project.key}, prefix ${project.prefix}), where you have tasks:read.`;
     expect(
       await refusal(readOnly, 'define_field', {
         workspace: WORKSPACE.id,

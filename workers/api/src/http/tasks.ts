@@ -47,7 +47,7 @@ export interface ReadContext {
 async function projectOf({ engine, principal }: ReadContext, projectId: string | undefined): Promise<Area> {
   if (!projectId) invalidRequest('project is required: a projectId from /api/tasks/projects');
   const project = reachable(principal, await engine.listAreas()).find((candidate) => candidate.id === projectId);
-  return project ?? notFound(`no project ${projectId}; /api/tasks/projects lists them`);
+  return project ?? notFound(`no accessible Area matches ${projectId}; /api/areas lists them`);
 }
 
 /** An epic as the board shows it: how many of its children are closed. */

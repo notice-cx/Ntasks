@@ -386,7 +386,7 @@ const FIELDS = Object.freeze({
   maxProperties: TASK_LIMITS.fields,
   additionalProperties: { type: ['string', 'number', 'boolean', 'array'], items: { type: 'string' } },
   description:
-    "Values of the project's custom fields, by key, as list_fields lists them: text, a number, a date as " +
+    "Values of the Area's custom fields, by key, as list_fields lists them: text, a number, a date as " +
     'YYYY-MM-DD, an option, a list of options, an http or https URL, or true or false, as the field takes.',
 });
 const CHANGE_CLASS = Object.freeze({
@@ -436,12 +436,12 @@ const NEW_TASK = Object.freeze({
   estimate_minutes: ESTIMATE,
   depends_on: TASK_IDS('Tasks this one waits on: it is not ready until they close.'),
   blocks: TASK_IDS('Tasks that wait on this one.'),
-  related: TASK_IDS('Tasks it relates to, without waiting on them; may name another project in this workspace.'),
+  related: TASK_IDS('Tasks it relates to, without waiting on them; may name another Area in this workspace.'),
   discovered_from: TASK_IDS('Tasks whose work turned this one up.'),
   duplicates: TASK_IDS(
-    'Tasks this one duplicates: the same work, filed before. May name another project in this workspace.',
+    'Tasks this one duplicates: the same work, filed before. May name another Area in this workspace.',
   ),
-  supersedes: TASK_IDS('Tasks this one replaces. May name another project in this workspace.'),
+  supersedes: TASK_IDS('Tasks this one replaces. May name another Area in this workspace.'),
   external_links: EXTERNAL_LINKS,
   fields: FIELDS,
   approval: {
@@ -1011,8 +1011,8 @@ const SHOWN_CHANGES: Readonly<Record<string, McpTaskField | null>> = Object.free
 const NEW_PROJECT = Object.freeze({
   ...PROJECT,
   description:
-    'Optional: the projectId, key or prefix from list_projects. Left out, the task goes to the project of its parent ' +
-    '(or of a task it depends on, blocks or was found from), else to the one project you may file in.',
+    'Legacy name for area. When both are omitted, the task uses the Area of its parent ' +
+    '(or of a task it depends on, blocks or was found from), else to the one Area you may file in.',
 });
 
 const UPDATE_TASK: TaskTool = Object.freeze({
@@ -1045,9 +1045,9 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       remove_labels: { type: 'array', items: { type: 'string' } },
       related: TASK_IDS('Add nonblocking related tasks in this workspace, including other projects.'),
       duplicates: TASK_IDS(
-        'Add tasks this one duplicates: the same work, filed before. May name another project in this workspace.',
+        'Add tasks this one duplicates: the same work, filed before. May name another Area in this workspace.',
       ),
-      supersedes: TASK_IDS('Add tasks this one replaces. May name another project in this workspace.'),
+      supersedes: TASK_IDS('Add tasks this one replaces. May name another Area in this workspace.'),
       add_external_links: {
         ...EXTERNAL_LINKS,
         minItems: 1,
@@ -1366,7 +1366,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'create_task',
     description:
-      'Create a task in a project. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
+      'Create a task in an Area. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
       'claim: true files it claimed by you, and done files finished work closed. ' +
       "The answer's possibleDuplicates names open tasks whose titles share most words with it, and lint the sections it still lacks. " +
       'create_tasks files many in one call.',
@@ -1677,7 +1677,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         task: TASK,
         to: {
           type: 'string',
-          description: 'The other task id. related, duplicates, supersedes and merges-after may name another project.',
+          description: 'The other task id. related, duplicates, supersedes and merges-after may name another Area.',
         },
         type: { type: 'string', enum: DEPENDENCY_TYPES, description: 'How task links to to.' },
         remove: { type: 'boolean', description: 'true removes the link between the two, whichever way it points.' },
@@ -1729,7 +1729,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         duplicate_of: {
           type: 'string',
           description:
-            'With resolution duplicate: the id of the task in this project it duplicates. The two are linked as related.',
+            'With resolution duplicate: the id of the task in this Area it duplicates. The two are linked as related.',
         },
         commit: {
           type: 'string',
@@ -1838,17 +1838,16 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'move_tasks',
     description:
-      `Move tasks to another epic or another project of this workspace, up to ${TASK_LIMITS.move} in one call counting the tasks under them: ` +
+      `Move tasks to another epic or another Area of this workspace, up to ${TASK_LIMITS.move} in one call counting the tasks under them: ` +
       'every task moves, or none does and the refusal names the task at fault. ' +
-      "In another project a task takes a new id with that project's prefix; its old id still names it in every tool, and the answer's moved maps each old id to the new one. " +
-      'with_children moves the tasks under each one with it, which a task with tasks under it needs to move to another project. ' +
+      'Moving to another Area gives each task its new prefix. The old ID still works, and moved maps each old ID to its new one. ' +
+      'with_children moves the tasks under each one with it, which a task with tasks under it needs to move to another Area. ' +
       'An epic a task leaves or joins closes or reopens as when a task under it closes or reopens.',
     inputSchema: schema(
       {
         project: {
           type: 'string',
-          description:
-            "The project they go to: its projectId, key or prefix from list_projects. Left out, parent's project.",
+          description: 'Legacy name for the destination Area. Defaults to the parent’s Area.',
         },
         task: TASK,
         tasks: {
@@ -1860,7 +1859,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         },
         parent: {
           type: 'string',
-          description: 'The epic they go under, a task id in the project they go to; "" or left out for none.',
+          description: 'The epic they go under, a task id in the destination Area; "" or left out for none.',
         },
         with_children: {
           type: 'boolean',

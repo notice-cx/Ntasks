@@ -325,12 +325,12 @@ describe('POST /api/tasks', () => {
     );
     expect(await send(target, 'POST', '/api/tasks', { projectId: 'missing', title: 'T' })).toEqual({
       status: 404,
-      body: { error: 'not_found', detail: 'no project missing; /api/tasks/projects lists them' },
+      body: { error: 'not_found', detail: 'no accessible Area matches missing; /api/areas lists them' },
     });
     const sender = api({ principal: granted({ [project.id]: 'read' }), engine });
     expect(await send(sender, 'POST', '/api/tasks', { projectId: other.id, title: 'T' })).toEqual({
       status: 404,
-      body: { error: 'not_found', detail: `no project ${other.id}; /api/tasks/projects lists them` },
+      body: { error: 'not_found', detail: `no accessible Area matches ${other.id}; /api/areas lists them` },
     });
     expect(await send(sender, 'POST', '/api/tasks', { projectId: project.id, title: 'T' })).toEqual({
       status: 403,
