@@ -388,8 +388,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
           nextOffset: nextOf(page.length, found.tasks.length),
         };
       }
-      if (args.fields !== undefined)
-        refuse('invalid arguments: fields (name an Area to filter by its custom fields)');
+      if (args.fields !== undefined) refuse('invalid arguments: fields (name an Area to filter by its custom fields)');
       // Every project in one read, each task then naming its project.
       const [projects, everything] = await Promise.all([
         engine.listAreas(),
