@@ -182,6 +182,7 @@ export {
   backupSelectSql,
   backupTableOf,
   collectBackup,
+  collectLegacyBackup,
   fromLegacyBackupRow,
   isBackupFormat,
   isBackupTable,

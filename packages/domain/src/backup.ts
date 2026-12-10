@@ -187,12 +187,30 @@ export async function collectBackup(
     BackupTable,
     BackupRow[]
   >;
+  const { takenAt, migrations, pages } = await collectPages(page, BACKUP_FORMAT, tables);
+  return { file: { format: BACKUP_FORMAT, takenAt, migrations, tables }, pages };
+}
+
+/** Collects the tables the earlier schema actually sent, for a local upgrade. */
+export async function collectLegacyBackup(page: (token: string | null) => Promise<unknown>) {
+  const tables: Record<string, BackupRow[]> = {};
+  const { takenAt, migrations, pages } = await collectPages(page, LEGACY_BACKUP_FORMAT, tables);
+  return { file: { format: LEGACY_BACKUP_FORMAT, takenAt, migrations, tables }, pages };
+}
+
+async function collectPages(
+  page: (token: string | null) => Promise<unknown>,
+  format: BackupFormat,
+  tables: Record<string, BackupRow[]>,
+) {
   let pages = 0;
-  const read = async (token: string | null): Promise<BackupPage> => {
-    const answer = (await page(token)) as Partial<BackupPage> | null;
+  const read = async (token: string | null) => {
+    const answer = (await page(token)) as
+      | (Partial<Pick<BackupPage, 'takenAt' | 'migrations' | 'rows' | 'next'>> & { format?: unknown; table?: unknown })
+      | null;
     pages += 1;
     if (
-      answer?.format !== BACKUP_FORMAT ||
+      answer?.format !== format ||
       typeof answer.takenAt !== 'string' ||
       !Array.isArray(answer.migrations) ||
       !answer.migrations.every((name) => typeof name === 'string') ||
@@ -201,19 +219,18 @@ export async function collectBackup(
       !(answer.next === null || typeof answer.next === 'string')
     )
       throw new BackupRefused(`Page ${pages} is not a page of an Ntasks backup.`);
-    if (!isBackupTable(answer.table)) throw new BackupRefused(`Page ${pages} holds a table this tool does not know.`);
-    return answer as BackupPage;
+    const { takenAt, migrations, table, rows, next } = answer;
+    if (typeof table !== 'string' || backupTableOf(table, format) === null)
+      throw new BackupRefused(`Page ${pages} holds a table this tool does not know.`);
+    return { takenAt, migrations, table, rows, next };
   };
   const first = await read(null);
   for (let current = first; ; current = await read(current.next)) {
     if (current.takenAt !== first.takenAt || current.migrations.join() !== first.migrations.join())
       throw new BackupRefused(`Page ${pages} is from another export than the first.`);
-    const rows = tables[current.table];
+    const rows = (tables[current.table] ??= []);
     for (const row of current.rows) rows.push(row);
     if (current.next === null) break;
   }
-  return {
-    file: { format: BACKUP_FORMAT, takenAt: first.takenAt, migrations: [...first.migrations], tables },
-    pages,
-  };
+  return { takenAt: first.takenAt, migrations: [...first.migrations], pages };
 }

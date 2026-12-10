@@ -14,6 +14,7 @@ import {
   backupColumns,
   backupSelectSql,
   collectBackup,
+  collectLegacyBackup,
   fromLegacyBackupRow,
   legacyBackupTable,
   type BackupFile,
@@ -29,6 +30,8 @@ export const BACKUP_ATTEMPTS = 3;
 
 /** The store answered that it changed after the export began. */
 class StoreChanged extends Error {}
+
+class LegacyBackupOnly extends Error {}
 
 export interface DownloadOptions {
   /** The Ntasks address, such as https://tasks.example.com. */
@@ -65,9 +68,10 @@ export function backupUrl(api: string): URL {
 export async function downloadBackup(options: DownloadOptions): Promise<Download> {
   const url = backupUrl(options.api);
   const attempts = options.attempts ?? BACKUP_ATTEMPTS;
+  let legacy = false;
   const page = async (token: string | null): Promise<unknown> => {
     const address = new URL(url);
-    address.searchParams.set('format', BACKUP_FORMAT);
+    if (!legacy) address.searchParams.set('format', BACKUP_FORMAT);
     if (token !== null) address.searchParams.set('page', token);
     const response = await options.fetch(address, {
       headers: { authorization: `Bearer ${options.token}`, accept: 'application/json' },
@@ -78,14 +82,36 @@ export async function downloadBackup(options: DownloadOptions): Promise<Download
     const error = isJsonObject(body) && typeof body.error === 'string' ? body.error : null;
     if (response.status === 409 && error === 'store_changed') throw new StoreChanged();
     if (!response.ok) {
-      const detail = isJsonObject(body) && typeof body.detail === 'string' ? `: ${body.detail}` : '';
-      throw new BackupRefused(`The backup route answered ${response.status}${error ? ` ${error}` : ''}${detail}.`);
+      const detail = isJsonObject(body) && typeof body.detail === 'string' ? body.detail : null;
+      if (
+        !legacy &&
+        token === null &&
+        response.status === 400 &&
+        error === 'invalid_request' &&
+        detail === 'unknown parameter format; this route takes page'
+      )
+        throw new LegacyBackupOnly();
+      throw new BackupRefused(
+        `The backup route answered ${response.status}${error ? ` ${error}` : ''}${detail ? `: ${detail}` : ''}.`,
+      );
     }
     return body;
   };
+  const collect = async () => {
+    if (!legacy) {
+      try {
+        return await collectBackup(page);
+      } catch (error) {
+        if (!(error instanceof LegacyBackupOnly)) throw error;
+        legacy = true;
+      }
+    }
+    const { file, pages } = await collectLegacyBackup(page);
+    return { file: await readBackupFile(file), pages };
+  };
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return { ...(await collectBackup(page)), attempts: attempt };
+      return { ...(await collect()), attempts: attempt };
     } catch (error) {
       if (!(error instanceof StoreChanged)) throw error;
       if (attempt >= attempts)

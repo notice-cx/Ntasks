@@ -9,11 +9,12 @@ import { DatabaseSync } from 'node:sqlite';
 import {
   AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
-  LEGACY_BACKUP_FORMAT,
   BACKUP_TABLES,
   backupKey,
   backupPageSql,
+  legacyBackupPage,
   type BackupFile,
+  type BackupPage,
   type BackupRow,
   type BackupRows,
   type BackupTable,
@@ -224,7 +225,17 @@ interface Position {
  * key, `rows` at a time, with the query the store runs, and answers
  * `store_changed` to the first `changes` requests after a first page.
  */
-function backupRoute(db: DatabaseSync, options: { readonly rows: number; readonly changes?: number }) {
+const FORMAT_DECLINED = 'unknown parameter format; this route takes page';
+
+function backupRoute(
+  db: DatabaseSync,
+  options: {
+    readonly rows: number;
+    readonly changes?: number;
+    readonly legacy?: boolean;
+    readonly refusal?: { readonly at: 'first' | 'next'; readonly detail: string };
+  },
+) {
   let changes = options.changes ?? 0;
   const requests: string[] = [];
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
@@ -235,6 +246,10 @@ function backupRoute(db: DatabaseSync, options: { readonly rows: number; readonl
     if (new Headers(init?.headers).get('authorization') !== `Bearer ${TOKEN}`)
       return Response.json({ error: 'invalid_token' }, { status: 401 });
     const token = url.searchParams.get('page');
+    if (options.refusal?.at === (token === null ? 'first' : 'next'))
+      return Response.json({ error: 'invalid_request', detail: options.refusal.detail }, { status: 400 });
+    if (options.legacy && url.searchParams.has('format'))
+      return Response.json({ error: 'invalid_request', detail: FORMAT_DECLINED }, { status: 400 });
     if (token !== null && changes > 0) {
       changes -= 1;
       return Response.json({ error: 'store_changed', detail: 'start again' }, { status: 409 });
@@ -254,14 +269,16 @@ function backupRoute(db: DatabaseSync, options: { readonly rows: number; readonl
         : following
           ? { table: following, after: null }
           : null;
-    return Response.json({
+    const migrations = storeMigrations();
+    const page: BackupPage = {
       format: BACKUP_FORMAT,
       takenAt: AT,
-      migrations: storeMigrations(),
+      migrations: options.legacy ? migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION)) : migrations,
       table,
       rows,
       next: next === null ? null : Buffer.from(JSON.stringify(next)).toString('base64url'),
-    });
+    };
+    return Response.json(options.legacy ? legacyBackupPage(page) : page);
   };
   return { fetch: fetch as typeof globalThis.fetch, requests };
 }
@@ -323,30 +340,20 @@ describe('a backup through the command line', () => {
     expect(verified.out).toContain('0 differences.');
   });
 
-  it('restores a populated v1 backup and upgrades its Areas, task aliases and receipts', async () => {
+  it('falls back to an earlier Worker and restores its Areas, task aliases and receipts', async () => {
     source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");
-    const legacyTables = Object.fromEntries(
-      BACKUP_TABLES.map((table) => [
-        table === 'areas' ? 'projects' : table,
-        source
-          .read(table)
-          .map(({ area_id, ...row }) => (area_id === undefined ? row : { ...row, project_id: area_id })),
-      ]),
-    );
     const migrations = storeMigrations();
-    const old = path.join(folder, 'legacy.json');
-    await writeFile(
-      old,
-      JSON.stringify({
-        format: LEGACY_BACKUP_FORMAT,
-        takenAt: AT,
-        migrations: migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION)),
-        tables: legacyTables,
-      }),
-    );
+    const route = backupRoute(source.raw, { rows: 2, legacy: true });
+    const taken = await backup(route);
+    expect(taken.code).toBe(0);
+    expect(taken.err).toEqual([]);
+    expect(route.requests[0]).toBe(`/api/backup?format=${BACKUP_FORMAT}`);
+    expect(route.requests[1]).toBe('/api/backup');
+    expect(route.requests.slice(2).every((request) => request.startsWith('/api/backup?page='))).toBe(true);
+    expect(route.requests.length).toBeGreaterThan(3);
     const restored = path.join(folder, 'restored.sqlite');
     const run = io();
-    expect(await main(['restore', '--from', old, '--store', restored], run.io)).toBe(0);
+    expect(await main(['restore', '--from', taken.file, '--store', restored], run.io)).toBe(0);
     expect(run.out).toContain('0 differences.');
     const copy = await openLocalStore(restored, { create: false });
     try {
@@ -355,6 +362,19 @@ describe('a backup through the command line', () => {
     } finally {
       copy.close();
     }
+  });
+
+  it.each([
+    { at: 'first', detail: 'unknown parameter trace; this route takes page', requests: 1 },
+    { at: 'next', detail: FORMAT_DECLINED, requests: 2 },
+  ] as const)('preserves a refusal at $at without changing backup formats', async ({ at, detail, requests }) => {
+    const route = backupRoute(source.raw, { rows: 2, refusal: { at, detail } });
+    const taken = await backup(route);
+    expect(taken.code).toBe(1);
+    expect(taken.err).toEqual([`The backup route answered 400 invalid_request: ${detail}.`]);
+    expect(existsSync(taken.file)).toBe(false);
+    expect(route.requests).toHaveLength(requests);
+    expect(route.requests.every((request) => request.includes(`format=${BACKUP_FORMAT}`))).toBe(true);
   });
 
   it('starts again when the store changes during a backup, and gives up after three tries', async () => {
@@ -432,6 +452,7 @@ describe('a backup through the command line', () => {
     const refused = await backup(route, path.join(folder, 'b.json'));
     expect(refused.code).toBe(1);
     expect(refused.err).toEqual(['The backup route answered 401 invalid_token.']);
+    expect(route.requests).toEqual([`/api/backup?format=${BACKUP_FORMAT}`]);
   });
 
   it('restores only into a new store file, from a backup taken with the same migrations', async () => {

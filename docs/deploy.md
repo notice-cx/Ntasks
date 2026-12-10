@@ -121,7 +121,11 @@ yourself.
 
 ### Deploy from a checkout
 
-To deploy a change of your own from a checkout of this repository, run these
+For an existing deployment, use the checkout configured for that Worker and
+its D1 database. Run `pnpm run build`, then `pnpm run deploy`, which applies
+D1 migrations before deploying the Worker.
+
+To set up a new deployment from a checkout of this repository, run these
 from its root after `pnpm install`:
 
 ```sh
