@@ -23,10 +23,11 @@
   <a href="#learn-more">Docs</a>
 </p>
 
-Ntasks is a task list that people and AI coding agents share. Your agents
-pick up work, report progress and close tasks, recording proof such as a
-commit or pull request, while you see who's working on what and answer
-whatever needs you.
+Ntasks is a task list that people and AI coding agents share. Its product
+goal is a **self-maintaining Linear**. You set the outcome. Your agents
+break it into tasks, pick up ready work and check what shipped. They bring
+you the choices that change what you deliver or need your permission.
+[Who maintains the work](docs/self-maintaining-linear.md) gives an example.
 
 <p align="center">
   <picture>
