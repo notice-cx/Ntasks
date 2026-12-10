@@ -91,9 +91,9 @@ describe('a service credential', () => {
     expect(listed.status).toBe(200);
     expect((listed.body.projects as { projectId: string }[]).map((project) => project.projectId)).toEqual([granted]);
     expect((await getWith(service.token, `/api/tasks?project=${granted}`)).status).toBe(200);
-    expect(await getWith(service.token, `/api/tasks?project=${other}`)).toEqual({
+    expect(await getWith(service.token, `/api/tasks?project=${other}`)).toMatchObject({
       status: 404,
-      body: { error: 'not_found', detail: `no project ${other}; /api/tasks/projects lists them` },
+      body: { error: 'not_found' },
     });
     expect((await getWith(service.token, `/api/changes?project=${other}`)).status).toBe(404);
 

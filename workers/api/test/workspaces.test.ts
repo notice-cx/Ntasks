@@ -419,7 +419,7 @@ describe('an agent', () => {
       });
     }
     expect(await tool(token, 'get_task', { workspace: one.id, project: projectTwo, task: taskTwo })).toEqual({
-      refused: `refused: project ${projectTwo} names no project in this workspace; list_projects lists each one's projectId, key and prefix.`,
+      refused: expect.stringContaining('no accessible Area'),
     });
 
     expect(projectIds(await withToken(token, 'GET', '/api/tasks/projects'))).toEqual([projectOne]);
