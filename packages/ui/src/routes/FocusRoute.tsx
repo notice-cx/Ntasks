@@ -17,7 +17,7 @@ import { NO_FILTERS } from '../lib/board-read';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { takesOwnKeys } from '../lib/symbols';
 import { askVerb, isGate, type BoardTask, type InboxAsk } from '../lib/task-model';
-import { usePaths } from '../lib/paths';
+import { areaFilter, usePaths } from '../lib/paths';
 import { cn } from '../lib/utils';
 import { AutoMergeNote, PerformedButton, PerformedForm } from './tasks/ask-actions';
 import { cardOptions, DecisionAnswer } from './tasks/decision-card';
@@ -45,7 +45,7 @@ function returnPath(state: unknown, board: string): string {
  * Focus, `<base>/focus`: the tasks waiting for you one at a time, in the inbox's
  * list's order. A pick, an approval or an answer goes through the same answer
  * as the board's, with the same Undo; Not now passes over a decision without
- * answering it. `?project=` narrows to one project and `?task=` starts at one
+ * answering it. `?area=` narrows to one Area and `?task=` starts at one
  * decision.
  */
 export function FocusRoute() {
@@ -54,7 +54,7 @@ export function FocusRoute() {
   const location = useLocation();
   const paths = usePaths();
   const leave = returnPath(location.state, paths.board);
-  const project = params.get('project');
+  const project = areaFilter(params);
   const start = params.get('task');
   const board = useBoard({ ...NO_FILTERS, project: project ?? 'all' });
   const hides = useAnswerHides();
@@ -82,7 +82,7 @@ export function FocusRoute() {
   if (board.readFailure !== null) {
     body = (
       <ReadFailed
-        title="Couldn't load your projects"
+        title="Couldn't load your Areas"
         error={board.readFailure}
         retrying={board.fetching}
         onRetry={() => void board.refetch()}

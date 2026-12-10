@@ -4,7 +4,7 @@
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { APPROVAL_WORKSPACES, projectChoice } from '../../src/access/pages.ts';
+import { APPROVAL_WORKSPACES, areaChoice } from '../../src/access/pages.ts';
 import type { TaskStore } from '../../src/store/index.ts';
 import { store } from '../store.ts';
 import {
@@ -81,7 +81,7 @@ describe('the agent approval page for a person in many workspaces', () => {
     reached.length = 0;
     const first = await (await browser.fetch(`/agent-access?${oauthQuery}`)).text();
     expect(reached.length).toBeLessThanOrEqual(APPROVAL_WORKSPACES);
-    const listed = boxes(first, 'project').map(({ value }) => value);
+    const listed = boxes(first, 'area').map(({ value }) => value);
     expect(listed).toHaveLength(reached.length);
     // Every workspace is offered in the chooser, and the listed ones are ticked.
     const chooser = boxes(first, 'workspace');
@@ -89,7 +89,7 @@ describe('the agent approval page for a person in many workspaces', () => {
     expect(chooser.filter(({ checked }) => checked)).toHaveLength(listed.length);
 
     const last = spaces.at(-1)!;
-    const kept = projectChoice(spaces[0]!.id, spaces[0]!.project);
+    const kept = areaChoice(spaces[0]!.id, spaces[0]!.project);
     reached.length = 0;
     const shown = await (
       await browser.fetch('/agent-access', {
@@ -97,9 +97,9 @@ describe('the agent approval page for a person in many workspaces', () => {
       })
     ).text();
     expect(reached).toHaveLength(2);
-    expect(boxes(shown, 'project')).toEqual([
+    expect(boxes(shown, 'area')).toEqual([
       { value: kept, checked: true },
-      { value: projectChoice(last.id, last.project), checked: false },
+      { value: areaChoice(last.id, last.project), checked: false },
     ]);
 
     reached.length = 0;
@@ -108,7 +108,7 @@ describe('the agent approval page for a person in many workspaces', () => {
         form: {
           oauth_query: oauthQuery,
           decision: 'allow',
-          project: spaces.map(({ id, project }) => projectChoice(id, project)),
+          project: spaces.map(({ id, project }) => areaChoice(id, project)),
         },
       })
     ).text();
@@ -117,7 +117,7 @@ describe('the agent approval page for a person in many workspaces', () => {
 
     reached.length = 0;
     const approved = await browser.fetch('/agent-access', {
-      form: { oauth_query: oauthQuery, decision: 'allow', project: projectChoice(last.id, last.project) },
+      form: { oauth_query: oauthQuery, decision: 'allow', area: areaChoice(last.id, last.project) },
     });
     expect(reached).toHaveLength(1);
     const back = locationOf(approved);

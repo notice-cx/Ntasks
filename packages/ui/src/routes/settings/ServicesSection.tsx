@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { refusedField } from '../../api/client';
-import type { MadeServiceCredential, ServiceCredential, ServiceGrant } from '../../api/types';
+import type { MadeAreaServiceCredential, AreaServiceCredential, AreaServiceGrant } from '../../api/types';
 import { PageSkeleton, ReadFailed } from '../../components/surface';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -11,7 +11,7 @@ import { Checkbox, Field, FieldError, Input, Select } from '../../components/ui/
 import { Row, RowAge, RowMeta, RowSpacer, RowTitle } from '../../components/ui/row';
 import { SettingsGroup, SettingsSection } from '../../components/ui/settings';
 import { useNow } from '../../hooks/useNow';
-import { useRetryKey, useTaskProjects } from '../../hooks/useTasks';
+import { useRetryKey, useTaskAreas } from '../../hooks/useTasks';
 import {
   useCreateServiceCredential,
   useRevokeServiceCredential,
@@ -21,7 +21,7 @@ import { ageMs, formatAge } from '../../lib/format';
 import { cn } from '../../lib/utils';
 
 /** How far a credential reaches into one project; `none` leaves the project out of its grants. */
-type Reach = 'none' | ServiceGrant['access'];
+type Reach = 'none' | AreaServiceGrant['access'];
 
 const REACH_WORDS: Readonly<Record<Reach, string>> = { none: 'No access', read: 'Read', write: 'Read and change' };
 
@@ -36,11 +36,11 @@ const counted = (count: number, noun: string) => `${count} ${noun}${count === 1 
  */
 export function ServicesSection() {
   const [making, setMaking] = useState(false);
-  const [made, setMade] = useState<MadeServiceCredential | null>(null);
+  const [made, setMade] = useState<MadeAreaServiceCredential | null>(null);
   return (
     <SettingsSection
       title="Services"
-      description="A service such as NoticeOS signs in with a credential's token. It reaches only the projects you choose, unless it backs up or loads the whole workspace."
+      description="A service such as NoticeOS signs in with a credential's token. It reaches only the Areas you choose, unless it backs up or loads the whole workspace."
       action={
         <Button
           variant="primary"
@@ -71,7 +71,7 @@ export function ServicesSection() {
 
 function CredentialList() {
   const services = useServiceCredentials();
-  const catalog = useTaskProjects();
+  const catalog = useTaskAreas();
   if (services.isError)
     return (
       <ReadFailed
@@ -83,7 +83,7 @@ function CredentialList() {
     );
   if (services.isPending) return <PageSkeleton shape="list" />;
   if (services.data.length === 0) return <p className="m-0 text-label text-ink-3">No credentials yet.</p>;
-  const projectNames = new Map((catalog.data ?? []).map((project) => [project.projectId, project.displayName]));
+  const projectNames = new Map((catalog.data ?? []).map((project) => [project.areaId, project.name]));
   const active = services.data.filter((service) => service.revokedAt === null);
   const revoked = services.data.filter((service) => service.revokedAt !== null);
   return (
@@ -115,14 +115,14 @@ function CredentialRow({
   service,
   projectNames,
 }: {
-  service: ServiceCredential;
+  service: AreaServiceCredential;
   projectNames: ReadonlyMap<string, string>;
 }) {
   const revoke = useRevokeServiceCredential();
   const now = useNow();
   const [confirming, setConfirming] = useState(false);
   const reaches = service.grants
-    .map((grant) => `${projectNames.get(grant.projectId) ?? grant.projectId}: ${REACH_WORDS[grant.access]}`)
+    .map((grant) => `${projectNames.get(grant.areaId) ?? grant.areaId}: ${REACH_WORDS[grant.access]}`)
     .join(', ');
   const live = service.revokedAt === null;
   return (
@@ -188,10 +188,10 @@ function NewCredentialForm({
   onMade,
 }: {
   onCancel: () => void;
-  onMade: (made: MadeServiceCredential) => void;
+  onMade: (made: MadeAreaServiceCredential) => void;
 }) {
   const create = useCreateServiceCredential();
-  const catalog = useTaskProjects();
+  const catalog = useTaskAreas();
   const retryKey = useRetryKey();
   const errorId = useId();
   const grantsErrorId = useId();
@@ -200,9 +200,9 @@ function NewCredentialForm({
   const [backup, setBackup] = useState(false);
   const [restore, setRestore] = useState(false);
   const projects = catalog.data ?? [];
-  const grants = projects.flatMap((project): ServiceGrant[] => {
-    const access = reach[project.projectId] ?? 'none';
-    return access === 'none' ? [] : [{ projectId: project.projectId, access }];
+  const grants = projects.flatMap((project): AreaServiceGrant[] => {
+    const access = reach[project.areaId] ?? 'none';
+    return access === 'none' ? [] : [{ areaId: project.areaId, access }];
   });
   const input = { name: name.trim(), grants, backup, restore };
   const ready = input.name !== '' && (grants.length > 0 || backup || restore) && !create.isPending;
@@ -258,10 +258,10 @@ function NewCredentialForm({
         className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0"
         aria-describedby={refused === 'grants' ? grantsErrorId : undefined}
       >
-        <legend className="mb-1.5 p-0 text-label font-medium text-ink-2">Projects</legend>
+        <legend className="mb-1.5 p-0 text-label font-medium text-ink-2">Areas</legend>
         {catalog.isError ? (
           <ReadFailed
-            title="Couldn't load the projects"
+            title="Couldn't load the Areas"
             error={catalog.error}
             retrying={catalog.isFetching}
             onRetry={() => void catalog.refetch()}
@@ -269,23 +269,23 @@ function NewCredentialForm({
         ) : catalog.isPending ? (
           <PageSkeleton shape="list" />
         ) : projects.length === 0 ? (
-          <p className="m-0 text-meta text-ink-3">No projects yet.</p>
+          <p className="m-0 text-meta text-ink-3">No Areas yet.</p>
         ) : (
           <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
             {projects.map((project) => (
-              <li key={project.projectId} className="flex min-w-0 items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-label text-ink">{project.displayName}</span>
+              <li key={project.areaId} className="flex min-w-0 items-center gap-2">
+                <span className="min-w-0 flex-1 truncate text-label text-ink">{project.name}</span>
                 <Select
                   className="w-40"
-                  aria-label={`${project.displayName} access`}
-                  value={reach[project.projectId] ?? 'none'}
+                  aria-label={`${project.name} access`}
+                  value={reach[project.areaId] ?? 'none'}
                   disabled={create.isPending}
                   onChange={(event) => {
                     edited();
                     const access = event.target.value;
                     setReach((known) => ({
                       ...known,
-                      [project.projectId]: access === 'read' || access === 'write' ? access : 'none',
+                      [project.areaId]: access === 'read' || access === 'write' ? access : 'none',
                     }));
                   }}
                 >
@@ -303,7 +303,7 @@ function NewCredentialForm({
       </fieldset>
       <div className="flex flex-col gap-2">
         <Checkbox
-          label="Back up every project"
+          label="Back up the workspace"
           checked={backup}
           disabled={create.isPending}
           onChange={(checked) => {
@@ -335,7 +335,7 @@ function NewCredentialForm({
 }
 
 /** The token of a credential just made, with a copy button. Done hides it, and no page shows it again. */
-function TokenOnce({ made, onDone }: { made: MadeServiceCredential; onDone: () => void }) {
+function TokenOnce({ made, onDone }: { made: MadeAreaServiceCredential; onDone: () => void }) {
   const token = useRef<HTMLElement>(null);
   return (
     <section

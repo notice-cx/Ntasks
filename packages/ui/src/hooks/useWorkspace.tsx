@@ -5,17 +5,18 @@
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
-import { useTasksApi } from '../api/context';
+import { useAreaApi, useTasksApi } from '../api/context';
+import { AREAS_KEY } from './useTasks';
 import type {
+  AreaEdit,
+  AreaServiceCredential,
   ConnectedApp,
   GitHubWebhook,
   GitHubWebhookSettings,
   NewApp,
+  NewArea,
+  NewAreaServiceCredential,
   NewInvitation,
-  NewProject,
-  NewServiceCredential,
-  ProjectEdit,
-  ServiceCredential,
   TaskRepository,
   Workspace,
   WorkspaceMembers,
@@ -113,25 +114,24 @@ export function useRenameWorkspace() {
   });
 }
 
-/** Creates a project; the project list and the boards are read again, so it shows in the sidebar too. */
-export function useCreateProject() {
-  const api = useTasksApi();
+/** Refreshes the Area list after creation so the new Area appears in the sidebar. */
+export function useCreateArea() {
+  const api = useAreaApi();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ input, idempotencyKey }: { input: NewProject; idempotencyKey: string }) =>
-      api.createProject(input, { idempotencyKey }),
-    onSuccess: () => client.invalidateQueries({ queryKey: ['task-projects'] }),
+    mutationFn: ({ input, idempotencyKey }: { input: NewArea; idempotencyKey: string }) =>
+      api.createArea(input, { idempotencyKey }),
+    onSuccess: () => client.invalidateQueries({ queryKey: AREAS_KEY }),
   });
 }
 
-/** An owner's settings of a project. The project list is read again, so the sidebar, the board and the Waiting
- * for you view, which lists merged work by the deploy setting, all follow. */
-export function useUpdateProject() {
-  const api = useTasksApi();
+/** The list refreshes so the sidebar and boards use the updated Area. */
+export function useUpdateArea() {
+  const api = useAreaApi();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ project, edit }: { project: string; edit: ProjectEdit }) => api.updateProject(project, edit),
-    onSettled: () => client.invalidateQueries({ queryKey: ['task-projects'] }),
+    mutationFn: ({ area, edit }: { area: string; edit: AreaEdit }) => api.updateArea(area, edit),
+    onSettled: () => client.invalidateQueries({ queryKey: AREAS_KEY }),
   });
 }
 
@@ -210,10 +210,10 @@ export function useRemoveApp() {
 
 /** The open workspace's service credentials, which only its owners read. */
 export function useServiceCredentials() {
-  const api = useTasksApi();
-  return useQuery<ServiceCredential[]>({
+  const api = useAreaApi();
+  return useQuery<AreaServiceCredential[]>({
     queryKey: SERVICES_KEY,
-    queryFn: ({ signal }) => api.serviceCredentials(signal),
+    queryFn: ({ signal }) => api.areaServiceCredentials(signal),
     staleTime: 15_000,
   });
 }
@@ -229,9 +229,9 @@ function useServicesWrite<Input, Output>(send: (input: Input) => Promise<Output>
 }
 
 export function useCreateServiceCredential() {
-  const api = useTasksApi();
-  return useServicesWrite(({ input, idempotencyKey }: { input: NewServiceCredential; idempotencyKey: string }) =>
-    api.createServiceCredential(input, { idempotencyKey }),
+  const api = useAreaApi();
+  return useServicesWrite(({ input, idempotencyKey }: { input: NewAreaServiceCredential; idempotencyKey: string }) =>
+    api.createAreaServiceCredential(input, { idempotencyKey }),
   );
 }
 

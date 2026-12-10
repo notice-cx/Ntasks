@@ -1,6 +1,7 @@
 import { focusManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { areaCalls } from '@/api/areas';
 import { ApiError } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { FIXTURE_ACTOR } from '@/api/fixture-data';
@@ -132,7 +133,7 @@ describe('the board', () => {
     expect(screen.queryByRole('region', { name: 'Open' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Filter, 2 set' })).toBeTruthy();
     // The menu's counts stay the whole project's, as for every other filter.
-    const project = screen.getByRole('combobox', { name: 'Project' }) as HTMLSelectElement;
+    const project = screen.getByRole('combobox', { name: 'Area' }) as HTMLSelectElement;
     expect(project.selectedOptions[0]?.textContent).toBe('Example web app · 12');
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear Product area: Accessibility' }));
@@ -144,9 +145,9 @@ describe('the board', () => {
     await waitFor(() => expect(rowIds(document.body).sort()).toEqual(['web-b2r6', 'web-k3m9.2']));
     expect(screen.getByRole('button', { name: 'Clear Customer facing: Yes' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Filter, 2 set' }));
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Project' }), { target: { value: 'docs' } });
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Area' }), { target: { value: 'docs' } });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Clear Customer facing: Yes' })).toBeNull());
-    expect(screen.getByRole('button', { name: 'Clear Project: Example docs' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clear Area: Example docs' })).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: 'Customer facing' })).toBeNull();
   });
 
@@ -331,7 +332,7 @@ describe('the board', () => {
       },
     };
     renderApp('/tasks', failing);
-    expect(await screen.findByText(/1 project could not be read/)).toBeTruthy();
+    expect(await screen.findByText(/1 Area could not be read/)).toBeTruthy();
     expect(rowIds(await group('Waiting for you'))).toEqual(['web-g7p2', 'web-d4x1', 'web-q8n5']);
   });
 
@@ -371,12 +372,12 @@ describe('the board', () => {
 
   it('counts a project whose latest read failed as not read, even with an earlier read in hand', async () => {
     const api = createFixtureTasksApi();
-    const projects = await api.projects();
+    const areas = await areaCalls(api).areas();
     const reads = new Map([
       ['web', { data: await api.board('web'), error: null }],
       ['docs', { data: await api.board('docs'), error: new Error('The task list: the server answered 503.') }],
     ]);
-    const read = readBoard(projects, reads, NO_FILTERS);
+    const read = readBoard(areas, reads, NO_FILTERS);
     expect(read.complete).toBe(false);
     expect(read.broken.map((project) => project.key)).toEqual(['docs']);
     expect(read.allTasks.some((task) => task.project === 'docs')).toBe(false);
@@ -492,12 +493,12 @@ describe("the board's search", () => {
 
     failing = true;
     search('nothing like that');
-    const failed = (await screen.findByText("Couldn't search every project")).closest('[role="alert"]') as HTMLElement;
+    const failed = (await screen.findByText("Couldn't search every Area")).closest('[role="alert"]') as HTMLElement;
     failing = false;
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
     await waitFor(() => expect(pending).toHaveLength(2));
     act(() => pending[1]!());
-    await waitFor(() => expect(screen.queryByText("Couldn't search every project")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Couldn't search every Area")).toBeNull());
   });
 });
 
@@ -513,7 +514,7 @@ describe('the sidebar', () => {
       within(sidebar)
         .getByRole('link', { name: /Example web app/ })
         .getAttribute('href'),
-    ).toBe('/projects/web');
+    ).toBe('/areas/web');
     // The agents by the names the read gives them, and the person by theirs.
     expect(within(sidebar).getByRole('link', { name: 'Codex' }).getAttribute('href')).toBe(
       '/tasks?assignee=agent%3ACodex',

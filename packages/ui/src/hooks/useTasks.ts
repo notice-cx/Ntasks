@@ -7,7 +7,7 @@ import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { useAnswerQueue, useTasksApi } from '../api/context';
+import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
 import type { TasksApi } from '../api/client';
 import type {
   CloseOptions,
@@ -20,7 +20,7 @@ import type {
   TaskChoiceKey,
   TaskEdit,
   TaskMove,
-  TaskProject,
+  TaskArea,
   TaskSearch,
   TasksCapabilities,
 } from '../api/types';
@@ -76,11 +76,13 @@ export function fieldAvailable(capabilities: TasksCapabilities, field: string): 
   );
 }
 
-export function useTaskProjects() {
-  const api = useTasksApi();
-  return useQuery<readonly TaskProject[]>({
-    queryKey: ['task-projects'],
-    queryFn: ({ signal }) => api.projects(signal),
+export const AREAS_KEY = ['task-areas'] as const;
+
+export function useTaskAreas() {
+  const api = useAreaApi();
+  return useQuery<readonly TaskArea[]>({
+    queryKey: AREAS_KEY,
+    queryFn: ({ signal }) => api.areas(signal),
     staleTime: 60_000,
   });
 }
@@ -92,11 +94,11 @@ export function useTaskProjects() {
  * a host's page too; an icon's address changes whenever the icon does, so
  * each is read once.
  */
-export function useProjectIcon(icon: string | null | undefined): string | null {
-  const api = useTasksApi();
+export function useAreaIcon(icon: string | null | undefined): string | null {
+  const api = useAreaApi();
   const read = useQuery<string>({
-    queryKey: ['project-icon', icon],
-    queryFn: async ({ signal }) => dataAddress(await api.projectIcon(icon!, signal)),
+    queryKey: ['area-icon', icon],
+    queryFn: async ({ signal }) => dataAddress(await api.areaIcon(icon!, signal)),
     enabled: typeof icon === 'string' && icon !== '',
     staleTime: Infinity,
     retry: 1,
@@ -207,7 +209,7 @@ export function useTaskSearch(text: string) {
 }
 
 /** A project's custom fields, retired ones included. Fields are defined rarely, so a read lasts a minute. */
-export function useProjectFields(project: string | null) {
+export function useAreaFields(project: string | null) {
   const api = useTasksApi();
   return useQuery<ProjectFields>({
     queryKey: ['fields', project],

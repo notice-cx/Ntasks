@@ -5,7 +5,7 @@
  * out here from the board's read and never written to the epic, as Live's
  * Stalled is not.
  */
-import type { BoardProject } from './board-read';
+import type { BoardArea } from './board-read';
 import { statusMarkFor, type StatusMark } from './symbols';
 import type { BoardTask } from './task-model';
 
@@ -131,7 +131,7 @@ export function epicOrder(a: EpicSummary, b: EpicSummary): number {
  * stays one done task.
  */
 export function readEpics(
-  project: Pick<BoardProject, 'tasks' | 'epicProgress' | 'closedSince'>,
+  project: Pick<BoardArea, 'tasks' | 'epicProgress' | 'closedSince'>,
   statuses: ReadonlyMap<string, string>,
   held: ReadonlySet<string>,
 ): EpicsRead {

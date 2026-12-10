@@ -35,7 +35,7 @@ export interface DeliveryWaits extends Record<DeliveryWait, BoardTask[]> {
 export function useDeliveryWaits(board: Board, filters: BoardFilters, enabled: boolean): DeliveryWaits {
   const keys = board.projects.map((project) => project.key);
   const reads = useDeliveryBoards(keys, enabled);
-  const deploys = new Map((board.catalog.data ?? []).map((project) => [project.logicalKey, project.deploys === true]));
+  const deploys = new Map((board.catalog.data ?? []).map((project) => [project.key, project.deploys === true]));
   const failed = enabled ? reads.filter((read) => read.data === undefined && read.isError) : [];
   const waits: DeliveryWaits = {
     merge: [],

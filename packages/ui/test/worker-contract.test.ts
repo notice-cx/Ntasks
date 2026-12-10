@@ -107,8 +107,10 @@ describe("the Worker's task answers", () => {
       epics: [],
       actors: [],
     };
+    expect(payload.tasks[0]).not.toHaveProperty('areaId');
+    expect(payload.tasks[0]).not.toHaveProperty('projectId');
     const read = readBoard(
-      [{ projectId: 'p-web', logicalKey: 'web', displayName: 'Example web app', prefix: 'web' }],
+      [{ areaId: 'p-web', key: 'web', name: 'Example web app', prefix: 'web' }],
       new Map([['web', { data: payload, error: null, fetchedAt: Date.parse(NOW) }]]),
       NO_FILTERS,
     );

@@ -136,7 +136,7 @@ An app connected before Ntasks read pushes receives none until you
   to move it to Live; GitHub keeps them for 3 days, and after that a signal
   (below) does it. The event turns on **Changes go live by a deploy** for
   a project no deploy has turned it on for; where an owner turned it off,
-  turn it on again in Settings, Projects first.
+  turn it on again in Settings, Areas first.
 - **Many tasks waiting at once.** Each check reads up to about 40 pull
   requests, starting from the newest waiting task, within the free plan's
   limit on requests. While many newer tasks wait, an older one can stay at

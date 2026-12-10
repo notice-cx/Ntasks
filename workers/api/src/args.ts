@@ -49,6 +49,18 @@ export function refuse(message: string, kind: RefusalKind = 'invalid'): never {
   throw new Refused(kind, message);
 }
 
+/** The long-lived container's name on an existing binding. Keep its published spelling
+ * in a write receipt so a retry can still match a request recorded before the rename. */
+export function legacyAreaInput(args: Args, legacy: 'project' | 'projectId'): Args {
+  const area = legacy === 'project' ? 'area' : 'areaId';
+  if (!Object.hasOwn(args, area)) return args;
+  if (Object.hasOwn(args, legacy) && args[area] !== args[legacy])
+    refuse(`invalid arguments: ${area} and ${legacy} must name the same value when both are supplied`);
+  const input = { ...args, [legacy]: args[area] };
+  delete input[area];
+  return input;
+}
+
 /** Refuses any argument the tool does not take. */
 export function only(args: Args, allowed: readonly string[]): void {
   const unknown = Object.keys(args).filter((key) => !allowed.includes(key));

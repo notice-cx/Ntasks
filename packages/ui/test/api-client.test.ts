@@ -29,6 +29,7 @@ function server(answer: (sent: Sent) => Response = () => Response.json({ id: 'we
       body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
       headers: new Headers(init?.headers),
     };
+    if (url === '/api/tasks/capabilities') return Response.json({ live: true, writable: true });
     if (url === '/api/tasks/projects') return Response.json(PROJECTS);
     sent.push(request);
     return answer(request);
@@ -70,11 +71,66 @@ describe('which failed reads are tried again', () => {
 describe('the HTTP Tasks API client', () => {
   it('reads a board and a task by the project id the project list gives', async () => {
     const { api, sent } = server(() => Response.json({ project: 'web', tasks: [] }));
+    await expect(api.areas()).resolves.toEqual([
+      { areaId: 'p-web', key: 'web', name: 'Example web app', prefix: 'web' },
+    ]);
     await api.board('web');
     await api.task('web-a1b2', 'web');
     expect(sent.map((request) => `${request.method} ${request.url}`)).toEqual([
       'GET /api/tasks?project=p-web&externalLinks=none',
       'GET /api/tasks/web-a1b2?project=p-web',
+    ]);
+  });
+
+  it('uses the canonical Area catalog and sends Area IDs on scoped calls when advertised', async () => {
+    const area = {
+      areaId: 'a-web',
+      key: 'web',
+      name: 'Example web app',
+      prefix: 'web',
+      iconUrl: '/api/areas/a-web/icon?v=1',
+      darkIconUrl: '/api/areas/a-web/icon?scheme=dark&v=1',
+    };
+    const sent: { path: string; method: string; body: unknown }[] = [];
+    const service = {
+      id: 'service-1',
+      name: 'Example client',
+      createdAt: '2026-12-10T12:00:00.000Z',
+      revokedAt: null,
+      grants: [{ projectId: area.areaId, access: 'read' }],
+      backup: false,
+      restore: false,
+    };
+    const api = createHttpTasksApi(async (path, init) => {
+      const method = init?.method ?? 'GET';
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : null;
+      sent.push({ path, method, body });
+      if (path === '/api/tasks/capabilities') return Response.json({ live: true, writable: true, areas: true });
+      if (path === '/api/areas' && method === 'GET') return Response.json({ areas: [area] });
+      if (path === '/api/areas' && method === 'PATCH') return Response.json({ area: { ...area, name: 'Web' } });
+      if (path === area.darkIconUrl) return new Response('icon', { headers: { 'content-type': 'image/png' } });
+      if (path === '/api/access/services' && method === 'POST')
+        return Response.json({ service: { ...service, token: 'fixture-token' } });
+      return Response.json({ project: area.key, tasks: [] });
+    });
+    await expect(api.areas()).resolves.toEqual([area]);
+    await api.board('web');
+    await api.resolveGate('web-g1', 'web', 'Approved');
+    await expect(api.updateArea('web', { name: 'Web' })).resolves.toEqual({ ...area, name: 'Web' });
+    await api.createArea({ key: 'shop.example.com', name: 'Example shop', prefix: 'shop' });
+    await expect(api.areaIcon(area.darkIconUrl)).resolves.toMatchObject({ type: 'image/png' });
+    const grant = { areaId: area.areaId, access: 'read' as const };
+    const credential = { name: service.name, grants: [grant], backup: false, restore: false };
+    await expect(api.createAreaServiceCredential(credential)).resolves.toMatchObject({ grants: [grant] });
+    expect(sent).toEqual([
+      { path: '/api/tasks/capabilities', method: 'GET', body: null },
+      { path: '/api/areas', method: 'GET', body: null },
+      { path: '/api/tasks?area=a-web&externalLinks=none', method: 'GET', body: null },
+      { path: '/api/gates/web-g1/resolve', method: 'POST', body: { areaId: 'a-web', reason: 'Approved' } },
+      { path: '/api/areas', method: 'PATCH', body: { areaId: 'a-web', name: 'Web' } },
+      { path: '/api/areas', method: 'POST', body: { key: 'shop.example.com', name: 'Example shop', prefix: 'shop' } },
+      { path: area.darkIconUrl, method: 'GET', body: null },
+      { path: '/api/access/services', method: 'POST', body: credential },
     ]);
   });
 
@@ -102,7 +158,7 @@ describe('the HTTP Tasks API client', () => {
   it('refuses a project the list does not hold, without a request', async () => {
     const { api, sent } = server();
     await expect(api.board('other')).rejects.toBeInstanceOf(ApiError);
-    await expect(api.closeTask('other-a1', 'other', 'done')).rejects.toThrow('No project named other.');
+    await expect(api.closeTask('other-a1', 'other', 'done')).rejects.toThrow('No Area named other.');
     expect(sent).toEqual([]);
   });
 
@@ -314,7 +370,7 @@ describe('the HTTP Tasks API client', () => {
   });
 
   it("lets one caller stop waiting without failing another caller's read", async () => {
-    let answerList: (response: Response) => void = () => {};
+    let answerList: ((response: Response) => void) | undefined;
     const api = createHttpTasksApi(async (url, init) => {
       if (url === '/api/tasks/projects') {
         // The shared list is read without any caller's signal.
@@ -328,8 +384,9 @@ describe('the HTTP Tasks API client', () => {
     const leaving = new AbortController();
     const first = api.board('web', leaving.signal);
     const second = api.board('web');
+    await vi.waitFor(() => expect(answerList).toBeTypeOf('function'));
     leaving.abort();
-    answerList(Response.json(PROJECTS));
+    answerList?.(Response.json(PROJECTS));
     await expect(first).rejects.toBeDefined();
     await expect(second).resolves.toMatchObject({ project: 'web' });
   });
@@ -417,6 +474,7 @@ describe('the workspace a call is made in', () => {
     expect(sent.map((request) => [request.method, request.url, request.workspace, request.body])).toEqual([
       ['GET', '/api/workspaces', null, null],
       ['GET', '/api/access/me', null, null],
+      ['GET', '/api/tasks/capabilities', 'ws-a', null],
       ['GET', '/api/tasks/projects', 'ws-a', null],
       ['GET', '/api/tasks?project=p-ws-a&externalLinks=none', 'ws-a', null],
       ['POST', '/api/tasks/projects', 'ws-a', { name: 'Example shop', prefix: 'shop' }],
@@ -471,8 +529,10 @@ describe('the workspace a call is made in', () => {
     await started;
     await api.board('web');
     expect(sent.map((request) => [request.url, request.workspace])).toEqual([
+      ['/api/tasks/capabilities', 'ws-a'],
       ['/api/tasks/projects', 'ws-a'],
       ['/api/tasks?project=p-ws-a&externalLinks=none', 'ws-a'],
+      ['/api/tasks/capabilities', 'ws-b'],
       ['/api/tasks/projects', 'ws-b'],
       ['/api/tasks?project=p-ws-b&externalLinks=none', 'ws-b'],
     ]);

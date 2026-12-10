@@ -178,7 +178,7 @@ describe('an agent connecting over OAuth', () => {
       form: { oauth_query: landing.search.slice(1), decision: 'allow' },
     });
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain('Choose at least one project.');
+    expect(await response.text()).toContain('Choose at least one Area.');
   });
 
   it('refuses an approval link whose signed query was changed', async () => {

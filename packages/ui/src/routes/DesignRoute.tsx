@@ -975,7 +975,7 @@ function ShellSample() {
             <NavItem href="#focus" icon={<Target aria-hidden />}>
               Focus
             </NavItem>
-            <NavSection title="Projects">
+            <NavSection title="Areas">
               <NavItem href="#web" icon={<ProjectBadge prefix="web" />} count={9}>
                 Example web app
               </NavItem>
@@ -995,8 +995,8 @@ function ShellSample() {
               </NavItem>
             </NavSection>
             <SidebarSpacer />
-            <NavItem href="#projects" icon={<Folder aria-hidden />}>
-              Projects
+            <NavItem href="#areas" icon={<Folder aria-hidden />}>
+              Areas
             </NavItem>
             <NavItem href="#members" icon={<Users aria-hidden />}>
               Members

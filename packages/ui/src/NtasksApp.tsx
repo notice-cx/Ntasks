@@ -29,9 +29,11 @@ export interface NtasksAppProps {
    */
   basePath?: string;
   /**
-   * A separate base for project pages, such as `/projects`. Render the app
-   * at the router's root when using it. By default projects are under the board.
+   * A separate base for Area pages, such as `/areas`. Render the app at the
+   * router's root when using it. By default Areas are under the board.
    */
+  areaBasePath?: string;
+  /** @deprecated Use areaBasePath. An existing custom base still opens its pages. */
   projectBasePath?: string;
   /** `system` (the default) follows the system's preference while the page is open. */
   theme?: Theme;
@@ -58,7 +60,7 @@ export interface NtasksAppProps {
 /**
  * The Ntasks web app. Inside a host's React Router it uses the host's router:
  * render it as the element of the route `<basePath>/*`, or at the router's
- * root when providing `projectBasePath`. Without a router it makes its own.
+ * root when providing `areaBasePath`. Without a router it makes its own.
  */
 export function NtasksApp(props: NtasksAppProps) {
   return useInRouterContext() ? (
@@ -74,14 +76,19 @@ function Placed({
   apiOrigin: given,
   tokenSource,
   basePath = '/tasks',
+  areaBasePath,
   projectBasePath,
   theme = 'system',
   api,
   onTitle,
   sidebar,
 }: NtasksAppProps) {
-  const paths = useMemo(() => appPaths(basePath, projectBasePath), [basePath, projectBasePath]);
-  const atSiteRoot = projectBasePath !== undefined;
+  const customAreaBase = areaBasePath ?? projectBasePath;
+  const paths = useMemo(
+    () => appPaths(basePath, customAreaBase, projectBasePath),
+    [basePath, customAreaBase, projectBasePath],
+  );
+  const atSiteRoot = customAreaBase !== undefined;
   const apiOrigin = given === undefined ? undefined : originOf(given);
   const current = tokenSource ?? sessionCookie(apiOrigin);
   // The source is read when each request is sent, so a host may pass a new

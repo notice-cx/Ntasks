@@ -5,7 +5,7 @@
  * missing, never as empty.
  */
 import { actorKey } from '@ntasks/domain';
-import type { FieldFilters, FoundTask, LiveTask, LiveTasksPayload, TaskProject } from '../api/types';
+import type { FieldFilters, FoundTask, LiveTask, LiveTasksPayload, TaskArea } from '../api/types';
 import { STATUS_MARKS, statusMarkFor, type StatusMark } from './symbols';
 import {
   boardOrder,
@@ -61,25 +61,25 @@ export function fieldFiltersOf(params: URLSearchParams): FieldFilters {
  * filter names, or the only project there is. Each project defines its own
  * fields, so with several projects in view there is none.
  */
-export function fieldsProject(filters: Pick<BoardFilters, 'project'>, catalog: readonly TaskProject[]): string | null {
+export function fieldsArea(filters: Pick<BoardFilters, 'project'>, catalog: readonly TaskArea[]): string | null {
   if (filters.project !== 'all') return filters.project;
-  return catalog.length === 1 ? (catalog[0]?.logicalKey ?? null) : null;
+  return catalog.length === 1 ? (catalog[0]?.key ?? null) : null;
 }
 
-export interface ProjectRead {
+export interface AreaRead {
   data?: LiveTasksPayload;
   error: unknown;
   /** When this browser received `data`, by its own clock; null before any read. */
   fetchedAt?: number | null;
 }
 
-export interface BoardProject {
+export interface BoardArea {
   key: string;
   name: string;
   prefix: string;
   /** The addresses of the icons read from its website, light and dark; null when it has none. */
-  icon: string | null;
-  darkIcon: string | null;
+  iconUrl: string | null;
+  darkIconUrl: string | null;
   /** The read answered. */
   ok: boolean;
   error: string | null;
@@ -114,13 +114,13 @@ function workStatus(task: BoardTask, statuses: ReadonlyMap<string, string>): str
  * even with an earlier read still in hand: its rows would be counted as
  * current when nothing says they still are.
  */
-function readProject(project: TaskProject, read: ProjectRead | undefined): BoardProject {
+function readProject(project: TaskArea, read: AreaRead | undefined): BoardArea {
   const base = {
-    key: project.logicalKey,
-    name: project.displayName,
+    key: project.key,
+    name: project.name,
     prefix: project.prefix,
-    icon: project.icon ?? null,
-    darkIcon: project.darkIcon ?? null,
+    iconUrl: project.iconUrl ?? null,
+    darkIconUrl: project.darkIconUrl ?? null,
   };
   const error = read?.error;
   const payload = error === undefined || error === null ? read?.data : undefined;
@@ -146,7 +146,7 @@ function readProject(project: TaskProject, read: ProjectRead | undefined): Board
   }
   // Only approvals a person answers are drawn; one that resolves itself waits on nobody.
   const tasks = boardRows(
-    project.logicalKey,
+    project.key,
     payload.tasks.filter((task) => task.awaitType === null || task.awaitType === 'human'),
     payload.actors,
   );
@@ -215,12 +215,12 @@ export function keptByFilters(
  * though no count includes it.
  */
 export function readBoard(
-  catalog: readonly TaskProject[],
-  reads: ReadonlyMap<string, ProjectRead>,
+  catalog: readonly TaskArea[],
+  reads: ReadonlyMap<string, AreaRead>,
   filters: BoardFilters,
   found: readonly FoundTask[] = [],
 ) {
-  const available = catalog.map((project) => readProject(project, reads.get(project.logicalKey)));
+  const available = catalog.map((project) => readProject(project, reads.get(project.key)));
   const projects = available.filter((project) => filters.project === 'all' || project.key === filters.project);
   const allTasks = projects.flatMap((project) => project.tasks);
   const onBoards = new Set(allTasks.map((task) => task.id));

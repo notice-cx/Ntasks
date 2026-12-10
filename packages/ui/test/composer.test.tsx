@@ -14,7 +14,7 @@ describe('the composer', () => {
     const title = within(dialog).getByLabelText(/Title/);
     expect(title.getAttribute('aria-required')).toBe('true');
     fireEvent.change(title, { target: { value: 'Add a dark logo for the docs' } });
-    fireEvent.change(within(dialog).getByLabelText(/Project/), { target: { value: 'docs' } });
+    fireEvent.change(within(dialog).getByLabelText(/Area/), { target: { value: 'docs' } });
     fireEvent.keyDown(title, { key: 'Enter' });
     expect(await screen.findByText(/^Filed docs-/)).toBeTruthy();
     await waitFor(() => expect(dialog.isConnected).toBe(false));
@@ -60,7 +60,7 @@ describe('the composer', () => {
     renderApp('/tasks?new=1', api);
     fireEvent.click(await enabledButton('File task'));
     expect(await screen.findByText('No title.')).toBeTruthy();
-    expect(screen.getByText('No project chosen.')).toBeTruthy();
+    expect(screen.getByText('Choose an Area.')).toBeTruthy();
     expect(api.state.tasks.length).toBe(before);
   });
 
@@ -144,7 +144,7 @@ describe('the composer', () => {
 
     fireEvent.click(await enabledButton('New task', screen.getByRole('main')));
     fireEvent.change(await screen.findByLabelText(/Title/), { target: { value: 'Another' } });
-    fireEvent.change(screen.getByLabelText(/^Project/, { selector: 'select[data-composer-project]' }), {
+    fireEvent.change(screen.getByLabelText(/^Area/, { selector: 'select[data-composer-project]' }), {
       target: { value: 'docs' },
     });
     fireEvent.click(await enabledButton('File task'));
@@ -157,7 +157,7 @@ describe('the composer', () => {
     seed.projects = seed.projects.filter((project) => project.logicalKey === 'docs');
     seed.tasks = seed.tasks.filter((task) => task.project === 'docs');
     renderApp('/tasks?new=1', createFixtureTasksApi({ seed }));
-    const select = (await screen.findByLabelText(/^Project/, {
+    const select = (await screen.findByLabelText(/^Area/, {
       selector: 'select[data-composer-project]',
     })) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe('docs'));
@@ -172,12 +172,12 @@ describe('the composer', () => {
     const { queryClient } = renderApp('/tasks?project=web', createFixtureTasksApi({ seed }));
     await screen.findByText('No tasks match these filters');
     fireEvent.click(await enabledButton('New task', screen.getByRole('main')));
-    const select = (await screen.findByLabelText(/^Project/, {
+    const select = (await screen.findByLabelText(/^Area/, {
       selector: 'select[data-composer-project]',
     })) as HTMLSelectElement;
     // The prefilled project appears in the list later; the composer still holds it and selects it.
     if (web) seed.projects.push(web);
-    await queryClient.invalidateQueries({ queryKey: ['task-projects'] });
+    await queryClient.invalidateQueries({ queryKey: ['task-areas'] });
     await waitFor(() => expect(select.value).toBe('web'));
   });
 

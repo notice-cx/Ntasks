@@ -314,7 +314,7 @@ export function EpicsView({
     );
   }
   if (!searching && read.byId.size === 0 && read.closed.length === 0 && looseOpen === 0) {
-    return <EmptyState icon={<Layers />} title="No epics in this project" />;
+    return <EmptyState icon={<Layers />} title="No epics in this Area" />;
   }
 
   return (

@@ -21,7 +21,7 @@ import {
   WorkspaceContext,
   type OpenWorkspace,
 } from '../hooks/useWorkspace';
-import { NEW_PROJECT_STATE, newWorkspaceRequested, SOURCE_URL } from '../lib/page-state';
+import { NEW_AREA_STATE, newWorkspaceRequested, SOURCE_URL } from '../lib/page-state';
 import { openingWorkspace, storedWorkspace, storeWorkspace } from '../lib/workspace-choice';
 import { usePaths } from '../lib/paths';
 import { usePageTitle } from '../lib/page-title';
@@ -94,7 +94,7 @@ export function WorkspaceGate() {
       void client.invalidateQueries({ queryKey: WORKSPACES_KEY });
       if (formShown.current) {
         setChosen(added.workspaceId);
-        void navigate(paths.projects, { replace: true, state: { [NEW_PROJECT_STATE]: true } });
+        void navigate(paths.areas, { replace: true, state: { [NEW_AREA_STATE]: true } });
       }
       return true;
     },

@@ -83,7 +83,7 @@ export function LiveRoute() {
   const groups = useMemo(() => liveGroups(board.allTasks, now), [board.allTasks, now]);
   const waits = useDeliveryWaits(board, NO_FILTERS, view === 'board');
   const deploying = useMemo(
-    () => new Set((board.catalog.data ?? []).filter((project) => project.deploys === true).map((p) => p.logicalKey)),
+    () => new Set((board.catalog.data ?? []).filter((project) => project.deploys === true).map((p) => p.key)),
     [board.catalog.data],
   );
   const columns = useMemo(
@@ -123,7 +123,7 @@ export function LiveRoute() {
   if (board.readFailure !== null) {
     body = (
       <ReadFailed
-        title="Couldn't load your projects"
+        title="Couldn't load your Areas"
         error={board.readFailure}
         retrying={board.fetching}
         onRetry={() => void board.refetch()}

@@ -91,7 +91,7 @@ describe('the change feed', () => {
     await api.updateTask('web-t5w3', 'web', { title: 'Rename the Settings tab to Profile' });
     failures = 1;
     await waitOnePoll();
-    expect(await screen.findByText(/1 project could not be read/)).toBeTruthy();
+    expect(await screen.findByText(/1 Area could not be read/)).toBeTruthy();
     // No new change arrives, but the project's read is still owed.
     await waitOnePoll();
     expect(await screen.findByText('Rename the Settings tab to Profile')).toBeTruthy();

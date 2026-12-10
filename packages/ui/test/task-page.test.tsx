@@ -41,9 +41,7 @@ describe('a task page', () => {
     expect(within(fact('Priority')).getByText('Top')).toBeTruthy();
     expect(within(fact('Type')).getByText('Bug')).toBeTruthy();
     expect(within(fact('Assignee')).getByText('Nobody')).toBeTruthy();
-    expect(within(fact('Project')).getByRole('link', { name: 'Example web app' }).getAttribute('href')).toBe(
-      '/projects/web',
-    );
+    expect(within(fact('Area')).getByRole('link', { name: 'Example web app' }).getAttribute('href')).toBe('/areas/web');
     const doneWhen = document.querySelector('[data-task-field="Done when"]') as HTMLElement;
     expect(within(doneWhen).getByText('0/2')).toBeTruthy();
     // A Markdown heading is drawn at a heading's size, not under the body's.
@@ -51,7 +49,7 @@ describe('a task page', () => {
     // The top bar's path leads to the project and keeps its name when a phone hides its words.
     const path = screen.getByRole('navigation', { name: 'Path' });
     const projectLink = within(path).getByRole('link', { name: 'Example web app' });
-    expect(projectLink.getAttribute('href')).toBe('/projects/web');
+    expect(projectLink.getAttribute('href')).toBe('/areas/web');
     expect(within(path).getByText('web-b2r6')).toBeTruthy();
   });
 
@@ -246,7 +244,7 @@ describe('a task page', () => {
     await screen.findByRole('heading', { level: 1, name: 'Fix the broken reset link in the welcome email' });
     await screen.findByRole('button', { name: 'Priority: Top' });
     expect(within(fact('Type')).queryByRole('button')).toBeNull();
-    expect(within(fact('Project')).queryByRole('button')).toBeNull();
+    expect(within(fact('Area')).queryByRole('button')).toBeNull();
   });
 
   it('claims, comments, ticks Done when and closes with its evidence', async () => {
@@ -341,7 +339,7 @@ describe('a task page', () => {
     expect(fact('Due')).not.toBeNull();
     // The names the project gave its fields, once read, not the ones made from their keys.
     expect(await screen.findByRole('button', { name: 'Product area: Accessibility' })).toBeTruthy();
-    expect(fact('Area')).toBeNull();
+    expect(document.querySelectorAll('[data-fact="Area"]')).toHaveLength(1);
     expect(within(fact('Points')).getByText('3')).toBeTruthy();
     expect(within(fact('Platforms')).getByText('Web, iOS')).toBeTruthy();
     expect(within(fact('Customer facing')).getByText('Yes')).toBeTruthy();
@@ -728,9 +726,10 @@ describe('a task page', () => {
     renderApp('/tasks/web-k3m9.2', api);
     await enabledButton('Priority: High');
     await waitFor(() => expect(asked).toBeGreaterThan(0));
-    expect(within(fact('Area')).getByText('Accessibility')).toBeTruthy();
+    const customArea = screen.getByText('Accessibility').closest<HTMLElement>('[data-fact="Area"]')!;
+    expect(customArea).toBeTruthy();
+    expect(within(customArea).queryByRole('button')).toBeNull();
     expect(within(fact('Story points')).getByText('3')).toBeTruthy();
-    expect(within(fact('Area')).queryByRole('button')).toBeNull();
     expect(fact('Team')).toBeNull();
   });
 

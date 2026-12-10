@@ -90,7 +90,7 @@ Ntasks runs on your own Cloudflare account, within
    as your custom domain, since sign-in is bound to it. Enter the
    `AUTH_SECRET` the command printed and choose **Create the GitHub App**.
 
-3. **Create a workspace and a project**, and invite people by GitHub
+3. **Create a workspace and an Area**, and invite people by GitHub
    username.
 
 The button deploys a copy of this repository instead, and that copy gets no
@@ -118,7 +118,7 @@ describes.
 ## Learn more
 
 - [Why Ntasks](docs/why-ntasks.md): the problems, with their sources.
-- [Concepts](docs/concepts.md): projects, tasks, dependencies, claims,
+- [Concepts](docs/concepts.md): Areas, tasks, dependencies, claims,
   decisions and approvals, and how Ntasks differs from Beads.
 - [The web app](docs/web-app.md): every page, with animated walkthroughs.
 - [Deploy and run Ntasks](docs/deploy.md): deploying, the first run and local

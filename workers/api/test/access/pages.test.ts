@@ -11,7 +11,7 @@ const AGENT = {
 };
 const WORKSPACE_ID = '0b9c8d7e-6f5a-4b3c-9d2e-1f0a9b8c7d6e';
 const WORKSPACES = [
-  { id: WORKSPACE_ID, name: 'Example', projects: [{ id: 'p-web', key: 'web', name: 'Example web app' }] },
+  { id: WORKSPACE_ID, name: 'Example', areas: [{ id: 'p-web', key: 'web', name: 'Example web app' }] },
 ];
 
 describe("the Worker's pages", () => {
@@ -49,7 +49,7 @@ describe("the Worker's pages", () => {
     );
   });
 
-  it('offer Allow only when the agent asks for access and there is a project to give it', async () => {
+  it('offer Allow only when the agent asks for access and there is a area to give it', async () => {
     const allowing = await agentAccessPage({ ...AGENT, access: 'read', workspaces: WORKSPACES }).text();
     expect(allowing).toContain('<dt>Access</dt><dd>Read tasks</dd>');
     expect(allowing).toContain('value="allow"');
@@ -58,20 +58,20 @@ describe("the Worker's pages", () => {
     const nothingAsked = await agentAccessPage({ ...AGENT, access: null, workspaces: WORKSPACES }).text();
     expect(nothingAsked).toContain('<dt>Access</dt><dd><span class="quiet">None</span></dd>');
     expect(nothingAsked).not.toContain('value="allow"');
-    expect(nothingAsked).not.toContain('name="project"');
+    expect(nothingAsked).not.toContain('name="area"');
 
-    for (const workspaces of [[], [{ ...WORKSPACES[0]!, projects: [] }]]) {
-      const noProjects = await agentAccessPage({ ...AGENT, access: 'write', workspaces }).text();
-      expect(noProjects).toContain('<dt>Projects</dt><dd><span class="quiet">None yet</span></dd>');
-      expect(noProjects).not.toContain('value="allow"');
-      expect(noProjects).toContain('value="deny"');
+    for (const workspaces of [[], [{ ...WORKSPACES[0]!, areas: [] }]]) {
+      const noAreas = await agentAccessPage({ ...AGENT, access: 'write', workspaces }).text();
+      expect(noAreas).toContain('<dt>Areas</dt><dd><span class="quiet">None yet</span></dd>');
+      expect(noAreas).not.toContain('value="allow"');
+      expect(noAreas).toContain('value="deny"');
     }
   });
 
-  it("offer each workspace's projects, each naming its workspace", async () => {
-    const other = { id: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f', name: 'Other', projects: WORKSPACES[0]!.projects };
+  it("offer each workspace's areas, each naming its workspace", async () => {
+    const other = { id: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f', name: 'Other', areas: WORKSPACES[0]!.areas };
     const html = await agentAccessPage({ ...AGENT, access: 'write', workspaces: [...WORKSPACES, other] }).text();
-    const values = [...html.matchAll(/name="project" value="([^"]+)"/gu)].map((match) => match[1]);
+    const values = [...html.matchAll(/name="area" value="([^"]+)"/gu)].map((match) => match[1]);
     expect(values).toEqual([`${WORKSPACE_ID}/p-web`, `${other.id}/p-web`]);
   });
 });

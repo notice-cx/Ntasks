@@ -6,6 +6,7 @@
  * endpoint itself (mcp/server.ts).
  */
 import type { TaskEngine } from '@ntasks/domain';
+import { AREAS_PATH } from './area-view.ts';
 import { SCOPES, type Principal } from './auth.ts';
 import { backupRoute } from './http/backup.ts';
 import {
@@ -59,6 +60,8 @@ import {
 } from './http/writes.ts';
 import { readBoundedBytes } from './http/json-body.ts';
 import { formerIdsOf, type Reader } from './lookup.ts';
+import { legacyAreaInput } from './args.ts';
+import { strictJson } from './mcp/protocol.ts';
 import { notAPerson } from './owner-answers.ts';
 import { Refused, type RefusalKind } from './refused.ts';
 import type { BackupAnswer } from './store/backup.ts';
@@ -103,6 +106,12 @@ type Routes = Readonly<{ GET?: Route; POST?: Route; PATCH?: Route; scope?: strin
 /** The routes by path, other than a task's own. */
 const PATHS: Readonly<Record<string, Routes>> = Object.freeze({
   '/api/tasks': { GET: boardRoute, POST: createRoute },
+  [AREAS_PATH]: {
+    GET: projects,
+    POST: createProjectRoute,
+    PATCH: projectSettingsRoute,
+    scope: { POST: SCOPES.manage, PATCH: SCOPES.manage },
+  },
   '/api/tasks/projects': {
     GET: projects,
     POST: createProjectRoute,
@@ -130,7 +139,7 @@ const PATHS: Readonly<Record<string, Routes>> = Object.freeze({
 /** POST /api/fields/:key/retire. */
 const RETIRE_PATH = /^\/api\/fields\/([a-z][a-z0-9_-]{0,63})\/retire$/u;
 /** GET /api/tasks/projects/:projectId/icon. */
-const ICON_PATH = /^\/api\/tasks\/projects\/([A-Za-z0-9_.-]{1,64})\/icon$/u;
+const ICON_PATH = /^\/api\/(?:areas|tasks\/projects)\/([A-Za-z0-9_.-]{1,64})\/icon$/u;
 
 function routesOf(pathname: string): Routes | null {
   const routes = PATHS[pathname];
@@ -242,8 +251,10 @@ async function followingMove(
     .split('/')
     .map((part) => (part === id ? former.taskId : part))
     .join('/');
-  if (before !== undefined && now.searchParams.get('project') === before)
-    now.searchParams.set('project', former.projectId);
+  for (const field of ['area', 'project']) {
+    const values = now.searchParams.getAll(field);
+    if (values.length === 1 && values[0] === before) now.searchParams.set(field, former.projectId);
+  }
   if (request.body === null) return { request: new Request(now, request), url: now };
   const headers = new Headers(request.headers);
   headers.delete('content-length');
@@ -257,9 +268,9 @@ async function followingMove(
     body = '';
   }
   try {
-    const sent: unknown = JSON.parse(body);
+    const sent = strictJson(body);
     if (sent !== null && typeof sent === 'object' && !Array.isArray(sent) && before !== undefined) {
-      const fields = sent as Record<string, unknown>;
+      const fields = legacyAreaInput(sent as Record<string, unknown>, 'projectId');
       if (fields.projectId === before) {
         body = JSON.stringify({ ...fields, projectId: former.projectId });
         headers.set(FORMER_PROJECT_HEADER, before);

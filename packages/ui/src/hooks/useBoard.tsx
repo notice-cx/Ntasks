@@ -1,15 +1,15 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { needsSignIn } from '../api/client';
-import type { LiveTasksPayload, TaskProject } from '../api/types';
-import { fieldsProject, readBoard, type BoardFilters, type ProjectRead } from '../lib/board-read';
+import type { LiveTasksPayload, TaskArea } from '../api/types';
+import { fieldsArea, readBoard, type BoardFilters, type AreaRead } from '../lib/board-read';
 import { useChangeFeed, type RecentChange } from './useChangeFeed';
-import { useBoards, useFilteredBoard, useTaskProjects, useTaskSearch } from './useTasks';
+import { useBoards, useFilteredBoard, useTaskAreas, useTaskSearch } from './useTasks';
 
 interface BoardsRead {
-  catalog: UseQueryResult<readonly TaskProject[], Error>;
+  catalog: UseQueryResult<readonly TaskArea[], Error>;
   /** The projects the board shows: every one but those disabled. */
-  active: readonly TaskProject[];
+  active: readonly TaskArea[];
   keys: readonly string[];
   boards: UseQueryResult<LiveTasksPayload, Error>[];
   /** Each task's latest change the feed brought in the last minute, in words. */
@@ -32,9 +32,9 @@ export function BoardsProvider({
   /** How often to ask the change feed. */
   pollMs?: number;
 }) {
-  const catalog = useTaskProjects();
+  const catalog = useTaskAreas();
   const active = useMemo(() => (catalog.data ?? []).filter((project) => project.disabled !== true), [catalog.data]);
-  const keys = useMemo(() => active.map((project) => project.logicalKey), [active]);
+  const keys = useMemo(() => active.map((project) => project.key), [active]);
   const boards = useBoards(keys);
   const recent = useChangeFeed(
     keys.map((project, index) => ({ project, lastSeq: boards[index]?.data?.lastSeq })),
@@ -63,7 +63,7 @@ export function BoardsProvider({
 export function useBoard(filters: BoardFilters) {
   const shared = useContext(BoardsContext);
   if (!shared) throw new Error('useBoard needs a BoardsProvider around it.');
-  const fieldProject = fieldsProject(filters, shared.active);
+  const fieldProject = fieldsArea(filters, shared.active);
   const fieldFilters = fieldProject === null ? {} : filters.fields;
   const filtering = fieldProject !== null && Object.keys(fieldFilters).length > 0;
   const narrowed = useFilteredBoard(filtering ? fieldProject : null, fieldFilters);
@@ -73,7 +73,7 @@ export function useBoard(filters: BoardFilters) {
   const narrowedVersion = `${narrowed.status}:${narrowed.fetchStatus}:${narrowed.dataUpdatedAt}:${narrowed.errorUpdatedAt}`;
   return useMemo(() => {
     const { catalog, active, keys, boards } = shared;
-    const reads = new Map<string, ProjectRead>(
+    const reads = new Map<string, AreaRead>(
       keys.map((key, index) => {
         const board = boards[index];
         return [key, { data: board?.data, error: board?.error ?? null, fetchedAt: board?.dataUpdatedAt || null }];

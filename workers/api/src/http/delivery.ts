@@ -11,10 +11,10 @@ import {
   REPOSITORY_NAME,
   TaskRefused,
   type IconScheme,
-  type Project,
   type ProjectChange,
   type Repository,
 } from '@ntasks/domain';
+import { AREAS_PATH, areaView, iconVersion, legacyProjectView } from '../area-view.ts';
 import { only, projectArg, refuse } from '../args.ts';
 import { movedView, reportDelivery, signalArgs } from '../delivery.ts';
 import { projectOf } from '../lookup.ts';
@@ -25,32 +25,6 @@ import type { ReadContext } from './tasks.ts';
 import type { WriteContext } from '../task-writes.ts';
 import { HttpRefused, json, queryOf } from './respond.ts';
 import { writeOf } from './writes.ts';
-
-/** The address of a project's icon for `scheme` on this Ntasks, which changes whenever the icon does; null when it has none. */
-function iconPath(project: Project, scheme: IconScheme): string | null {
-  const at = scheme === 'dark' ? project.darkIconAt : project.iconAt;
-  if (at === null) return null;
-  const dark = scheme === 'dark' ? 'scheme=dark&' : '';
-  return `/api/tasks/projects/${encodeURIComponent(project.id)}/icon?${dark}v=${iconVersion(at)}`;
-}
-
-/** Names one read of an icon in its address. */
-const iconVersion = (iconAt: string) => iconAt.replace(/\D/gu, '');
-
-/** A project as GET /api/tasks/projects lists it. */
-export function projectView(project: Project) {
-  return {
-    projectId: project.id,
-    logicalKey: project.key,
-    displayName: project.name,
-    prefix: project.prefix,
-    deploys: project.deploys,
-    disabled: project.disabledAt !== null,
-    websiteUrl: project.websiteUrl,
-    icon: iconPath(project, 'light'),
-    darkIcon: iconPath(project, 'dark'),
-  };
-}
 
 /**
  * POST /api/delivery: `{ repository?, stage, pullRequests?, commits?, tasks? }`.
@@ -73,13 +47,16 @@ export async function deliveryRoute(context: WriteContext, url: URL, request: Re
  */
 export async function projectSettingsRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
   const { body } = await writeOf(request, url, 'update_project', {});
-  only(body, ['projectId', 'displayName', 'deploys', 'disabled', 'websiteUrl']);
+  const canonical = url.pathname === AREAS_PATH;
+  const nameField = canonical ? 'name' : 'displayName';
+  only(body, ['projectId', nameField, 'deploys', 'disabled', 'websiteUrl']);
   const project = await projectOf(context, projectArg(body, 'projectId', 'http'));
   const change: { -readonly [K in keyof ProjectChange]: ProjectChange[K] } = {};
-  if (body.displayName !== undefined) {
-    const name = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+  const proposedName = body[nameField];
+  if (proposedName !== undefined) {
+    const name = typeof proposedName === 'string' ? proposedName.trim() : '';
     if (name.length < 1 || name.length > 128 || /[\u0000-\u001f\u007f]/u.test(name))
-      throw new HttpRefused(400, 'invalid_request', 'the name is one line of 1 to 128 characters', 'displayName');
+      throw new HttpRefused(400, 'invalid_request', 'the name is one line of 1 to 128 characters', nameField);
     change.name = name;
   }
   for (const key of ['deploys', 'disabled'] as const) {
@@ -102,8 +79,9 @@ export async function projectSettingsRoute(context: WriteContext, url: URL, requ
     }
   }
   if (Object.keys(change).length === 0)
-    refuse('invalid arguments: name at least one of displayName, deploys, disabled and websiteUrl');
-  return json({ project: projectView(await context.engine.updateProject(project.id, change)) });
+    refuse(`invalid arguments: name at least one of ${nameField}, deploys, disabled and websiteUrl`);
+  const area = await context.engine.updateProject(project.id, change);
+  return json(canonical ? { area: areaView(area) } : { project: legacyProjectView(area) });
 }
 
 /** A repository as GET /api/tasks/repositories lists it. */

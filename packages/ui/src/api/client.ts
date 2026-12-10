@@ -4,11 +4,9 @@
  * keeps; `fixture.ts` answers the same calls from data held in the page, for
  * development and tests while no API serves them.
  *
- * The app names a project by its key (`TaskProject.logicalKey`), in its
- * addresses and its caches. The HTTP client looks the key up in the project
- * list and sends the project's id: `?project=<id>` on a read and `projectId`
- * in a write's body. A key the list does not hold is refused here, before
- * any request, so a typed address can never reach another project.
+ * The app names an Area by its key in addresses and caches. The HTTP client
+ * resolves that key to its Area ID, using the scope spelling the server
+ * advertises. A key absent from the catalog cannot reach another Area.
  *
  * Every call but the four about the sign-in and its workspaces (`workspaces`,
  * `account`, `createWorkspace` and `renameWorkspace`, which names its
@@ -19,8 +17,17 @@
  */
 import type { TaskResolution } from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
+import {
+  areaFromProject,
+  areaServiceFromLegacy,
+  legacyGrantsOf,
+  projectEditOf,
+  projectFromArea,
+  type AreaCalls,
+} from './areas';
 import type {
   Account,
+  AreaEdit,
   BurndownPage,
   ChangesPage,
   CloseOptions,
@@ -35,6 +42,8 @@ import type {
   LiveTasksPayload,
   MadeServiceCredential,
   NewApp,
+  NewArea,
+  NewAreaServiceCredential,
   NewInvitation,
   NewProject,
   NewServiceCredential,
@@ -44,6 +53,7 @@ import type {
   ServiceCredential,
   ServiceGrant,
   StepMarking,
+  TaskArea,
   TaskChoiceKey,
   TaskCreated,
   TaskEdit,
@@ -78,7 +88,7 @@ export interface AnswerOptions {
   proposalVersion?: string | null;
 }
 
-export interface TasksApi {
+export interface TasksApi extends Partial<AreaCalls> {
   /** The workspace every call after this one is made in; null names none, as a sender who reaches one may. */
   selectWorkspace(workspaceId: string | null): void;
   /** The workspaces this sign-in reaches, with its role in each. */
@@ -211,7 +221,8 @@ export interface TasksApi {
 type WorkspaceCalls = Omit<
   TasksApi,
   'selectWorkspace' | 'workspaces' | 'account' | 'createWorkspace' | 'renameWorkspace' | 'setTimeZone'
-> & { declineGate: NonNullable<TasksApi['declineGate']> };
+> &
+  AreaCalls & { declineGate: NonNullable<TasksApi['declineGate']> };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -339,10 +350,39 @@ function readProject(row: unknown, unreadable: string): TaskProject {
   });
 }
 
-function readProjects(payload: unknown): readonly TaskProject[] {
-  const unreadable = 'The project list could not be read.';
-  if (!isRecord(payload) || !Array.isArray(payload.projects)) throw new UnreadableAnswer(unreadable);
-  return Object.freeze(payload.projects.map((row: unknown) => readProject(row, unreadable)));
+function readArea(row: unknown, unreadable: string): TaskArea {
+  if (
+    !isRecord(row) ||
+    typeof row.areaId !== 'string' ||
+    typeof row.key !== 'string' ||
+    typeof row.name !== 'string' ||
+    typeof row.prefix !== 'string'
+  ) {
+    throw new UnreadableAnswer(unreadable);
+  }
+  const nullableText = (value: unknown) => typeof value === 'string' || value === null;
+  return Object.freeze({
+    areaId: row.areaId,
+    key: row.key,
+    name: row.name,
+    prefix: row.prefix,
+    ...(typeof row.deploys === 'boolean' ? { deploys: row.deploys } : {}),
+    ...(typeof row.disabled === 'boolean' ? { disabled: row.disabled } : {}),
+    ...(nullableText(row.websiteUrl) ? { websiteUrl: row.websiteUrl as string | null } : {}),
+    ...(nullableText(row.iconUrl) ? { iconUrl: row.iconUrl as string | null } : {}),
+    ...(nullableText(row.darkIconUrl) ? { darkIconUrl: row.darkIconUrl as string | null } : {}),
+  });
+}
+
+function readAreas(payload: unknown, canonical: boolean): readonly TaskArea[] {
+  const unreadable = 'The Area list could not be read.';
+  const rows = isRecord(payload) ? payload[canonical ? 'areas' : 'projects'] : undefined;
+  if (!Array.isArray(rows)) throw new UnreadableAnswer(unreadable);
+  return Object.freeze(
+    rows.map((row: unknown) =>
+      canonical ? readArea(row, unreadable) : Object.freeze(areaFromProject(readProject(row, unreadable))),
+    ),
+  );
 }
 
 function readFields(payload: unknown, project: string): ProjectFields {
@@ -381,6 +421,7 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     live: record.live === true,
     ...(typeof record.writable === 'boolean' ? { writable: record.writable } : {}),
     ...(typeof record.projectSelection === 'boolean' ? { projectSelection: record.projectSelection } : {}),
+    ...(typeof record.areas === 'boolean' ? { areas: record.areas } : {}),
     ...(operations ? { operations } : {}),
     ...(editableFields ? { editableFields } : {}),
     reason: typeof record.reason === 'string' ? record.reason : null,
@@ -592,7 +633,7 @@ async function writeJson(
 }
 
 /** The Tasks API over HTTP, on the page's own origin. */
-export function createHttpTasksApi(fetch: Fetch): TasksApi {
+export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls {
   let selected: string | null = null;
   /** Each workspace's calls, made once, so each keeps its own project list. */
   const scopes = new Map<string | null, WorkspaceCalls>();
@@ -635,6 +676,12 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi {
       return readAccount(await answerJson(response, 'The time zone was saved, but the answer could not be read.'));
     },
     capabilities: (signal) => scope().capabilities(signal),
+    areas: (signal) => scope().areas(signal),
+    createArea: (area, options) => scope().createArea(area, options),
+    updateArea: (area, edit) => scope().updateArea(area, edit),
+    areaIcon: (icon, signal) => scope().areaIcon(icon, signal),
+    areaServiceCredentials: (signal) => scope().areaServiceCredentials(signal),
+    createAreaServiceCredential: (input, options) => scope().createAreaServiceCredential(input, options),
     projects: (signal) => scope().projects(signal),
     board: (project, signal, fields) => scope().board(project, signal, fields),
     delivery: (project, signal) => scope().delivery(project, signal),
@@ -687,32 +734,66 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi {
 
 /** The calls in one workspace, each request made through `fetch`, which names it. */
 function workspaceCalls(fetch: Fetch): WorkspaceCalls {
-  /** The last project list read, which every request names its project's id
-   * from. Several requests share it, so it is read without any one caller's
-   * signal. */
-  let catalog: Promise<readonly TaskProject[]> | undefined;
+  // No one caller owns the signal for shared reads of workspace capabilities and its Areas.
+  let capabilityRead: Promise<TasksCapabilities> | undefined;
+  let missingCapabilities = false;
+  let catalog: Promise<readonly TaskArea[]> | undefined;
 
-  /** Reads the list again, so a project added since appears. */
-  function readCatalog(): Promise<readonly TaskProject[]> {
-    const read = (async () => {
-      const response = await fetch('/api/tasks/projects', { headers: JSON_READ });
-      if (!response.ok) throw await refusal(response, 'The project list');
-      return readProjects(await answerJson(response, 'The project list could not be read.'));
-    })();
-    catalog = read;
-    // A failed read is not kept: the next request asks again.
-    read.catch(() => {
-      if (catalog === read) catalog = undefined;
-    });
-    return read;
+  function capabilities(signal?: AbortSignal): Promise<TasksCapabilities> {
+    if (capabilityRead === undefined) {
+      const reading = readJson<unknown>(fetch, '/api/tasks/capabilities', 'What this sign-in may do').then(
+        readCapabilities,
+      );
+      capabilityRead = reading;
+      void reading.catch(() => {
+        if (capabilityRead === reading) capabilityRead = undefined;
+      });
+    }
+    return until(capabilityRead, signal);
   }
 
-  async function projectId(project: string, signal?: AbortSignal): Promise<string> {
-    let found = (await until(catalog ?? readCatalog(), signal)).find((row) => row.logicalKey === project);
-    // A key the last list did not hold may name a project added since.
-    found ??= (await until(readCatalog(), signal)).find((row) => row.logicalKey === project);
-    if (!found) throw new ApiError(`No project named ${project}.`, 404, 'unknown_project');
-    return found.projectId;
+  async function usesAreas(signal?: AbortSignal): Promise<boolean> {
+    if (missingCapabilities) return false;
+    try {
+      return (await capabilities(signal)).areas === true;
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 405 || error.status === 501)) {
+        missingCapabilities = true;
+        return false;
+      }
+      throw error;
+    }
+  }
+
+  /** Refresh the catalog so new Areas appear. */
+  function readCatalog(): Promise<readonly TaskArea[]> {
+    const reading = (async () => {
+      const canonical = await usesAreas();
+      const answer = await readJson<unknown>(fetch, canonical ? '/api/areas' : '/api/tasks/projects', 'The Area list');
+      return readAreas(answer, canonical);
+    })();
+    catalog = reading;
+    void reading.catch(() => {
+      if (catalog === reading) catalog = undefined;
+    });
+    return reading;
+  }
+
+  async function areaId(area: string, signal?: AbortSignal): Promise<string> {
+    let found = (await until(catalog ?? readCatalog(), signal)).find((row) => row.key === area);
+    found ??= (await until(readCatalog(), signal)).find((row) => row.key === area);
+    if (!found) throw new ApiError(`No Area named ${area}.`, 404, 'unknown_project');
+    return found.areaId;
+  }
+
+  async function queryScope(area: string, signal?: AbortSignal): Promise<Record<string, string>> {
+    const [canonical, id] = await Promise.all([usesAreas(signal), areaId(area, signal)]);
+    return { [canonical ? 'area' : 'project']: id };
+  }
+
+  async function bodyScope(area: string): Promise<Record<string, string>> {
+    const [canonical, id] = await Promise.all([usesAreas(), areaId(area)]);
+    return { [canonical ? 'areaId' : 'projectId']: id };
   }
 
   const read = <T>(path: string, what: string, signal?: AbortSignal) => readJson<T>(fetch, path, what, signal);
@@ -724,6 +805,58 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     options?: WriteOptions,
   ) => writeJson(fetch, method, path, body, what, options);
 
+  async function createArea({ key, name, prefix }: NewArea, options?: WriteOptions): Promise<void> {
+    const canonical = await usesAreas();
+    const path = canonical ? '/api/areas' : '/api/tasks/projects';
+    await write(
+      'POST',
+      path,
+      { name, prefix, ...(canonical || key !== prefix ? { key } : {}) },
+      'The new Area',
+      options,
+    );
+    catalog = undefined;
+  }
+
+  async function updateArea(area: string, edit: AreaEdit): Promise<TaskArea> {
+    const canonical = await usesAreas();
+    const id = await areaId(area);
+    const path = canonical ? '/api/areas' : '/api/tasks/projects';
+    const body = canonical ? { ...edit, areaId: id } : { ...projectEditOf(edit), projectId: id };
+    const response = await write('PATCH', path, body, area);
+    catalog = undefined;
+    const unreadable = `${area} was saved, but the answer could not be read.`;
+    const answer = await answerJson(response, unreadable);
+    const row = isRecord(answer) ? answer[canonical ? 'area' : 'project'] : null;
+    return canonical ? readArea(row, unreadable) : areaFromProject(readProject(row, unreadable));
+  }
+
+  async function areaIcon(icon: string, signal?: AbortSignal): Promise<Blob> {
+    const response = await fetch(icon, { headers: { accept: 'image/*' }, ...(signal ? { signal } : {}) });
+    if (!response.ok) throw await refusal(response, 'The Area icon');
+    return response.blob();
+  }
+
+  async function serviceCredentials(signal?: AbortSignal) {
+    const unreadable = 'The service credentials could not be read.';
+    const answer = await read<unknown>('/api/access/services', 'The service credentials', signal);
+    if (!isRecord(answer) || !Array.isArray(answer.services)) throw new UnreadableAnswer(unreadable);
+    return answer.services.map((row: unknown) => readServiceCredential(row, unreadable));
+  }
+
+  async function createServiceCredential(
+    input: NewServiceCredential | NewAreaServiceCredential,
+    options?: WriteOptions,
+  ): Promise<MadeServiceCredential> {
+    const response = await write('POST', '/api/access/services', { ...input }, 'The service credential', options);
+    const unreadable = 'The credential was made, but the answer could not be read.';
+    const answer = await answerJson(response, unreadable);
+    const service = isRecord(answer) ? answer.service : null;
+    const made = readServiceCredential(service, unreadable);
+    if (!isRecord(service) || typeof service.token !== 'string') throw new UnreadableAnswer(unreadable);
+    return { ...made, token: service.token };
+  }
+
   const taskPath = (id: string, action?: string) =>
     `/api/tasks/${encodeURIComponent(id)}${action === undefined ? '' : `/${action}`}`;
 
@@ -734,13 +867,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     payload: Record<string, unknown>,
     options?: WriteOptions,
   ): Promise<void> {
-    await write(
-      'POST',
-      taskPath(id, action),
-      { ...payload, projectId: await projectId(project) },
-      `Task ${id}`,
-      options,
-    );
+    await write('POST', taskPath(id, action), { ...payload, ...(await bodyScope(project)) }, `Task ${id}`, options);
   }
 
   /** The body field naming the proposal version an answer's page showed, when it names one. */
@@ -756,26 +883,27 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
   }
 
   return {
-    async capabilities(signal) {
-      return readCapabilities(await read<unknown>('/api/tasks/capabilities', 'What this sign-in may do', signal));
+    capabilities,
+    areas: (signal) => until(readCatalog(), signal),
+    async projects(signal) {
+      return Object.freeze((await until(readCatalog(), signal)).map((area) => Object.freeze(projectFromArea(area))));
     },
-    projects: (signal) => until(readCatalog(), signal),
     // The task page reads a task's external links, so a board leaves them out.
     async board(project, signal, fields = {}) {
-      const params = new URLSearchParams({ project: await projectId(project, signal), externalLinks: 'none' });
+      const params = new URLSearchParams({ ...(await queryScope(project, signal)), externalLinks: 'none' });
       for (const [key, value] of Object.entries(fields)) params.append(`field.${key}`, value);
       return read<LiveTasksPayload>(`/api/tasks?${params}`, 'The task list', signal);
     },
     async delivery(project, signal) {
       const params = new URLSearchParams({
-        project: await projectId(project, signal),
+        ...(await queryScope(project, signal)),
         stage: 'built,merged',
         externalLinks: 'none',
       });
       return read<LiveTasksPayload>(`/api/tasks?${params}`, 'The task list', signal);
     },
     async fields(project, signal) {
-      const params = new URLSearchParams({ project: await projectId(project, signal) });
+      const params = new URLSearchParams(await queryScope(project, signal));
       return readFields(await read<unknown>(`/api/fields?${params}`, `The fields of ${project}`, signal), project);
     },
     async changes(after, signal) {
@@ -790,12 +918,11 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       return page as unknown as ChangesPage;
     },
     async task(id, project, signal) {
-      const params = new URLSearchParams({ project: await projectId(project, signal) });
+      const params = new URLSearchParams(await queryScope(project, signal));
       return read<LiveTaskDetail>(`${taskPath(id)}?${params}`, `Task ${id}`, signal);
     },
     async wins({ project, before, timeZone }, signal) {
-      const params = new URLSearchParams();
-      if (project !== undefined) params.set('project', await projectId(project, signal));
+      const params = new URLSearchParams(project === undefined ? undefined : await queryScope(project, signal));
       if (before !== undefined) params.set('before', before);
       if (timeZone !== undefined) params.set('timeZone', timeZone);
       const query = params.size > 0 ? `?${params}` : '';
@@ -806,8 +933,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       return page as unknown as WinsPage;
     },
     async burndown({ project, timeZone }, signal) {
-      const params = new URLSearchParams();
-      if (project !== undefined) params.set('project', await projectId(project, signal));
+      const params = new URLSearchParams(project === undefined ? undefined : await queryScope(project, signal));
       if (timeZone !== undefined) params.set('timeZone', timeZone);
       const query = params.size > 0 ? `?${params}` : '';
       const page = await read<unknown>(`/api/tasks/burndown${query}`, 'The open tasks by day', signal);
@@ -826,7 +952,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const response = await write(
         'POST',
         '/api/tasks',
-        { ...input, projectId: await projectId(project) },
+        { ...input, ...(await bodyScope(project)) },
         'The new task',
         options,
       );
@@ -836,12 +962,12 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       return { id: created.id, project };
     },
     async updateTask(id, project, edit, options) {
-      await write('PATCH', taskPath(id), { ...edit, projectId: await projectId(project) }, `Task ${id}`, options);
+      await write('PATCH', taskPath(id), { ...edit, ...(await bodyScope(project)) }, `Task ${id}`, options);
     },
     async moveTasks({ ids, project, parent, withChildren }, options) {
       const body = {
         tasks: [...ids],
-        projectId: await projectId(project),
+        ...(await bodyScope(project)),
         ...(parent === undefined ? {} : { parent: parent ?? '' }),
         ...(withChildren === undefined ? {} : { withChildren }),
       };
@@ -913,7 +1039,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       await write(
         'POST',
         path,
-        { ...(reason === undefined ? {} : { reason }), ...shownIn(sending), projectId: await projectId(project) },
+        { ...(reason === undefined ? {} : { reason }), ...shownIn(sending), ...(await bodyScope(project)) },
         `Approval ${id}`,
         sending,
       );
@@ -923,7 +1049,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       await write(
         'POST',
         path,
-        { ...(note === undefined ? {} : { note }), ...shownIn(sending), projectId: await projectId(project) },
+        { ...(note === undefined ? {} : { note }), ...shownIn(sending), ...(await bodyScope(project)) },
         `Approval ${id}`,
         sending,
       );
@@ -932,7 +1058,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       await write(
         'POST',
         `/api/gates/${encodeURIComponent(id)}/decline`,
-        { ...shownIn(sending), projectId: await projectId(project) },
+        { ...shownIn(sending), ...(await bodyScope(project)) },
         `Approval ${id}`,
         sending,
       );
@@ -942,30 +1068,24 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       await write(
         'POST',
         path,
-        { ...marking, ...shownIn(sending), projectId: await projectId(project) },
+        { ...marking, ...shownIn(sending), ...(await bodyScope(project)) },
         `Step ${marking.step} of ${id}`,
         sending,
       );
     },
-    async createProject({ name, prefix }, options) {
-      await write('POST', '/api/tasks/projects', { name, prefix }, 'The new project', options);
-    },
-    async updateProject(project, edit) {
-      const response = await write(
-        'PATCH',
-        '/api/tasks/projects',
-        { ...edit, projectId: await projectId(project) },
-        project,
+    createArea,
+    updateArea,
+    areaIcon,
+    createProject: ({ name, prefix }, options) => createArea({ name, prefix, key: prefix }, options),
+    async updateProject(project, { displayName, ...settings }) {
+      return projectFromArea(
+        await updateArea(project, {
+          ...settings,
+          ...(displayName === undefined ? {} : { name: displayName }),
+        }),
       );
-      const unreadable = `${project} was saved, but the answer could not be read.`;
-      const answer = await answerJson(response, unreadable);
-      return readProject(isRecord(answer) ? answer.project : null, unreadable);
     },
-    async projectIcon(icon, signal) {
-      const response = await fetch(icon, { headers: { accept: 'image/*' }, ...(signal ? { signal } : {}) });
-      if (!response.ok) throw await refusal(response, 'The project icon');
-      return response.blob();
-    },
+    projectIcon: areaIcon,
     async members(signal) {
       return readMembers(await read<unknown>('/api/access/members', 'The member list', signal));
     },
@@ -995,21 +1115,14 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     async removeApp(clientId) {
       await write('POST', `/api/access/apps/${encodeURIComponent(clientId)}/remove`, {}, 'The app');
     },
-    async serviceCredentials(signal) {
-      const unreadable = 'The service credentials could not be read.';
-      const answer = await read<unknown>('/api/access/services', 'The service credentials', signal);
-      if (!isRecord(answer) || !Array.isArray(answer.services)) throw new UnreadableAnswer(unreadable);
-      return answer.services.map((row: unknown) => readServiceCredential(row, unreadable));
+    serviceCredentials,
+    createServiceCredential,
+    async areaServiceCredentials(signal) {
+      return (await serviceCredentials(signal)).map(areaServiceFromLegacy);
     },
-    async createServiceCredential({ name, grants, backup, restore }, options) {
-      const body = { name, grants, backup, restore };
-      const response = await write('POST', '/api/access/services', body, 'The service credential', options);
-      const unreadable = 'The credential was made, but the answer could not be read.';
-      const answer = await answerJson(response, unreadable);
-      const service = isRecord(answer) ? answer.service : null;
-      const made = readServiceCredential(service, unreadable);
-      if (!isRecord(service) || typeof service.token !== 'string') throw new UnreadableAnswer(unreadable);
-      return { ...made, token: service.token };
+    async createAreaServiceCredential(input, options) {
+      const body = (await usesAreas()) ? input : { ...input, grants: legacyGrantsOf(input.grants) };
+      return areaServiceFromLegacy(await createServiceCredential(body, options));
     },
     async revokeServiceCredential(id) {
       await write('POST', `/api/access/services/${encodeURIComponent(id)}/revoke`, {}, 'The service credential');

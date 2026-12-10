@@ -477,6 +477,8 @@ export interface TasksCapabilities {
   writable?: boolean;
   /** Every read and write names its project. */
   projectSelection?: boolean;
+  /** The server accepts canonical Area routes and task scope. */
+  areas?: boolean;
   /** The write operations offered; absent means all of them. */
   operations?: readonly string[];
   /** The fields an update may change; absent means all of them. */
@@ -484,7 +486,34 @@ export interface TasksCapabilities {
   reason: string | null;
 }
 
-/** One project, as the project list names it. */
+/** An Area in the workspace and the identity used to open its work. */
+export interface TaskArea {
+  areaId: string;
+  key: string;
+  name: string;
+  prefix: string;
+  deploys?: boolean;
+  disabled?: boolean;
+  websiteUrl?: string | null;
+  iconUrl?: string | null;
+  darkIconUrl?: string | null;
+}
+
+export interface NewArea {
+  key: string;
+  name: string;
+  prefix: string;
+}
+
+/** The Area settings an owner changes. */
+export interface AreaEdit {
+  name?: string;
+  deploys?: boolean;
+  disabled?: boolean;
+  websiteUrl?: string | null;
+}
+
+/** The container as published by an older Tasks API or supplied by an embedded host. */
 export interface TaskProject {
   projectId: string;
   /** The key the app addresses the project by in its addresses and reads. */
@@ -762,6 +791,16 @@ export interface NewServiceCredential {
   backup: boolean;
   restore: boolean;
 }
+
+/** An Area grant in the app. Legacy service responses still name the Area ID as projectId. */
+export interface AreaServiceGrant {
+  areaId: string;
+  access: ServiceGrant['access'];
+}
+
+export type AreaServiceCredential = Omit<ServiceCredential, 'grants'> & { grants: AreaServiceGrant[] };
+export type NewAreaServiceCredential = Omit<NewServiceCredential, 'grants'> & { grants: AreaServiceGrant[] };
+export type MadeAreaServiceCredential = AreaServiceCredential & { token: string };
 
 /** A credential just made, with the token the server shows this once. */
 export interface MadeServiceCredential extends ServiceCredential {

@@ -5,7 +5,7 @@ import { Avatar } from './ui/avatar';
 import { Count } from './ui/badge';
 import { IconButton } from './ui/button';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './ui/menu';
-import { ProjectIcon } from './ProjectIcon';
+import { AreaIcon } from './AreaIcon';
 import { NavItem, NavSection, Sidebar, SidebarHeader, SidebarSpacer, WorkspaceButton } from './ui/shell';
 import { GitHubMark, StatusMark, WorkspaceIcon } from './ui/symbols';
 import { useBoard } from '../hooks/useBoard';
@@ -18,7 +18,7 @@ import { NEW_WORKSPACE_STATE, SEARCH_STATE, SOURCE_URL } from '../lib/page-state
 import { isAgentActor } from '../lib/symbols';
 import { actorKey } from '@ntasks/domain';
 import { actorLabel, claimedModel, type BoardTask } from '../lib/task-model';
-import { usePaths } from '../lib/paths';
+import { areaFilter, usePaths } from '../lib/paths';
 
 /** The people and agents shown under People, at most this many. */
 const PEOPLE = 6;
@@ -121,7 +121,9 @@ export function AppSidebar() {
   const { pathname, search } = useLocation();
   const onBoard = pathname === paths.board;
   const params = new URLSearchParams(onBoard ? search : '');
-  const narrowed = ['view', 'project', 'assignee', 'status', 'priority', 'label', 'q'].some((name) => params.has(name));
+  const narrowed = ['view', 'area', 'project', 'assignee', 'status', 'priority', 'label', 'q'].some((name) =>
+    params.has(name),
+  );
   const now = useNow();
   // Worked out once per read, answer and clock tick: a change of address alone draws the sidebar again.
   const { waiting, tasks, projects, people, active } = useMemo(() => {
@@ -177,20 +179,20 @@ export function AppSidebar() {
         <Link to={paths.productivity}>Productivity</Link>
       </NavItem>
       {board.available.length > 0 ? (
-        <NavSection title="Projects">
+        <NavSection title="Areas">
           {board.available.map((project) => (
             <NavItem
               key={project.key}
               asChild
-              icon={<ProjectIcon project={project} />}
+              icon={<AreaIcon area={project} />}
               count={project.ok ? projects.get(project.key) : undefined}
               active={
-                pathname === paths.project(project.key) ||
-                pathname === paths.projectTasks(project.key) ||
-                (onBoard && params.get('project') === project.key)
+                pathname === paths.area(project.key) ||
+                pathname === paths.areaTasks(project.key) ||
+                (onBoard && areaFilter(params) === project.key)
               }
             >
-              <Link to={paths.project(project.key)}>{project.name}</Link>
+              <Link to={paths.area(project.key)}>{project.name}</Link>
             </NavItem>
           ))}
         </NavSection>

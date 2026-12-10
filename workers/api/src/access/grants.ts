@@ -86,31 +86,31 @@ export async function renameWorkspace(db: D1Database, workspace: Workspace): Pro
 
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,63}$/u;
 
-/** Grants from untrusted input: each project once, with read or write. */
+/** Reads each Area once, with read or write. The stored grant has the same ID under either input spelling. */
 export function parseGrants(value: unknown): ProjectGrant[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > 200) {
-    throw new AccessRefused('invalid_request', 'grants must list 1 to 200 projects', 'grants');
+    throw new AccessRefused('invalid_request', 'grants must list 1 to 200 Areas', 'grants');
   }
   const seen = new Set<string>();
   return value.map((item: unknown) => {
-    const grant = item as { projectId?: unknown; access?: unknown } | null;
-    const projectId = grant?.projectId;
+    const grant = item as { areaId?: unknown; projectId?: unknown; access?: unknown } | null;
+    const canonical = grant?.areaId;
+    const legacy = grant?.projectId;
+    if (canonical !== undefined && legacy !== undefined && canonical !== legacy)
+      throw new AccessRefused('invalid_request', 'areaId and projectId must name the same Area', 'grants');
+    const areaId = canonical === undefined ? legacy : canonical;
     const access = grant?.access;
     if (
-      typeof projectId !== 'string' ||
-      projectId.length === 0 ||
-      projectId.length > 255 ||
-      seen.has(projectId) ||
+      typeof areaId !== 'string' ||
+      areaId.length === 0 ||
+      areaId.length > 255 ||
+      seen.has(areaId) ||
       (access !== 'read' && access !== 'write')
     ) {
-      throw new AccessRefused(
-        'invalid_request',
-        'each grant names a project once, with access read or write',
-        'grants',
-      );
+      throw new AccessRefused('invalid_request', 'each grant names an Area once, with access read or write', 'grants');
     }
-    seen.add(projectId);
-    return { projectId, access };
+    seen.add(areaId);
+    return { projectId: areaId, access };
   });
 }
 

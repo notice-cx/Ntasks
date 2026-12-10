@@ -20,15 +20,7 @@ import { Link, Navigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ACCEPTED_REASON, criteriaOf, isTaskId, type TaskResolution } from '@ntasks/domain';
 import { ApiError } from '../api/client';
-import type {
-  LiveEpic,
-  LiveTask,
-  ParentContext,
-  TaskActor,
-  TaskChoiceKey,
-  TaskComment,
-  TaskProject,
-} from '../api/types';
+import type { LiveEpic, LiveTask, ParentContext, TaskActor, TaskChoiceKey, TaskComment, TaskArea } from '../api/types';
 import { AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
 import { EpicBadge } from '../components/EpicBadge';
 import { TaskTimeline, type TimelineEntry } from '../components/TaskTimeline';
@@ -60,7 +52,7 @@ import {
   useMarkLive,
   useRetryKey,
   useTask,
-  useTaskProjects,
+  useTaskAreas,
   verbReason,
 } from '../hooks/useTasks';
 import { copyText } from '../lib/clipboard';
@@ -126,10 +118,10 @@ export function TaskRoute() {
   const { id = '' } = useParams<{ id: string }>();
   const paths = usePaths();
   const now = useNow();
-  const catalog = useTaskProjects();
+  const catalog = useTaskAreas();
   const project = catalog.data?.find((row) => row.prefix === taskPrefix(id)) ?? null;
-  const detail = useTask(id, project?.logicalKey ?? null);
-  const [board] = useBoards(project ? [project.logicalKey] : []);
+  const detail = useTask(id, project?.key ?? null);
+  const [board] = useBoards(project ? [project.key] : []);
   const task = detail.data?.task ?? null;
   const prefixes = useMemo(() => new Set((catalog.data ?? []).map((row) => row.prefix)), [catalog.data]);
   const siblings = board?.data?.tasks ?? [];
@@ -148,11 +140,11 @@ export function TaskRoute() {
       project={
         project
           ? {
-              name: project.displayName,
+              name: project.name,
               prefix: project.prefix,
-              icon: project.icon ?? null,
-              darkIcon: project.darkIcon ?? null,
-              to: project.disabled === true ? paths.projects : paths.project(project.logicalKey),
+              iconUrl: project.iconUrl ?? null,
+              darkIconUrl: project.darkIconUrl ?? null,
+              to: project.disabled === true ? paths.areas : paths.area(project.key),
             }
           : null
       }
@@ -191,7 +183,7 @@ export function TaskRoute() {
   if (catalog.isError) {
     body = (
       <ReadFailed
-        title="Couldn't load your projects"
+        title="Couldn't load your Areas"
         error={catalog.error}
         retrying={catalog.isFetching}
         onRetry={() => void catalog.refetch()}
@@ -257,7 +249,7 @@ function TaskPage({
   nowMs,
 }: {
   task: LiveTask;
-  project: TaskProject;
+  project: TaskArea;
   path: ReactNode;
   /** When this browser received the task's read, by its own clock. */
   fetchedAt: number | null;
@@ -275,7 +267,7 @@ function TaskPage({
   epics: readonly LiveEpic[];
   nowMs: number;
 }) {
-  const key = project.logicalKey;
+  const key = project.key;
   const paths = usePaths();
   const capabilities = useCapabilities();
   const hides = useAnswerHides();
@@ -771,7 +763,7 @@ function MarkLiveAction({ id, disabledReason }: { id: string; disabledReason: st
           markLive.mutate(id, {
             onSuccess: (stage) =>
               stage === null
-                ? toast.error(`${id} didn't move: it may already be live, or you may only read its project.`)
+                ? toast.error(`${id} didn't move: it may already be live, or you may only read its Area.`)
                 : toast.success(stage === 'live' ? `Marked ${id} live` : `Marked ${id} merged`),
             onError: (error) => toast.error(error.message),
           })

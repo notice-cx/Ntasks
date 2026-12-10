@@ -4,6 +4,7 @@
 import { TaskRefused, type Project, type Task, type TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { WORK_ARGS } from '../../src/args.ts';
+import { canonical, sha256 } from '../../src/task-writes.ts';
 import {
   descriptionAdvice,
   descriptionHolds,
@@ -159,7 +160,11 @@ describe('tools/list', () => {
     const unchanged = offered.map((tool, index) => withoutAdded(tool, NOTICEOS_TOOLS[index], tool.name, found));
     expect(unchanged).toEqual(shape(NOTICEOS_TOOLS));
     expect(found.required).toEqual([]);
-    expect(found.added).toEqual([
+    // Both spellings address the same container on all existing scoped tools.
+    expect(found.added.filter((name) => name.endsWith('.area'))).toEqual(
+      NOTICEOS_TOOLS.filter((tool) => 'project' in tool.inputSchema.properties).map((tool) => `${tool.name}.area`),
+    );
+    expect(found.added.filter((name) => !name.endsWith('.area'))).toEqual([
       'list_tasks.stage',
       'list_tasks.stalled',
       'list_tasks.activity',
@@ -323,8 +328,25 @@ describe('a write that names only what it needs', () => {
     const project = await newProject(engine);
     const args = { project: project.id, title: 'Once' };
     const filed = async () => (await everyTask(engine, project.id)).length;
-    const first = await write<{ id: string }>(target, 'create_task', args);
-    expect(await write(target, 'create_task', args)).toEqual({ ...first, replayed: true });
+    // Seed the receipt as the previous binding stored it, independently of today's request parser.
+    const operation = 'create_task';
+    const keyInput = { workspace: WORKSPACE.id, sender: WRITER.id, tool: operation, arguments: args };
+    const { task: first } = await engine.createTask(
+      project.id,
+      { title: args.title },
+      { name: WRITER.name },
+      {
+        principal: WRITER.id,
+        operation,
+        key: `auto:${await sha256(canonical(keyInput))}`,
+        requestHash: await sha256(canonical(args)),
+        derived: true,
+      },
+    );
+    expect(await write(target, operation, { area: project.id, title: args.title })).toMatchObject({
+      id: first.id,
+      replayed: true,
+    });
     expect(await filed()).toBe(1);
     // A key of the caller's own makes the same change again on purpose, and another sender's call is its own.
     await write(target, 'create_task', { ...args, idempotency_key: key() });
