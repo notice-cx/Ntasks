@@ -1,7 +1,18 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Component, lazy, Suspense, useState, type ReactNode } from 'react';
 import { LucideProvider } from 'lucide-react';
-import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch, useNavigate, useParams } from 'react-router-dom';
+import {
+  Link,
+  matchPath,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useMatch,
+  useNavigate,
+  useParams,
+} from 'react-router-dom';
 import { retryRead, type TasksApi } from './api/client';
 import type { TokenSource } from './api/connection';
 import { TasksApiProvider } from './api/context';
@@ -29,7 +40,9 @@ const FocusRoute = lazy(() => import('./routes/FocusRoute'));
 const LiveRoute = lazy(() => import('./routes/LiveRoute'));
 const ProductivityRoute = lazy(() => import('./routes/ProductivityRoute'));
 const SettingsRoute = lazy(() => import('./routes/SettingsRoute'));
+const ProjectWorkRoute = lazy(() => import('./routes/ProjectWorkRoute'));
 const AreaRoute = lazy(() => import('./routes/AreaRoute'));
+const GoalRoute = lazy(() => import('./routes/GoalRoute'));
 
 export function newQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: retryRead } } });
@@ -94,8 +107,13 @@ export function App({
                         <Route path="settings/:tab?" element={<SettingsRoute />} />
                         <Route path="*" element={<NoPage />} />
                       </Route>
+                      <Route
+                        path={`${routeBase(paths.areaBase)}/:area/projects/:projectId`}
+                        element={<ProjectWorkRoute />}
+                      />
                       <Route path={`${routeBase(paths.areaBase)}/:area`} element={<AreaRoute />}>
                         <Route path="tasks" element={<TasksBoard scoped />} />
+                        <Route path="goals/:goal" element={<GoalRoute />} />
                       </Route>
                     </Route>
                   </Route>
@@ -135,14 +153,23 @@ function AccountTimeZone({ children }: { children: ReactNode }) {
  * sidebar.
  */
 function Shell({ sidebar }: { sidebar: SidebarPlace }) {
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
   const navigate = useNavigate();
   const paths = usePaths();
   const writable = writesAvailable(useCapabilities());
   const area = useMatch(`${paths.areaBase}/:area/*`)?.params.area;
   const queue = area === undefined ? paths.board : paths.areaTasks(area);
   const board = `${queue}${pathname === queue ? search : ''}`;
-  useShortcut('c', () => void navigate(board, { state: { [COMPOSE_STATE]: true } }), writable);
+  const onProject = useMatch(`${paths.areaBase}/:area/projects/:projectId`) !== null;
+  const focusFromProject =
+    pathname === paths.focus &&
+    typeof state?.returnTo === 'string' &&
+    matchPath(`${paths.areaBase}/:area/projects/:projectId`, state.returnTo.split('?')[0] ?? '') !== null;
+  useShortcut(
+    'c',
+    () => void navigate(board, { state: { [COMPOSE_STATE]: true } }),
+    writable && !onProject && !focusFromProject,
+  );
   useShortcut('/', () => void navigate(board, { state: { [SEARCH_STATE]: Date.now() } }));
   // On Focus itself, F would start it again and drop the decision and project its address names.
   useShortcut(

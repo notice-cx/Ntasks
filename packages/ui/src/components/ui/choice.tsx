@@ -1,5 +1,5 @@
 import { Check, Star } from 'lucide-react';
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { TASK_CHOICE_KEYS, type TaskChoiceKey } from '../../api/types';
 import { choiceName } from '../../lib/task-model';
@@ -123,6 +123,7 @@ export function OptionList({
   describedBy?: string | undefined;
   className?: string;
 }) {
+  const listId = useId();
   if (readOnly) {
     return (
       <ul aria-label={question} className={cn('m-0 flex list-none flex-col gap-2 p-0', className)}>
@@ -156,6 +157,8 @@ export function OptionList({
     <div role="radiogroup" aria-label={question} className={cn('flex flex-col gap-2', className)} onKeyDown={onKeyDown}>
       {options.map((option, index) => {
         const selected = option.key === value;
+        const detailId = option.detail ? `${listId}-${option.key}` : undefined;
+        const description = [detailId, describedBy].filter(Boolean).join(' ') || undefined;
         return (
           <button
             key={option.key}
@@ -163,7 +166,7 @@ export function OptionList({
             role="radio"
             aria-checked={selected}
             aria-label={optionName(option)}
-            aria-describedby={describedBy}
+            aria-describedby={description}
             tabIndex={selected || (value === null && index === 0) ? 0 : -1}
             disabled={disabled}
             data-choice-option={option.key}
@@ -177,7 +180,7 @@ export function OptionList({
             )}
             onClick={() => onChange?.(option.key)}
           >
-            <OptionFace option={option} />
+            <OptionFace option={option} detailId={detailId} />
           </button>
         );
       })}
@@ -185,30 +188,43 @@ export function OptionList({
   );
 }
 
-const OPTION_BOX = 'grid grid-cols-[22px_1fr_auto] gap-x-2.5 gap-y-0.5 rounded-lg px-3 py-2.75 text-start';
+const OPTION_BOX =
+  'grid grid-cols-[22px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 rounded-lg px-3 py-2.75 text-start max-sm:grid-cols-[22px_minmax(0,1fr)]';
 
 function optionRing(selected: boolean): string {
   return selected ? 'bg-accent-soft inset-ring-[1.5px] inset-ring-accent' : 'inset-ring inset-ring-border';
 }
 
 /** An option's key, label, detail, and Recommended, or the tick of the option chosen. */
-function OptionFace({ option, chosen = false }: { option: ChoiceOption; chosen?: boolean }) {
+function OptionFace({
+  option,
+  chosen = false,
+  detailId,
+}: {
+  option: ChoiceOption;
+  chosen?: boolean;
+  detailId?: string | undefined;
+}) {
   return (
     <>
       <Kbd className="row-span-2 mt-px">{option.key.toUpperCase()}</Kbd>
-      <span className="text-sm font-semibold text-ink">{option.label}</span>
+      <span className="col-start-2 text-sm font-semibold text-ink [overflow-wrap:anywhere]">{option.label}</span>
       {chosen ? (
-        <span className="col-start-3 row-start-1 inline-flex items-center gap-1 text-chip font-medium text-accent-text">
+        <span className="col-start-3 row-start-1 inline-flex items-center gap-1 text-chip font-medium text-accent-text max-sm:col-start-2 max-sm:row-start-2">
           <Check aria-hidden size={14} strokeWidth={2} />
           Chosen
         </span>
       ) : option.recommended ? (
-        <span className="col-start-3 row-start-1 inline-flex items-center gap-1 text-chip font-medium text-ink-2">
+        <span className="col-start-3 row-start-1 inline-flex items-center gap-1 text-chip font-medium text-ink-2 max-sm:col-start-2 max-sm:row-start-2">
           <RecommendedStar />
           Recommended
         </span>
       ) : null}
-      {option.detail ? <span className="col-start-2 text-label font-normal text-ink-3">{option.detail}</span> : null}
+      {option.detail ? (
+        <span id={detailId} className="col-start-2 text-label font-normal text-ink-3 [overflow-wrap:anywhere]">
+          {option.detail}
+        </span>
+      ) : null}
     </>
   );
 }

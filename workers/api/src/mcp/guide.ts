@@ -85,6 +85,9 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
   '8. Without an owner answer, reconcile_task with proposal_version, an explanation and evidence retires a request as obsolete, superseded or duplicate, or as completed when other work did what it asked and it is not an approval, a request to do steps or a decision; takes the human label off routine work; or releases a task whose holder stopped (release, with holder, inactive: true, activity_check and progress; age alone never proves it). Retiring an approval grants no permission.',
 ]);
 
+const MAINTENANCE_START =
+  'Before choosing new work, use list_maintenance_reviews in the Areas you work in to catch owner answers and Goal changes recorded while you were away.';
+
 export const TASK_GUIDE_TOOL = 'get_task_guide';
 
 /** Every tool the guide names. test/api/read-tools.test.ts checks the guide
@@ -109,6 +112,8 @@ export const GUIDE_TOOLS: readonly string[] = Object.freeze([
   'request_human_action',
   'reconcile_task',
   'get_agent_stats',
+  'list_maintenance_reviews',
+  'resolve_maintenance_review',
 ]);
 
 /** A sentence naming the tools the guide names that this endpoint does not
@@ -154,11 +159,17 @@ function guideBody(offered: readonly string[]): string {
     '',
     '## When a decision changes direction',
     '',
-    '- When you record or encounter an owner decision that changes a project’s direction, use evidence on the tasks or a linked follow-up to see what still needs review. Review those directly affected open tasks and epics in the same session, checking earlier decisions and acceptance evidence.',
+    '- When you record or encounter an owner decision that changes the direction of open work, use evidence on the tasks or a linked follow-up to see what still needs review. Review those directly affected open tasks and epics in the same session, checking earlier decisions and acceptance evidence.',
     '- Update or continue work that still fits. Postpone work that should wait and retire superseded work. Cite the decision on each task you change.',
     '- Apply an existing rule when it settles a routine request. Retire an obsolete request with reconcile_task and cite the rule.',
     '- Ask the owner only to set direction, accept a material tradeoff, grant permission or do a step only they can take. For a decision, give one focused question, your recommendation, the evidence and the work waiting on the answer. Continue independent work within your authority.',
-    '- If the review needs another session, create or reuse one unassigned follow-up linked to the decision.',
+    ...(offered.includes('list_maintenance_reviews')
+      ? [
+          MAINTENANCE_START,
+          'Use get_task for the answered task and the work directly affected by its answer. Use get_goal for the current criterion and its history. Decide from the evidence whether the work still fits. A recorded answer gives only the scope of that answer.',
+          'Use resolve_maintenance_review with routine when the existing plan still applies. Use reviewed after recording the results and evidence on the affected tasks. When a material change needs another session, use follow_up with what the next agent needs to do. Ntasks files one unassigned task, visible in ready work.',
+        ]
+      : ['- If the review needs another session, create or reuse one unassigned follow-up linked to the decision.']),
     '',
     '## What changed',
     '',
@@ -251,6 +262,7 @@ export function taskInstructions(offered: readonly string[], held: readonly Held
   const start = [
     ...(unoffered === null ? [] : [unoffered]),
     TASK_START,
+    ...(offered.includes('list_maintenance_reviews') ? [MAINTENANCE_START] : []),
     `Read ${TASK_GUIDE_TOOL} before task work for the full workflow and writing guide. Read it again when list_workspaces returns a new guideVersion.`,
   ];
   // Keep held tasks ahead of the writing checklist while reserving room for both.

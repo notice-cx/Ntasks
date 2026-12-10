@@ -1,11 +1,11 @@
 // The HTTP writes the web app uses: filing, changing, commenting on and
 // closing a task, in the shapes NoticeOS's Tasks API took, with who may make
 // them, how a retry is answered and what each refusal answers.
-import { NEXT_LABEL, type Area, type Task, type TaskEngine } from '@ntasks/domain';
+import { NEXT_LABEL, type Area, type Goal, type Task, type TaskEngine } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
-import { api, get, granted, ORIGIN, read, READER, send, worker, WRITER, type TestApi } from './helpers.ts';
+import { api, callTool, get, granted, ORIGIN, read, READER, send, worker, WRITER, type TestApi } from './helpers.ts';
 
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
@@ -35,6 +35,10 @@ describe('GET /api/tasks/capabilities', () => {
       writable: true,
       areas: true,
       projectSelection: true,
+      decisionImpact: true,
+      boundedProjects: true,
+      areaOverview: true,
+      goals: true,
       operations: ['create', 'update', 'comment', 'close', 'move', 'deliver', 'next'],
       editableFields: [
         'status',
@@ -70,6 +74,10 @@ describe('GET /api/tasks/capabilities', () => {
       writable: false,
       areas: true,
       projectSelection: true,
+      decisionImpact: true,
+      boundedProjects: true,
+      areaOverview: true,
+      goals: true,
       operations: [],
       editableFields: [],
     };
@@ -838,4 +846,141 @@ describe('POST /api/tasks/:id/close', () => {
       body: { error: 'task_refused', detail: `${gated.id} waits on approval ${created[0]!.id}. Approve it first.` },
     });
   });
+});
+
+it('assesses a Goal from sourced results for the agreed population and preserves earlier criteria', async () => {
+  const path = `/api/areas/${project.id}/goals`;
+  const criterion = {
+    measure: 'Median repeat-meal logging time',
+    population: 'Pilot participants',
+    unit: 'seconds',
+    comparison: 'lt',
+    target: 30,
+  };
+  const body = { title: 'Make repeat meals faster to log', criterion };
+  const created = await send(target, 'POST', path, body);
+  expect(created.status).toBe(201);
+  const { goal } = created.body as { goal: Goal };
+  expect(goal).toMatchObject({ version: 1, criterionVersion: 1, attainment: 'unassessed', latestObservation: null });
+  const detail = `${path}/${goal.id}`;
+  const reviewArea = { area: project.id };
+  const observations = `${detail}/observations`;
+  const measured = {
+    criterionVersion: 1,
+    population: criterion.population,
+    unit: criterion.unit,
+    source: 'https://example.com/pilot/results',
+    observedAt: '2026-11-05T12:00:00.000Z',
+  };
+
+  const first = { ...measured, version: 1, value: 34 };
+  const headers = { 'idempotency-key': 'goal-observation-one' };
+  const simultaneous = await Promise.all([
+    send(target, 'POST', observations, first, headers),
+    send(target, 'POST', observations, first, headers),
+  ]);
+  for (const result of simultaneous) {
+    expect(result).toMatchObject({
+      status: 201,
+      body: { goal: { version: 2, attainment: 'missed', latestObservation: { value: 34, actor: WRITER.name } } },
+    });
+  }
+  expect((await send(target, 'POST', observations, { ...first, value: 28 })).status).toBe(409);
+  expect(
+    (await send(target, 'POST', observations, { ...first, version: 2, population: 'Different participants' })).status,
+  ).toBe(400);
+  expect((await send(target, 'POST', observations, { ...first, value: 28 }, headers)).status).toBe(409);
+
+  const delivered = await task({ title: 'Finish implementation' });
+  await engine.writeTask(
+    project.id,
+    delivered.id,
+    { expectedVersion: delivered.version, close: { reason: 'Done.', resolution: 'done' } },
+    OWNER,
+  );
+  expect((await get(target, detail)).body).toMatchObject({ goal: { attainment: 'missed' } });
+
+  const newer = '2026-11-06T11:00:00.000Z';
+  await read(target, 'observe_goal', {
+    area: project.id,
+    goal: goal.id,
+    version: 2,
+    criterion_version: 1,
+    value: 26,
+    population: criterion.population,
+    unit: criterion.unit,
+    source: 'https://example.com/pilot/follow-up',
+    observed_at: newer,
+  });
+  expect((await get(target, detail)).body).toMatchObject({
+    goal: { version: 3, attainment: 'met', latestObservation: { value: 26 } },
+  });
+  expect((await send(target, 'POST', observations, first, headers)).body).toMatchObject({
+    goal: { version: 2, attainment: 'missed' },
+  });
+
+  expect(await read(target, 'list_maintenance_reviews', reviewArea)).toEqual({ reviews: [], next: null });
+  const goalRevision = { version: 3, criterion: { ...criterion, target: 25 } };
+  const revisionHeaders = { 'idempotency-key': 'change-criterion-once' };
+  expect((await send(target, 'PATCH', detail, goalRevision, revisionHeaders)).body).toMatchObject({
+    goal: { version: 4, criterionVersion: 2, attainment: 'unassessed', latestObservation: null },
+  });
+  expect((await send(target, 'PATCH', detail, goalRevision, revisionHeaders)).status).toBe(200);
+  const beforeReconnect = await read<{ reviews: { id: number }[] }>(target, 'list_maintenance_reviews', reviewArea);
+  expect(beforeReconnect).toMatchObject({
+    reviews: [{ kind: 'goal', goalId: goal.id, by: WRITER.name, revision: 4, criterionVersion: 2 }],
+    next: null,
+  });
+  const history = await read(target, 'get_goal', { area: project.id, goal: goal.id, history: true, limit: 3 });
+  expect(history).toMatchObject({
+    history: [
+      { kind: 'criterion', criterionVersion: 2, criterion: { target: 25 } },
+      { kind: 'observation', observation: { value: 26, criterionVersion: 1, population: 'Pilot participants' } },
+      { kind: 'observation', observation: { value: 34, criterionVersion: 1 } },
+    ],
+    next: 2,
+  });
+  expect((await get(target, `${detail}?before=2`)).body).toMatchObject({
+    history: [{ kind: 'criterion', criterionVersion: 1, criterion: { target: 30 } }],
+  });
+
+  const outside = api({ principal: granted({}), engine });
+  expect((await get(outside, detail)).status).toBe(404);
+  const reader = api({ principal: granted({ [project.id]: 'read' }), engine });
+  expect((await send(reader, 'PATCH', detail, { version: 4, title: 'No write grant' })).status).toBe(403);
+
+  // The Goal changes twice while the agent is away.
+  for (const [version, targetValue] of [
+    [4, 24],
+    [5, 23],
+  ] as const) {
+    expect(
+      (
+        await send(target, 'PATCH', detail, {
+          version,
+          criterion: { ...criterion, target: targetValue },
+        })
+      ).status,
+    ).toBe(200);
+  }
+  const reconnected = api({ principal: WRITER, now: time.now, engine });
+  expect(await read(reconnected, 'list_maintenance_reviews', reviewArea)).toMatchObject({
+    reviews: [{ kind: 'goal', goalId: goal.id, by: WRITER.name, revision: 6, criterionVersion: 4 }],
+    next: null,
+  });
+  expect(
+    (
+      await callTool(reconnected, 'resolve_maintenance_review', {
+        ...reviewArea,
+        review: beforeReconnect.reviews[0]!.id,
+        outcome: 'follow_up',
+        reason: 'Review the superseded target.',
+      })
+    ).refused,
+  ).toContain('no current maintenance review');
+  expect(
+    (await reconnected.engine.listBoard(project.id, { statuses: ['open'] })).some((row) =>
+      row.title.startsWith('Review work after'),
+    ),
+  ).toBe(false);
 });

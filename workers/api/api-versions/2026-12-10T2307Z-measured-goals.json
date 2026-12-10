@@ -1,0 +1,67 @@
+{
+  "added": "Area Goal discovery, writes and paged criterion and observation history, advertised by the Goals capability.",
+  "shapes": {
+    "goal_criterion": {
+      "measure": "string",
+      "population": "string",
+      "unit": "string",
+      "comparison": "string",
+      "target": "number"
+    },
+    "goal_observation": {
+      "version": "number",
+      "criterionVersion": "number",
+      "value": "number",
+      "population": "string",
+      "unit": "string",
+      "source": "string",
+      "observedAt": "string",
+      "actor": "string",
+      "recordedAt": "string"
+    },
+    "goal": {
+      "id": "string",
+      "areaId": "string",
+      "title": "string",
+      "version": "number",
+      "criterionVersion": "number",
+      "criterion": "@goal_criterion",
+      "latestObservation": "null|@goal_observation",
+      "attainment": "string",
+      "createdAt": "string",
+      "updatedAt": "string"
+    }
+  },
+  "routes": {
+    "GET /api/areas/:areaId/goals": {
+      "goals": "array",
+      "goals[]": "@goal",
+      "next": "null|string"
+    },
+    "POST /api/areas/:areaId/goals": {
+      "goal": "@goal"
+    },
+    "GET /api/areas/:areaId/goals/:goalId": {
+      "goal": "@goal",
+      "history": "absent|array",
+      "history[]": "object",
+      "history[].kind": "string",
+      "history[].version": "number",
+      "history[].criterionVersion": "absent|number",
+      "history[].actor": "absent|string",
+      "history[].recordedAt": "absent|string",
+      "history[].criterion": "absent|@goal_criterion",
+      "history[].observation": "absent|@goal_observation",
+      "next": "absent|null|number"
+    },
+    "PATCH /api/areas/:areaId/goals/:goalId": {
+      "goal": "@goal"
+    },
+    "POST /api/areas/:areaId/goals/:goalId/observations": {
+      "goal": "@goal"
+    },
+    "GET /api/tasks/capabilities": {
+      "goals": "boolean"
+    }
+  }
+}

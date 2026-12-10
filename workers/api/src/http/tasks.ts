@@ -111,6 +111,10 @@ export function capabilities({ principal }: ReadContext, url: URL): Response {
     writable,
     areas: true,
     projectSelection: true,
+    decisionImpact: true,
+    boundedProjects: true,
+    areaOverview: true,
+    goals: true,
     operations: writable ? [...WRITE_OPERATIONS, ...(decides ? DECISION_OPERATIONS : [])] : [],
     editableFields: writable ? EDITABLE_FIELDS : [],
   });
@@ -380,6 +384,21 @@ export async function taskRoute(context: ReadContext, url: URL, taskId: string):
   });
 }
 
+/** GET /api/tasks/:id/decision-impact: the work directly waiting on a decision. */
+export async function decisionImpactRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
+  const query = queryOf(url, ['project', 'after', 'limit', 'answered']);
+  const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, 6);
+  if (query.after !== undefined && !isTaskId(query.after)) invalidRequest('after must be a task id');
+  if (query.answered !== undefined && query.answered !== 'true') invalidRequest('answered must be true or left out');
+  const project = await projectOf(context, query.project);
+  const impact = await context.engine.decisionImpact(project.id, taskId, {
+    limit,
+    answered: query.answered === 'true',
+    ...(query.after === undefined ? {} : { after: query.after }),
+  });
+  return impact === null ? notFound(`no decision ${taskId} in project ${project.id}`) : json(impact);
+}
+
 /** GET /api/tasks/:id/history?project=…&limit=…: the task's changes, newest first. */
 export async function historyRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
   const { engine } = context;
@@ -430,13 +449,22 @@ function departureSeenBy(principal: Principal, event: TaskEvent): TaskEvent {
 /** What a path under /api/tasks/:id names: its history, its comments, its
  * close, or a person's answer, pick, dismissal or dispute. */
 export type TaskPart =
-  'history' | 'comments' | 'close' | 'respond' | 'choose' | 'dismiss' | 'dispute' | 'accept' | 'release';
+  | 'history'
+  | 'decision-impact'
+  | 'comments'
+  | 'close'
+  | 'respond'
+  | 'choose'
+  | 'dismiss'
+  | 'dispute'
+  | 'accept'
+  | 'release';
 
 /** The task id in /api/tasks/:id and the part of the task a path under it
  * names, or null for another path. */
 export function taskPath(pathname: string): { readonly taskId: string; readonly part: TaskPart | null } | null {
   const match =
-    /^\/api\/tasks\/([^/]+)(?:\/(history|comments|close|respond|choose|dismiss|dispute|accept|release))?$/u.exec(
+    /^\/api\/tasks\/([^/]+)(?:\/(history|comments|close|respond|choose|dismiss|dispute|accept|release|decision-impact))?$/u.exec(
       pathname,
     );
   if (!match || !isTaskId(match[1])) return null;

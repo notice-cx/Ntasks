@@ -18,10 +18,8 @@ import {
   ON_THE_TASK_BRIEF,
   TASK_QUALITY,
   TASK_START,
-  TASK_WORKFLOW,
   taskInstructions,
   unofferedTools,
-  WHATS_CHANGED,
 } from '../../src/mcp/guide.ts';
 import { MCP_TOOLS, taskServer } from '../../src/mcp/server.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -132,6 +130,17 @@ describe('tools/list', () => {
       'list_fields',
       'define_field',
       'retire_field',
+      'list_goals',
+      'get_goal',
+      'create_goal',
+      'update_goal',
+      'observe_goal',
+      'list_bounded_projects',
+      'create_bounded_project',
+      'get_area_overview',
+      'set_goal_placement',
+      'list_maintenance_reviews',
+      'resolve_maintenance_review',
     ]);
     for (const tool of result.tools.slice(3)) {
       expect(tool.inputSchema.properties, tool.name).toHaveProperty('workspace');
@@ -152,6 +161,11 @@ describe('tools/list', () => {
       'list_tasks',
       'get_task',
       'get_task_history',
+      'list_goals',
+      'get_goal',
+      'list_bounded_projects',
+      'get_area_overview',
+      'list_maintenance_reviews',
     ];
     for (const tool of result.tools)
       expect(tool.annotations, tool.name).toMatchObject({
@@ -206,6 +220,7 @@ describe('list_workspaces and get_task_guide', () => {
     const { result } = (await response.json()) as { result: { instructions: string } };
     expect(unofferedTools(MCP_TOOLS.map((tool) => tool.name))).toBeNull();
     expect(result.instructions.startsWith(TASK_START)).toBe(true);
+    expect(result.instructions).toContain('list_maintenance_reviews');
     const guide = (await callTool<{ guide: string }>(target, 'get_task_guide')).value!;
     expect(guide.guide).not.toContain('## This endpoint');
     // The note an endpoint gives when it lacks some of them, naming each in any order.
@@ -225,8 +240,10 @@ describe('list_workspaces and get_task_guide', () => {
       }
   });
 
-  it('come from a guide that names every tool it lists', () => {
-    const text = [TASK_START, ...TASK_WORKFLOW, ...TASK_QUALITY, ...WHATS_CHANGED].join('\n');
+  it('come from a guide that names every tool it lists', async () => {
+    const answer = await callTool<{ guide: string }>(target, 'get_task_guide');
+    expect(answer.refused).toBeNull();
+    const text = answer.value!.guide;
     for (const name of GUIDE_TOOLS) expect(text, name).toMatch(new RegExp(`\\b${name}\\b`, 'u'));
     expect(unofferedTools(GUIDE_TOOLS)).toBeNull();
   });

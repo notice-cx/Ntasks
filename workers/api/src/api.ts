@@ -9,6 +9,8 @@ import type { TaskEngine } from '@ntasks/domain';
 import { AREAS_PATH } from './area-view.ts';
 import { SCOPES, type Principal } from './auth.ts';
 import { backupRoute } from './http/backup.ts';
+import { areaOverviewRoute, goalPlacementRoute } from './http/area-overview.ts';
+import { createGoalRoute, getGoalRoute, listGoalsRoute, observeGoalRoute, updateGoalRoute } from './http/goals.ts';
 import {
   deliveryRoute,
   areaIconRoute,
@@ -18,6 +20,7 @@ import {
 } from './http/delivery.ts';
 import { loadAbortRoute, loadBeginRoute, loadCommitRoute, loadRowsRoute } from './http/load.ts';
 import { HttpRefused, json } from './http/respond.ts';
+import { createBoundedProjectRoute, projectListRoute, projectPageRoute } from './http/projects.ts';
 import {
   acceptRoute,
   agentStatsRoute,
@@ -36,6 +39,7 @@ import {
   burndownRoute,
   capabilities,
   changesRoute,
+  decisionImpactRoute,
   fieldsRoute,
   gatePath,
   historyRoute,
@@ -141,9 +145,49 @@ const RETIRE_PATH = /^\/api\/fields\/([a-z][a-z0-9_-]{0,63})\/retire$/u;
 /** GET /api/tasks/projects/:projectId/icon. */
 const ICON_PATH = /^\/api\/(?:areas|tasks\/projects)\/([A-Za-z0-9_.-]{1,64})\/icon$/u;
 
+const AREA_OVERVIEW_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/overview$/u;
+const GOAL_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/goals(?:\/([^/]+)(\/observations)?)?$/u;
+const AREA_PROJECTS_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/projects(?:\/([A-Za-z0-9_.-]{1,255}))?$/u;
+
 function routesOf(pathname: string): Routes | null {
   const routes = PATHS[pathname];
   if (routes) return routes;
+  const overview = AREA_OVERVIEW_PATH.exec(pathname);
+  if (overview) {
+    const areaId = overview[1]!;
+    return {
+      GET: (context, url) => areaOverviewRoute(context, url, areaId),
+      PATCH: (context, url, request) => goalPlacementRoute(context, url, request, areaId),
+    };
+  }
+  const goal = GOAL_PATH.exec(pathname);
+  if (goal) {
+    const areaId = goal[1]!;
+    const goalId = goal[2];
+    if (goalId === undefined)
+      return {
+        GET: (context, url) => listGoalsRoute(context, url, areaId),
+        POST: (context, url, request) => createGoalRoute(context, url, request, areaId),
+      };
+    if (goal[3] !== undefined)
+      return {
+        POST: (context, url, request) => observeGoalRoute(context, url, request, areaId, goalId),
+      };
+    return {
+      GET: (context, url) => getGoalRoute(context, url, areaId, goalId),
+      PATCH: (context, url, request) => updateGoalRoute(context, url, request, areaId, goalId),
+    };
+  }
+  const projects = AREA_PROJECTS_PATH.exec(pathname);
+  if (projects) {
+    const [, area, project] = projects;
+    return project === undefined
+      ? {
+          GET: (context, url) => projectListRoute(context, url, area!),
+          POST: (context, url, request) => createBoundedProjectRoute(context, url, request, area!),
+        }
+      : { GET: (context, url) => projectPageRoute(context, url, area!, project) };
+  }
   const retire = RETIRE_PATH.exec(pathname);
   if (retire) return { POST: (context, url, request) => retireFieldRoute(context, url, request, retire[1]!) };
   const icon = ICON_PATH.exec(pathname);
@@ -162,6 +206,8 @@ function routesOf(pathname: string): Routes | null {
   switch (task.part) {
     case 'history':
       return { GET: (context, url) => historyRoute(context, url, taskId) };
+    case 'decision-impact':
+      return { GET: (context, url) => decisionImpactRoute(context, url, taskId) };
     case 'comments':
       return { POST: (context, url, request) => commentRoute(context, url, request, taskId) };
     case 'close':

@@ -10,6 +10,7 @@ import {
   AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
   BACKUP_TABLES,
+  LEGACY_BACKUP_FORMAT,
   backupKey,
   backupPageSql,
   legacyBackupPage,
@@ -238,6 +239,12 @@ function backupRoute(
 ) {
   let changes = options.changes ?? 0;
   const requests: string[] = [];
+  const tables = options.legacy
+    ? BACKUP_TABLES.filter(
+        (table) =>
+          table !== 'projects' && table !== 'goals' && !table.startsWith('goal_') && table !== 'maintenance_reviews',
+      )
+    : BACKUP_TABLES;
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
     requests.push(`${url.pathname}${url.search}`);
@@ -256,13 +263,13 @@ function backupRoute(
     }
     const { table, after }: Position =
       token === null
-        ? { table: BACKUP_TABLES[0], after: null }
+        ? { table: tables[0]!, after: null }
         : (JSON.parse(Buffer.from(token, 'base64url').toString()) as Position);
     const rows = db
       .prepare(backupPageSql(table, after === null ? 'first' : 'after'))
       .all(...(after ?? []), options.rows, 0) as Record<string, string | number>[];
     const last = rows.at(-1);
-    const following = BACKUP_TABLES[BACKUP_TABLES.indexOf(table) + 1];
+    const following = tables[tables.indexOf(table) + 1];
     const next: Position | null =
       rows.length === options.rows && last
         ? { table, after: backupKey(table).map((column) => last[column] ?? '') }
@@ -313,12 +320,13 @@ async function backup(route: ReturnType<typeof backupRoute>, out = path.join(fol
 
 describe('a backup through the command line', () => {
   it('writes every page to one private file, which restores into a new store copy with no difference', async () => {
+    source.raw.exec("INSERT INTO projects (root_task_id) VALUES ('acme-z9')");
     const route = backupRoute(source.raw, { rows: 2 });
     const taken = await backup(route);
     expect(taken.err).toEqual([]);
     expect(taken.code).toBe(0);
     expect(taken.out[0]).toBe(
-      `Backed up 2 areas, 0 repositories, 1 custom_fields, 6 tasks, 3 task_labels, 5 task_edges, 2 task_external_links, 1 task_comments, 8 task_events, 0 task_aliases, 1 write_receipts, as the store stood at ${AT}, in 23 pages.`,
+      `Backed up 2 areas, 0 goals, 0 goal_criteria, 0 goal_observations, 0 repositories, 1 custom_fields, 6 tasks, 1 projects, 0 goal_placements, 3 task_labels, 5 task_edges, 2 task_external_links, 1 task_comments, 8 task_events, 0 maintenance_reviews, 0 task_aliases, 1 write_receipts, as the store stood at ${AT}, in 29 pages.`,
     );
     expect((await stat(taken.file)).mode & 0o777).toBe(0o600);
 
@@ -339,6 +347,49 @@ describe('a backup through the command line', () => {
     expect(await main(['verify', '--from', taken.file, '--store', restored], verified.io)).toBe(0);
     expect(verified.out).toContain('0 differences.');
   });
+
+  it.each([LEGACY_BACKUP_FORMAT, BACKUP_FORMAT])(
+    'upgrades an earlier %s backup with task aliases and receipts',
+    async (format) => {
+      const legacy = format === LEGACY_BACKUP_FORMAT;
+      source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");
+      const tables = Object.fromEntries(
+        BACKUP_TABLES.filter(
+          (table) =>
+            table !== 'projects' && table !== 'goals' && !table.startsWith('goal_') && table !== 'maintenance_reviews',
+        ).map((table) => [
+          legacy && table === 'areas' ? 'projects' : table,
+          legacy
+            ? source
+                .read(table)
+                .map(({ area_id, ...row }) => (area_id === undefined ? row : { ...row, project_id: area_id }))
+            : source.read(table),
+        ]),
+      );
+      const migrations = storeMigrations();
+      const old = path.join(folder, 'legacy.json');
+      await writeFile(
+        old,
+        JSON.stringify({
+          format,
+          takenAt: AT,
+          migrations: migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION) + (legacy ? 0 : 1)),
+          tables,
+        }),
+      );
+      const restored = path.join(folder, 'restored.sqlite');
+      const run = io();
+      expect(await main(['restore', '--from', old, '--store', restored], run.io)).toBe(0);
+      expect(run.out).toContain('0 differences.');
+      const copy = await openLocalStore(restored, { create: false });
+      try {
+        expect(copy.migrations()).toEqual(migrations);
+        for (const table of BACKUP_TABLES) expect(copy.read(table), table).toEqual(source.read(table));
+      } finally {
+        copy.close();
+      }
+    },
+  );
 
   it('falls back to an earlier Worker and restores its Areas, task aliases and receipts', async () => {
     source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");

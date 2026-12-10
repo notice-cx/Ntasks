@@ -12,9 +12,10 @@ import { test } from 'node:test';
 
 const FOLDER = new URL('../../src/store/migrations/', import.meta.url);
 const AREA_RENAME = '0015_areas.sql';
-const FILES = readdirSync(FOLDER)
-  .filter((name) => name.endsWith('.sql') && name !== AREA_RENAME)
+const ALL_FILES = readdirSync(FOLDER)
+  .filter((name) => name.endsWith('.sql'))
   .sort();
+const FILES = ALL_FILES.filter((name) => name < AREA_RENAME);
 const AT = '2026-11-06T12:00:00.000Z';
 const LATER = '2026-11-06T12:05:00.000Z';
 
@@ -123,7 +124,8 @@ test('every later migration applies to a store that holds rows, and keeps them',
       .map((table) => [table, rowsOf(table)]),
   );
 
-  migrated(db, [AREA_RENAME]);
+  migrated(db, ALL_FILES.slice(ALL_FILES.indexOf(AREA_RENAME)));
+  assert.deepEqual(rowsOf('projects'), []);
 
   for (const [table, rows] of Object.entries(before)) {
     const expected = rows.map(({ project_id, ...held }) =>

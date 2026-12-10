@@ -9,6 +9,7 @@ import {
   ACTIVITIES,
   canQueueNext,
   DELIVERY_STAGES,
+  isProjectId,
   isStalled,
   isTaskStatus,
   isTaskType,
@@ -419,8 +420,16 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     description:
       `Read one task with its comments, or up to ${MANY} with tasks. ` +
       "One task in an epic also shows parent: the epic's pinned comments, facts its other tasks left for this one, " +
-      'and its most recently closed tasks, each with its close reason and proof.',
-    inputSchema: schema({ project: PROJECT, task: TASK, tasks: TASKS('read') }),
+      'and its most recently closed tasks, each with its close reason and proof. Set include_project for the bounded Project summary.',
+    inputSchema: schema({
+      project: PROJECT,
+      task: TASK,
+      tasks: TASKS('read'),
+      include_project: {
+        type: 'boolean',
+        description: 'Include its Project summary when this task is a designated root epic.',
+      },
+    }),
     annotations: READ,
     scope: 'tasks:read',
     async run(context, args) {
@@ -513,6 +522,9 @@ async function oneTask(context: ToolContext, args: Args, taskId: string, alone: 
     task: mcpTask(links.task(task), context.now()),
     ...(parent === null ? {} : { parent: parentView(parent) }),
     ...(children === null ? {} : { openChildren: children.map(childView) }),
+    ...(booleanArg(args, 'include_project') === true && task.type === 'epic' && isProjectId(task.id)
+      ? { projectSummary: await engine.boundedProjectSummary(project.id, task.id) }
+      : {}),
     comments: comments.map(commentView),
     proposal: proposalOf(task),
     proposalVersion: await proposalVersionOf(task),

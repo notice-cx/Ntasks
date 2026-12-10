@@ -8,7 +8,15 @@
 // that allowance is spent; these budgets keep each read far inside it. They
 // measure a read the store has not cached; a cached one reads no rows
 // (store.test.ts).
-import { TASK_LIMITS } from '@ntasks/domain';
+import {
+  isProjectId,
+  TASK_LIMITS,
+  type AreaId,
+  type AreaRootsPage,
+  type CreateTaskInput,
+  type Task,
+  type TaskResolution,
+} from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { cachedReads } from '../../src/store/cache.ts';
 import { newMeter, type Meter } from '../../src/store/sqlite.ts';
@@ -37,9 +45,9 @@ const TRIAGED = [1, 2, 3, 4, 5, 6, 500, 501, 502, 503, 504, 505];
 const meter = newMeter();
 const db = storeDatabase();
 let target: TestApi;
-let big: { id: string; prefix: string };
+let big: { id: AreaId; prefix: string };
 /** Every seeded project, in the order of SIZES. */
-const seeded: { id: string; prefix: string }[] = [];
+const seeded: { id: AreaId; prefix: string }[] = [];
 
 /** Fills one project with `total` tasks, of which the first `active` are not
  * closed. From `first`, it adds tasks `first` to `total` to a project seeded before. */
@@ -54,7 +62,7 @@ async function seed(projectId: string, prefix: string, total: number, active: nu
        created_at, updated_at, closed_at, resolution, close_reason, filed_by)
      SELECT ${id('i')}, ?1,
        CASE WHEN i <= ?4 AND i % 25 <> 1 AND i % 2 = 0 THEN ${id('i - ((i - 1) % 25)')} END,
-       CASE WHEN i <= ?4 AND i % 25 = 1 THEN 'epic' WHEN i % 4 = 0 THEN 'bug' ELSE 'task' END,
+       CASE WHEN i = 50 THEN 'decision' WHEN i <= ?4 AND i % 25 = 1 THEN 'epic' WHEN i % 4 = 0 THEN 'bug' ELSE 'task' END,
        CASE WHEN i > ?4 THEN 'closed' WHEN i % 10 = 3 THEN 'in_progress' WHEN i % 10 = 7 THEN 'deferred' ELSE 'open' END,
        i % 5,
        'Seeded task ' || i || ' about indexing pages',
@@ -178,6 +186,7 @@ async function costOf(work: () => Promise<unknown>): Promise<Meter> {
 const BUDGETS: Record<string, { readonly statements: number; readonly rowsRead: number }> = {
   'HTTP board, largest project': { statements: 5, rowsRead: 7_000 },
   'HTTP task page': { statements: 4, rowsRead: 60 },
+  'HTTP decision impact': { statements: 2, rowsRead: 60 },
   'HTTP task history': { statements: 3, rowsRead: 60 },
   'HTTP change feed, 200 changes': { statements: 1, rowsRead: 250 },
   'HTTP label read, 12 tasks in the largest project': { statements: 2, rowsRead: 300 },
@@ -250,6 +259,11 @@ describe('the cost of each read', () => {
     const reads: Record<string, () => Promise<unknown>> = {
       'HTTP board, largest project': () => get(target, `/api/tasks?project=${big.id}`),
       'HTTP task page': () => get(target, `/api/tasks/${task}?project=${big.id}`),
+      'HTTP decision impact': async () =>
+        expect(await get(target, `/api/tasks/${big.prefix}-t50/decision-impact?project=${big.id}`)).toMatchObject({
+          status: 200,
+          body: { tasks: [{ id: `${big.prefix}-t51`, ready: true }], next: null },
+        }),
       'HTTP task history': () => get(target, `/api/tasks/${task}/history?project=${big.id}`),
       'HTTP change feed, 200 changes': () => get(target, '/api/changes?after=0&limit=200'),
       'HTTP label read, 12 tasks in the largest project': () =>
@@ -350,6 +364,14 @@ describe('the cost of each read', () => {
       'HTTP board, largest project': async () => {
         const { lastSeq: _, ...board } = (await get(target, `/api/tasks?project=${big.id}`)).body;
         return board;
+      },
+      'HTTP Area overview, loose first page': async () => {
+        const { status, body } = await get(target, `/api/areas/${big.id}/overview`);
+        expect(status).toBe(200);
+        const { items, nextCursor } = body.loose as AreaRootsPage;
+        expect(items).toHaveLength(4);
+        expect(nextCursor).toBe(items.at(-1)?.id);
+        return items.length;
       },
       'list_tasks, every project': () => read(target, 'list_tasks', {}),
       'list_tasks ready, every project': () => read(target, 'list_tasks', { ready: true }),
@@ -463,5 +485,142 @@ describe('the cost of each read', () => {
     // One index entry and one row for each task not closed, and the close's own reads.
     expect(cost.rowsRead).toBeLessThan(2 * open + 300);
     expect(cost.rowsRead).toBeLessThan(total / 3);
+  });
+
+  it('counts all saved-meals work under its epic regardless of the board window', async () => {
+    const earlier = api({ now: () => '2026-09-01T12:00:00.000Z' }).engine;
+    const actor = { name: 'seed' };
+    const add = async (input: CreateTaskInput) => (await earlier.createTask(big.id, input, actor)).task;
+    const finish = (task: Task, resolution: TaskResolution = 'done') =>
+      earlier.writeTask(
+        big.id,
+        task.id,
+        { expectedVersion: task.version, close: { resolution, reason: 'Finished review.' } },
+        actor,
+      );
+    const launch = await add({ title: 'Launch saved meals', type: 'epic' });
+    const build = await add({ title: 'Build saved meals', type: 'epic', parentId: launch.id });
+    const pilot = await add({ title: 'Run the pilot', type: 'epic', parentId: launch.id });
+    const save = await add({ title: 'Save meals', type: 'feature', parentId: build.id });
+    const fix = await add({ title: 'Fix meal editing', type: 'bug', parentId: save.id });
+    const timing = await add({ title: 'Check the timing setup', type: 'chore', parentId: pilot.id });
+    await add({ title: 'Invite testers', parentId: pilot.id });
+    await add({ title: 'Measure the pilot', parentId: pilot.id });
+    const retired = await add({ title: 'Replace the timing setup', parentId: pilot.id });
+    await add({ title: 'Choose the pilot dates', type: 'decision', parentId: pilot.id });
+
+    await finish(fix);
+    await finish(save);
+    await finish(timing);
+    await finish(retired, 'no-longer-needed');
+
+    const board = await target.engine.listBoard(big.id, { statuses: ['open'], closedSince: NOW });
+    expect(board.some((task) => task.id === build.id)).toBe(false);
+    expect(board.some((task) => task.id === pilot.id)).toBe(true);
+
+    const cost = await costOf(async () =>
+      expect(await target.engine.projectProgress(big.id, launch.id)).toEqual({ done: 3, total: 5, retired: 1 }),
+    );
+    expect(cost.statements).toBe(1);
+    expect(cost.rowsRead).toBeLessThan(80);
+    await target.engine.createBoundedProject(big.id, { epicId: launch.id }, actor);
+    if (!isProjectId(launch.id)) throw new Error('The Project fixture requires a task ID.');
+    const projectId = launch.id;
+    const pageCost = await costOf(async () =>
+      expect(await target.engine.boundedProject(big.id, projectId, { limit: 1 })).toMatchObject({
+        project: { progress: { done: 3, total: 5, retired: 1 } },
+        children: [{ id: build.id, progress: { done: 2, total: 2, retired: 0 } }],
+      }),
+    );
+    expect(pageCost.statements).toBeLessThanOrEqual(7);
+    expect(pageCost.rowsRead).toBeLessThan(300);
+    const { goal } = await target.engine.createGoal(
+      big.id,
+      {
+        title: 'Make repeat meals faster',
+        criterion: { measure: 'Median time', population: 'Pilot', unit: 'seconds', comparison: 'lt', target: 30 },
+      },
+      actor,
+    );
+    await target.engine.setGoalPlacement(big.id, projectId, goal.id, actor);
+    const overviewCost = await costOf(async () =>
+      expect(await target.engine.areaOverview(big.id, { goalId: goal.id, limit: 1 })).toMatchObject({
+        goals: [
+          {
+            goal: { id: goal.id },
+            roots: {
+              nextCursor: null,
+              items: [{ id: projectId, project: { progress: { done: 3, total: 5, retired: 1 } } }],
+            },
+          },
+        ],
+        loose: null,
+      }),
+    );
+    expect(overviewCost.statements).toBeLessThanOrEqual(5);
+    expect(overviewCost.rowsRead).toBeLessThan(200);
+    expect(await target.engine.projectProgress(big.id, build.id)).toEqual({ done: 2, total: 2, retired: 0 });
+    expect(await target.engine.projectProgress(seeded[1]!.id, launch.id)).toBeNull();
+    expect((await target.engine.listEpics(big.id)).find((epic) => epic.id === launch.id)).toMatchObject({
+      children: 2,
+      closedChildren: 1,
+    });
+
+    const continuations = async () => ({
+      next: await costOf(async () =>
+        expect(await target.engine.boundedProject(big.id, projectId, { cursor: build.id, limit: 1 })).toEqual({
+          children: [expect.objectContaining({ id: pilot.id, progress: { done: 1, total: 3, retired: 1 } })],
+          nextCursor: null,
+        }),
+      ),
+      phase: await costOf(async () =>
+        expect(await target.engine.boundedProject(big.id, projectId, { parent: pilot.id, limit: 1 })).toEqual({
+          children: [expect.objectContaining({ id: timing.id, progress: null })],
+          nextCursor: timing.id,
+        }),
+      ),
+    });
+    const before = await continuations();
+    // These tasks are in the same Project, in the phase neither response needs to read.
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 400)
+         INSERT INTO tasks (id, area_id, parent_id, type, status, priority, title, created_at, updated_at)
+         SELECT ?1 || '-buried' || i, ?2, ?3, 'task', 'open', 2, 'Unrelated phase work', ?4, ?4 FROM n`,
+      )
+      .bind(big.prefix, big.id, build.id, NOW)
+      .run();
+    const after = await continuations();
+    expect(after.next.rowsRead).toBeLessThanOrEqual(before.next.rowsRead + 4);
+    expect(after.phase.rowsRead).toBeLessThanOrEqual(before.phase.rowsRead + 4);
+    expect(after.phase.statements).toBe(3);
+
+    const fullBefore = await costOf(() => target.engine.getTask(big.id, timing.id));
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
+         INSERT INTO task_comments (id, task_id, author, text, created_at)
+         SELECT ?1 || '-review-' || i, ?1, 'seed', 'Review note ' || i, ?2 FROM n`,
+      )
+      .bind(timing.id, NOW)
+      .run();
+    await db
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 6)
+         INSERT INTO task_external_links (task_id, url, title, kind, created_at)
+         SELECT ?1, 'https://example.com/review/' || i, 'Review ' || i, 'document', ?2 FROM n`,
+      )
+      .bind(timing.id, NOW)
+      .run();
+    const fullAfter = await costOf(() => target.engine.getTask(big.id, timing.id));
+    const withHistory = await continuations();
+    console.log(
+      JSON.stringify({
+        projectContinuation: { before, after, withHistory },
+        fullTask: { before: fullBefore, withHistory: fullAfter },
+      }),
+    );
+    expect(fullAfter.rowsRead - fullBefore.rowsRead).toBeGreaterThanOrEqual(106);
+    expect(withHistory.phase.rowsRead).toBeLessThanOrEqual(after.phase.rowsRead + 4);
   });
 });

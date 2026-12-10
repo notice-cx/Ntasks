@@ -136,7 +136,7 @@ function unavailable(keyed: boolean): Refused {
 
 /** A refusal from the engine, in the API's words. Its own checks come first,
  * so these are what slipped past them, such as a link that would close a loop. */
-function fromEngine(error: unknown, { loop, keyed = false }: { loop?: Refused; keyed?: boolean } = {}): unknown {
+export function fromEngine(error: unknown, { loop, keyed = false }: { loop?: Refused; keyed?: boolean } = {}): unknown {
   if (!(error instanceof TaskRefused)) return error;
   switch (error.refusal) {
     case 'retry_conflict':

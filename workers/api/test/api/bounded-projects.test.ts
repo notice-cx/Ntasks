@@ -1,0 +1,172 @@
+import type { Area, CreateTaskInput, ProjectPage, ProjectSummary } from '@ntasks/domain';
+import { describe, expect, it } from 'vitest';
+import { newProject, OWNER } from '../engine/helpers.ts';
+import { api, get, granted, read, send, write, WRITER, type TestApi } from './helpers.ts';
+
+const listing = (area: Area) => '/api/areas/' + area.id + '/projects';
+
+async function task(target: TestApi, area: Area, input: CreateTaskInput) {
+  return (await target.engine.createTask(area.id, input, OWNER)).task;
+}
+
+describe('bounded Projects', () => {
+  it('adopts a root without copying work and shares the same progress with agents', async () => {
+    const target = api({ principal: WRITER });
+    const area = await newProject(target.engine);
+    const launch = await task(target, area, {
+      title: 'Launch saved meals',
+      type: 'epic',
+      description: 'Pilot repeat meals.',
+    });
+    const build = await task(target, area, { title: 'Build saved meals', type: 'epic', parentId: launch.id });
+    const pilot = await task(target, area, { title: 'Run the pilot', type: 'epic', parentId: launch.id });
+    const saved = await task(target, area, { title: 'Save a meal', parentId: build.id });
+    const invite = await task(target, area, { title: 'Invite the testers', parentId: pilot.id });
+    const ask = await task(target, area, {
+      title: 'Choose when to start',
+      type: 'decision',
+      labels: ['human'],
+      parentId: pilot.id,
+      choices: {
+        question: 'When should the pilot start?',
+        options: [
+          { key: 'a', label: 'Tuesday', recommended: true },
+          { key: 'b', label: 'Thursday' },
+        ],
+      },
+    });
+    const unrelated = await task(target, area, { title: 'Separate work' });
+    await target.engine.writeTask(
+      area.id,
+      saved.id,
+      {
+        expectedVersion: saved.version,
+        close: { resolution: 'done', reason: 'Verified on a fixture.' },
+      },
+      OWNER,
+    );
+    expect((await get(target, listing(area))).body).toEqual({ projects: [], nextCursor: null });
+    expect((await send(target, 'POST', listing(area), { epicId: build.id })).status).toBe(400);
+
+    const promotion = await write<{ project: ProjectSummary }>(target, 'create_bounded_project', {
+      area: area.key,
+      epic: launch.id,
+    });
+    expect(promotion.project).toMatchObject({ id: launch.id, progress: { done: 1, total: 2, retired: 0 } });
+    const projectPath = listing(area) + '/' + launch.id;
+    const first = await get(target, projectPath + '?limit=1');
+    expect(first.status).toBe(200);
+    const page = first.body as unknown as ProjectPage;
+    expect(page.project).toMatchObject({ ...promotion.project, description: 'Pilot repeat meals.' });
+    expect(page.children).toMatchObject([
+      { id: build.id, progress: { done: 1, total: 1, retired: 0 }, resolution: 'done', hasChildren: true },
+    ]);
+    expect(page.decisions).toEqual([{ id: ask.id, title: ask.title }]);
+    expect(page.decisionCount).toBe(1);
+    expect(page.changes).toContainEqual(
+      expect.objectContaining({ taskId: saved.id, title: saved.title, actor: OWNER.name, action: 'closed' }),
+    );
+    expect(page.changes?.some(({ taskId }) => taskId === unrelated.id)).toBe(false);
+    expect(page.nextCursor).toBe(build.id);
+    expect((await get(target, projectPath + '?cursor=' + page.nextCursor)).body).toEqual({
+      children: [expect.objectContaining({ id: pilot.id, progress: { done: 0, total: 1, retired: 0 } })],
+      nextCursor: null,
+    });
+    expect((await get(target, projectPath + '?parent=' + pilot.id)).body).toEqual({
+      children: [
+        expect.objectContaining({ id: invite.id, ready: true, awaitingHuman: false }),
+        expect.objectContaining({ id: ask.id, ready: true, awaitingHuman: true }),
+      ],
+      nextCursor: null,
+    });
+    expect((await get(target, projectPath + '?parent=' + unrelated.id)).status).toBe(404);
+    expect(await read(target, 'get_task', { task: launch.id, include_project: true })).toMatchObject({
+      projectSummary: promotion.project,
+    });
+    expect(await read(target, 'list_bounded_projects', { area: area.prefix })).toEqual({
+      projects: [promotion.project],
+      nextCursor: null,
+    });
+    const readOnly = api({ engine: target.engine, principal: granted({ [area.id]: 'read' }) });
+    expect((await send(readOnly, 'POST', listing(area), { title: 'Refused Project' })).status).toBe(403);
+
+    expect(page.changes?.every(({ choice }) => choice === null)).toBe(true);
+    await target.engine.writeTask(
+      area.id,
+      ask.id,
+      {
+        expectedVersion: ask.version,
+        set: { choice: { option: 'a', label: 'Tuesday', by: OWNER.name, at: '2026-12-10T23:00:00.000Z' } },
+        close: { resolution: 'done', reason: 'Chose Tuesday.' },
+      },
+      OWNER,
+    );
+    const answered = (await get(target, projectPath)).body as unknown as ProjectPage;
+    expect(answered.decisions).toEqual([]);
+    expect(answered.changes).toContainEqual(
+      expect.objectContaining({
+        taskId: ask.id,
+        seq: expect.any(Number),
+        action: 'closed',
+        choice: { option: 'a', label: 'Tuesday', by: OWNER.name },
+      }),
+    );
+  });
+
+  it('keeps a Project through a cross-Area root move and removes the designation on nesting or type change', async () => {
+    const target = api({ principal: WRITER });
+    const from = await newProject(target.engine);
+    const to = await newProject(target.engine);
+    const created = await send(
+      target,
+      'POST',
+      listing(from),
+      { title: 'Plan the release' },
+      { 'Idempotency-Key': 'new-project-1' },
+    );
+    const initial = created.body.project as ProjectSummary;
+    expect(created.status).toBe(201);
+    expect(
+      (await send(target, 'POST', listing(from), { title: 'Plan the release' }, { 'Idempotency-Key': 'new-project-1' }))
+        .body,
+    ).toEqual(created.body);
+    await task(target, from, { title: 'Write release notes', parentId: initial.id });
+
+    const moved = await write<{ moved: Record<string, string> }>(target, 'move_tasks', {
+      task: initial.id,
+      project: to.key,
+      with_children: true,
+    });
+    const current = moved.moved[initial.id]!;
+    const oldPath = listing(from) + '/' + initial.id;
+    const newPath = listing(to) + '/' + current;
+    const toReader = api({ engine: target.engine, principal: granted({ [to.id]: 'read' }) });
+    const fromReader = api({ engine: target.engine, principal: granted({ [from.id]: 'read' }) });
+    expect((await get(toReader, oldPath)).body).toMatchObject({
+      project: { id: current, areaId: to.id, progress: { total: 1 } },
+    });
+    expect((await get(fromReader, oldPath)).status).toBe(404);
+    expect((await get(target, newPath)).status).toBe(200);
+
+    const parent = await task(target, to, { title: 'Release group', type: 'epic' });
+    await send(target, 'POST', '/api/tasks/move', {
+      tasks: [current],
+      projectId: to.id,
+      parent: parent.id,
+      withChildren: true,
+    });
+    expect((await get(target, newPath)).status).toBe(404);
+    expect((await target.engine.getTask(to.id, current))?.parentId).toBe(parent.id);
+    await write(target, 'move_tasks', { task: current, project: to.key, with_children: true });
+    expect((await get(target, newPath)).status).toBe(404);
+    expect((await send(target, 'POST', listing(to), { epicId: current })).status).toBe(201);
+
+    const epic = (await target.engine.getTask(to.id, current))!;
+    await target.engine.writeTask(to.id, current, { expectedVersion: epic.version, set: { type: 'task' } }, OWNER);
+    expect((await get(target, newPath)).status).toBe(404);
+    expect(await target.engine.getTask(to.id, current)).toMatchObject({ type: 'task' });
+    expect((await target.engine.listHistory(to.id, current, { limit: 1 }))[0]?.changes).toMatchObject({
+      boundedProject: false,
+    });
+  });
+});

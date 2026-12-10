@@ -16,6 +16,7 @@ import {
   collectBackup,
   collectLegacyBackup,
   fromLegacyBackupRow,
+  isBackupFormat,
   legacyBackupTable,
   type BackupFile,
   type BackupRow,
@@ -154,21 +155,28 @@ function backupFrom(value: unknown): BackupFile {
  * database, before the caller creates an output file or sends any rows.
  */
 export async function readBackupFile(value: unknown): Promise<BackupFile> {
-  if (!isJsonObject(value) || value.format !== LEGACY_BACKUP_FORMAT) return backupFrom(value);
+  if (!isJsonObject(value) || !isBackupFormat(value.format)) return backupFrom(value);
+  const legacy = value.format === LEGACY_BACKUP_FORMAT;
   const { takenAt, migrations, tables } = value;
   if (typeof takenAt !== 'string') throw new BackupRefused('takenAt must be a time.');
   if (!Array.isArray(migrations) || !migrations.every((name) => typeof name === 'string'))
     throw new BackupRefused('migrations must be a list of names.');
   const available = storeMigrations();
   const original = available.slice(0, migrations.length);
+  if (!legacy && available.length === migrations.length && available.every((name, index) => name === migrations[index]))
+    return backupFrom(value);
   if (
     original.length !== migrations.length ||
     !original.every((name, index) => name === migrations[index]) ||
-    original.length === 0
-  )
+    original.length === 0 ||
+    (!legacy && !original.includes(AREA_STORAGE_MIGRATION))
+  ) {
+    if (!legacy) return backupFrom(value);
     throw new BackupRefused(
-      'This backup names an unknown store schema. Restore it with the version of Ntasks it was taken from.',
+      `The backup was taken from a store with the migrations ${migrations.join(', ')}, and this version of ` +
+        `Ntasks makes stores with ${available.join(', ')}. Restore it with the version of Ntasks it was taken from.`,
     );
+  }
   if (!isJsonObject(tables)) throw new BackupRefused('tables must be an object.');
 
   const { DatabaseSync } = await import('node:sqlite');
@@ -176,22 +184,22 @@ export async function readBackupFile(value: unknown): Promise<BackupFile> {
   try {
     db.exec('PRAGMA foreign_keys = ON');
     migrateLocalStore(db, original);
-    const legacyProjection = original.includes(AREA_STORAGE_MIGRATION);
+    const legacyProjection = legacy && original.includes(AREA_STORAGE_MIGRATION);
     const expected = new Set<string>();
     db.exec('BEGIN');
     db.exec('PRAGMA defer_foreign_keys = ON');
     for (const table of BACKUP_TABLES) {
-      const legacy = legacyBackupTable(table);
-      const storedTable = legacyProjection ? table : legacy;
+      const wireTable = legacy ? legacyBackupTable(table) : table;
+      const storedTable = legacy && !legacyProjection ? wireTable : table;
       const columns = db
         .prepare('SELECT name FROM pragma_table_info(?) ORDER BY cid')
         .all(storedTable)
         .map((row) => String(row.name));
       if (columns.length === 0) continue;
-      expected.add(legacy);
+      expected.add(wireTable);
       const wireColumns = legacyProjection ? backupColumns(table, LEGACY_BACKUP_FORMAT) : columns;
-      const rows = tables[legacy];
-      if (!Array.isArray(rows)) throw new BackupRefused(`tables.${legacy} must be a list of rows.`);
+      const rows = tables[wireTable];
+      if (!Array.isArray(rows)) throw new BackupRefused(`tables.${wireTable} must be a list of rows.`);
       const insert = db.prepare(
         `INSERT INTO ${storedTable} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
       );
@@ -206,7 +214,7 @@ export async function readBackupFile(value: unknown): Promise<BackupFile> {
           )
         )
           throw new BackupRefused(
-            `A row of ${legacy} must hold exactly these columns with text, numbers or null: ${wireColumns.join(', ')}.`,
+            `A row of ${wireTable} must hold exactly these columns with text, numbers or null: ${wireColumns.join(', ')}.`,
           );
         const stored = legacyProjection ? fromLegacyBackupRow(row) : row;
         insert.run(...columns.map((column) => stored[column] as BackupRow[string]));

@@ -1103,6 +1103,32 @@ the protocol's: a task's `card`, `cardShipped` and `changeClass`. They are
 Ntasks's extensions, not part of this protocol
 ([OQ-20](open-questions.md#oq-20)).
 
+### 8.4 Optional Area planning
+
+In version 0 the core `project` is the container that owns a task prefix
+and access grants. In Ntasks's planning extension this container is called
+an **Area**. A **Project** in the extension is a bounded delivery effort
+within one Area, identified by its root epic's task ID. A previously
+published `projectId` container field continues to identify the Area.
+
+A client discovers this extension from the `boundedProjects` capability
+over HTTP or the `list_bounded_projects` tool over MCP. A client can read
+the project list and its progress or promote an existing top-level epic
+through the Area's write permission. Promotion preserves task identity,
+history and dependencies. Ordinary tasks can still be filed directly in
+the Area. The reference implementation verifies promotion, access and
+progress through its [HTTP and MCP cases](../workers/api/test/api/bounded-projects.test.ts).
+[Planning operations](../docs/api.md#bounded-projects)
+
+An implementation can also expose measured Goals within an Area. Ntasks
+advertises `goals` and `areaOverview` over HTTP and exposes `list_goals`
+and `get_area_overview` over MCP. A root task or Project can contribute
+to one Goal in its Area. Descendants inherit that placement. A Goal's
+assessment uses a sourced observation for its current success criterion.
+A criterion revision retains the earlier observations. Clients can use
+the core task operations without adopting the planning extension.
+[Goals](../docs/api.md#area-goals) and [Area overview](../docs/api.md#area-overview)
+
 ## 9. Versioning
 
 **VER-1.** <a id="ver-1"></a>This draft is version 0. Each published draft

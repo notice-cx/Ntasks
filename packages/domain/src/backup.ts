@@ -53,15 +53,18 @@ const RECEIPT_KEY: readonly string[] = Object.freeze(['principal', 'operation', 
 /** Every table a backup holds, in an order their foreign keys accept. */
 export const BACKUP_TABLES = Object.freeze([...STORE_TABLES, 'write_receipts'] as const);
 export type BackupTable = StoreTable | 'write_receipts';
-export type LegacyBackupTable = Exclude<BackupTable, 'areas'> | 'projects';
+export type LegacyBackupTable = Exclude<BackupTable, 'areas' | 'projects'> | 'projects' | 'bounded_projects';
 
 export function legacyBackupTable(table: BackupTable): LegacyBackupTable {
-  return table === 'areas' ? 'projects' : table;
+  if (table === 'areas') return 'projects';
+  if (table === 'projects') return 'bounded_projects';
+  return table;
 }
 
 export function backupTableOf(value: unknown, format: BackupFormat): BackupTable | null {
   if (format === LEGACY_BACKUP_FORMAT) {
     if (value === 'projects') return 'areas';
+    if (value === 'bounded_projects') return 'projects';
     if (value === 'areas') return null;
   }
   return isBackupTable(value) ? value : null;

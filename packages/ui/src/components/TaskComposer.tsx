@@ -103,6 +103,7 @@ export function acceptanceText(lines: readonly string[]): string {
 }
 
 export interface ComposerPrefill {
+  parent?: string;
   project?: string;
   title?: string;
 }
@@ -164,7 +165,7 @@ export function TaskComposer({
     setTitle(prefill?.title ?? '');
     setType('task');
     setPriority(2);
-    setParent('');
+    setParent(prefill?.parent ?? '');
     setLabels([]);
     setLabelDraft('');
     setDescription('');

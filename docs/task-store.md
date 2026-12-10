@@ -38,6 +38,9 @@ or prefix, since no query reads across stores.
 | Table | Holds |
 |---|---|
 | `areas` | Each Area's id, key, name and task id prefix, whether its changes go live by a deploy (`deploys`), when an owner disabled it (`disabled_at`, null while it takes new tasks), and its website (`website_url`) |
+| `goals` | An Area's Goals, with titles, current versions and the current criterion reference |
+| `goal_criteria` | Each Goal criterion revision, with its measure, population, unit, comparison, target, author and time |
+| `goal_observations` | Sourced, append-only observations, with the criterion revision each result applies to |
 | `area_icons` | The icons read from each Area's website, one for each colour scheme it declares one for, `light` or `dark`: the address it came from, its image type, its bytes and when it was read. A new website replaces them, and a backup leaves them out ([API](api.md#a-projects-website-and-icon)) |
 | `tasks` | One row per task: its fields, its current close and delivery, its version |
 | `task_labels` | A task's labels, one row each |
@@ -46,6 +49,7 @@ or prefix, since no query reads across stores.
 | `custom_fields` | The custom fields each Area defines: key, name, type, options, and when it was retired |
 | `task_comments` | Comments, in the order they were added, each marked when it is pinned, with the test run it reported in `test` |
 | `task_events` | Every change to every task, in order, each with the helper agent (`actor_for`) and agent session (`session`) it was made through |
+| `maintenance_reviews` | References to direct decision answers and Goal criterion revisions, with each review’s outcome, reviewer and follow-up task when one was filed |
 | `task_aliases` | Each former id of a task that moved to another Area, and the task's id now |
 | `repositories` | Each repository whose changes moved a task, as owner/name in lowercase, and whether a merge there is the change going live (`merges_live`), which an owner sets in Settings |
 | `write_receipts` | Retry records: a write's idempotency key, its request and its answer |

@@ -100,6 +100,10 @@ describe('GET /api/tasks/projects and /api/tasks/capabilities', () => {
       writable: false,
       areas: true,
       projectSelection: true,
+      decisionImpact: true,
+      boundedProjects: true,
+      areaOverview: true,
+      goals: true,
       operations: [],
       editableFields: [],
     });

@@ -268,14 +268,21 @@ async function drive(): Promise<readonly Sample[]> {
     inProject({ reason: 'Written.', link: 'https://example.com/notes' }),
   );
   await as('POST /api/tasks/:id/close', task(unproved, '/close'), inProject({ reason: 'Tidied.' }));
+  for (const title of ['Schedule the launch', 'Tell the team']) {
+    await tool(owner, 'create_task', { project: projectId, title, depends_on: [decision] });
+  }
+  const impact = `/decision-impact?project=${projectId}&limit=1`;
+  const firstImpact = await as('GET /api/tasks/:id/decision-impact', task(decision, impact));
+  await as('GET /api/tasks/:id/decision-impact', task(decision, `${impact}&after=${String(firstImpact.next)}`));
   await as('POST /api/tasks/:id/respond', task(decision, '/respond'), inProject({ response: 'Yes, Monday.' }));
   await as('POST /api/tasks/:id/dismiss', task(declined, '/dismiss'), inProject({ reason: 'Not this time.' }));
 
-  const offer = async (title: string, question: string) =>
+  const offer = async (title: string, question: string, parent?: string) =>
     (
       await tool(owner, 'create_task', {
         project: projectId,
         title,
+        ...(parent === undefined ? {} : { parent }),
         labels: ['human'],
         choices: {
           question,
@@ -286,8 +293,19 @@ async function drive(): Promise<readonly Sample[]> {
         },
       })
     ).id as string;
-  const choice = await offer('Pick the headline', 'Which headline?');
+  const plan = '/api/areas/:areaId/projects';
+  const plans = `/api/areas/${projectId}/projects`;
+  const projectRoute = `GET ${plan}/:projectId`;
+  const projectPath = `${plans}/${epic}`;
+  await as(`POST ${plan}`, plans, { epicId: epic });
+  await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' });
+  await as(`GET ${plan}`, `${plans}?limit=1`);
+  await create({ title: 'Publish the release', type: 'epic', parent: epic });
+  const choice = await offer('Pick the headline', 'Which headline?', epic);
+  await as(projectRoute, projectPath);
+  await as(projectRoute, `${projectPath}?limit=1`);
   await as('POST /api/tasks/:id/choose', task(choice, '/choose'), inProject({ option: 'a', note: 'Shorter.' }));
+  await as(projectRoute, projectPath);
   // A pick without a note answers no `choice.note`.
   const unexplained = await offer('Pick the subtitle', 'Which subtitle?');
   await as('POST /api/tasks/:id/choose', task(unexplained, '/choose'), inProject({ option: 'b' }));
@@ -373,6 +391,55 @@ async function drive(): Promise<readonly Sample[]> {
     quote: 'Close it, both are done.',
     source: 'comment:example',
   });
+
+  const overview = `/api/areas/${projectId}/overview`;
+  await as('GET /api/areas/:areaId/overview', overview);
+  const goals = `/api/areas/${projectId}/goals`;
+  const criterion = {
+    measure: 'Median logging time',
+    population: 'Pilot participants',
+    unit: 'seconds',
+    comparison: 'lt',
+    target: 30,
+  };
+  const sampleGoal = idOf(
+    await as('POST /api/areas/:areaId/goals', goals, { title: 'Log meals faster', criterion }),
+    'goal',
+  );
+  const goal = `${goals}/${sampleGoal}`;
+  await as('GET /api/areas/:areaId/goals/:goalId', goal);
+  await as('PATCH /api/areas/:areaId/goals/:goalId', goal, { version: 1, title: 'Log repeat meals faster' });
+  await as('POST /api/areas/:areaId/goals/:goalId/observations', `${goal}/observations`, {
+    version: 2,
+    criterionVersion: 1,
+    value: 26,
+    population: criterion.population,
+    unit: criterion.unit,
+    source: 'https://example.com/pilot',
+    observedAt: '2026-11-06T13:20:00.000Z',
+  });
+  await tool(owner, 'create_goal', { area: projectId, title: 'Reduce retry time', criterion });
+  await as('GET /api/areas/:areaId/goals', `${goals}?limit=1`);
+  await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1`);
+  await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1&limit=1`);
+
+  const planned = idOf(
+    await tool(owner, 'create_bounded_project', { area: projectId, title: 'Meal improvements' }),
+    'project',
+  );
+  await as('PATCH /api/areas/:areaId/overview', overview, { taskId: planned, goalId: sampleGoal });
+  const linkedProject = await as(
+    'GET /api/areas/:areaId/projects/:projectId',
+    `/api/areas/${projectId}/projects/${planned}`,
+  );
+  expect(linkedProject.project).toMatchObject({ goal: { id: sampleGoal, title: 'Log repeat meals faster' } });
+  await as('PATCH /api/areas/:areaId/overview', overview, { taskId: donations, goalId: sampleGoal });
+  await as('GET /api/areas/:areaId/overview', `${overview}?limit=1`);
+  const group = await as('GET /api/areas/:areaId/overview', `${overview}?goalId=${sampleGoal}&limit=1`);
+  const firstRoots = (group.goals as { roots: { nextCursor: string } }[])[0]!.roots;
+  await as('GET /api/areas/:areaId/overview', `${overview}?goalId=${sampleGoal}&cursor=${firstRoots.nextCursor}`);
+  await as('GET /api/areas/:areaId/overview', `${overview}?goalId=loose&limit=1`);
+  await as('PATCH /api/areas/:areaId/overview', overview, { taskId: donations, goalId: null });
 
   await as('GET /api/tasks/projects', '/api/tasks/projects');
   await as('GET /api/tasks/capabilities', '/api/tasks/capabilities');

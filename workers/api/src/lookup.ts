@@ -10,16 +10,38 @@ import {
   type FormerId,
   type Json,
   type Area,
+  type AreaId,
   type Task,
   type TaskEngine,
   type TaskEvent,
 } from '@ntasks/domain';
-import { mayReach, reachable, type Principal, type ProjectAccess } from './auth.ts';
+import { mayReach, mayReachArea, reachable, type AreaAccess, type Principal, type ProjectAccess } from './auth.ts';
 import { Refused } from './refused.ts';
 
 export interface Reader {
   readonly engine: TaskEngine;
   readonly principal: Principal;
+}
+
+/** HTTP uses an exact Area ID. Tools may also name a key or prefix the caller can reach. */
+export async function areaOf(
+  { engine, principal }: Reader,
+  named: string,
+  by: 'id' | 'name',
+  need: AreaAccess = 'read',
+): Promise<Area> {
+  const areas = by === 'id' ? null : (await engine.listAreas()).filter((area) => mayReachArea(principal, area.id));
+  const area =
+    areas === null
+      ? await engine.area(named as AreaId)
+      : (areas.find((candidate) => candidate.id === named) ??
+        areas.find((candidate) => candidate.key === named) ??
+        areas.find((candidate) => candidate.prefix === named));
+  if (!area || !mayReachArea(principal, area.id))
+    throw new Refused('not_found', 'refused: no Area with that ID or name.');
+  if (!mayReachArea(principal, area.id, need))
+    throw new Refused('forbidden', 'refused: this operation needs write access to the Area.');
+  return area;
 }
 
 export const projectNamed = (project: Area) => `Area ${project.name} (${project.key}, prefix ${project.prefix})`;

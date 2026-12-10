@@ -192,6 +192,22 @@ Replace the bracketed prompts and keep the sections that apply. Each file
 explains which tool fields to fill. Copy the whole skill folder to keep local
 copies of the templates alongside `SKILL.md`.
 
+## Review changes when you reconnect
+
+Use `list_maintenance_reviews` in each Area you are working in to find
+answers and option choices recorded in the web app or relayed with
+`reconcile_task`, and current Goal criteria that still need review.
+Relayed answers identify the owner, recording agent, source and proposal
+version. The inbox starts tracking these changes when the feature is
+enabled. Use `get_task` to read the answered task and its linked work. For a
+Goal, use `get_goal` with history to compare the recorded criteria.
+
+Call `resolve_maintenance_review` with the evidence. Use `routine` when the
+existing plan still applies or `reviewed` once you have recorded the work on
+the affected tasks. Use `follow_up` if the review needs another session.
+Ntasks files one unassigned task in ready work. Other sessions that resolve
+the same review receive the recorded result.
+
 ## Working on a task
 
 Once connected, an agent works in a few calls. These are examples with

@@ -17,6 +17,7 @@ import {
   TaskRefused,
   WORK_DETAILS,
   type Actor,
+  type AreaId,
   type CommentPins,
   type CommentResult,
   type Area,
@@ -33,9 +34,13 @@ import {
   type ExternalLink,
   type FieldResult,
   type FieldValue,
+  type GoalId,
   type Json,
   type MovedId,
+  type MaintenanceDisposition,
+  type MaintenanceReceipt,
   type MoveResult,
+  type NewProjectInput,
   type JsonObject,
   type AreaChange,
   type IconScheme,
@@ -58,6 +63,7 @@ import {
 } from '@ntasks/domain';
 import { githubPullOf } from '../delivery.ts';
 import type { Bindable, Database, Statement } from './database.ts';
+import { checkedDisposition, ownerAnswerReview, MaintenanceReviews } from './maintenance.ts';
 import type { Reads } from './reads.ts';
 import { deliveryOf, DROPPED, toField, toTask, type FieldRow, type StoredTaskRow } from './rows.ts';
 import * as check from './validate.ts';
@@ -394,7 +400,12 @@ export class Writes {
   readonly #now: () => string;
   readonly #newKey: () => string;
 
-  constructor(db: Database, reads: Reads, options: WriteOptions) {
+  constructor(
+    db: Database,
+    reads: Reads,
+    options: WriteOptions,
+    private readonly maintenance: MaintenanceReviews,
+  ) {
     this.#db = db;
     this.#reads = reads;
     this.#now = options.now;
@@ -1404,11 +1415,140 @@ export class Writes {
       : { repository: row.repository, head: row.head, pushedAt: row.pushed_at, mergesLive: row.merges_live === 1 };
   }
 
+  async setGoalPlacement(
+    areaId: AreaId,
+    taskId: string,
+    goalId: GoalId | null,
+    actorInput: Actor,
+    retryInput?: Retry,
+  ): Promise<WriteResult> {
+    const actor = check.actor(actorInput);
+    const retry = check.retry(retryInput);
+    const recorded = { taskId, created: [] };
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      const replayed = await this.#replay(retry, areaId);
+      if (replayed !== null) return replayed;
+      const current = await this.#db
+        .prepare(
+          'SELECT t.version, t.parent_id, gp.goal_id FROM tasks t LEFT JOIN goal_placements gp ON gp.root_task_id = t.id WHERE t.id = ?2 AND t.area_id = ?1',
+        )
+        .bind(areaId, taskId)
+        .first<{ version: number; parent_id: string | null; goal_id: GoalId | null }>();
+      if (current === null) refuse('not_found', 'This Area does not hold that task.');
+      if (current.parent_id !== null)
+        refuse('invalid', 'Set the Goal on the root task. Other tasks inherit that Goal.');
+      if (goalId === current.goal_id) {
+        return retry === undefined
+          ? this.#result(areaId, taskId, [], false)
+          : this.recordUnchanged(areaId, taskId, current.version, retry);
+      }
+      if (
+        goalId !== null &&
+        (await this.#db.prepare('SELECT id FROM goals WHERE id = ?2 AND area_id = ?1').bind(areaId, goalId).first()) ===
+          null
+      )
+        refuse('not_found', 'This Area does not hold that Goal.');
+      const placement =
+        goalId === null
+          ? this.#db.prepare('DELETE FROM goal_placements WHERE root_task_id = ?1').bind(taskId)
+          : this.#db
+              .prepare(
+                'INSERT INTO goal_placements (root_task_id, goal_id) VALUES (?1, ?2) ON CONFLICT (root_task_id) DO UPDATE SET goal_id = excluded.goal_id',
+              )
+              .bind(taskId, goalId);
+      const at = this.#now();
+      try {
+        await this.#db.batch([
+          ...this.#staleReceipt(retry),
+          this.#db
+            .prepare(
+              'UPDATE tasks SET version = version + 1, updated_at = ?1 WHERE id = ?2 AND area_id = ?3 AND version = ?4',
+            )
+            .bind(at, taskId, areaId, current.version),
+          this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
+          placement,
+          this.#event({ id: taskId, areaId }, current.version + 1, 'updated', actor, at, {
+            primaryGoalId: goalId,
+          }),
+          ...this.#receipt(retry, areaId, recorded, at, [taskId]),
+        ]);
+        return await this.#result(areaId, taskId, [], false);
+      } catch (error) {
+        if (guardRefusalOf(messageOf(error)) === 'version_conflict') continue;
+        failureOf(error);
+        return (await this.#replay(retry, areaId)) ?? refuse('retry_conflict');
+      }
+    }
+    return refuse('version_conflict');
+  }
+
+  async #designatesProject(taskId: string): Promise<boolean> {
+    return (await this.#db.prepare('SELECT 1 FROM projects WHERE root_task_id = ?1').bind(taskId).first()) !== null;
+  }
+
+  async createBoundedProject(
+    areaId: AreaId,
+    input: NewProjectInput,
+    actorInput: Actor,
+    retryInput?: Retry,
+  ): Promise<WriteResult> {
+    if (!('epicId' in input)) {
+      return this.createTask(areaId, { ...input, type: 'epic' }, actorInput, retryInput, true);
+    }
+    const actor = check.actor(actorInput);
+    const retry = check.retry(retryInput);
+    const taskId = input.epicId;
+    const recorded = { taskId, created: [] };
+    for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+      const replayed = await this.#replay(retry, areaId);
+      if (replayed !== null) return replayed;
+      const current = await this.#db
+        .prepare(
+          'SELECT t.version, t.type, t.parent_id, p.root_task_id FROM tasks t LEFT JOIN projects p ON p.root_task_id = t.id WHERE t.id = ?2 AND t.area_id = ?1',
+        )
+        .bind(areaId, taskId)
+        .first<{ version: number; type: string; parent_id: string | null; root_task_id: string | null }>();
+      if (current === null) refuse('not_found', 'The epic does not exist in this Area.');
+      if (current.type !== 'epic' || current.parent_id !== null)
+        refuse('invalid', 'Choose a root epic to make it a Project.');
+      if (current.root_task_id !== null) {
+        return retry === undefined
+          ? this.#result(areaId, taskId, [], false)
+          : this.recordUnchanged(areaId, taskId, current.version, retry);
+      }
+      const at = this.#now();
+      try {
+        await this.#db.batch([
+          ...this.#staleReceipt(retry),
+          this.#db
+            .prepare(
+              'UPDATE tasks SET version = version + 1, updated_at = ?1 WHERE id = ?2 AND area_id = ?3 AND version = ?4',
+            )
+            .bind(at, taskId, areaId, current.version),
+          this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
+          this.#insert('projects', { root_task_id: taskId }),
+          this.#event({ id: taskId, areaId }, current.version + 1, 'updated', actor, at, {
+            boundedProject: true,
+          }),
+          ...this.#receipt(retry, areaId, recorded, at, [taskId]),
+        ]);
+        return await this.#result(areaId, taskId, [], false);
+      } catch (error) {
+        if (guardRefusalOf(messageOf(error)) === 'version_conflict') continue;
+        failureOf(error);
+        return (await this.#replay(retry, areaId)) ?? refuse('retry_conflict');
+      }
+    }
+    return refuse('version_conflict');
+  }
+
   async createTask(
     projectId: string,
     input: CreateTaskInput,
     actorInput: Actor,
     retryInput?: Retry,
+    boundedProject = false,
+    review?: { id: number; disposition: MaintenanceDisposition },
   ): Promise<WriteResult> {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
@@ -1416,6 +1556,8 @@ export class Writes {
     const project = await this.#areaOf(projectId);
     const replayed = await this.#replay(retry, projectId);
     if (replayed !== null) return replayed;
+    if ((boundedProject || review !== undefined) && project.disabledAt !== null)
+      refuse('invalid', 'This Area is disabled and takes no new tasks.');
     if (fields.parentId !== null) await this.#existing(projectId, [fields.parentId]);
     await this.#existing(
       null,
@@ -1488,6 +1630,7 @@ export class Writes {
           created_at: at,
           updated_at: at,
         }),
+        ...(boundedProject ? [this.#insert('projects', { root_task_id: id })] : []),
         ...fields.labels.map((label) => this.#insert('task_labels', { task_id: id, label })),
         ...fields.externalLinks.map((link) => this.#externalLink(id, link, actor, at)),
         ...(values.size === 0 ? [] : [this.#noneRetired(projectId, [...values.keys()])]),
@@ -1561,10 +1704,14 @@ export class Writes {
           fields: fieldMap(values),
           close: filed.close,
           ...(filed.delivery === null ? {} : { delivery: filed.delivery }),
+          ...(boundedProject ? { boundedProject: true } : {}),
           filedBy: actor.name,
           filedModel: actor.model ?? null,
         }),
         ...(epicsAfter?.statements ?? []),
+        ...(review === undefined
+          ? []
+          : this.maintenance.finish(projectId, review.id, review.disposition, actor, at, id)),
         ...this.#receipt(
           retry,
           projectId,
@@ -1579,6 +1726,7 @@ export class Writes {
         return await this.#result(projectId, id, created, false, epics);
       } catch (error) {
         if (guardRefusalOf(messageOf(error)) === 'version_conflict') {
+          if (review !== undefined) refuse('version_conflict', 'The maintenance review changed.');
           lastFailure = 'version_conflict';
           continue;
         }
@@ -1593,6 +1741,67 @@ export class Writes {
     if (lastFailure === 'version_conflict')
       refuse('version_conflict', 'A task this new one blocks kept changing; try again.');
     throw new Error(`No free task id in project ${projectId} after ${ATTEMPTS} attempts.`);
+  }
+
+  async resolveMaintenance(
+    areaId: string,
+    id: number,
+    input: MaintenanceDisposition,
+    actorInput: Actor,
+  ): Promise<MaintenanceReceipt> {
+    const disposition = checkedDisposition(id, input);
+    const actor = check.actor(actorInput);
+    const recorded = await this.maintenance.receipt(areaId, id);
+    if (recorded !== null) return recorded;
+    const source = await this.maintenance.pending(areaId, id);
+    if (source === null) {
+      return (
+        (await this.maintenance.receipt(areaId, id)) ??
+        refuse('not_found', 'This Area has no current maintenance review with that number.')
+      );
+    }
+
+    try {
+      if (disposition.outcome === 'follow_up') {
+        const decision = source.kind === 'decision';
+        const reference = decision
+          ? `decision ${source.taskId}, answer revision ${source.revision}`
+          : `Goal ${source.goalId}, criterion revision ${source.criterionVersion}`;
+        await this.createTask(
+          areaId,
+          {
+            title: decision
+              ? `Review work after decision ${source.taskId}`
+              : 'Review work after a Goal criterion change',
+            description: `Review the work affected by ${reference}.\n\n${disposition.reason}`,
+            acceptance:
+              'Record the evidence on the affected tasks. Ask the owner for any decision or approval still required.',
+            metadata: {
+              maintenanceReview: decision
+                ? { id, taskId: source.taskId, revision: source.revision }
+                : { id, goalId: source.goalId, criterionVersion: source.criterionVersion },
+            },
+            ...(decision ? { links: [{ direction: 'depends-on', taskId: source.taskId, type: 'related' }] } : {}),
+          },
+          actor,
+          undefined,
+          false,
+          { id, disposition },
+        );
+      } else {
+        await this.#db.batch(this.maintenance.finish(areaId, id, disposition, actor, this.#now(), null));
+      }
+    } catch (error) {
+      const receipt = await this.maintenance.receipt(areaId, id);
+      if (receipt !== null) return receipt;
+      if (guardRefusalOf(messageOf(error)) === 'version_conflict')
+        refuse('version_conflict', 'The maintenance review changed. Read it again.');
+      throw error;
+    }
+    return (
+      (await this.maintenance.receipt(areaId, id)) ??
+      refuse('not_found', 'The maintenance review moved to another Area.')
+    );
   }
 
   async writeTask(
@@ -1649,6 +1858,9 @@ export class Writes {
       const statements: Statement[] = [
         ...this.#staleReceipt(retry),
         ...(await change.statements(gateId, written)),
+        ...(writeInput.reviewOwnerAnswer === true
+          ? ownerAnswerReview(this.#db, projectId, taskId, row.version + 1)
+          : []),
         ...beside.flat(),
         ...settled,
         ...this.#receipt(retry, projectId, recorded, at, [
@@ -1840,7 +2052,17 @@ export class Writes {
           work: JSON.parse(row.work) as TaskWork,
         });
         if (id !== taskId) Object.assign(changes, { id, projectId });
-        if (parent !== row.parent_id) changes.parentId = parent;
+        if (
+          row.parent_id === null &&
+          (parent !== null || id !== taskId) &&
+          (await this.#reads.goalPlacement(row.area_id as AreaId, taskId)) !== null
+        )
+          changes.primaryGoalId = null;
+        if (parent !== row.parent_id) {
+          changes.parentId = parent;
+          if (row.parent_id === null && row.type === 'epic' && (await this.#designatesProject(taskId)))
+            changes.boundedProject = false;
+        }
         if (duplicateOf !== row.duplicate_of) {
           changes.close = {
             at: row.closed_at,
@@ -2012,7 +2234,20 @@ export class Writes {
       if (set.parentId === taskId) refuse('cycle');
       if (set.parentId !== null) await this.#existing(projectId, [set.parentId]);
       change('parent_id', 'parentId', set.parentId);
+      if (
+        current.parentId === null &&
+        set.parentId !== null &&
+        (await this.#reads.goalPlacement(projectId as AreaId, taskId)) !== null
+      )
+        changes.primaryGoalId = null;
     }
+    if (
+      current.parentId === null &&
+      current.type === 'epic' &&
+      ((set.type !== undefined && set.type !== 'epic') || typeof set.parentId === 'string') &&
+      (await this.#designatesProject(taskId))
+    )
+      changes.boundedProject = false;
 
     if (set.assignee !== undefined && set.assignee !== current.assignee) {
       const claim = set.assignee === actor.name;

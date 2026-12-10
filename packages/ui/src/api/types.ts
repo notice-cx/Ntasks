@@ -477,6 +477,9 @@ export interface TasksCapabilities {
   writable?: boolean;
   /** Every read and write names its project. */
   projectSelection?: boolean;
+  /** The server advertises a read of work directly waiting on a decision. */
+  decisionImpact?: boolean;
+  boundedProjects?: boolean;
   /** The server accepts canonical Area routes and task scope. */
   areas?: boolean;
   /** The write operations offered; absent means all of them. */

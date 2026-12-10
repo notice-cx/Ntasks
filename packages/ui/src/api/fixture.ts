@@ -266,10 +266,13 @@ export function createFixtureTasksApi({
   }
 
   /** Ready, as the server works it out: open, and every task it depends on closed. */
-  function ready(task: FixtureTask): boolean {
+  function ready(task: FixtureTask, except?: string): boolean {
     if (task.status !== 'open') return false;
     return task.dependencies.every(
-      (edge) => edge.type !== 'blocks' || state.tasks.find((row) => row.id === edge.id)?.status === 'closed',
+      (edge) =>
+        edge.type !== 'blocks' ||
+        edge.id === except ||
+        state.tasks.find((row) => row.id === edge.id)?.status === 'closed',
     );
   }
 
@@ -751,7 +754,14 @@ export function createFixtureTasksApi({
     },
     async capabilities() {
       reach();
-      return { live: true, writable: true, projectSelection: true, operations: FIXTURE_OPERATIONS, reason: null };
+      return {
+        live: true,
+        writable: true,
+        projectSelection: true,
+        decisionImpact: true,
+        operations: FIXTURE_OPERATIONS,
+        reason: null,
+      };
     },
     async projects() {
       reach();
@@ -953,6 +963,28 @@ export function createFixtureTasksApi({
         proposalVersion: task.proposalVersion ?? null,
         parent: parentContext(task),
       });
+    },
+    async decisionImpact(id, key, { after, answered }) {
+      reach();
+      const decision = find(id, key);
+      if (decision.issueType !== 'decision') throw new ApiError(`Decision ${id}: not found.`, 404, null);
+      if ((decision.status === 'closed') !== answered) return { tasks: [], next: null };
+      const limit = 6;
+      const waiting = state.tasks.filter(
+        (task) =>
+          task.project === decision.project &&
+          task.id > (after ?? '') &&
+          task.issueType !== 'gate' &&
+          (task.status === 'open' || task.status === 'blocked' || task.status === 'deferred') &&
+          task.dependencies.some((edge) => edge.type === 'blocks' && edge.id === decision.id),
+      );
+      waiting.sort((left, right) => (left.id < right.id ? -1 : 1));
+      const tasks = waiting.slice(0, limit).map((task) => ({
+        id: task.id,
+        title: task.title,
+        ready: ready(task, answered ? undefined : decision.id),
+      }));
+      return { tasks, next: waiting.length > limit ? (tasks.at(-1)?.id ?? null) : null };
     },
     async search(text) {
       reach();
