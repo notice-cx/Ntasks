@@ -97,6 +97,8 @@ These are the checks CI runs. Run the ones the change reaches before pushing.
 
 ## Conventions
 
+Use the [enforce-in-code skill](.claude/skills/enforce-in-code/SKILL.md) when a mistake recurs or when adding or pruning tests. It explains when one local check is enough.
+
 - **TypeScript strict, ES modules only.** Every workspace extends
   `tsconfig.base.json`. Add libraries or types in the workspace's tsconfig,
   never by loosening the base. No new `any`.

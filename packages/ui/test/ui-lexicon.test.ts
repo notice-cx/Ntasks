@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { coveredByPhrase, insideIdentifier, shippedSpans, sourceFiles, withoutComments } from './shipped-copy';
+import { insideIdentifier, shippedSpans, sourceFiles, withoutComments } from './shipped-copy';
 
 // The app speaks plain English. Read a screen aloud to someone who has never
 // seen this repository: any word you would have to stop and define fails.
@@ -12,8 +12,7 @@ import { coveredByPhrase, insideIdentifier, shippedSpans, sourceFiles, withoutCo
 // with its word list and its rules for a labelled command.
 //
 // It reads shipped text only: string and template literals and JSX text.
-// Not comments, identifiers or module paths. Its exemptions are exact
-// phrases, so widening the guard is a decision someone makes on purpose.
+// Comments, identifiers and module paths are skipped.
 //
 // NoticeOS's rule for its money and portfolio pages, which keeps operational
 // words off them, has nothing to guard here: every page of this app is about
@@ -41,9 +40,6 @@ const BANNED = [
   { pattern: /\bObserve only\b/gi, word: 'Monitor only' },
   { pattern: /\bAutomation on\b/gi, word: 'Automation enabled' },
 ] as const;
-
-/** Exact strings that may contain a banned word, each with its reason. */
-const ALLOWED_PHRASES: readonly string[] = [];
 
 /**
  * Whether the hit at `at` sits in a labelled command, the one place `bd`
@@ -74,7 +70,6 @@ function offendersIn(name: string, source: string): string[] {
       if (word.startsWith('a labelled command') && insideLabelledCommand(text, at)) continue;
       const from = Math.max(0, at - 70);
       const window = text.slice(from, at + 70);
-      if (coveredByPhrase(window, from, at, ALLOWED_PHRASES)) continue;
       const line = text.slice(0, at).split('\n').length;
       found.push(`${name}:${line}  "${hit[0]}" → ${word}\n      …${window.replace(/\s+/g, ' ').trim()}…`);
     }
@@ -104,15 +99,9 @@ describe('the UI lexicon', () => {
       'these shipped strings still use internal vocabulary:\n  ' +
         offenders.join('\n  ') +
         '\n' +
-        'Replace it with the word given, or add the exact phrase to ALLOWED_PHRASES with its reason; never widen a pattern. ' +
+        'Replace it with the word given. ' +
         'A `bd` command stays as it is when it is visibly a command: inside a <code> element, or in backticks inside a sentence.',
     ).toEqual([]);
-  });
-
-  // An allowlist nobody prunes stops being a decision and becomes a habit.
-  it('has no exemption that matches nothing', () => {
-    const corpus = FILES.map((name) => readFileSync(path.join(APP_ROOT, name), 'utf8')).join('\n');
-    expect(ALLOWED_PHRASES.filter((phrase) => !corpus.includes(phrase))).toEqual([]);
   });
 
   // The guard has to be able to fail, or a broken reader would pass a page full of coinages.

@@ -25,19 +25,6 @@ export function withoutComments(source: string): string {
     .replace(/\bimport\s*\(\s*(["'])(?:[^"'\\\n]|\\.)*\1\s*\)/g, blank);
 }
 
-/** Whether the hit at `at` is covered by one of `phrases`, checked against
- * this hit, not "the line mentions it somewhere". `window` is
- * `text.slice(from, …)`, so `from` maps back to file offsets. */
-export function coveredByPhrase(window: string, from: number, at: number, phrases: readonly string[]): boolean {
-  return phrases.some((phrase) => {
-    for (let found = window.indexOf(phrase); found >= 0; found = window.indexOf(phrase, found + 1)) {
-      const start = from + found;
-      if (start <= at && at < start + phrase.length) return true;
-    }
-    return false;
-  });
-}
-
 /** The `.ts` and `.tsx` files under `dir` (relative to `root`), less `skip`. */
 export function sourceFiles(root: string, dir: string, skip: ReadonlySet<string>): string[] {
   const found: string[] = [];
