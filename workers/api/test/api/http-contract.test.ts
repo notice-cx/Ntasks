@@ -427,7 +427,9 @@ async function drive(): Promise<readonly Sample[]> {
     source: 'https://example.com/pilot',
     observedAt: '2026-11-06T13:20:00.000Z',
   });
-  await tool(owner, 'create_goal', { area: projectId, title: 'Reduce retry time', criterion });
+  const request = { area: projectId, title: 'Reduce retry time', criterion };
+  const createdGoal = await tool(owner, 'create_goal', request);
+  expect(await tool(owner, 'create_goal', request)).toMatchObject({ goal: createdGoal.goal, replayed: true });
   await as('GET /api/areas/:areaId/goals', `${goals}?limit=1`);
   await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1`);
   await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1&limit=1`);
@@ -441,6 +443,11 @@ async function drive(): Promise<readonly Sample[]> {
     'GET /api/areas/:areaId/projects/:projectId',
     `/api/areas/${projectId}/projects/${planned}`,
   );
+  const childPage = await as(
+    'GET /api/areas/:areaId/projects/:projectId',
+    `/api/areas/${projectId}/projects/${planned}?parent=${planned}`,
+  );
+  expect(childPage).not.toHaveProperty('project');
   expect(linkedProject.project).toMatchObject({ goal: { id: sampleGoal, title: 'Log repeat meals faster' } });
   const planPhase = await create({ title: 'Try with pilot participants', type: 'epic', parent: planned });
   const planLeaf = await create({ title: 'Time the first repeat log', parent: planPhase });
@@ -674,11 +681,38 @@ async function drive(): Promise<readonly Sample[]> {
   const answeredHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
   expect(answeredHome.asks.map(({ taskId }) => taskId)).not.toContain(pending);
   expect(answeredHome.outcomes.map(({ taskId }) => taskId)).not.toContain(retired);
+  await as(
+    'PATCH /api/tasks/:id',
+    task(outcomeTask),
+    inProject({ next: { queued: true, reopen: true, note: 'Check the results again.' } }),
+  );
+  const reopenedHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(reopenedHome.outcomes.map(({ taskId }) => taskId)).not.toContain(outcomeTask);
   const { tasks: afterAnswer } = await as(
     'GET /api/tasks/:id/decision-impact',
     task(pending, `/decision-impact?project=${projectId}&answered=true`),
   );
   expect(afterAnswer).toEqual([{ id: released, title: 'Build saved meals', ready: true }]);
+  const { reviews } = await tool(owner, 'list_maintenance_reviews', { area: projectId });
+  for (const [taskId, outcome] of [
+    [decision, 'routine'],
+    [pending, 'follow_up'],
+  ] as const) {
+    const source = (reviews as Body[]).find((item) => item.taskId === taskId)!;
+    const recorded = await tool(owner, 'resolve_maintenance_review', {
+      area: projectId,
+      review: source.id,
+      outcome,
+      reason:
+        outcome === 'routine' ? 'The release plan already covers Monday.' : 'Adjust the pilot brief for saved meals.',
+    });
+    const result = await as(
+      'GET /api/tasks/:id/decision-impact',
+      task(taskId, `/decision-impact?project=${projectId}&answered=true`),
+    );
+    expect(result.review).toEqual(recorded);
+    expect(await tool(owner, 'get_decision_impact', { task: taskId, answered: true })).toEqual(result);
+  }
 
   await as('GET /api/access/agents', '/api/access/agents');
   await as('POST /api/access/agents/:id/revoke', `/api/access/agents/${client.clientId}/revoke`, {});

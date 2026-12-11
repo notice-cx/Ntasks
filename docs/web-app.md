@@ -78,6 +78,9 @@ prefix, and the address with its old id opens its page under the new id.
 **Waiting for you.** Open a request to review it in Focus. A decision shows
 the recommendation and the tasks that can start after an answer. Choosing an
 option records the answer. The confirmation links to work that is now ready.
+Open the decision again to see whether an agent has reviewed your answer.
+A completed review shows who checked it, their reason and a link to any
+follow-up in the same Area.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.webp">

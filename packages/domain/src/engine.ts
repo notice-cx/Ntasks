@@ -446,6 +446,8 @@ export interface DecisionImpactQuery {
 }
 
 export interface DecisionImpactPage {
+  /** First answered page only. Null while queued, omitted without a current review. */
+  readonly review?: MaintenanceReceipt | null;
   readonly tasks: readonly { readonly id: string; readonly title: string; readonly ready: boolean }[];
   /** The last task's id when more remain; null on the last page. */
   readonly next: string | null;

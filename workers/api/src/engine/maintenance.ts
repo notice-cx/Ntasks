@@ -10,6 +10,7 @@ import {
   type MaintenanceInbox,
   type MaintenanceReceipt,
   type MaintenanceReview,
+  type Goal,
   type GoalId,
 } from '@ntasks/domain';
 import type { Database, Statement } from './database.ts';
@@ -28,16 +29,40 @@ const SOURCE_LINKS = `LEFT JOIN task_events e ON e.seq = r.decision_event_seq
   LEFT JOIN goals goal ON goal.id = r.goal_id
   LEFT JOIN goal_criteria c ON c.goal_id = r.goal_id AND c.criterion_version = r.criterion_version`;
 const SOURCES = `FROM maintenance_reviews r ${SOURCE_LINKS}`;
-function currentSource(area: string): string {
-  return `(
-  (task.area_id = ${area} AND task.type <> 'gate'
+
+function currentAnswer(area: string): string {
+  return `(task.area_id = ${area} AND task.type <> 'gate'
     AND (task.type <> 'decision' OR task.status = 'closed' OR NOT (${DIRECT}))
-    AND ${OWNER_ANSWER} AND json_extract(task.metadata, '$.noticeos_maintenance') = ${ANSWER})
+    AND ${OWNER_ANSWER} AND json_extract(task.metadata, '$.noticeos_maintenance') = ${ANSWER})`;
+}
+
+function currentSource(area: string): string {
+  return `(${currentAnswer(area)}
   OR (goal.area_id = ${area} AND c.criterion_version = goal.criterion_version)
 )`;
 }
 
 const CURRENT = currentSource('r.area_id');
+
+const RECEIPT_FIELDS = `r.seq AS id, r.outcome, r.reason, r.handled_by AS by, r.handled_at AS at, t.id AS taskId`;
+const FOLLOW_UP = 'LEFT JOIN tasks t ON t.id = r.follow_up AND t.area_id = r.area_id';
+
+/** Start with this decision's history. A receipt belongs to its original Area even when a task moves. */
+export async function decisionReview(db: Database, areaId: string, taskId: string) {
+  const row = await db
+    .prepare(
+      `SELECT ${RECEIPT_FIELDS}
+    FROM task_events e CROSS JOIN maintenance_reviews r ON r.decision_event_seq = e.seq
+    JOIN tasks task ON task.id = e.task_id
+    ${FOLLOW_UP}
+    WHERE e.task_id = ?2 AND r.area_id = ?1 AND ${currentAnswer('r.area_id')}
+    ORDER BY e.seq DESC LIMIT 1`,
+    )
+    .bind(areaId, taskId)
+    .first<MaintenanceReceipt | { outcome: null }>();
+  if (row === null) return undefined;
+  return row.outcome === null ? null : row;
+}
 
 /** Retain the handoff and its history after a new answer or criterion replaces it. */
 export function currentFollowUp(task: string): string {
@@ -122,8 +147,10 @@ WHERE a.disabled_at IS NULL AND t.type IN (${RECHECK_TYPES}) AND t.choices IS NU
   AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label IN ('human', '${NEXT_LABEL}'))
   AND NOT EXISTS (
     SELECT 1 FROM task_edges edge
-    JOIN tasks gate ON gate.id = edge.depends_on_id AND gate.area_id = t.area_id
-    WHERE edge.task_id = t.id AND edge.type = 'blocks' AND gate.type = 'gate' AND gate.status <> 'closed'
+    JOIN tasks blocker ON blocker.id = edge.depends_on_id
+    WHERE edge.task_id = t.id AND edge.type = 'blocks' AND blocker.status <> 'closed'
+      AND (blocker.type IN ('gate', 'decision')
+        OR EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = blocker.id AND l.label = 'human'))
   )
   AND ${currentFollowUp('t')}
   AND ${RECHECK_ACTIVITY} < ?2
@@ -178,13 +205,26 @@ export function ownerAnswerReview(db: Database, areaId: string, taskId: string, 
 }
 
 /** Goal creation and measurements do not put work in the maintenance inbox. */
-export function criterionReview(db: Database, areaId: string, goalId: string, criterionVersion: number): Statement {
-  return db
-    .prepare(
-      `INSERT INTO maintenance_reviews (area_id, goal_id, criterion_version)
-    VALUES (?1, ?2, ?3)`,
-    )
-    .bind(areaId, goalId, criterionVersion);
+export function criterionReview(db: Database, goal: Goal, actor: Actor): Statement[] {
+  // A replaced handoff stops being ready. Publish that change to open boards in the same transaction.
+  const previous = `area_id = ?1 AND status <> 'closed' AND id = (
+      SELECT follow_up FROM maintenance_reviews WHERE goal_id = ?2 AND criterion_version = ?3)`;
+  const scope = [goal.areaId, goal.id, goal.criterionVersion - 1] as const;
+  return [
+    db
+      .prepare(`UPDATE tasks SET version = version + 1, updated_at = ?4 WHERE ${previous}`)
+      .bind(...scope, goal.updatedAt),
+    db
+      .prepare(
+        `INSERT INTO task_events (task_id, area_id, version, kind, actor, model, at, changes)
+      SELECT id, area_id, version, 'updated', ?4, ?5, updated_at, json_object('ready', json('false'))
+      FROM tasks WHERE ${previous}`,
+      )
+      .bind(...scope, actor.name, actor.model ?? null),
+    db
+      .prepare(`INSERT INTO maintenance_reviews (area_id, goal_id, criterion_version) VALUES (?1, ?2, ?3)`)
+      .bind(goal.areaId, goal.id, goal.criterionVersion),
+  ];
 }
 
 export class MaintenanceReviews {
@@ -198,7 +238,7 @@ export class MaintenanceReviews {
     if (row?.current === 0)
       throw new TaskRefused(
         'invalid',
-        'The answer or Goal criterion for this follow-up was replaced. Check the current maintenance review.',
+        'The answer or Goal criterion for this follow-up was replaced or belongs to another Area. Check the current maintenance review.',
       );
   }
 
@@ -256,9 +296,7 @@ export class MaintenanceReviews {
   async receipt(areaId: string, id: number): Promise<MaintenanceReceipt | null> {
     return this.db
       .prepare(
-        `SELECT r.seq AS id, r.outcome, r.reason, r.handled_by AS by, r.handled_at AS at,
-      t.id AS taskId FROM maintenance_reviews r
-      LEFT JOIN tasks t ON t.id = r.follow_up AND t.area_id = r.area_id
+        `SELECT ${RECEIPT_FIELDS} FROM maintenance_reviews r ${FOLLOW_UP}
       WHERE r.area_id = ?1 AND r.seq = ?2 AND r.outcome IS NOT NULL`,
       )
       .bind(areaId, id)

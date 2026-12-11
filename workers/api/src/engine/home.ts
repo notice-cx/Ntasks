@@ -219,7 +219,7 @@ function outcome(row: OutcomeRow): HomeOutcome | null {
   if (actorIdentity(row.actor).kind !== 'agent') return null;
   const changes = JSON.parse(row.changes) as JsonObject;
   const close = object(changes.close);
-  const delivered = close?.by === row.actor && close.resolution === 'done';
+  const delivered = close?.by === row.actor && close.resolution === 'done' && row.closed_resolution === 'done';
   const resolution = close?.resolution;
   const retired =
     row.kind === 'closed' &&

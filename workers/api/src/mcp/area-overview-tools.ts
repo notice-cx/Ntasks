@@ -12,15 +12,24 @@ export const AREA_OVERVIEW_TOOLS: readonly TaskTool[] = [
   {
     name: 'get_area_overview',
     description: 'Read Goal groups and loose root work in an Area. Give goal or loose to page only that group.',
-    inputSchema: schema(
-      {
-        area: AREA,
-        goal: { type: 'string', description: 'A Goal ID or loose.' },
-        cursor: { type: 'string', description: 'A cursor from the previous page of this overview or group.' },
-        limit: { type: 'integer', minimum: 1, maximum: TASK_LIMITS.page },
-      },
-      ['area'],
-    ),
+    inputSchema: {
+      ...schema(
+        {
+          area: AREA,
+          goal: { type: 'string', description: 'A Goal ID or loose.' },
+          cursor: { type: 'string', description: 'A cursor from the previous page of this overview or group.' },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: TASK_LIMITS.page,
+            description: 'Up to 100 Goals or 200 items with goal supplied.',
+          },
+        },
+        ['area'],
+      ),
+      if: { required: ['goal'] },
+      else: { properties: { limit: { maximum: 100 } } },
+    },
     annotations: READ,
     scope: SCOPES.read,
     async run(context, args) {

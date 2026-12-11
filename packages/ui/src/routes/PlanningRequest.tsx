@@ -18,7 +18,7 @@ export function PlanningRequest({ area, goal }: { area: string; goal?: Goal }) {
   if (create.data)
     return (
       <Link className="text-label text-accent-text hover:underline" to={paths.task(create.data.id)}>
-        View planning task {create.data.id}
+        Added to Next · View planning task
       </Link>
     );
   if (!open)
