@@ -170,7 +170,7 @@ function guideBody(offered: readonly string[]): string {
     ...(offered.includes('create_bounded_project')
       ? [
           ORGANIZE_WORK,
-          '- Review each relevant root once per session. Read its brief, children, evidence and latest decisions. Use get_area_overview to check existing plans. For an Area backlog, page through work without a Goal using goal: "loose". This can include existing Projects.',
+          '- Review each relevant root once per session. Read its brief, children, evidence and latest decisions. Call get_area_overview without goal and follow the top-level nextCursor to find existing Goals. Use goal: "loose" only to page through work without a Goal, including Projects. It omits Goals.',
           '- Within your authority, pass an existing root epic with a clear finish as epic to create_bounded_project. Keep its phases and history. Leave ongoing groups and independent tasks in place. Do not move work based on title alone.',
           '- Reuse a matching Goal. Use create_goal only for an agreed measure, population and numeric target that still apply. Leave the Goal unset if those are missing. Use set_goal_placement only when the whole root pursues that outcome. Verify the links with get_task and record the evidence on the work.',
           '- Group related tradeoffs into one decision with a recommendation and the affected work. A missing classification alone needs no human request.',

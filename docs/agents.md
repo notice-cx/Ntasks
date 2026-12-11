@@ -242,9 +242,10 @@ a reminder. Connected agents perform the review during their sessions.
 During ordinary work and maintenance, a single `get_task` read can show
 `planning.rootEpic`. This is the top-level epic, even when the task sits
 several phases deep. Review that root once in the session. For a planning
-request in Next, claim it and check the Area overview first. Use
-`get_area_overview` with `goal: "loose"` to page through work without a
-Goal, including Projects. Check the brief, children, prior decisions and
+request in Next, claim it first. Call `get_area_overview` without `goal`
+and follow the top-level `nextCursor` to find existing Goals. To page
+through work without a Goal, including Projects, use `goal: "loose"`.
+That view omits Goals. Check the brief, children, prior decisions and
 evidence before acting.
 
 For example, a task to verify a saved meal may belong to a testing phase
