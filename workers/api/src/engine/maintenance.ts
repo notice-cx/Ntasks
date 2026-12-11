@@ -7,6 +7,7 @@ import {
   type MaintenanceInbox,
   type MaintenanceReceipt,
   type MaintenanceReview,
+  type Goal,
   type GoalId,
 } from '@ntasks/domain';
 import type { Database, Statement } from './database.ts';
@@ -120,13 +121,26 @@ export function ownerAnswerReview(db: Database, areaId: string, taskId: string, 
 }
 
 /** Goal creation and measurements do not put work in the maintenance inbox. */
-export function criterionReview(db: Database, areaId: string, goalId: string, criterionVersion: number): Statement {
-  return db
-    .prepare(
-      `INSERT INTO maintenance_reviews (area_id, goal_id, criterion_version)
-    VALUES (?1, ?2, ?3)`,
-    )
-    .bind(areaId, goalId, criterionVersion);
+export function criterionReview(db: Database, goal: Goal, actor: Actor): Statement[] {
+  // A replaced handoff stops being ready. Publish that change to open boards in the same transaction.
+  const previous = `area_id = ?1 AND status <> 'closed' AND id = (
+      SELECT follow_up FROM maintenance_reviews WHERE goal_id = ?2 AND criterion_version = ?3)`;
+  const scope = [goal.areaId, goal.id, goal.criterionVersion - 1] as const;
+  return [
+    db
+      .prepare(`UPDATE tasks SET version = version + 1, updated_at = ?4 WHERE ${previous}`)
+      .bind(...scope, goal.updatedAt),
+    db
+      .prepare(
+        `INSERT INTO task_events (task_id, area_id, version, kind, actor, model, at, changes)
+      SELECT id, area_id, version, 'updated', ?4, ?5, updated_at, json_object('ready', json('false'))
+      FROM tasks WHERE ${previous}`,
+      )
+      .bind(...scope, actor.name, actor.model ?? null),
+    db
+      .prepare(`INSERT INTO maintenance_reviews (area_id, goal_id, criterion_version) VALUES (?1, ?2, ?3)`)
+      .bind(goal.areaId, goal.id, goal.criterionVersion),
+  ];
 }
 
 export class MaintenanceReviews {
@@ -137,7 +151,7 @@ export class MaintenanceReviews {
     if (row?.current === 0)
       throw new TaskRefused(
         'invalid',
-        'The answer or Goal criterion for this follow-up was replaced. Check the current maintenance review.',
+        'The answer or Goal criterion for this follow-up was replaced or belongs to another Area. Check the current maintenance review.',
       );
   }
 

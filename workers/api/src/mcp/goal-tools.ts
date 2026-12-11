@@ -1,6 +1,6 @@
 import { GOAL_COMPARISONS } from '@ntasks/domain';
 import { SCOPES } from '../auth.ts';
-import { booleanArg, integerArg, keyArg, textArg, type Args } from '../args.ts';
+import { booleanArg, integerArg, textArg, type Args } from '../args.ts';
 import {
   createGoalInput,
   goalArea,
@@ -12,7 +12,7 @@ import {
 } from '../goals.ts';
 import { actorOf, retryOf } from '../task-writes.ts';
 import { READ, schema, type TaskTool, type ToolContext } from './read-tools.ts';
-import { WRITE } from './write-tools.ts';
+import { retryRequest, WRITE } from './write-tools.ts';
 
 const TEXT = { type: 'string' };
 const NUMBER = { type: 'number' };
@@ -37,10 +37,7 @@ function namedArea(args: Args): string {
 }
 
 async function goalRetry(context: ToolContext, operation: string, args: Args) {
-  const key = keyArg(args);
-  if (key === undefined) return undefined;
-  const { idempotency_key: _key, ...request } = args;
-  return retryOf(context.principal, { operation, key, request });
+  return retryOf(context.principal, await retryRequest(context, operation, args));
 }
 
 export const GOAL_TOOLS: readonly TaskTool[] = [

@@ -1,5 +1,4 @@
 import type { Goal, GoalCriterion } from '@ntasks/domain';
-import { StatusMark } from '../components/ui/symbols';
 
 const COMPARISON = {
   lt: 'Under',
@@ -9,9 +8,9 @@ const COMPARISON = {
 } as const;
 
 const OUTCOMES = {
-  unassessed: { text: 'Awaiting measurement', mark: 'parked' },
-  missed: { text: 'Target missed', mark: 'blocked' },
-  met: { text: 'Target met', mark: 'done' },
+  unassessed: 'Awaiting measurement',
+  missed: 'Target missed',
+  met: 'Target met',
 } as const;
 
 const NUMBER = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 8 });
@@ -21,13 +20,7 @@ export function measurement(value: number, unit: string) {
 }
 
 export function GoalAssessment({ goal }: { goal: Goal }) {
-  const { mark, text } = OUTCOMES[goal.attainment];
-  return (
-    <span className="inline-flex w-fit items-center gap-1.5 text-meta font-medium text-ink-2">
-      <StatusMark status={mark} label={null} size={14} />
-      {text}
-    </span>
-  );
+  return <span className="text-meta font-medium text-ink-2">{OUTCOMES[goal.attainment]}</span>;
 }
 
 export function CriterionLine({ criterion }: { criterion: GoalCriterion }) {

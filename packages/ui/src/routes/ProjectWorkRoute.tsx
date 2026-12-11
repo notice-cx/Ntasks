@@ -4,13 +4,14 @@ import { ArrowRight, ChevronDown, ChevronRight, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
+import { Kbd } from '../components/ui/kbd';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { TaskComposer } from '../components/TaskComposer';
 import { Count } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
-import { operationAvailable, useCapabilities, useTaskAreas } from '../hooks/useTasks';
+import { operationAvailable, useCapabilities, useCapabilitiesRead, useTaskAreas } from '../hooks/useTasks';
 import { useNow } from '../hooks/useNow';
 import { useShortcut } from '../hooks/useShortcut';
 import { ageMs, formatAge } from '../lib/format';
@@ -22,8 +23,7 @@ import { cn } from '../lib/utils';
 
 type Scope = { area: string; projectId: string };
 
-function useProjectPage(scope: Scope, parent?: string) {
-  const capabilities = useCapabilities();
+function useProjectPage(scope: Scope, parent?: string, enabled = true) {
   const api = useTasksApi();
   return useInfiniteQuery({
     queryKey: ['tasks', scope.area, 'project', scope.projectId, parent ?? null],
@@ -33,7 +33,7 @@ function useProjectPage(scope: Scope, parent?: string) {
         ? page
         : { children: page.children, nextCursor: page.nextCursor };
     },
-    enabled: !!api.getProject && capabilities.boundedProjects === true,
+    enabled: !!api.getProject && enabled,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor,
   });
@@ -138,22 +138,24 @@ function WorkRow({
     <li className={phase ? 'mt-4' : ''}>
       <div
         className={cn(
-          'flex min-w-0 items-center gap-2 border-b border-border py-1',
-          phase ? 'min-h-12 border-s-2 border-s-transparent bg-surface px-2 sm:px-3' : 'min-h-10 px-1',
+          'flex min-w-0 items-center gap-2 border-b border-border',
+          phase ? 'min-h-12 py-1 border-s-2 border-s-transparent bg-surface px-2 sm:px-3' : 'h-9 px-1',
           complete && 'border-s-done bg-done/5',
         )}
       >
         <StatusMark status={complete ? 'done' : status} muted={muted} size={phase ? 18 : 14} />
         <Link
           className={cn(
-            'min-w-0 flex-1 text-ink hover:underline [overflow-wrap:anywhere]',
-            phase ? 'text-base font-semibold' : 'text-label',
+            'min-w-0 flex-1 text-ink hover:underline',
+            phase ? 'text-base font-semibold [overflow-wrap:anywhere]' : 'truncate text-label',
           )}
+          title={row.title}
           to={paths.task(row.id)}
         >
           {row.title}
         </Link>
-        {ready && <span className="text-meta font-medium text-accent-text">Ready</span>}
+        <span className="max-w-[30%] truncate text-meta text-ink-3">{row.id}</span>
+        {ready && <span className="text-meta font-medium text-ink-2">Ready</span>}
         {phase ? (
           <ProgressCount progress={phase} />
         ) : (
@@ -177,7 +179,8 @@ export default function ProjectWorkRoute() {
   const selectedArea = areas.data?.find((item) => item.key === area || item.areaId === area);
   const [composing, setComposing] = useState(false);
   const scope = { area, projectId };
-  const result = useProjectPage(scope);
+  const access = useCapabilitiesRead();
+  const result = useProjectPage(scope, undefined, capabilities.boundedProjects === true);
   const first = result.data?.pages[0];
   const project = first?.project;
   usePageTitle(project?.title ?? 'Project');
@@ -210,7 +213,7 @@ export default function ProjectWorkRoute() {
             <BarSpacer />
             <Button size="sm" onClick={compose} aria-keyshortcuts="C">
               <Plus aria-hidden />
-              New task
+              New task <Kbd className="max-sm:hidden">C</Kbd>
             </Button>
           </>
         )}
@@ -224,7 +227,14 @@ export default function ProjectWorkRoute() {
         />
       )}
       <div className="mx-auto w-full max-w-[1184px] px-4 py-6 sm:px-7 sm:py-9 xl:px-10">
-        {!api.getProject || (capabilities.live && !capabilities.boundedProjects) ? (
+        {access.isError && !access.data ? (
+          <ReadFailed
+            title="Couldn’t check Project access"
+            error={access.error}
+            retrying={access.isFetching}
+            onRetry={() => void access.refetch()}
+          />
+        ) : !api.getProject || (access.data && !capabilities.boundedProjects) ? (
           <Link className="text-accent-text hover:underline" to={paths.task(projectId)}>
             Open the backing task
           </Link>

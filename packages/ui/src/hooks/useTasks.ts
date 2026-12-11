@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
-import type { TasksApi } from '../api/client';
+import { retryRead, type TasksApi } from '../api/client';
 import type {
   CloseOptions,
   FieldFilters,
@@ -40,15 +40,23 @@ import { newRequestId } from '../lib/request-id';
  * appears and then cannot work is a write the person believes happened. */
 const UNANSWERED: TasksCapabilities = { live: false, writable: false, reason: null };
 
-export function useCapabilities(): TasksCapabilities {
+// Goal measurements have their own history outside the task feed. Hidden tabs pause these reads.
+export function planningRefresh({ state }: { state: { error: unknown } }) {
+  return state.error === null || retryRead(0, state.error) ? 3 * 60_000 : false;
+}
+
+export function useCapabilitiesRead() {
   const api = useTasksApi();
-  const { data } = useQuery({
+  return useQuery({
     queryKey: ['tasks-capabilities'],
     queryFn: ({ signal }) => api.capabilities(signal),
     staleTime: Infinity,
     retry: false,
   });
-  return data ?? UNANSWERED;
+}
+
+export function useCapabilities(): TasksCapabilities {
+  return useCapabilitiesRead().data ?? UNANSWERED;
 }
 
 export function writesAvailable(capabilities: TasksCapabilities): boolean {

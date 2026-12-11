@@ -279,7 +279,7 @@ wanted(id) AS (
   CROSS JOIN tasks t ON t.id = e.task_id
   WHERE (?6 = 1 OR decision.status <> 'closed')
     AND t.area_id = ?1 AND e.task_id > ?4
-    AND t.status IN ('open', 'blocked', 'deferred') AND t.type <> 'gate'
+    AND t.status IN ${NOT_CLOSED} AND t.type <> 'gate'
   ORDER BY e.task_id LIMIT ?5
 ),
 ${blockedAmong('wanted', PREVIEW_DECISION)},
@@ -848,6 +848,8 @@ export class Reads {
     const initial = query.parent === undefined && query.cursor === undefined;
     const root = initial ? await this.#rootProject(areaId, projectId) : null;
     if (initial ? root === null : !(await this.#projectContains(areaId, projectId, parent))) return null;
+    if (query.cursor !== undefined && query.cursor.split('-')[0] !== projectId.split('-')[0])
+      invalid('The cursor belongs to another Area. Restart paging this Project.');
     const { results } = await this.#db
       .prepare(
         `SELECT child.id, EXISTS (

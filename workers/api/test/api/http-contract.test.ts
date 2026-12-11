@@ -419,7 +419,9 @@ async function drive(): Promise<readonly Sample[]> {
     source: 'https://example.com/pilot',
     observedAt: '2026-11-06T13:20:00.000Z',
   });
-  await tool(owner, 'create_goal', { area: projectId, title: 'Reduce retry time', criterion });
+  const request = { area: projectId, title: 'Reduce retry time', criterion };
+  const createdGoal = await tool(owner, 'create_goal', request);
+  expect(await tool(owner, 'create_goal', request)).toMatchObject({ goal: createdGoal.goal, replayed: true });
   await as('GET /api/areas/:areaId/goals', `${goals}?limit=1`);
   await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1`);
   await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1&limit=1`);
@@ -433,6 +435,11 @@ async function drive(): Promise<readonly Sample[]> {
     'GET /api/areas/:areaId/projects/:projectId',
     `/api/areas/${projectId}/projects/${planned}`,
   );
+  const childPage = await as(
+    'GET /api/areas/:areaId/projects/:projectId',
+    `/api/areas/${projectId}/projects/${planned}?parent=${planned}`,
+  );
+  expect(childPage).not.toHaveProperty('project');
   expect(linkedProject.project).toMatchObject({ goal: { id: sampleGoal, title: 'Log repeat meals faster' } });
   await as('PATCH /api/areas/:areaId/overview', overview, { taskId: donations, goalId: sampleGoal });
   await as('GET /api/areas/:areaId/overview', `${overview}?limit=1`);

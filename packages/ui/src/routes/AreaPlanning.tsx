@@ -4,6 +4,7 @@ import { ArrowUpRight, ChevronRight, FolderKanban } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, retryRead } from '../api/client';
+import { planningRefresh } from '../hooks/useTasks';
 import { useTasksApi } from '../api/context';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
@@ -26,6 +27,7 @@ export function AreaPlanning({ area, fallback }: { area: string; fallback: React
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled: api.areaOverview !== undefined,
     retry: retryRead,
+    refetchInterval: planningRefresh,
   });
   if (api.areaOverview === undefined || (read.error instanceof ApiError && read.error.status === 404)) return fallback;
   if (read.isPending) return <PageSkeleton shape="page" />;
@@ -125,6 +127,7 @@ function PlanningRoots({ area, group, preview }: { area: string; group: RootGrou
     getNextPageParam: (page) => page?.nextCursor ?? undefined,
     enabled: expanded && preview.nextCursor !== null,
     retry: retryRead,
+    refetchInterval: planningRefresh,
   });
   const roots = [...preview.items, ...(pages.data?.pages.flatMap((page) => page?.items ?? []) ?? [])];
   const more = !expanded ? preview.nextCursor !== null : pages.hasNextPage;
@@ -180,6 +183,7 @@ function RootRow({ area, root }: { area: string; root: AreaRoot }) {
               {root.title}
             </span>
             <span className="nums text-meta text-ink-2">
+              <span className="text-ink-3">{root.id} · </span>
               {project.progress.total === 0 ? 'No tasks' : workProgress(project.progress)}
             </span>
           </span>
@@ -191,12 +195,12 @@ function RootRow({ area, root }: { area: string; root: AreaRoot }) {
   const mark = statusMarkOfStored(root.status);
   return (
     <li>
-      <Link
-        to={paths.task(root.id)}
-        className={`${LINK} flex min-h-11 items-center gap-2.5 px-1 py-2 hover:bg-hover sm:px-2`}
-      >
+      <Link to={paths.task(root.id)} className={`${LINK} flex h-9 items-center gap-2.5 px-1 hover:bg-hover sm:px-2`}>
         <StatusMark status={mark} muted={statusTint(mark, root.resolution ?? undefined) === 'closed'} />
-        <span className="min-w-0 flex-1 text-label font-medium [overflow-wrap:anywhere]">{root.title}</span>
+        <span className="min-w-0 flex-1 truncate text-label font-medium" title={root.title}>
+          {root.title}
+        </span>
+        <span className="max-w-[40%] truncate text-meta text-ink-3">{root.id}</span>
       </Link>
     </li>
   );

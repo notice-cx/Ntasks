@@ -265,15 +265,29 @@ export function createFixtureTasksApi({
     return task;
   }
 
-  /** Ready, as the server works it out: open, and every task it depends on closed. */
   function ready(task: FixtureTask, except?: string): boolean {
-    if (task.status !== 'open') return false;
-    return task.dependencies.every(
-      (edge) =>
-        edge.type !== 'blocks' ||
-        edge.id === except ||
-        state.tasks.find((row) => row.id === edge.id)?.status === 'closed',
-    );
+    if (task.status !== 'open' || task.issueType === 'gate') return false;
+    const parent = (child: FixtureTask) => state.tasks.find((row) => row.id === child.parent);
+    const deferred = (row?: FixtureTask) => row?.deferUntil && Date.parse(row.deferUntil) > now();
+    if (deferred(task) || deferred(parent(task))) return false;
+    const personal = task.issueType !== 'epic' && task.labels.includes('human');
+    for (
+      let current: FixtureTask | undefined = task;
+      current && current.status !== 'closed';
+      current = parent(current)
+    ) {
+      if (
+        current.dependencies.some(
+          (edge) =>
+            edge.type === 'blocks' &&
+            edge.id !== except &&
+            state.tasks.find((row) => row.id === edge.id)?.status !== 'closed',
+        )
+      )
+        return false;
+      if (personal) break;
+    }
+    return true;
   }
 
   function withLinks(task: FixtureTask): LiveTask {
@@ -975,7 +989,7 @@ export function createFixtureTasksApi({
           task.project === decision.project &&
           task.id > (after ?? '') &&
           task.issueType !== 'gate' &&
-          (task.status === 'open' || task.status === 'blocked' || task.status === 'deferred') &&
+          task.status !== 'closed' &&
           task.dependencies.some((edge) => edge.type === 'blocks' && edge.id === decision.id),
       );
       waiting.sort((left, right) => (left.id < right.id ? -1 : 1));

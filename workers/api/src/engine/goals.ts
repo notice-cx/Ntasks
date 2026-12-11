@@ -22,7 +22,9 @@ import {
 import type { Database, Statement } from './database.ts';
 import { criterionReview } from './maintenance.ts';
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const STALE_GOAL = `((operation = 'create_goal' AND created_at < ?4) OR
+  json_extract(result, '$.version') IS NOT (SELECT version FROM goals WHERE id = json_extract(write_receipts.result, '$.id')))`;
 
 function text(value: unknown, field: string, max: number): string {
   if (typeof value !== 'string' || value.trim().length < 1 || value.length > max)
@@ -167,31 +169,42 @@ export class Goals {
       );
   }
 
-  #cutoff(): string {
-    return new Date(Date.parse(this.now()) - WEEK_MS).toISOString();
+  #cutoff(days = 7): string {
+    return new Date(Date.parse(this.now()) - days * DAY_MS).toISOString();
   }
 
   async #replay(areaId: AreaId, retry: Retry | undefined): Promise<GoalWriteResult | null> {
     if (retry === undefined) return null;
     const receipt = await this.db
       .prepare(
-        `SELECT area_id, request_hash, result FROM write_receipts
-       WHERE principal = ? AND operation = ? AND idempotency_key = ? AND created_at >= ?`,
+        `SELECT area_id, request_hash, result, ${STALE_GOAL} AS stale FROM write_receipts
+       WHERE principal = ?1 AND operation = ?2 AND idempotency_key = ?3 AND created_at >= ?5`,
       )
-      .bind(retry.principal, retry.operation, retry.key, this.#cutoff())
+      .bind(retry.principal, retry.operation, retry.key, this.#cutoff(1), this.#cutoff())
       .first<{
         area_id: string;
         request_hash: string;
         result: string;
+        stale: number;
       }>();
     if (receipt === null) return null;
     if (receipt.area_id !== areaId || receipt.request_hash !== retry.requestHash)
       throw new TaskRefused('retry_conflict', 'This retry key already belongs to a different Goal change.');
+    if (retry.derived && receipt.stale) return null;
     return { goal: JSON.parse(receipt.result) as Goal, replayed: true };
   }
 
   async #write(goal: Goal, steps: Statement[], retry: Retry | undefined): Promise<GoalWriteResult> {
     if (retry !== undefined) {
+      // Check the previous version before this batch advances the Goal.
+      if (retry.derived)
+        steps.unshift(
+          this.db
+            .prepare(
+              `DELETE FROM write_receipts WHERE principal = ?1 AND operation = ?2 AND idempotency_key = ?3 AND ${STALE_GOAL}`,
+            )
+            .bind(retry.principal, retry.operation, retry.key, this.#cutoff(1)),
+        );
       steps.push(
         this.db
           .prepare('DELETE FROM write_receipts WHERE principal = ? AND created_at < ?')
@@ -311,9 +324,7 @@ export class Goals {
         goal,
         [
           ...this.#advance(goal),
-          ...(revised
-            ? [this.#criterion(goal, actor), criterionReview(this.db, areaId, id, goal.criterionVersion)]
-            : []),
+          ...(revised ? [this.#criterion(goal, actor), ...criterionReview(this.db, goal, actor)] : []),
         ],
         retry,
       );
@@ -335,6 +346,8 @@ export class Goals {
         throw new TaskRefused('invalid', 'The result must use the population and unit in the current criterion.');
       const measured = Date.parse(input.observedAt);
       if (!Number.isFinite(measured)) throw new TaskRefused('invalid', 'observedAt must be a date and time');
+      const observedAt = new Date(measured).toISOString();
+      if (observedAt.length !== 24) throw new TaskRefused('invalid', 'observedAt must have a four-digit UTC year');
       const observation: GoalObservation = {
         version: current.version + 1,
         criterionVersion: current.criterionVersion,
@@ -342,7 +355,7 @@ export class Goals {
         population,
         unit,
         source: text(input.source, 'source', 2048),
-        observedAt: new Date(measured).toISOString(),
+        observedAt,
         actor: actor.name,
         recordedAt: this.now(),
       };
