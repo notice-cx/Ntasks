@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  statuses: write
+  checks: write
 
 jobs:
   verify:
@@ -24,15 +24,16 @@ jobs:
           script: |
             const run = context.payload.workflow_run;
             const repo = context.repo;
-            const sha = run.event === 'pull_request_review'
-              ? run.pull_requests[0]?.head.sha ?? run.head_sha
-              : run.head_sha;
-            const report = (state, description) => github.rest.repos.createCommitStatus({
-              ...repo, sha, context: 'Maintainer sign-off', state, description,
-            });
+            const name = 'Maintainer sign-off';
+            async function publish(sha, conclusion, summary) {
+              await github.rest.checks.create({
+                ...repo, name, head_sha: sha, status: 'completed', conclusion,
+                output: {title: summary, summary},
+              });
+            }
             // GitHub admits PRs to the queue only after their individual checks.
             if (run.event === 'merge_group') {
-              await report('success', 'Checked each pull request before queue entry');
+              await publish(run.head_sha, 'success', 'Checked each pull request before queue entry');
               return;
             }
 
@@ -44,7 +45,7 @@ jobs:
               return ['admin', 'maintain'].includes(data.role_name);
             }
 
-            async function signedOff(pr) {
+            async function signedOff(pr, sha) {
               if (await maintainer(pr.user)) return true;
               const reviews = await github.paginate(github.rest.pulls.listReviews, {
                 ...repo, pull_number: pr.number, per_page: 100,
@@ -61,19 +62,25 @@ jobs:
               return false;
             }
 
-            // Fork runs can omit pull_requests. A status applies to the whole
-            // commit, so check every open PR for that head targeting main.
-            const pulls = await github.paginate(github.rest.repos.listPullRequestsAssociatedWithCommit, {
-              ...repo, commit_sha: sha, per_page: 100,
+            // Fork review events can omit the PR number or identify a test
+            // merge. Resolve the live head using GitHub's own branch metadata.
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              ...repo, state: 'open', base: context.payload.repository.default_branch, per_page: 100,
             });
-            const current = pulls.filter(pr =>
-              pr.state === 'open' && pr.base.ref === context.payload.repository.default_branch && pr.head.sha === sha);
+            const reviewed = run.event === 'pull_request_review' && pulls.find(pr =>
+              run.head_repository && pr.head.repo?.id === run.head_repository.id && pr.head.ref === run.head_branch);
+            const sha = reviewed ? reviewed.head.sha : run.pull_requests[0]?.head.sha ?? run.head_sha;
+            const current = pulls.filter(pr => pr.head.sha === sha);
             if (!current.length) return;
-            await report('pending', 'Checking maintainer involvement');
-            for (const pr of current) {
-              if (!(await signedOff(pr))) {
-                await report('failure', `PR #${pr.number} needs a maintainer to approve this revision`);
-                return;
+            try {
+              for (const pr of current) {
+                if (!(await signedOff(pr, sha))) {
+                  await publish(sha, 'failure', `PR #${pr.number} needs a maintainer to approve this revision`);
+                  return;
+                }
               }
+            } catch (error) {
+              await publish(sha, 'failure', 'Could not verify a maintainer. Re-run this check.');
+              throw error;
             }
-            await report('success', 'A maintainer opened or approved this revision');
+            await publish(sha, 'success', 'A maintainer opened or approved this revision');
