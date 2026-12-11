@@ -671,8 +671,8 @@ named with the task's id now. An HTTP route under `/api/tasks/:id` or
 `/api/gates/:id` whose path names a former ID answers for the task as it is
 now. An `area` query or `areaId` body field naming the old Area resolves to
 the new one. `GET /api/tasks/:id` can also follow a former ID without an
-`area` query when the sender can read the destination. The web app opens the
-task at its new address. A former ID never becomes another task's ID. To a
+`area` query when the sender can read the destination. A current ID without
+an Area returns `404`. The web app opens a moved task at its new address. A former ID never becomes another task's ID. To a
 sender without access to the destination, the former ID names no task.
 
 Each workspace keeps its own tasks. File the work again to take it to a
@@ -1630,7 +1630,8 @@ its task and phase counts, or work in progress outside a Project. Each
 outcome identifies the agent, action and underlying task. A task closed
 without marking it done includes its `resolution` and the agent's reason.
 For completed work, the response includes a pull request, commit URL or
-proof link when the agent supplied one.
+proof link when the agent supplied one. If a card shows a Project or a
+standalone task, the only Goal it can show is that work's assigned Goal.
 The summary uses the same task, Goal and delivery records as the detail pages.
 
 ### Area overview

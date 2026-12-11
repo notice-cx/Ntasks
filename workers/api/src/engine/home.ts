@@ -166,13 +166,8 @@ const AREAS = `WITH shown AS MATERIALIZED (
     FROM projects project CROSS JOIN tasks t ON t.id = project.root_task_id
     WHERE t.area_id IN (SELECT id FROM shown) AND t.status IN ('in_progress', 'open', 'blocked')
   ) WHERE preference = 1
-), cards AS (
+), cards AS MATERIALIZED (
   SELECT shown.*, p.id AS project_id, p.title AS project_title, p.status AS project_status,
-    coalesce(
-      (SELECT gp.goal_id FROM goal_placements gp JOIN goals g ON g.id = gp.goal_id
-       WHERE gp.root_task_id = p.id AND g.area_id = shown.id),
-      (SELECT g.id FROM goals g WHERE g.area_id = shown.id ORDER BY g.id LIMIT 1)
-    ) AS goal_id,
     (SELECT json_group_array(json_object('id', id, 'title', title, 'status', status)) FROM (
       SELECT t.id, t.title, t.status FROM tasks t INDEXED BY tasks_by_parent
       WHERE t.parent_id = p.id AND t.area_id = shown.id AND t.type = 'epic'
@@ -183,7 +178,15 @@ const AREAS = `WITH shown AS MATERIALIZED (
     ) END AS standalone
   FROM shown LEFT JOIN selected_projects p ON p.area_id = shown.id
 )
-SELECT * FROM cards ORDER BY key`;
+SELECT cards.*,
+  CASE WHEN project_id IS NULL AND standalone IS NULL
+    THEN (SELECT g.id FROM goals g WHERE g.area_id = cards.id ORDER BY g.id LIMIT 1)
+    ELSE linked.id
+  END AS goal_id
+FROM cards
+LEFT JOIN goal_placements gp ON gp.root_task_id = coalesce(project_id, json_extract(standalone, '$.id'))
+LEFT JOIN goals linked ON linked.id = gp.goal_id AND linked.area_id = cards.id
+ORDER BY cards.key`;
 
 interface OutcomeRow {
   readonly seq: number;

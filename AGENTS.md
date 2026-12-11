@@ -220,18 +220,14 @@ owner's to merge ([above](#never-without-the-owners-explicit-approval)).
    Request it with `request_human_approval`, pass the PR URL as `pr`, and leave
    auto-merge off while approval is pending. Release pull requests are the
    owner's to merge. Keep auto-merge off for them.
-2. Monitor GitHub CI, Claude, CodeRabbit and merge conflicts. In Claude
-   Desktop, turn on Auto-fix as soon as the PR opens. Elsewhere, watch the
-   checks and review threads in GitHub. Fix CI failures and conflicts, fix
-   or answer each finding and resolve the threads. Re-enable auto-merge
-   if a push takes the PR out of the queue.
-3. When CodeRabbit reaches its free limit, use Claude's review of the latest
-   commit. A successful workflow run alone does not establish the verdict.
-   If the verdict is missing, ask `@claude` for a review on the PR. When
-   Claude clears that commit, proceed without waiting for more CodeRabbit
-   quota. Required GitHub checks, resolved findings and the owner approvals
-   above still apply.
-4. Confirm GitHub adds the PR to the merge queue. If it is eligible and still outside
+2. Monitor GitHub CI, CodeRabbit and merge conflicts. In Claude Desktop, turn
+   on Auto-fix as soon as the PR opens. In a cloud session or any environment
+   without Auto-fix, watch the checks and review threads in GitHub. Fix CI
+   failures and conflicts, fix or answer every CodeRabbit finding, and resolve
+   review threads after addressing them. Re-enable auto-merge if a push takes
+   the PR out of the queue.
+3. Confirm GitHub adds the PR to the merge queue after CI and CodeRabbit pass
+   and the review threads are resolved. If the PR is eligible and still outside
    the queue, enqueue it through GitHub. The queue runs checks against `main`
    and squash-merges the PR. Keep watching until GitHub shows it as merged.
    Confirm Ntasks recorded the merge on the linked task. If the task is still
@@ -241,7 +237,9 @@ owner's to merge ([above](#never-without-the-owners-explicit-approval)).
    delivery stage is missing the merge. If a human decision or missing
    permission blocks progress, record the blocker and next action on the task.
 
-The maintainers' agents share CodeRabbit's review allowance. Collect every fix known for
+CodeRabbit reviews about 10 pull request changes an hour per author, and the
+maintainers' agents all open pull requests as one author, so each new pull
+request and each push spends a review they share. Collect every fix known for
 a pull request into one commit and one push. A nit or a Docstring Coverage
 warning alone is answered on its thread or folded into the next push, never
 pushed by itself. A reply to CodeRabbit's rate-limit notices or
