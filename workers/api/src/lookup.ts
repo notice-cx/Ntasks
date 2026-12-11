@@ -60,49 +60,49 @@ export const areaNamed = (area: Area) => `Area ${area.name} (${area.key}, prefix
 export const namedAreaOf = (reader: Reader, named: string, need?: AreaAccess): Promise<Area> =>
   areaOf(reader, named, 'name', need, true);
 
-/** The refusal for a task id the project does not hold: it names the project
+/** The refusal for a task id the Area does not hold: it names the Area
  * whose prefix the id starts with, when that is another one the sender reaches. */
-async function missing({ engine, principal }: Reader, project: Area, taskId: string): Promise<Refused> {
+async function missing({ engine, principal }: Reader, area: Area, taskId: string): Promise<Refused> {
   const prefix = taskId.slice(0, taskId.indexOf('-'));
   const owner =
-    prefix === project.prefix
+    prefix === area.prefix
       ? undefined
       : reachable(principal, await engine.listAreas()).find((candidate) => candidate.prefix === prefix);
   return owner
     ? new Refused(
         'not_found',
-        `refused: ${taskId} is not in ${areaNamed(project)}, whose tasks start ${project.prefix}-; tasks with prefix ${owner.prefix} are in ${areaNamed(owner)}.`,
-        `${taskId} is not in ${project.name}; tasks starting ${owner.prefix}- are in ${owner.name}.`,
+        `refused: ${taskId} is not in ${areaNamed(area)}, whose tasks start ${area.prefix}-; tasks with prefix ${owner.prefix} are in ${areaNamed(owner)}.`,
+        `${taskId} is not in ${area.name}; tasks starting ${owner.prefix}- are in ${owner.name}.`,
       )
     : new Refused(
         'not_found',
-        `refused: ${taskId} is not a task in ${areaNamed(project)}; list_tasks lists its tasks.`,
-        `${taskId} is not a task in ${project.name}.`,
+        `refused: ${taskId} is not a task in ${areaNamed(area)}; list_tasks lists its tasks.`,
+        `${taskId} is not a task in ${area.name}.`,
       );
 }
 
 /** The task a call names, or a refusal that says where to look. */
-export async function taskOf(reader: Reader, project: Area, taskId: string): Promise<Task> {
-  const task = await reader.engine.getTask(project.id, taskId);
+export async function taskOf(reader: Reader, area: Area, taskId: string): Promise<Task> {
+  const task = await reader.engine.getTask(area.id, taskId);
   if (task) return task;
-  throw await missing(reader, project, taskId);
+  throw await missing(reader, area, taskId);
 }
 
-/** Refuses the first of these task ids the project does not hold. */
-export async function tasksIn(reader: Reader, project: Area, taskIds: readonly string[]): Promise<void> {
+/** Refuses the first of these task ids the Area does not hold. */
+export async function tasksIn(reader: Reader, area: Area, taskIds: readonly string[]): Promise<void> {
   if (taskIds.length === 0) return;
-  const found = new Set(await reader.engine.findTasks(project.id, taskIds));
+  const found = new Set(await reader.engine.findTasks(area.id, taskIds));
   const absent = taskIds.find((id) => !found.has(id));
-  if (absent !== undefined) throw await missing(reader, project, absent);
+  if (absent !== undefined) throw await missing(reader, area, absent);
 }
 
-/** The project a task id's prefix names among those the sender reaches, or undefined. */
+/** The Area a task id's prefix names among those the sender reaches, or undefined. */
 export async function findTaskArea({ engine, principal }: Reader, taskId: string): Promise<Area | undefined> {
   const prefix = taskId.slice(0, taskId.indexOf('-'));
   return reachable(principal, await engine.listAreas()).find((candidate) => candidate.prefix === prefix);
 }
 
-/** The project a task id's prefix names, or the refusal of a task the sender
+/** The Area a task id's prefix names, or the refusal of a task the sender
  * cannot reach, which says no more than one that does not exist. */
 export async function areaOfTask(reader: Reader, taskId: string): Promise<Area> {
   const owner = await findTaskArea(reader, taskId);
@@ -117,7 +117,7 @@ export async function areaOfTask(reader: Reader, taskId: string): Promise<Area> 
 
 /**
  * The moved tasks among these ids: each former id the sender may follow, with
- * the task's id and project now. A task in a project the sender cannot reach
+ * the task's id and Area now. A task in an Area the sender cannot reach
  * is left out, so its former id answers as an id that names no task.
  */
 export async function formerIdsOf(
@@ -134,7 +134,7 @@ export async function formerIdsOf(
 
 /** What a sender may see of the links between tasks. */
 export interface LinkView {
-  /** The task without its links to and from tasks in projects the sender cannot reach. */
+  /** The task without its links to and from tasks in Areas the sender cannot reach. */
   task(task: Task): Task;
   /** The event without such links in the dependencies it records. */
   event(event: TaskEvent): TaskEvent;
@@ -143,14 +143,14 @@ export interface LinkView {
 const EVERY_LINK: LinkView = Object.freeze({ task: (task: Task) => task, event: (event: TaskEvent) => event });
 
 /**
- * The links a sender may see. A link to a task in a project the sender cannot
+ * The links a sender may see. A link to a task in an Area the sender cannot
  * reach would show that task's id, title and status, so it is left out; the
- * other task's project is the one whose prefix its id starts with. A sender
- * who reaches every project sees every link.
+ * other task's Area is the one whose prefix its id starts with. A sender
+ * who reaches every Area sees every link.
  */
 export async function linksSeenBy({ engine, principal }: Reader): Promise<LinkView> {
   if (principal.areas === 'all') return EVERY_LINK;
-  const prefixes = new Set(reachable(principal, await engine.listAreas()).map((project) => project.prefix));
+  const prefixes = new Set(reachable(principal, await engine.listAreas()).map((area) => area.prefix));
   const seen = (taskId: unknown) => typeof taskId === 'string' && prefixes.has(taskId.slice(0, taskId.indexOf('-')));
   const links = <T extends { readonly taskId: string }>(list: readonly T[]) => list.filter((link) => seen(link.taskId));
   return {

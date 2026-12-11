@@ -422,7 +422,7 @@ export class Writes {
   }
 
   #event(
-    task: { id: string; areaId: string },
+    task: { id: string; areaId: AreaId },
     version: number,
     kind: TaskEventKind,
     actor: Actor,
@@ -454,7 +454,7 @@ export class Writes {
    * and session then.
    */
   #comment(
-    task: { id: string; areaId: string },
+    task: { id: string; areaId: AreaId },
     version: number | null,
     id: string,
     text: string,
@@ -529,7 +529,7 @@ export class Writes {
 
   /** Fails the batch with `version_conflict` when one of these fields was
    * retired since the write checked it, so the caller checks again. */
-  #noneRetired(areaId: string, keys: readonly string[]): Statement {
+  #noneRetired(areaId: AreaId, keys: readonly string[]): Statement {
     return this.#db
       .prepare(
         `INSERT INTO write_guard (ok, refusal) SELECT NOT EXISTS (
@@ -576,7 +576,7 @@ export class Writes {
   #gate(
     gateId: string,
     taskId: string,
-    areaId: string,
+    areaId: AreaId,
     priority: number,
     { reason, title: given, pullRequest }: check.CheckedApproval,
     actor: Actor,
@@ -615,7 +615,7 @@ export class Writes {
   #opened(
     gateId: string,
     taskId: string,
-    areaId: string,
+    areaId: AreaId,
     priority: number,
     write: Pick<check.CheckedWrite, 'requestApproval' | 'requestAction'>,
     actor: Actor,
@@ -642,7 +642,7 @@ export class Writes {
   #request(
     gateId: string,
     taskId: string,
-    areaId: string,
+    areaId: AreaId,
     priority: number,
     ask: {
       readonly title: string;
@@ -727,7 +727,7 @@ export class Writes {
    * record kept in another area answers when the task it wrote has moved
    * to this one, and with a null area wherever it was kept.
    */
-  async #recorded(retry: Retry | undefined, areaId: string | null): Promise<Record<string, Json> | null> {
+  async #recorded(retry: Retry | undefined, areaId: AreaId | null): Promise<Record<string, Json> | null> {
     if (retry === undefined) return null;
     const row = await this.#db
       .prepare(
@@ -735,7 +735,7 @@ export class Writes {
          WHERE principal = ?1 AND operation = ?2 AND idempotency_key = ?3 AND created_at >= ?4`,
       )
       .bind(retry.principal, retry.operation, retry.key, this.#cutoff(), this.#cutoff(DERIVED_NEW_TASK_HOURS))
-      .first<{ area_id: string; request_hash: string; result: string; stale: number }>();
+      .first<{ area_id: AreaId; request_hash: string; result: string; stale: number }>();
     if (row === null) return null;
     if (row.request_hash !== retry.requestHash) refuse('retry_conflict');
     const recorded = JSON.parse(row.result) as Record<string, Json>;
@@ -772,7 +772,7 @@ export class Writes {
    */
   #receipt(
     retry: Retry | undefined,
-    areaId: string,
+    areaId: AreaId,
     result: JsonObject,
     at: string,
     left: readonly string[] = [],
@@ -814,7 +814,7 @@ export class Writes {
   }
 
   async #result(
-    areaId: string,
+    areaId: AreaId,
     taskId: string,
     created: readonly string[],
     replayed: boolean,
@@ -851,13 +851,13 @@ export class Writes {
     return comment === undefined ? result : { ...result, comment };
   }
 
-  async #replay(retry: Retry | undefined, areaId: string): Promise<WriteResult | null> {
+  async #replay(retry: Retry | undefined, areaId: AreaId): Promise<WriteResult | null> {
     const recorded = await this.#recorded(retry, areaId);
     if (recorded === null) return null;
     return this.#recordedResult(recorded, recorded.taskId as string);
   }
 
-  async recordedWrite(areaId: string, retryInput: Retry): Promise<WriteResult | null> {
+  async recordedWrite(areaId: AreaId, retryInput: Retry): Promise<WriteResult | null> {
     const retry = check.retry(retryInput) ?? check.invalid('a retry identity is required');
     const recorded = await this.#recorded(retry, areaId);
     if (recorded === null) return null;
@@ -867,7 +867,7 @@ export class Writes {
   }
 
   async recordUnchanged(
-    areaId: string,
+    areaId: AreaId,
     taskId: string,
     expectedVersion: number,
     retryInput: Retry,
@@ -908,7 +908,7 @@ export class Writes {
     return this.#result(areaId, taskId, [], false);
   }
 
-  async #areaOf(areaId: string): Promise<Area> {
+  async #areaOf(areaId: AreaId): Promise<Area> {
     return (await this.#reads.area(areaId)) ?? refuse('not_found', 'The Area does not exist.');
   }
 
@@ -931,7 +931,7 @@ export class Writes {
     return row?.next ?? 1;
   }
 
-  async #existing(areaId: string | null, taskIds: readonly string[]): Promise<Map<string, StoredTaskRow>> {
+  async #existing(areaId: AreaId | null, taskIds: readonly string[]): Promise<Map<string, StoredTaskRow>> {
     if (taskIds.length === 0) return new Map();
     const { results } = await this.#db
       .prepare(
@@ -982,7 +982,7 @@ export class Writes {
     }
     const checks = new Map<string, number>();
     type EpicRow = {
-      readonly area_id: string;
+      readonly area_id: AreaId;
       readonly status: TaskStatus;
       readonly parent_id: string | null;
       readonly closed_by: string | null;
@@ -1162,10 +1162,10 @@ export class Writes {
         check.invalid('another Area already uses this id, key or prefix');
       throw error;
     }
-    return this.#areaOf(id);
+    return this.#areaOf(id as AreaId);
   }
 
-  async updateArea(areaId: string, change: AreaChange): Promise<Area> {
+  async updateArea(areaId: AreaId, change: AreaChange): Promise<Area> {
     await this.#areaOf(areaId);
     const set = (column: string, value: Bindable) =>
       this.#db.prepare(`UPDATE areas SET ${column} = ?2 WHERE id = ?1`).bind(areaId, value);
@@ -1203,7 +1203,7 @@ export class Writes {
     return this.#areaOf(areaId);
   }
 
-  #iconInsert(areaId: string, scheme: IconScheme, icon: AreaIcon): Statement {
+  #iconInsert(areaId: AreaId, scheme: IconScheme, icon: AreaIcon): Statement {
     const sourceUrl = check.httpUrl(icon.sourceUrl) ?? check.invalid('icon.sourceUrl must be an http or https URL');
     if (!(AREA_ICON_TYPES as readonly string[]).includes(icon.contentType))
       check.invalid(`icon.contentType must be one of ${AREA_ICON_TYPES.join(', ')}`);
@@ -1543,7 +1543,7 @@ export class Writes {
   }
 
   async createTask(
-    areaId: string,
+    areaId: AreaId,
     input: CreateTaskInput,
     actorInput: Actor,
     retryInput?: Retry,
@@ -1741,7 +1741,7 @@ export class Writes {
   }
 
   async resolveMaintenance(
-    areaId: string,
+    areaId: AreaId,
     id: number,
     input: MaintenanceDisposition,
     actorInput: Actor,
@@ -1772,7 +1772,7 @@ export class Writes {
               : 'Review work after a Goal criterion change',
             description: `Review the work affected by ${reference}.\n\n${disposition.reason}`,
             acceptance:
-              'Record the evidence on the affected tasks. Ask the owner for any decision or approval still required.',
+              'Confirm the answer or Goal criterion is current. Record the evidence on the affected tasks. Ask the owner for any decision or approval still required.',
             metadata: {
               maintenanceReview: decision
                 ? { id, taskId: source.taskId, revision: source.revision }
@@ -1802,7 +1802,7 @@ export class Writes {
   }
 
   async writeTask(
-    areaId: string,
+    areaId: AreaId,
     taskId: string,
     writeInput: TaskWrite,
     actorInput: Actor,
@@ -1901,8 +1901,8 @@ export class Writes {
     const { results } = await this.#db
       .prepare('SELECT t.id, t.area_id FROM json_each(?1) w CROSS JOIN tasks t ON t.id = w.value')
       .bind(JSON.stringify([...new Set(now.values())]))
-      .all<{ id: string; area_id: string }>();
-    const byArea = new Map<string, string[]>();
+      .all<{ id: string; area_id: AreaId }>();
+    const byArea = new Map<AreaId, string[]>();
     for (const row of results) byArea.set(row.area_id, [...(byArea.get(row.area_id) ?? []), row.id]);
     const tasks = new Map<string, Task>();
     for (const [areaId, ids] of byArea)
@@ -1950,7 +1950,7 @@ export class Writes {
   }
 
   async moveTasks(
-    areaId: string,
+    areaId: AreaId,
     placementsInput: readonly TaskPlacement[],
     actorInput: Actor,
     retryInput?: Retry,
@@ -2050,7 +2050,7 @@ export class Writes {
         if (
           row.parent_id === null &&
           (parent !== null || id !== taskId) &&
-          (await this.#reads.goalPlacement(row.area_id as AreaId, taskId)) !== null
+          (await this.#reads.goalPlacement(row.area_id, taskId)) !== null
         )
           changes.primaryGoalId = null;
         if (parent !== row.parent_id) {
@@ -2170,7 +2170,7 @@ export class Writes {
    * task's version as it is.
    */
   async #prepare(
-    areaId: string,
+    areaId: AreaId,
     current: Task,
     write: check.CheckedWrite,
     actor: Actor,
@@ -2183,6 +2183,9 @@ export class Writes {
   }> {
     const taskId = current.id;
     const set = write.set;
+    const claimsFollowUp =
+      current.metadata.maintenanceReview !== undefined && set.assignee != null && set.assignee !== current.assignee;
+    if (claimsFollowUp) await this.maintenance.checkFollowUpClaim(taskId);
     const columns: Row = {};
     const changes: Record<string, Json> = {};
     const change = (column: string, field: string, value: string | number | null, recorded: Json = value) => {
@@ -2232,7 +2235,7 @@ export class Writes {
       if (
         current.parentId === null &&
         set.parentId !== null &&
-        (await this.#reads.goalPlacement(areaId as AreaId, taskId)) !== null
+        (await this.#reads.goalPlacement(areaId, taskId)) !== null
       )
         changes.primaryGoalId = null;
     }
@@ -2496,6 +2499,7 @@ export class Writes {
           .bind(...values, at, taskId, areaId, current.version),
         this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
       ];
+      if (claimsFollowUp) statements.push(this.maintenance.guardFollowUpClaim(taskId));
       if (set.parentId !== undefined && set.parentId !== null && set.parentId !== current.parentId) {
         statements.push(this.#noParentLoop(set.parentId, taskId));
       }
@@ -2618,7 +2622,7 @@ export class Writes {
   }
 
   /** The Area's field with this key, or null. */
-  async #field(areaId: string, key: string): Promise<CustomField | null> {
+  async #field(areaId: AreaId, key: string): Promise<CustomField | null> {
     const row = await this.#db
       .prepare('SELECT * FROM custom_fields WHERE area_id = ?1 AND key = ?2')
       .bind(areaId, key)
@@ -2627,7 +2631,7 @@ export class Writes {
   }
 
   /** The answer of an earlier define or retire with this retry identity, or null. */
-  async #recordedField(retry: Retry | undefined, areaId: string): Promise<FieldResult | null> {
+  async #recordedField(retry: Retry | undefined, areaId: AreaId): Promise<FieldResult | null> {
     const recorded = await this.#recorded(retry, areaId);
     if (recorded === null) return null;
     // A task write's record names no field: its key was used for another kind of request.
@@ -2637,7 +2641,7 @@ export class Writes {
   }
 
   async defineField(
-    areaId: string,
+    areaId: AreaId,
     input: DefineFieldInput,
     actorInput: Actor,
     retryInput?: Retry,
@@ -2686,7 +2690,7 @@ export class Writes {
     return { field: (await this.#field(areaId, definition.key)) ?? refuse('not_found'), replayed: false };
   }
 
-  async retireField(areaId: string, key: string, actorInput: Actor, retryInput?: Retry): Promise<FieldResult> {
+  async retireField(areaId: AreaId, key: string, actorInput: Actor, retryInput?: Retry): Promise<FieldResult> {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     if (!check.isFieldKey(key)) check.invalid('key must be a field key, such as severity');
@@ -2723,7 +2727,7 @@ export class Writes {
   }
 
   async addComment(
-    areaId: string,
+    areaId: AreaId,
     taskId: string,
     textInput: string,
     actorInput: Actor,

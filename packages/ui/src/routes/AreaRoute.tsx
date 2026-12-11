@@ -41,7 +41,7 @@ export default function AreaRoute() {
   const area = board.available.find((item) => item.key === key);
   const tasks = useOutlet(area);
   const onTasks = tasks !== null;
-  const canCreate = operationAvailable(useCapabilities(), 'create');
+  const canCreate = operationAvailable(useCapabilities(key), 'create');
 
   const showingTasks = onTasks && area !== undefined && board.readFailure === null;
   let content: ReactNode;

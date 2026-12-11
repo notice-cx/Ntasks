@@ -1,0 +1,13 @@
+{
+  "added": "GET /api/tasks/search accepts an area ID to narrow matches before paging. GET /api/tasks/capabilities advertises areaSearch and lists writableAreas by key for callers with scoped write grants. The initial Project page returns lastSeq to follow changes without loading an entire board.",
+  "routes": {
+    "GET /api/tasks/capabilities": {
+      "areaSearch": "boolean",
+      "writableAreas": "absent|array",
+      "writableAreas[]": "string"
+    },
+    "GET /api/areas/:areaId/projects/:projectId": {
+      "lastSeq": "number"
+    }
+  }
+}

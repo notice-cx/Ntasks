@@ -171,7 +171,7 @@ export async function tellGitHub(
     lines = [`Posted nothing on ${answer.pullRequest}: telling GitHub failed in Ntasks.`];
   }
   try {
-    await engine.addComment(answer.projectId, answer.gate.id, lines.join('\n'), RECORDER);
+    await engine.addComment(answer.gate.areaId, answer.gate.id, lines.join('\n'), RECORDER);
   } catch (error) {
     console.error('what GitHub did with an approval answer was not recorded', error);
   }

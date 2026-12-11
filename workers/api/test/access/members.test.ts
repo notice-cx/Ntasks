@@ -452,7 +452,7 @@ describe('two people with the same GitHub display name', () => {
       workspace,
       json: { name: 'Shared', prefix: 'shr', key: 'shared.example.com' },
     });
-    const projectId = (made.body.project as { projectId: string }).projectId;
+    const projectId = (made.body.project as { projectId: AreaId }).projectId;
     const taskId = await runInDurableObject(store(workspace), async (instance: TaskStore) => {
       const choices = {
         question: 'Which day?',
@@ -505,7 +505,7 @@ describe('a person whose GitHub display name is an agent’s', () => {
       workspace,
       json: { name: 'Named', prefix: 'nmd', key: 'named.example.com' },
     });
-    const projectId = (made.body.project as { projectId: string }).projectId;
+    const projectId = (made.body.project as { projectId: AreaId }).projectId;
     const filed = await as(claude, 'POST', '/api/tasks', { workspace, json: { projectId, title: 'Write the notes' } });
     expect(filed.status).toBe(200);
     const taskId = filed.body.id as string;

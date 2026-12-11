@@ -4,7 +4,7 @@
 // THIRD_PARTY_NOTICES.md), backend/conformance/conformance.go in v1.3.1.
 import { isTaskId, type Task } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
-import { AGENT, clock, engine, everyTask, expectRefusal, newProject, OWNER } from './helpers.ts';
+import { AGENT, clock, engine, everyTask, expectRefusal, newProject, OWNER, MISSING_AREA_ID } from './helpers.ts';
 
 describe('creating and reading a task', () => {
   it('returns the new task with its fields, its filer and version 1', async () => {
@@ -289,6 +289,6 @@ describe('input checks', () => {
 
   it('refuses a task in a project that does not exist', async () => {
     const tasks = engine();
-    await expectRefusal(tasks.createTask(crypto.randomUUID(), { title: 'Nowhere' }, AGENT), 'not_found');
+    await expectRefusal(tasks.createTask(MISSING_AREA_ID, { title: 'Nowhere' }, AGENT), 'not_found');
   });
 });

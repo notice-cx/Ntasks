@@ -435,7 +435,7 @@ export interface DecisionImpactQuery {
   readonly limit: number;
   /** Only tasks whose id sorts after this one: the previous page's `next`. */
   readonly after?: string;
-  /** Read current readiness for a closed decision instead of previewing the close of an open decision. */
+  /** Read current readiness with every open blocker counted. */
   readonly answered: boolean;
 }
 
@@ -725,25 +725,25 @@ export interface TaskEngine {
   setRepository(name: string, mergesLive: boolean, actor: Actor): Promise<RepositoryResult>;
 
   /** Null when the Area holds no such task. */
-  getTask(areaId: string, taskId: string): Promise<Task | null>;
+  getTask(areaId: AreaId, taskId: string): Promise<Task | null>;
   /** Of these ids, the ones that are a moved task's former id, each with the
    * task's id and Area now, in one read through the former ids' key. */
   formerIds(taskIds: readonly string[]): Promise<readonly FormerId[]>;
   /** These tasks of the Area, in one read; an id the Area does not hold is left out. */
-  getTasks(areaId: string, taskIds: readonly string[]): Promise<readonly Task[]>;
+  getTasks(areaId: AreaId, taskIds: readonly string[]): Promise<readonly Task[]>;
   /** Every task under these tasks of the Area, at any depth and in any
    * status, at most `limit` (1 to TASK_LIMITS.page), in one read through the
    * parent index: its cost follows the tasks under them, not the Area. */
-  listUnder(areaId: string, taskIds: readonly string[], limit: number): Promise<readonly Task[]>;
+  listUnder(areaId: AreaId, taskIds: readonly string[], limit: number): Promise<readonly Task[]>;
   /** Which of these ids the Area holds, closed or not. */
-  findTasks(areaId: string, taskIds: readonly string[]): Promise<readonly string[]>;
+  findTasks(areaId: AreaId, taskIds: readonly string[]): Promise<readonly string[]>;
   /** A board, in one Area or, with `areaId` null, in every Area:
    * every task it matches, most urgent first (priority, then oldest), in one
    * round trip and not paged. Ready work is worked out on the server (rule 5). */
-  listBoard(areaId: string | null, query: BoardQuery): Promise<readonly Task[]>;
-  listEpics(areaId: string): Promise<readonly EpicProgress[]>;
+  listBoard(areaId: AreaId | null, query: BoardQuery): Promise<readonly Task[]>;
+  listEpics(areaId: AreaId): Promise<readonly EpicProgress[]>;
   /** Work in this Area directly waiting on its decision, using the same readiness rule as the board. */
-  decisionImpact(areaId: string, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
+  decisionImpact(areaId: AreaId, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
   /** Delivery work at every depth. An epic outside the area or one that does not exist has no summary. */
   projectProgress(areaId: AreaId, epicId: string): Promise<ProjectProgress | null>;
   listBoundedProjects(areaId: AreaId, query: ProjectListQuery): Promise<ProjectsPage>;
@@ -753,16 +753,16 @@ export interface TaskEngine {
   /** Every task of the Area carrying the label, in every status and closed
    * of any age, by id. Its cost follows the tasks carrying the label, not the
    * Area's size. */
-  listLabelled(areaId: string, query: LabelQuery): Promise<LabelPage>;
+  listLabelled(areaId: AreaId, query: LabelQuery): Promise<LabelPage>;
   /** The external links of these tasks, reading theirs and no other task's.
    * A task with none, or that does not exist, is left out. */
   listExternalLinks(taskIds: readonly string[]): Promise<readonly TaskExternalLinks[]>;
   /** The Area's custom fields, retired ones included, in the order they were defined. */
-  listFields(areaId: string): Promise<readonly CustomField[]>;
+  listFields(areaId: AreaId): Promise<readonly CustomField[]>;
   /** What agent statistics count, for the tasks of these Areas that are in
    * progress or blocked or that closed at or after `closedSince`, in one
    * statement whatever the number of Areas. */
-  listWork(areaIds: readonly string[], closedSince: string): Promise<readonly WorkItem[]>;
+  listWork(areaIds: readonly AreaId[], closedSince: string): Promise<readonly WorkItem[]>;
   /**
    * The wins from `from` until `to` in these Areas: changes that reached
    * merged or live, answers a person gave to a task's choices, and epics and
@@ -771,14 +771,14 @@ export interface TaskEngine {
    * after its task closed is found while that close is at or after
    * `closedSince`. Its cost follows that window, not the history.
    */
-  listWins(areaIds: readonly string[], from: string, to: string, closedSince: string): Promise<WinsRead>;
+  listWins(areaIds: readonly AreaId[], from: string, to: string, closedSince: string): Promise<WinsRead>;
   /**
    * What a burn-down from `from` counts in these Areas (burndown.ts): the
    * tasks not closed and those closed at or after `from`, each through its
    * index, and whether any closed before it. Its cost follows the open tasks
    * and that window, not the history.
    */
-  listBurndown(areaIds: readonly string[], from: string): Promise<BurndownRead>;
+  listBurndown(areaIds: readonly AreaId[], from: string): Promise<BurndownRead>;
   /** The open tasks `assignee` holds, in every Area, most urgent first, in
    * one statement through the assignee index: its cost follows the tasks held. */
   listHeld(assignee: string): Promise<readonly HeldTask[]>;
@@ -787,17 +787,17 @@ export interface TaskEngine {
    * since a deferred parent holds its children back even once it is closed,
    * so a cached read of it stays true until that time. */
   nextDeferralAfter(time: string): Promise<string | null>;
-  listComments(areaId: string, taskId: string): Promise<readonly TaskComment[]>;
+  listComments(areaId: AreaId, taskId: string): Promise<readonly TaskComment[]>;
   /** The task's full record and the authoritative planning links carried by its root. */
   taskDetail(areaId: AreaId, taskId: string): Promise<{ task: Task; planning: TaskPlanningContext | null } | null>;
   /** What the task's parent holds for it (ParentContext), cut to
    * PARENT_CONTEXT_LIMITS; null when the task has no parent or the Area
    * holds no such task. Its cost follows the parent's pinned comments and
    * children, not the parent's other comments or the Area's size. */
-  parentContext(areaId: string, taskId: string): Promise<ParentContext | null>;
+  parentContext(areaId: AreaId, taskId: string): Promise<ParentContext | null>;
   /** The task's changes, newest first. */
   listHistory(
-    areaId: string,
+    areaId: AreaId,
     taskId: string,
     options: { readonly limit: number; readonly beforeSeq?: number },
   ): Promise<readonly TaskEvent[]>;
@@ -805,11 +805,11 @@ export interface TaskEngine {
    * a client that has just read a board starts reading changes. */
   latestChange(): Promise<number>;
   /** Every change after `after`, across Areas or in one, for clients that keep a copy. */
-  listChanges(query: { readonly after: number; readonly limit: number; readonly areaId?: string }): Promise<ChangePage>;
+  listChanges(query: { readonly after: number; readonly limit: number; readonly areaId?: AreaId }): Promise<ChangePage>;
   /** For each of these tasks that lacks a part its type expects, what it
    * lacks (`missingSections` in lint.ts). A task lacking none, or not in the
    * Area, is left out. */
-  lint(areaId: string, taskIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>>;
+  lint(areaId: AreaId, taskIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>>;
 
   /** The answer of an earlier createTask or writeTask with this retry
    * identity, its tasks as they stand now and `replayed: true`, or null when no
@@ -818,14 +818,14 @@ export interface TaskEngine {
    * checking a rule that the write's own effect would break, such as a close's
    * rule that the task is open, so a retried close answers instead of being
    * refused. */
-  recordedWrite(areaId: string, retry: Retry): Promise<WriteResult | null>;
+  recordedWrite(areaId: AreaId, retry: Retry): Promise<WriteResult | null>;
   /** Records a retry identity for a write that changed nothing, with the task
    * as its answer, so a retry of it replays and the same key with another
    * request is refused as `retry_conflict`. It writes only the retry record:
    * the task's version and history stay as they were. Refused as
    * `version_conflict`, recording nothing, when the task is no longer at
    * `expectedVersion`, so the caller reads the task again and decides again. */
-  recordUnchanged(areaId: string, taskId: string, expectedVersion: number, retry: Retry): Promise<WriteResult>;
+  recordUnchanged(areaId: AreaId, taskId: string, expectedVersion: number, retry: Retry): Promise<WriteResult>;
 
   /** The answer of an earlier moveTasks with this retry identity, its tasks as
    * they stand now, wherever they moved since, and `replayed: true`, or null
@@ -833,9 +833,9 @@ export interface TaskEngine {
    * `retry_conflict` as recordedWrite is. */
   recordedMove(retry: Retry): Promise<MoveResult | null>;
 
-  createTask(areaId: string, input: CreateTaskInput, actor: Actor, retry?: Retry): Promise<WriteResult>;
+  createTask(areaId: AreaId, input: CreateTaskInput, actor: Actor, retry?: Retry): Promise<WriteResult>;
   /** Changes an existing task in one batch (rules 1 to 4). */
-  writeTask(areaId: string, taskId: string, write: TaskWrite, actor: Actor, retry?: Retry): Promise<WriteResult>;
+  writeTask(areaId: AreaId, taskId: string, write: TaskWrite, actor: Actor, retry?: Retry): Promise<WriteResult>;
   /**
    * Puts tasks of any Area of the store into Area `areaId`, each
    * under the parent its placement names, in one batch (rules 2 to 4). A task
@@ -848,13 +848,13 @@ export interface TaskEngine {
    * The epics a task leaves or joins close or reopen as a write's do. A
    * placement that leaves a task where it is changes nothing.
    */
-  moveTasks(areaId: string, placements: readonly TaskPlacement[], actor: Actor, retry?: Retry): Promise<MoveResult>;
+  moveTasks(areaId: AreaId, placements: readonly TaskPlacement[], actor: Actor, retry?: Retry): Promise<MoveResult>;
   /** Defines a custom field in the Area. A key the Area has used,
    * retired or not, is refused as `invalid`. */
-  defineField(areaId: string, input: DefineFieldInput, actor: Actor, retry?: Retry): Promise<FieldResult>;
+  defineField(areaId: AreaId, input: DefineFieldInput, actor: Actor, retry?: Retry): Promise<FieldResult>;
   /** Retires a custom field: it takes no new values from then on. Retiring a
    * retired field changes nothing. */
-  retireField(areaId: string, key: string, actor: Actor, retry?: Retry): Promise<FieldResult>;
+  retireField(areaId: AreaId, key: string, actor: Actor, retry?: Retry): Promise<FieldResult>;
   /**
    * Moves the closed tasks of these Areas that a signal names to its
    * stage: each built or merged task whose pull request, commit or merge
@@ -867,7 +867,7 @@ export interface TaskEngine {
    * (rules 2 and 4), all in one batch.
    */
   reportDelivery(
-    areaIds: readonly string[],
+    areaIds: readonly AreaId[],
     signal: DeliverySignal,
     actor: Actor,
     options?: DeliveryOptions,
@@ -875,7 +875,7 @@ export interface TaskEngine {
   /** Adds a comment, pinning it or unpinning others as `pins` says. It does
    * not change the task's version, so it never conflicts with a write. */
   addComment(
-    areaId: string,
+    areaId: AreaId,
     taskId: string,
     text: string,
     actor: Actor,

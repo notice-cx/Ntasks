@@ -1,5 +1,14 @@
 import type { HomeArea, HomeAsk, HomeOutcome, HomeProject } from '@ntasks/domain';
-import { ArrowRight, ChevronRight, CircleCheck, MessageSquare, SquarePen, Target, FolderKanban } from 'lucide-react';
+import {
+  ArrowRight,
+  ChevronRight,
+  CircleCheck,
+  CircleMinus,
+  MessageSquare,
+  SquarePen,
+  Target,
+  FolderKanban,
+} from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { AreaIcon } from '../components/AreaIcon';
@@ -9,13 +18,14 @@ import { Button } from '../components/ui/button';
 import { TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useOperatorHome, useVisibleHomeAsks } from '../hooks/useOperatorHome';
+import { useTaskAreas } from '../hooks/useTasks';
 import { httpUrl } from '../lib/custom-fields';
 import { formatInt } from '../lib/format';
 import { NEW_AREA_STATE } from '../lib/page-state';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { statusMarkOfStored, STATUS_MARK_LABELS } from '../lib/symbols';
-import { actorLabel } from '../lib/task-model';
+import { actorLabel, RESOLUTION_LABELS } from '../lib/task-model';
 import { cn } from '../lib/utils';
 import { GoalAssessment, goalTarget, measurement } from './GoalOutcome';
 
@@ -33,11 +43,13 @@ const ACTION = {
 export default function HomeRoute() {
   const paths = usePaths();
   const read = useOperatorHome();
+  const catalog = useTaskAreas().data;
   const asks = useVisibleHomeAsks(read.data, read.dataUpdatedAt || null);
   usePageTitle('Home');
 
   if (!read.supported) return <Navigate replace to={paths.allTasks} />;
   const page = read.data;
+  const enabledAreas = catalog?.filter((area) => area.disabled !== true).length ?? 0;
   return (
     <div className="mx-auto w-full max-w-[1184px] min-w-0 px-4 pt-4 pb-8 sm:px-7 sm:pt-8 xl:px-10">
       <TopBar
@@ -80,7 +92,16 @@ export default function HomeRoute() {
               </Link>
             ) : null}
           </HomeSection>
-          <HomeSection title="Across your areas">
+          <HomeSection
+            title="Across your areas"
+            action={
+              enabledAreas > page.areas.length ? (
+                <Link className={PROOF} to={paths.areas}>
+                  View all Areas <ChevronRight size={14} aria-hidden />
+                </Link>
+              ) : null
+            }
+          >
             {page.areas.length > 0 ? (
               <div
                 className={cn(
@@ -123,13 +144,16 @@ export default function HomeRoute() {
   );
 }
 
-function HomeSection({ title, children }: { title: string; children: ReactNode }) {
+function HomeSection({ title, children, action }: { title: string; children: ReactNode; action?: ReactNode }) {
   const id = useId();
   return (
     <section aria-labelledby={id} className="min-w-0">
-      <h2 id={id} className="mt-0 mb-2.5 text-base font-semibold tracking-[-0.015em] text-ink">
-        {title}
-      </h2>
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-x-3">
+        <h2 id={id} className="m-0 text-base font-semibold tracking-[-0.015em] text-ink">
+          {title}
+        </h2>
+        {action}
+      </div>
       {children}
     </section>
   );
@@ -317,7 +341,12 @@ function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: s
 
 function OutcomeRow({ outcome }: { outcome: HomeOutcome }) {
   const paths = usePaths();
-  const { icon: Icon, byline } = ACTION[outcome.kind];
+  const { icon, byline } = ACTION[outcome.kind];
+  const retirement =
+    outcome.kind === 'closed' && outcome.resolution !== undefined && outcome.resolution !== 'done'
+      ? RESOLUTION_LABELS[outcome.resolution]
+      : null;
+  const Icon = retirement === null ? icon : CircleMinus;
   const artifact = outcome.proof ? httpUrl(outcome.proof.url) : null;
   return (
     <li className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 px-3.5 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
@@ -327,6 +356,7 @@ function OutcomeRow({ outcome }: { outcome: HomeOutcome }) {
           {outcome.title}
         </Link>
         <p className="m-0 text-meta text-ink-3">
+          {retirement ? `${retirement} · ` : ''}
           {byline} {actorLabel(outcome.actor)}
         </p>
         {outcome.summary ? <p className="m-0 text-label text-ink-2">{outcome.summary}</p> : null}

@@ -1352,7 +1352,6 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
  * replay or a retirement does, or the approval gates no pull request.
  */
 function landedAnswer(
-  projectId: string,
   result: WriteResult,
   write: TaskWrite | null,
   person: string,
@@ -1373,7 +1372,7 @@ function landedAnswer(
         : record.action === 'declined'
           ? 'declined'
           : null;
-  return answer === null ? null : { projectId, gate, pullRequest, answer, by: person, relayedBy };
+  return answer === null ? null : { gate, pullRequest, answer, by: person, relayedBy };
 }
 
 /** Hands a landed answer to the context's approvalAnswered, which posts it on GitHub. */
@@ -1458,7 +1457,7 @@ async function decide(
     });
     return planned.write;
   });
-  await told(context, landedAnswer(project.id, result, planned.write, actor.name, null));
+  await told(context, landedAnswer(result, planned.write, actor.name, null));
   return { project, result };
 }
 
@@ -1680,7 +1679,7 @@ export async function reconcileTask(
     });
     return planned.write;
   });
-  await told(context, landedAnswer(project.id, result, planned.write, owner, actor.name));
+  await told(context, landedAnswer(result, planned.write, owner, actor.name));
   return { project, result };
 }
 

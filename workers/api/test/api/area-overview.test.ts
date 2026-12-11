@@ -31,6 +31,36 @@ async function view(target: TestApi, area: Area, query = ''): Promise<AreaOvervi
 }
 
 describe('the Area overview', () => {
+  it('shows active roots before history and pages through both without reordering either group', async () => {
+    const target = api({ principal: WRITER });
+    const area = await newProject(target.engine);
+    const roots = await Promise.all(
+      Array.from({ length: 6 }, (_, index) => task(target, area, `Root task ${index + 1}`)),
+    );
+    const ordered = roots.sort((a, b) => a.id.localeCompare(b.id));
+    const ids = ordered.map(({ id }) => id);
+    for (const { id, version } of ordered.slice(0, 4)) {
+      await target.engine.writeTask(
+        area.id,
+        id,
+        { expectedVersion: version, close: { resolution: 'done', reason: 'Verified.' } },
+        OWNER,
+      );
+    }
+    const preview = (await view(target, area)).loose!;
+    expect(preview.items.map(({ id }) => id)).toEqual([...ids.slice(4), ...ids.slice(0, 2)]);
+    const rest = (await view(target, area, '?goalId=loose&cursor=' + encodeURIComponent(preview.nextCursor!))).loose!;
+    expect(rest.items.map(({ id }) => id)).toEqual(ids.slice(2, 4));
+    expect(rest.nextCursor).toBeNull();
+
+    const one = (await view(target, area, '?goalId=loose&limit=1')).loose!;
+    const next = (await view(target, area, '?goalId=loose&cursor=' + encodeURIComponent(one.nextCursor!))).loose!;
+    expect([...one.items, ...next.items].map(({ id }) => id)).toEqual([...ids.slice(4), ...ids.slice(0, 4)]);
+
+    const legacy = (await view(target, area, '?goalId=loose&cursor=' + ids[0])).loose!;
+    expect(legacy.items.map(({ id }) => id)).toEqual(ids.slice(1));
+  });
+
   it('groups roots, pages independently, and refreshes evidence and placement after writes and moves', async () => {
     const time = clock();
     const target = api({ principal: WRITER, now: time.now, wrap: (engine) => cachedReads(engine, time.now) });

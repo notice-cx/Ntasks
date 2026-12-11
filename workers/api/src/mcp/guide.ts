@@ -40,7 +40,7 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
   '- The request version (`proposalVersion` in `get_task`) includes the task ID, type, title, description, acceptance and choices. It also includes any step text and commands and the pull request on a merge approval. Checking off a step leaves the version unchanged.',
   '- When rewriting a request, preserve the action, scope and existing options. Even a wording-only edit can change the version. Ntasks refuses an answer submitted for an older version. Show the owner the current request again before recording their answer.',
   '- A recorded choice stays tied to the version the owner saw. Once they choose, `update_task` refuses changes to the choices. File a new request if you need the owner to decide on a different action or scope.',
-  '- For a decision, use the human label and pass the question and two to six options as choices. Key them a through f in order and mark exactly one recommended. Give each option a short label and its consequence.',
+  '- For a decision, use the human label and pass the question and two to six options as choices. Key them a through f in order and mark exactly one recommended. Give each option a short label and its consequence. Put the reason for your recommendation in that option’s detail.',
   "- For approval, use request_human_approval or create_task's approval field with the action as title. Use ## Why this needs you, ## What the agent will do (with exact commands), ## What it changes, ## How we'll confirm and ## If you decline. For a merge, pass pr and leave auto-merge off. Approval turns it on and Ntasks posts the answer on the pull request.",
   '- Put small independent fixes in one pull request when they can safely ship together under the same approval. Ask once for the combined scope.',
   '- Keep one task labelled human when a person’s steps are the whole job. Put their steps in the description. When they mark their work done, the agent can verify and record the result on that task. Ask the person for a specific result only when the agent needs it and only the person can access it.',
@@ -86,7 +86,7 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
 ]);
 
 const MAINTENANCE_START =
-  'Before choosing new work, use list_maintenance_reviews in the Areas you work in to catch owner answers and Goal changes recorded while you were away.';
+  'Before choosing new work, use list_areas and list_maintenance_reviews to catch owner answers and Goal changes in the Areas you work in. Pass next as after to continue the review list.';
 
 export const TASK_GUIDE_TOOL = 'get_task_guide';
 
@@ -115,6 +115,8 @@ export const GUIDE_TOOLS: readonly string[] = Object.freeze([
   'list_bounded_projects',
   'get_bounded_project',
   'get_decision_impact',
+  'get_goal',
+  'get_area_overview',
   'list_maintenance_reviews',
   'resolve_maintenance_review',
 ]);
@@ -160,10 +162,15 @@ function guideBody(offered: readonly string[]): string {
     '',
     ...TASK_WORKFLOW,
     '',
-    '## Read Projects and decision impact',
+    '## Plan work and check decision impact',
     '',
+    ...(offered.includes('create_bounded_project')
+      ? [
+          '- When asked to plan an outcome, read get_area_overview and the existing tasks first. Reuse a matching Goal. Use create_goal only for an agreed measure and target. For a delivery with a clear end, pass its existing root epic as epic to create_bounded_project. Use set_goal_placement on the root when a Goal applies. Leave independent tasks in the Area. Link the resulting work and evidence on the request. Ask for judgment only where direction or authority is missing.',
+        ]
+      : []),
     '- Call list_bounded_projects for an Area to find its Projects. Use get_bounded_project for a Project’s progress, Goal, pending decisions, recent changes and direct work. Read a phase or child task’s own work with parent. Reuse the returned nextCursor as cursor with the same parent.',
-    '- Use get_decision_impact to preview whether work directly blocked by a pending decision can proceed. After an answer is recorded, pass answered: true to check current readiness. Continue with next as after.',
+    '- Use get_decision_impact to preview whether work directly blocked by a pending decision can proceed. After an answer is recorded, pass answered: true to check current readiness, including after a relay that leaves the decision open. Continue with next as after.',
     '',
     '## When a decision changes direction',
     '',
@@ -174,8 +181,8 @@ function guideBody(offered: readonly string[]): string {
     ...(offered.includes('list_maintenance_reviews')
       ? [
           MAINTENANCE_START,
-          'Use get_task for the answered task and the work directly affected by its answer. Use get_goal for the current criterion and its history. Decide from the evidence whether the work still fits. A recorded answer gives only the scope of that answer.',
-          'Use resolve_maintenance_review with routine when the existing plan still applies. Use reviewed after recording the results and evidence on the affected tasks. When a material change needs another session, use follow_up with what the next agent needs to do. Ntasks files one unassigned task, visible in ready work.',
+          '- Use get_task for the answered task and the tasks it links to. For a Goal, use get_goal with history: true to compare criteria, and get_area_overview with area and goal to find the work pursuing it. Read more of that work with roots.nextCursor as cursor and the same goal. Use the evidence to decide whether the work still fits.',
+          '- Use resolve_maintenance_review with routine when the existing plan still applies, or reviewed after recording changes and evidence on work you already hold. For other changes, resolve with follow_up before editing. Ntasks files one unassigned task. Use claim_task on the returned task before doing the review. If another agent holds it, coordinate with that agent. Re-read the answer or criterion before applying changes, and close the follow-up with the evidence.',
         ]
       : ['- If the review needs another session, create or reuse one unassigned follow-up linked to the decision.']),
     '',

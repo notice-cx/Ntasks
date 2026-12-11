@@ -52,7 +52,7 @@ export interface Board {
 }
 
 /**
- * A board, in one project or, with `projectId` null, in every project: the
+ * A board, in one Area or, with `areaId` null, in every Area: the
  * tasks in the given statuses that are not closed, and those closed from
  * `closedDays` days before now, most urgent first. `filters` narrows both, in
  * the database. With `filters.stages`, it holds the closed tasks at those
@@ -60,7 +60,7 @@ export interface Board {
  */
 export async function board(
   engine: TaskEngine,
-  projectId: string | null,
+  areaId: AreaId | null,
   statuses: readonly TaskStatus[],
   closedDays: number | null,
   filters: Omit<BoardQuery, 'statuses' | 'closedSince'>,
@@ -70,7 +70,7 @@ export async function board(
   const closedSince =
     closedDays === null ? null : new Date(Date.parse(readAt) - closedDays * DAY_MS).toISOString().slice(0, 10);
   const open = statuses.filter((status): status is Exclude<TaskStatus, 'closed'> => status !== 'closed');
-  const tasks = await engine.listBoard(projectId, {
+  const tasks = await engine.listBoard(areaId, {
     ...filters,
     statuses: open,
     ...(statuses.includes('closed') && closedSince !== null ? { closedSince: `${closedSince}T00:00:00.000Z` } : {}),
@@ -120,11 +120,11 @@ export async function withExternalLinks(engine: TaskEngine, tasks: readonly Task
 }
 
 /** Every event of a task, oldest first. */
-export async function allEvents(engine: TaskEngine, projectId: string, taskId: string): Promise<TaskEvent[]> {
+export async function allEvents(engine: TaskEngine, areaId: AreaId, taskId: string): Promise<TaskEvent[]> {
   const events: TaskEvent[] = [];
   let beforeSeq: number | undefined;
   for (;;) {
-    const page = await engine.listHistory(projectId, taskId, {
+    const page = await engine.listHistory(areaId, taskId, {
       limit: TASK_LIMITS.page,
       ...(beforeSeq === undefined ? {} : { beforeSeq }),
     });

@@ -331,6 +331,7 @@ export function createFixtureTasksApi({
   }
 
   function epics(key: string): LiveEpic[] {
+    const root = state.home?.planning?.[key]?.project;
     return state.tasks
       .filter((task) => task.project === key && task.issueType === 'epic')
       .map((epic) => {
@@ -343,6 +344,7 @@ export function createFixtureTasksApi({
           priority: epic.priority,
           total: children.length,
           closed,
+          ...(root?.id === epic.id ? { projectProgress: root.progress } : {}),
           eligibleForClose: epic.status !== 'closed' && children.length > 0 && closed === children.length,
         };
       });

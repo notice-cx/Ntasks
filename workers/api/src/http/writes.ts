@@ -65,7 +65,7 @@ import {
   type TaskChange,
   type WriteContext,
 } from '../task-writes.ts';
-import { formerIdsOf, linksSeenBy } from '../lookup.ts';
+import { formerIdsOf, linksSeenBy, namedAreaOf } from '../lookup.ts';
 import { shippedArgs } from '../delivery.ts';
 import { commentView, fieldView, webTasks } from '../views.ts';
 import { readBoundedJsonText } from './json-body.ts';
@@ -201,7 +201,7 @@ export async function createRoute(context: WriteContext, url: URL, request: Requ
     'card',
     'changeClass',
   ]);
-  const projectId = projectArg(body, 'projectId', 'http');
+  const namedArea = projectArg(body, 'projectId', 'http');
   const fields = {
     title: textArg(body, 'title', TASK_LIMITS.title, true)!,
     description: textArg(body, 'description', TASK_LIMITS.description, false, true),
@@ -224,7 +224,7 @@ export async function createRoute(context: WriteContext, url: URL, request: Requ
   const task = Object.fromEntries(
     Object.entries(fields).filter(([, value]) => value !== undefined),
   ) as unknown as NewTask;
-  const { project, result } = await createTask(context, projectId, task, undefined, retry(body));
+  const { project, result } = await createTask(context, namedArea, task, undefined, retry(body));
   return writtenJson({ id: result.task.id, project: project.key }, result.replayed);
 }
 
@@ -287,7 +287,7 @@ export async function updateRoute(
   const { body, retry } = await writeOf(request, url, 'update_task', { task: taskId });
   // A claim also takes the helper the sender works through and its work details.
   only(body, ['projectId', ...EDITABLE_FIELDS, 'for', 'work', 'next']);
-  const projectId = projectArg(body, 'projectId', 'http');
+  const namedArea = projectArg(body, 'projectId', 'http');
   if (body.next !== undefined) {
     only(body, ['projectId', 'next']);
     const next = body.next;
@@ -300,12 +300,12 @@ export async function updateRoute(
     if (queued === undefined) refuse('invalid arguments: next.queued (true or false)');
     if (!queued && (note !== undefined || reopen))
       refuse('invalid arguments: note and reopen require adding the task to Next');
-    const result = await setTaskNext(context, projectId, taskId, { queued, reopen, note }, retry(body));
+    const result = await setTaskNext(context, namedArea, taskId, { queued, reopen, note }, retry(body));
     const [task] = await webTasks([(await linksSeenBy(context)).task(result.task)], context.now());
     return writtenJson({ task }, result.replayed);
   }
   if (body.addLinks !== undefined || body.removeLinks !== undefined)
-    return linksRoute(context, body, projectId, taskId);
+    return linksRoute(context, body, namedArea, taskId);
   if (body.claim !== undefined) {
     if (body.claim !== true) refuse('invalid arguments: claim (true)');
     const others = ['assignee', 'status', 'card', 'changeClass'].filter((name) => body[name] !== undefined);
@@ -346,7 +346,7 @@ export async function updateRoute(
   setOrTakeOff(body, ['card', 'changeClass']);
   oneDueDate(change.dueAt, change.card);
   addsOrRemoves(change.addExternalLinks, change.removeExternalLinks, 'addExternalLinks and removeExternalLinks');
-  const { result } = await updateTask(context, projectId, taskId, change, undefined, retry(body));
+  const { result } = await updateTask(context, namedArea, taskId, change, undefined, retry(body));
   const [task] = await webTasks([(await linksSeenBy(context)).task(result.task)], context.now());
   return writtenJson({ task }, result.replayed);
 }
@@ -358,7 +358,7 @@ export async function updateRoute(
  * in order; a refusal answers with the links before it in place. Each is
  * safe to send again, so a retry key is not needed.
  */
-async function linksRoute(context: WriteContext, body: Args, projectId: string, taskId: string): Promise<Response> {
+async function linksRoute(context: WriteContext, body: Args, namedArea: string, taskId: string): Promise<Response> {
   only(body, ['projectId', 'addLinks', 'removeLinks']);
   const added = taskLinksArg(body, 'addLinks') ?? [];
   const removed = taskIdsArg(body, 'removeLinks') ?? [];
@@ -375,9 +375,10 @@ async function linksRoute(context: WriteContext, body: Args, projectId: string, 
     refuse('invalid arguments: addLinks and removeLinks (a task both linked and unlinked; send one)');
   if ([...addLinks.map((link) => link.taskId), ...removeLinks].includes(taskId))
     refuse('invalid arguments: addLinks and removeLinks (another task than this one)');
-  for (const to of removeLinks) await linkTasks(context, projectId, taskId, to, null);
-  for (const link of addLinks) await linkTasks(context, projectId, taskId, link.taskId, link.type);
-  const task = await context.engine.getTask(projectId, taskId);
+  const area = await namedAreaOf(context, namedArea);
+  for (const to of removeLinks) await linkTasks(context, area.id, taskId, to, null);
+  for (const link of addLinks) await linkTasks(context, area.id, taskId, link.taskId, link.type);
+  const task = await context.engine.getTask(area.id, taskId);
   if (task === null) throw new HttpRefused(404, 'not_found', `No task ${taskId}`);
   const [view] = await webTasks([(await linksSeenBy(context)).task(task)], context.now());
   return json({ task: view });
@@ -393,12 +394,12 @@ export async function commentRoute(
 ): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'comment_on_task', { task: taskId });
   only(body, ['projectId', 'text', 'pin', 'unpin']);
-  const projectId = projectArg(body, 'projectId', 'http');
+  const namedArea = projectArg(body, 'projectId', 'http');
   const text = textArg(body, 'text', TASK_LIMITS.comment, true)!;
   const pins = pinsArg(body);
   const { comment, replayed } = await commentOnTask(
     context,
-    projectId,
+    namedArea,
     taskId,
     text,
     retry(body),
@@ -413,7 +414,7 @@ export async function commentRoute(
 export async function defineFieldRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'define_field', {});
   only(body, ['projectId', 'key', 'name', 'type', 'options']);
-  const projectId = projectArg(body, 'projectId', 'http');
+  const namedArea = projectArg(body, 'projectId', 'http');
   // The engine checks each part and names the one at fault.
   const input = {
     key: body.key,
@@ -421,7 +422,7 @@ export async function defineFieldRoute(context: WriteContext, url: URL, request:
     type: body.type,
     ...(body.options === undefined ? {} : { options: body.options }),
   } as DefineFieldInput;
-  const { field, replayed } = await defineField(context, projectId, input, retry(body));
+  const { field, replayed } = await defineField(context, namedArea, input, retry(body));
   return writtenJson({ field: fieldView(field) }, replayed);
 }
 
@@ -434,8 +435,8 @@ export async function retireFieldRoute(
 ): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'retire_field', { field: key });
   only(body, ['projectId']);
-  const projectId = projectArg(body, 'projectId', 'http');
-  const { field, replayed } = await retireField(context, projectId, key, retry(body));
+  const namedArea = projectArg(body, 'projectId', 'http');
+  const { field, replayed } = await retireField(context, namedArea, key, retry(body));
   return writtenJson({ field: fieldView(field) }, replayed);
 }
 
@@ -506,14 +507,14 @@ export async function createAreaRoute(context: WriteContext, url: URL, request: 
 export async function closeRoute(context: WriteContext, url: URL, request: Request, taskId: string): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'close_task', { task: taskId });
   only(body, ['projectId', 'reason', 'resolution', 'duplicateOf', 'commit', 'pullRequest', 'link']);
-  const projectId = projectArg(body, 'projectId', 'http');
+  const namedArea = projectArg(body, 'projectId', 'http');
   const duplicateOf = await currentTaskArg(context, body, 'duplicateOf');
   const given = closingArgs({ ...body, duplicateOf }, taskId, 'duplicateOf');
   const closing = {
     ...given,
     ...shippedArgs(body, { commit: 'commit', pr: 'pullRequest', link: 'link' }, given.resolution),
   };
-  const { result } = await closeTask(context, projectId, taskId, closing, undefined, retry(body));
+  const { result } = await closeTask(context, namedArea, taskId, closing, undefined, retry(body));
   const [task] = await webTasks([(await linksSeenBy(context)).task(result.task)], context.now());
   return writtenJson({ task }, result.replayed);
 }

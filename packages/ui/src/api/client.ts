@@ -137,7 +137,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** The tasks of every project this sign-in reaches whose id, title, description, acceptance or labels hold
    * every word of `text`, among unfinished tasks and the last week's closes; a task id names its task first,
    * closed at any time. */
-  search(text: string, signal?: AbortSignal): Promise<TaskSearch>;
+  search(text: string, signal?: AbortSignal, area?: string): Promise<TaskSearch>;
   /** The project's custom fields, retired ones included. */
   fields(project: string, signal?: AbortSignal): Promise<ProjectFields>;
   /** Every change after sequence number `after`, in every project this sign-in reaches, oldest first. */
@@ -445,6 +445,7 @@ function readCapabilities(payload: unknown): TasksCapabilities {
   const strings = (value: unknown) =>
     Array.isArray(value) && value.every((entry) => typeof entry === 'string') ? (value as string[]) : undefined;
   const operations = strings(record.operations);
+  const writableAreas = strings(record.writableAreas);
   const editableFields = strings(record.editableFields);
   return {
     live: record.live === true,
@@ -454,6 +455,8 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     ...(typeof record.decisionImpact === 'boolean' ? { decisionImpact: record.decisionImpact } : {}),
     ...(typeof record.areas === 'boolean' ? { areas: record.areas } : {}),
     ...(operations ? { operations } : {}),
+    ...(writableAreas ? { writableAreas } : {}),
+    ...(record.areaSearch === true ? { areaSearch: true } : {}),
     ...(editableFields ? { editableFields } : {}),
     reason: typeof record.reason === 'string' ? record.reason : null,
   };
@@ -733,7 +736,7 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
     listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
     getProject: (area, id, page, signal) => scope().getProject!(area, id, page, signal),
     decisionImpact: (id, project, options, signal) => scope().decisionImpact!(id, project, options, signal),
-    search: (text, signal) => scope().search(text, signal),
+    search: (text, signal, area) => scope().search(text, signal, area),
     fields: (project, signal) => scope().fields(project, signal),
     changes: (after, signal) => scope().changes(after, signal),
     wins: (options, signal) => scope().wins(options, signal),
@@ -843,6 +846,17 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     found ??= (await until(readCatalog(), signal)).find((row) => row.key === area);
     if (!found) throw new ApiError(`No Area named ${area}.`, 404, 'unknown_project');
     return found.areaId;
+  }
+
+  async function formerTask(id: string, signal?: AbortSignal) {
+    try {
+      return await read<LiveTaskDetail>(taskPath(id), `Task ${id}`, signal);
+    } catch (error) {
+      // Older Workers require an Area on every task detail read.
+      if (error instanceof ApiError && error.status === 400)
+        throw new ApiError(`No task with id ${id}.`, 404, 'not_found');
+      throw error;
+    }
   }
 
   async function queryScope(area: string, signal?: AbortSignal): Promise<Record<string, string>> {
@@ -1012,23 +1026,25 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const params = new URLSearchParams(await queryScope(project, signal));
       return read<LiveTaskDetail>(`${taskPath(id)}?${params}`, `Task ${id}`, signal);
     },
-    async formerTask(id, signal) {
-      try {
-        return await read<LiveTaskDetail>(taskPath(id), `Task ${id}`, signal);
-      } catch (error) {
-        // Older Workers require an Area on every task detail read.
-        if (error instanceof ApiError && error.status === 400)
-          throw new ApiError(`No task with id ${id}.`, 404, 'not_found');
-        throw error;
-      }
-    },
+    formerTask,
     async listProjects(area, cursor, signal) {
       const id = await areaId(area, signal);
       const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`;
       return read<ProjectsPage>(`/api/areas/${encodeURIComponent(id)}/projects${query}`, 'Projects', signal);
     },
     async getProject(area, id, { parent, cursor }, signal) {
-      const owner = await areaId(area, signal);
+      let owner: string;
+      try {
+        owner = await areaId(area, signal);
+      } catch (error) {
+        // A moved Project can outlive access to its original Area. Only a
+        // server-confirmed alias for the Project root may change this URL.
+        if (!(error instanceof ApiError && error.code === 'unknown_project')) throw error;
+        const detail = await formerTask(id, signal);
+        if (detail.task.id === id || detail.planning?.project?.id !== detail.task.id) throw error;
+        owner = await areaId(detail.project, signal);
+        id = detail.task.id;
+      }
       const params = new URLSearchParams();
       if (parent !== undefined) params.set('parent', parent);
       if (cursor !== undefined) params.set('cursor', cursor);
@@ -1065,8 +1081,10 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
         throw new UnreadableAnswer('The open tasks by day could not be read.');
       return page as unknown as BurndownPage;
     },
-    async search(text, signal) {
-      const found = await read<unknown>(`/api/tasks/search?${new URLSearchParams({ q: text })}`, 'The search', signal);
+    async search(text, signal, area) {
+      const query = new URLSearchParams({ q: text });
+      if (area !== undefined) query.set('area', await areaId(area, signal));
+      const found = await read<unknown>(`/api/tasks/search?${query}`, 'The search', signal);
       if (!isRecord(found) || !Array.isArray(found.tasks) || typeof found.total !== 'number') {
         throw new UnreadableAnswer('The search could not be read.');
       }

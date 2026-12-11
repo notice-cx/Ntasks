@@ -2,8 +2,10 @@
 // task store's route, loads into an empty store as the same rows; a page
 // refuses once the store has changed; only the backup scope reads it.
 import {
+  AREA_BACKUP_FORMAT,
   BACKUP_FORMAT,
   BACKUP_TABLES,
+  LEGACY_BACKUP_FORMAT,
   backupKey,
   collectBackup,
   type BackupPage,
@@ -22,6 +24,7 @@ import { AGENT } from './engine/helpers.ts';
 import { ACME, AT, BETA, LATER, ROWS, task, TASKS } from './fixtures/every-row.ts';
 
 const ORIGIN = 'https://ntasks.test';
+const FULL_BACKUP_QUERY = `?format=${BACKUP_FORMAT}`;
 const OWNER: Principal = Object.freeze({
   id: 'person:owner',
   name: 'owner',
@@ -93,7 +96,7 @@ async function routePage(stub: DurableObjectStub<TaskStore>, token: string | nul
   const { status, body } = await getPage(
     stub,
     principal,
-    token === null ? `?format=${BACKUP_FORMAT}` : `?format=${BACKUP_FORMAT}&page=${encodeURIComponent(token)}`,
+    token === null ? FULL_BACKUP_QUERY : `${FULL_BACKUP_QUERY}&page=${encodeURIComponent(token)}`,
   );
   if (status !== 200) throw new Error(`page refused: ${status} ${JSON.stringify(body)}`);
   return body;
@@ -229,7 +232,7 @@ describe('a backup of the task store', () => {
     await runInDurableObject(source, (instance: TaskStore) =>
       instance.tasks.createTask(BETA, { title: 'Written during the export' }, AGENT),
     );
-    expect(await getPage(source, OWNER, `?page=${String(first.next)}`)).toEqual({
+    expect(await getPage(source, OWNER, `${FULL_BACKUP_QUERY}&page=${String(first.next)}`)).toEqual({
       status: 409,
       body: {
         error: 'store_changed',
@@ -244,23 +247,36 @@ describe('a backup of the task store', () => {
   it('refuses a token from another store or another run of it', async () => {
     const first = await routePage(await seededStore(), null);
     const other = await seededStore();
-    expect((await getPage(other, OWNER, `?page=${String(first.next)}`)).status).toBe(409);
+    expect((await getPage(other, OWNER, `${FULL_BACKUP_QUERY}&page=${String(first.next)}`)).status).toBe(409);
   });
 
   it('refuses a page token it did not give, and any other parameter', async () => {
     const source = await seededStore();
     const forged = btoa(JSON.stringify(['run', 0, AT, 'store_migrations', null])).replace(/=+$/u, '');
-    for (const query of ['?page=', '?page=not%20a%20token', `?page=${forged}`, '?limit=10']) {
-      const { status, body } = await getPage(source, OWNER, query);
+    for (const query of ['&page=', '&page=not%20a%20token', `&page=${forged}`, '&limit=10']) {
+      const { status, body } = await getPage(source, OWNER, FULL_BACKUP_QUERY + query);
       expect([query, status, body.error]).toEqual([query, 400, 'invalid_request']);
+    }
+  });
+
+  it('requires an explicit current format before sending any page to a client with an older contract', async () => {
+    const source = freshStore();
+    for (const query of ['', `?format=${LEGACY_BACKUP_FORMAT}`, `?format=${AREA_BACKUP_FORMAT}`]) {
+      expect(await getPage(source, BACKUP_ONLY, query)).toEqual({
+        status: 409,
+        body: {
+          error: 'backup_format_upgrade_required',
+          detail: expect.stringContaining(`format=${BACKUP_FORMAT}`),
+        },
+      });
     }
   });
 
   it('answers the owner and a backup credential granted no project, and refuses a sender without the backup scope', async () => {
     const source = await seededStore();
-    expect((await getPage(source, OWNER, '')).status).toBe(200);
-    expect((await getPage(source, BACKUP_ONLY, '')).status).toBe(200);
-    expect(await getPage(source, WRITER, '')).toEqual({
+    expect((await getPage(source, OWNER, FULL_BACKUP_QUERY)).status).toBe(200);
+    expect((await getPage(source, BACKUP_ONLY, FULL_BACKUP_QUERY)).status).toBe(200);
+    expect(await getPage(source, WRITER, FULL_BACKUP_QUERY)).toEqual({
       status: 403,
       body: { error: 'insufficient_scope', detail: 'this route needs tasks:backup' },
     });

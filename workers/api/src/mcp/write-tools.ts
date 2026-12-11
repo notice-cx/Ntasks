@@ -29,6 +29,7 @@ import {
   type DependencyType,
   type NewTaskStep,
   type Area,
+  type AreaId,
   type Task,
   type TaskStatus,
 } from '@ntasks/domain';
@@ -822,8 +823,8 @@ function lintIfAny(view: Record<string, readonly string[]> | null): { lint?: Rec
 }
 
 /** The project's open tasks, read once for a call that files tasks there, to find possible duplicates. */
-async function openTasksOf(context: ToolContext, projectId: string): Promise<readonly Task[]> {
-  return context.engine.listBoard(projectId, { statuses: OPEN_STATUSES, withoutExternalLinks: true });
+async function openTasksOf(context: ToolContext, areaId: AreaId): Promise<readonly Task[]> {
+  return context.engine.listBoard(areaId, { statuses: OPEN_STATUSES, withoutExternalLinks: true });
 }
 
 /** A new task's possible duplicates among `open`, when it has any. */
@@ -1137,8 +1138,8 @@ const UPDATE_TASK: TaskTool = Object.freeze({
     const model = modelArg(args);
     const detail = detailArg(args);
     const retry = await retryRequest(context, 'update_task', args);
-    const projectId = await projectFor(context, args, taskId);
-    const { project, result } = await updateTask(context, projectId, taskId, change, model, retry);
+    const namedArea = await projectFor(context, args, taskId);
+    const { project, result } = await updateTask(context, namedArea, taskId, change, model, retry);
     const shown = Object.keys(args).flatMap((name) =>
       Object.hasOwn(SHOWN_CHANGES, name) && SHOWN_CHANGES[name] !== null ? [SHOWN_CHANGES[name]!] : [],
     );
@@ -1245,8 +1246,8 @@ const REQUEST_HUMAN_APPROVAL: TaskTool = Object.freeze({
     const taskId = taskArg(args);
     const request = approvalArgs(args);
     const model = modelArg(args);
-    const projectId = await projectFor(context, args, taskId);
-    const { gate, created } = await requestApproval(context, projectId, taskId, request, model);
+    const namedArea = await projectFor(context, args, taskId);
+    const { gate, created } = await requestApproval(context, namedArea, taskId, request, model);
     const found = adviceOn(gate);
     const advice = request.title === undefined && found.length > 0 ? [...found, APPROVAL_FORM] : found;
     return { task: taskId, ...approvalOf(taskId, gate), created, ...(advice.length === 0 ? {} : { lint: { advice } }) };
@@ -1343,9 +1344,9 @@ const REQUEST_HUMAN_ACTION: TaskTool = Object.freeze({
     const about = textArg(args, 'context', TASK_LIMITS.description, true)!;
     const steps = stepsArg(args);
     const model = modelArg(args);
-    const projectId = await projectFor(context, args, taskId);
+    const namedArea = await projectFor(context, args, taskId);
     const request = { title, context: about, steps };
-    const { gate, created } = await requestAction(context, projectId, taskId, request, model);
+    const { gate, created } = await requestAction(context, namedArea, taskId, request, model);
     // A command belongs in its step's command, which the person copies as a block.
     const advice = [
       ...titleAdvice(gate.title),
@@ -1569,8 +1570,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         refuse('invalid arguments: task (required, or pr naming the pull request of the open task to claim)');
       const taskId = args.task === undefined ? await taskOfPullRequest(context, args, pr!) : taskArg(args);
       const retry = await retryRequest(context, 'claim_task', args);
-      const projectId = await projectFor(context, args, taskId);
-      const { result } = await updateTask(context, projectId, taskId, { claim: true, ...work }, model, retry);
+      const namedArea = await projectFor(context, args, taskId);
+      const { result } = await updateTask(context, namedArea, taskId, { claim: true, ...work }, model, retry);
       const [answer, parent, overlaps] = await Promise.all([
         written(context, detail, result.task, ['status', 'assignee', ...workShown(work)], result.replayed),
         result.task.parentId === null ? null : context.engine.parentContext(result.task.areaId, result.task.id),
@@ -1630,10 +1631,10 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       if (!one && pins?.unpin !== undefined)
         refuse('invalid arguments: unpin (a comment id names a comment of one task: name it with task)');
       const comment = async (taskId: string, retry: RetryRequest) => {
-        const projectId = await projectFor(context, args, taskId);
+        const namedArea = await projectFor(context, args, taskId);
         const { project, comment, replayed } = await commentOnTask(
           context,
-          projectId,
+          namedArea,
           taskId,
           text,
           retry,
@@ -1700,8 +1701,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       if (remove === (type !== undefined))
         refuse('invalid arguments: type (the kind of link to set), or remove: true to remove it; one of the two');
       const model = modelArg(args);
-      const projectId = await projectFor(context, args, taskId);
-      const { replaced } = await linkTasks(context, projectId, taskId, to, type ?? null, model);
+      const namedArea = await projectFor(context, args, taskId);
+      const { replaced } = await linkTasks(context, namedArea, taskId, to, type ?? null, model);
       return type === undefined
         ? { task: taskId, to, removed: true }
         : { task: taskId, to, type, ...(replaced === null ? {} : { replaced }) };
@@ -1779,8 +1780,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const closed: Task[] = [];
       const epics = new Map<string, Task>();
       const close = async (taskId: string, retry: RetryRequest) => {
-        const projectId = await projectFor(context, args, taskId);
-        const { result } = await closeTask(context, projectId, taskId, closing, model, retry);
+        const namedArea = await projectFor(context, args, taskId);
+        const { result } = await closeTask(context, namedArea, taskId, closing, model, retry);
         closed.push(result.task);
         for (const epic of result.epics ?? []) if (epic.status === 'closed') epics.set(epic.id, epic);
         return written(context, detail, result.task, closeShown(result.task), result.replayed);

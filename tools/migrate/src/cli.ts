@@ -209,6 +209,7 @@ async function runVerify(values: Record<string, string | boolean | undefined>, i
   if (loaded.kind === 'backup') {
     const store = await openLocalStore(file, { create: false });
     try {
+      checkMigrations(loaded.data, store.migrations());
       return await checkBackup(loaded.data, store, String(values.from), io);
     } finally {
       store.close();
@@ -356,7 +357,7 @@ async function runBackup(
     api,
     token,
     fetch: network.fetch,
-    onRestart: (attempt) => io.err(`The store was written to during attempt ${attempt}; starting again.`),
+    onRestart: (attempt) => io.err(`The store changed during attempt ${attempt}. Starting again.`),
   });
   // The backup holds every task: private to its owner, and never written over.
   await writeFile(out, `${JSON.stringify(file)}\n`, { mode: 0o600, flag: 'wx' });

@@ -1,3 +1,4 @@
+import { BACKUP_FORMAT } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { signInAuthenticator, type SignedIn } from '../../src/access/authenticator.ts';
@@ -281,9 +282,9 @@ describe('the backup route through the Worker', () => {
     expect(service).toMatchObject({ backup: true, grants: [] });
     expect(await principalFor(service.token)).toMatchObject({ scopes: ['tasks:backup'], areas: new Map() });
 
-    const page = await getWith(service.token, '/api/backup');
+    const page = await getWith(service.token, `/api/backup?format=${BACKUP_FORMAT}`);
     expect(page.status).toBe(200);
-    expect(page.body).toMatchObject({ format: 'ntasks-backup-v1', table: 'projects' });
+    expect(page.body).toMatchObject({ format: BACKUP_FORMAT, table: 'areas' });
     expect((page.body.rows as unknown[]).length).toBeGreaterThan(0);
     expect(await getWith(service.token, '/api/tasks/projects')).toEqual({
       status: 403,
@@ -301,7 +302,7 @@ describe('the backup route through the Worker', () => {
     const project = await createProject('Not backed up');
     const browser = new Browser();
     await browser.signInAsOwner();
-    expect((await browser.fetch('/api/backup', { method: 'GET' })).status).toBe(200);
+    expect((await browser.fetch(`/api/backup?format=${BACKUP_FORMAT}`, { method: 'GET' })).status).toBe(200);
 
     const { service } = await (
       await createService(browser, 'writer', [{ projectId: project, access: 'write' }])

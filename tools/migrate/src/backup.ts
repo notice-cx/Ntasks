@@ -6,6 +6,7 @@
  * copy (local-store.ts), which the verifier then compares with the file.
  */
 import {
+  AREA_BACKUP_FORMAT,
   AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
   BACKUP_TABLES,
@@ -14,11 +15,12 @@ import {
   backupColumns,
   backupSelectSql,
   collectBackup,
-  collectLegacyBackup,
+  collectHistoricalBackup,
   fromLegacyBackupRow,
   isBackupFormat,
   legacyBackupTable,
   type BackupFile,
+  type BackupFormat,
   type BackupRow,
   type BackupRows,
   type BackupTable,
@@ -32,7 +34,14 @@ export const BACKUP_ATTEMPTS = 3;
 /** The store answered that it changed after the export began. */
 class StoreChanged extends Error {}
 
-class LegacyBackupOnly extends Error {}
+class OlderBackupOnly extends Error {
+  readonly format: Exclude<BackupFormat, typeof BACKUP_FORMAT>;
+
+  constructor(format: Exclude<BackupFormat, typeof BACKUP_FORMAT>) {
+    super();
+    this.format = format;
+  }
+}
 
 export interface DownloadOptions {
   /** The Ntasks address, such as https://tasks.example.com. */
@@ -69,10 +78,10 @@ export function backupUrl(api: string): URL {
 export async function downloadBackup(options: DownloadOptions): Promise<Download> {
   const url = backupUrl(options.api);
   const attempts = options.attempts ?? BACKUP_ATTEMPTS;
-  let legacy = false;
+  let format: BackupFormat = BACKUP_FORMAT;
   const page = async (token: string | null): Promise<unknown> => {
     const address = new URL(url);
-    if (!legacy) address.searchParams.set('format', BACKUP_FORMAT);
+    if (format !== LEGACY_BACKUP_FORMAT) address.searchParams.set('format', format);
     if (token !== null) address.searchParams.set('page', token);
     const response = await options.fetch(address, {
       headers: { authorization: `Bearer ${options.token}`, accept: 'application/json' },
@@ -82,16 +91,17 @@ export async function downloadBackup(options: DownloadOptions): Promise<Download
     const body: unknown = await response.json().catch(() => null);
     const error = isJsonObject(body) && typeof body.error === 'string' ? body.error : null;
     if (response.status === 409 && error === 'store_changed') throw new StoreChanged();
+    if (response.status === 409 && error === 'backup_format_upgrade_required' && format !== BACKUP_FORMAT) {
+      format = BACKUP_FORMAT;
+      throw new StoreChanged();
+    }
     if (!response.ok) {
       const detail = isJsonObject(body) && typeof body.detail === 'string' ? body.detail : null;
-      if (
-        !legacy &&
-        token === null &&
-        response.status === 400 &&
-        error === 'invalid_request' &&
-        detail === 'unknown parameter format; this route takes page'
-      )
-        throw new LegacyBackupOnly();
+      if (format === BACKUP_FORMAT && token === null && response.status === 400 && error === 'invalid_request') {
+        if (detail === 'unknown parameter format; this route takes page')
+          throw new OlderBackupOnly(LEGACY_BACKUP_FORMAT);
+        if (detail === 'unknown backup format') throw new OlderBackupOnly(AREA_BACKUP_FORMAT);
+      }
       throw new BackupRefused(
         `The backup route answered ${response.status}${error ? ` ${error}` : ''}${detail ? `: ${detail}` : ''}.`,
       );
@@ -99,15 +109,15 @@ export async function downloadBackup(options: DownloadOptions): Promise<Download
     return body;
   };
   const collect = async () => {
-    if (!legacy) {
+    if (format === BACKUP_FORMAT) {
       try {
         return await collectBackup(page);
       } catch (error) {
-        if (!(error instanceof LegacyBackupOnly)) throw error;
-        legacy = true;
+        if (!(error instanceof OlderBackupOnly)) throw error;
+        format = error.format;
       }
     }
-    const { file, pages } = await collectLegacyBackup(page);
+    const { file, pages } = await collectHistoricalBackup(page, format);
     return { file: await readBackupFile(file), pages };
   };
   for (let attempt = 1; ; attempt += 1) {
@@ -164,14 +174,13 @@ export async function readBackupFile(value: unknown): Promise<BackupFile> {
   const available = storeMigrations();
   const original = available.slice(0, migrations.length);
   if (!legacy && available.length === migrations.length && available.every((name, index) => name === migrations[index]))
-    return backupFrom(value);
+    return backupFrom({ ...value, format: BACKUP_FORMAT });
   if (
     original.length !== migrations.length ||
     !original.every((name, index) => name === migrations[index]) ||
     original.length === 0 ||
     (!legacy && !original.includes(AREA_STORAGE_MIGRATION))
   ) {
-    if (!legacy) return backupFrom(value);
     throw new BackupRefused(
       `The backup was taken from a store with the migrations ${migrations.join(', ')}, and this version of ` +
         `Ntasks makes stores with ${available.join(', ')}. Restore it with the version of Ntasks it was taken from.`,

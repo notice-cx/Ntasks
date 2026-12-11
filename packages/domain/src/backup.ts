@@ -17,14 +17,16 @@ import {
 } from './store-rows.ts';
 
 export const LEGACY_BACKUP_FORMAT = 'ntasks-backup-v1';
-export const BACKUP_FORMAT = 'ntasks-backup-v2';
-export type BackupFormat = typeof BACKUP_FORMAT | typeof LEGACY_BACKUP_FORMAT;
+export const AREA_BACKUP_FORMAT = 'ntasks-backup-v2';
+export const BACKUP_FORMAT = 'ntasks-backup-v3';
+type HistoricalBackupFormat = typeof LEGACY_BACKUP_FORMAT | typeof AREA_BACKUP_FORMAT;
+export type BackupFormat = typeof BACKUP_FORMAT | HistoricalBackupFormat;
 
 /** The migration that separates the two names for the long-lived container. */
 export const AREA_STORAGE_MIGRATION = '0015_areas';
 
 export function isBackupFormat(value: unknown): value is BackupFormat {
-  return value === BACKUP_FORMAT || value === LEGACY_BACKUP_FORMAT;
+  return value === BACKUP_FORMAT || value === AREA_BACKUP_FORMAT || value === LEGACY_BACKUP_FORMAT;
 }
 
 /** A retry record: the answer a write with an idempotency key gave, which the store keeps seven days. */
@@ -195,10 +197,13 @@ export async function collectBackup(
 }
 
 /** Collects the tables the earlier schema actually sent, for a local upgrade. */
-export async function collectLegacyBackup(page: (token: string | null) => Promise<unknown>) {
+export async function collectHistoricalBackup(
+  page: (token: string | null) => Promise<unknown>,
+  format: HistoricalBackupFormat,
+) {
   const tables: Record<string, BackupRow[]> = {};
-  const { takenAt, migrations, pages } = await collectPages(page, LEGACY_BACKUP_FORMAT, tables);
-  return { file: { format: LEGACY_BACKUP_FORMAT, takenAt, migrations, tables }, pages };
+  const { takenAt, migrations, pages } = await collectPages(page, format, tables);
+  return { file: { format, takenAt, migrations, tables }, pages };
 }
 
 async function collectPages(

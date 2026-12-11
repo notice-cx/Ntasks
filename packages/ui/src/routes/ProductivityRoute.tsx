@@ -29,6 +29,8 @@ const DAY_SHOWN = 8;
 const BAR_MAX = 44;
 /** The fewest wins the tallest bar stands for, so one win on a quiet week is a short bar, not a full one. */
 const BAR_SCALE_LEAST = 4;
+const ACTIVITY_LINK =
+  'inline-flex min-h-10 items-center rounded-sm text-label font-medium text-accent-text no-underline hover:underline focus-visible:outline-2 focus-visible:outline-accent';
 
 /** Activity history and throughput share the same Area filter, but read independently. */
 export function ProductivityRoute({ recent = false }: { recent?: boolean }) {
@@ -36,6 +38,10 @@ export function ProductivityRoute({ recent = false }: { recent?: boolean }) {
   const project = areaFilter(params) ?? undefined;
   const projects = useTaskAreas();
   const named = projects.data?.find((row) => row.key === project || row.areaId === project) ?? null;
+  const paths = usePaths();
+  const done = new URLSearchParams({ view: 'done' });
+  setAreaFilter(done, named?.key ?? project ?? null);
+  const closedTasks = named?.disabled === true ? null : `${paths.board}?${done}`;
   const title = recent ? 'Recent activity' : 'Productivity';
   usePageTitle(title, named?.name);
 
@@ -75,12 +81,16 @@ export function ProductivityRoute({ recent = false }: { recent?: boolean }) {
           </MenuContent>
         </Menu>
       </TopBar>
-      {recent ? <RecentActivity project={project} /> : <WorkTrends project={project} />}
+      {recent ? (
+        <RecentActivity project={project} closedTasks={closedTasks} />
+      ) : (
+        <WorkTrends project={project} closedTasks={closedTasks} />
+      )}
     </>
   );
 }
 
-function RecentActivity({ project }: { project: string | undefined }) {
+function RecentActivity({ project, closedTasks }: { project: string | undefined; closedTasks: string | null }) {
   const api = useTasksApi();
   const now = useNow();
   const zone = useTimeZone();
@@ -130,12 +140,17 @@ function RecentActivity({ project }: { project: string | undefined }) {
             Couldn't load the days before.
           </span>
         ) : null}
+        {closedTasks !== null ? (
+          <Link className={`ms-auto ${ACTIVITY_LINK}`} to={closedTasks}>
+            Browse recent task closures
+          </Link>
+        ) : null}
       </div>
     </div>
   );
 }
 
-function WorkTrends({ project }: { project: string | undefined }) {
+function WorkTrends({ project, closedTasks }: { project: string | undefined; closedTasks: string | null }) {
   const api = useTasksApi();
   const paths = usePaths();
   const now = useNow();
@@ -185,12 +200,16 @@ function WorkTrends({ project }: { project: string | undefined }) {
                     : 'No merges recorded yet.'}
                 </p>
               ) : null}
-              <Link
-                className="ms-auto inline-flex min-h-10 items-center rounded-sm text-label font-medium text-accent-text no-underline hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-                to={recent}
-              >
-                Open recent activity
-              </Link>
+              <div className="ms-auto flex flex-wrap items-center gap-x-4">
+                {closedTasks !== null ? (
+                  <Link className={ACTIVITY_LINK} to={closedTasks}>
+                    Browse recent task closures
+                  </Link>
+                ) : null}
+                <Link className={ACTIVITY_LINK} to={recent}>
+                  Open recent activity
+                </Link>
+              </div>
             </div>
           </>
         ) : week.isError ? (
@@ -322,7 +341,7 @@ function WinsFeed({ page, nowMs, first }: { page: WinsPage; nowMs: number; first
       return (
         <EmptyState
           icon={<ChartNoAxesColumn />}
-          title="No recent decisions, deliveries or completions"
+          title="No recent deliveries, answered decisions, or finished Projects and epics"
           className="py-12"
         />
       );

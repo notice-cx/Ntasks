@@ -85,6 +85,7 @@ import type { Bindable, Database, Statement } from './database.ts';
 import { instant } from './validate.ts';
 import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
+import { currentFollowUp } from './maintenance.ts';
 import { readHome } from './home.ts';
 
 /** An Area's row with the times its light and dark icons were read, as `AreaRow` holds it. */
@@ -185,6 +186,7 @@ function readyIf(except?: string, humanOnly = false): string {
   return `(t.status = 'open' AND t.type <> 'gate'
   AND (t.defer_until IS NULL OR t.defer_until <= ?2)
   AND ${parentReady}
+  AND ${currentFollowUp('t')}
   AND ${unblocked})`;
 }
 
@@ -304,7 +306,7 @@ wanted(id) AS (
   SELECT e.task_id FROM decision
   CROSS JOIN task_edges e INDEXED BY task_edges_by_dependency ON e.depends_on_id = decision.id AND e.type = 'blocks'
   CROSS JOIN tasks t ON t.id = e.task_id
-  WHERE (decision.status = 'closed') = ?6
+  WHERE (?6 = 1 OR decision.status <> 'closed')
     AND t.area_id = ?1 AND e.task_id > ?4
     AND t.status IN ('open', 'blocked', 'deferred') AND t.type <> 'gate'
   ORDER BY e.task_id LIMIT ?5
@@ -369,7 +371,7 @@ function stageList(stages: unknown): string {
 class Query {
   readonly args: Bindable[];
   readonly where: string[] = [];
-  constructor(areaId: string | null, now: string) {
+  constructor(areaId: AreaId | null, now: string) {
     this.args = [areaId, now];
   }
   param(value: Bindable): string {
@@ -451,7 +453,7 @@ export class Reads {
     this.#now = now;
   }
 
-  async taskRows(areaId: string, taskIds: readonly string[]): Promise<TaskRow[]> {
+  async taskRows(areaId: AreaId, taskIds: readonly string[]): Promise<TaskRow[]> {
     if (taskIds.length === 0) return [];
     const { results } = await this.#db
       .prepare(`${tasksAmong(TASK_COLUMNS)} ${ORDER}`)
@@ -479,7 +481,7 @@ export class Reads {
     }));
   }
 
-  async getTask(areaId: string, taskId: string): Promise<Task | null> {
+  async getTask(areaId: AreaId, taskId: string): Promise<Task | null> {
     const [row] = await this.taskRows(areaId, [taskId]);
     return row === undefined ? null : toTask(row);
   }
@@ -497,12 +499,12 @@ export class Reads {
         };
   }
 
-  async getTasks(areaId: string, taskIds: readonly string[]): Promise<Task[]> {
+  async getTasks(areaId: AreaId, taskIds: readonly string[]): Promise<Task[]> {
     if (taskIds.length > TASK_LIMITS.page) invalid(`taskIds must be at most ${TASK_LIMITS.page} task ids`);
     return (await this.taskRows(areaId, taskIds)).map(toTask);
   }
 
-  async decisionImpact(areaId: string, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null> {
+  async decisionImpact(areaId: AreaId, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null> {
     if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page) {
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     }
@@ -521,7 +523,7 @@ export class Reads {
    * or blocked through the (area_id, status) index, and closed from a time
    * through the (area_id, closed_at) one, as one statement over every
    * Area named. */
-  async listWork(areaIds: readonly string[], closedSince: string): Promise<WorkItem[]> {
+  async listWork(areaIds: readonly AreaId[], closedSince: string): Promise<WorkItem[]> {
     if (areaIds.length === 0) return [];
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.await_type, t.status, t.priority, t.assignee, t.assignee_model,
@@ -549,7 +551,7 @@ export class Reads {
    * first such task the stage index holds. Then, for the epics, their
    * children closed as done through the parent index.
    */
-  async listWins(areaIds: readonly string[], from: string, to: string, closedSince: string): Promise<WinsRead> {
+  async listWins(areaIds: readonly AreaId[], from: string, to: string, closedSince: string): Promise<WinsRead> {
     if (areaIds.length === 0) return { items: [], shippedBefore: false };
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.title, t.status, t.resolution, t.closed_at, t.closed_by,
@@ -612,7 +614,7 @@ export class Reads {
    * the (area_id, closed_at) one. Beside them, whether any task closed
    * before ?2, which stops at the first the closed index holds.
    */
-  async listBurndown(areaIds: readonly string[], from: string): Promise<BurndownRead> {
+  async listBurndown(areaIds: readonly AreaId[], from: string): Promise<BurndownRead> {
     if (areaIds.length === 0) return { items: [], closedBefore: false };
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const args: Bindable[] = [JSON.stringify([...new Set(areaIds)]), instant(from, 'from')];
@@ -660,7 +662,7 @@ export class Reads {
     return results.map(toHeld);
   }
 
-  async findTasks(areaId: string, taskIds: readonly string[]): Promise<string[]> {
+  async findTasks(areaId: AreaId, taskIds: readonly string[]): Promise<string[]> {
     const { results } = await this.#db
       .prepare(
         `SELECT t.id FROM ${among('?2')} CROSS JOIN tasks t ON t.id = wanted.id WHERE t.area_id = ?1 ORDER BY t.id`,
@@ -670,7 +672,7 @@ export class Reads {
     return results.map((row) => row.id);
   }
 
-  async listUnder(areaId: string, taskIds: readonly string[], limit: number): Promise<Task[]> {
+  async listUnder(areaId: AreaId, taskIds: readonly string[], limit: number): Promise<Task[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     if (taskIds.length === 0) return [];
@@ -711,7 +713,7 @@ export class Reads {
 
   /** A board's tasks: the open ones in full and the closed ones from a date,
    * as two statements in one round trip. */
-  async listBoard(areaId: string | null, query: BoardQuery): Promise<Task[]> {
+  async listBoard(areaId: AreaId | null, query: BoardQuery): Promise<Task[]> {
     const scope: Scope = areaId === null ? 'every' : 'area';
     const now = this.#now();
     const statements: Statement[] = [];
@@ -749,7 +751,7 @@ export class Reads {
     return results.flatMap((result) => result.results.map(toTask)).sort(byUrgency);
   }
 
-  async listLabelled(areaId: string, query: LabelQuery): Promise<LabelPage> {
+  async listLabelled(areaId: AreaId, query: LabelQuery): Promise<LabelPage> {
     if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page) {
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     }
@@ -781,7 +783,7 @@ export class Reads {
     return results.map((row) => ({ taskId: row.task_id, externalLinks: externalLinks(row.links) }));
   }
 
-  async listFields(areaId: string): Promise<CustomField[]> {
+  async listFields(areaId: AreaId): Promise<CustomField[]> {
     const { results } = await this.#db
       .prepare('SELECT * FROM custom_fields WHERE area_id = ?1 ORDER BY created_at, key')
       .bind(areaId)
@@ -789,18 +791,25 @@ export class Reads {
     return results.map(toField);
   }
 
-  async listEpics(areaId: string): Promise<EpicProgress[]> {
+  async listEpics(areaId: AreaId): Promise<EpicProgress[]> {
     const { results } = await this.#db
       .prepare(
         `SELECT t.id, t.title, t.status, t.priority, count(c.id) AS children,
-           coalesce(sum(c.status = 'closed'), 0) AS closed_children
+           coalesce(sum(c.status = 'closed'), 0) AS closed_children,
+           EXISTS (SELECT 1 FROM projects p WHERE p.root_task_id = t.id) AS bounded_project
          FROM tasks t LEFT JOIN tasks c ON c.parent_id = t.id
          WHERE t.area_id = ?1 AND t.status IN ${NOT_CLOSED} AND t.type = 'epic'
          GROUP BY t.id ORDER BY t.priority, t.created_at, t.id`,
       )
       .bind(areaId)
-      .all<EpicRow>();
-    return results.map(toEpic);
+      .all<EpicRow & { bounded_project: number }>();
+    const ids = results.filter(({ bounded_project }) => bounded_project === 1).map(({ id }) => id);
+    if (ids.length === 0) return results.map(toEpic);
+    const progress = await this.#progressUnder(areaId, ids);
+    return results.map((row) => {
+      const projectProgress = progress.get(row.id);
+      return projectProgress === undefined ? toEpic(row) : { ...toEpic(row), projectProgress };
+    });
   }
 
   areaOverview(goals: Goals, areaId: AreaId, query: AreaOverviewQuery) {
@@ -896,6 +905,7 @@ export class Reads {
     this.#checkProjectPageSize(query.limit);
     const parent = query.parent ?? projectId;
     const initial = query.parent === undefined && query.cursor === undefined;
+    const lastSeq = initial ? await this.latestChange() : undefined;
     const root = initial ? await this.#rootProject(areaId, projectId) : null;
     if (initial ? root === null : !(await this.#projectContains(areaId, projectId, parent))) return null;
     const { results } = await this.#db
@@ -942,6 +952,7 @@ export class Reads {
     const { goalId, goalTitle, ...task } = root;
     return {
       ...result,
+      lastSeq,
       project: {
         ...task,
         areaId,
@@ -1074,7 +1085,7 @@ export class Reads {
     return row?.next ?? null;
   }
 
-  async listComments(areaId: string, taskId: string): Promise<TaskComment[]> {
+  async listComments(areaId: AreaId, taskId: string): Promise<TaskComment[]> {
     const { results } = await this.#db
       .prepare(
         `SELECT m.* FROM task_comments m
@@ -1093,7 +1104,7 @@ export class Reads {
    * tasks_closed_by_parent), so the parent's other comments and open
    * children are never read.
    */
-  async parentContext(areaId: string, taskId: string): Promise<ParentContext | null> {
+  async parentContext(areaId: AreaId, taskId: string): Promise<ParentContext | null> {
     const pinnedFrom = `FROM task_comments m INDEXED BY task_comments_pinned WHERE m.task_id = p.id AND m.pinned = 1`;
     const closedFrom = `FROM tasks s INDEXED BY tasks_closed_by_parent
       WHERE s.parent_id = p.id AND s.closed_at IS NOT NULL AND s.id <> t.id`;
@@ -1135,7 +1146,7 @@ export class Reads {
     };
   }
 
-  async listHistory(areaId: string, taskId: string, limit: number, beforeSeq?: number): Promise<TaskEvent[]> {
+  async listHistory(areaId: AreaId, taskId: string, limit: number, beforeSeq?: number): Promise<TaskEvent[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     const { results } = await this.#db
@@ -1163,7 +1174,7 @@ export class Reads {
     return row?.seq ?? 0;
   }
 
-  async listChanges(after: number, limit: number, areaId?: string): Promise<ChangePage> {
+  async listChanges(after: number, limit: number, areaId?: AreaId): Promise<ChangePage> {
     if (!Number.isInteger(after) || after < 0) invalid('after must be a whole number of 0 or more');
     if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
@@ -1190,12 +1201,12 @@ export class Reads {
     return results.map((row) => ({ name: row.name, mergesLive: row.merges_live === 1 }));
   }
 
-  async area(areaId: string): Promise<Area | null> {
+  async area(areaId: AreaId): Promise<Area | null> {
     const row = await this.#db.prepare(`${AREA_SELECT} WHERE p.id = ?1`).bind(areaId).first<AreaRow>();
     return row === null ? null : toArea(row);
   }
 
-  async areaIcon(areaId: string, scheme: IconScheme): Promise<StoredAreaIcon | null> {
+  async areaIcon(areaId: AreaId, scheme: IconScheme): Promise<StoredAreaIcon | null> {
     const row = await this.#db
       .prepare('SELECT source_url, content_type, bytes, read_at FROM area_icons WHERE area_id = ?1 AND scheme = ?2')
       .bind(areaId, scheme)

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { goalIdOf, isProjectId, type AreaId, type AreaOverview, type Goal } from '@ntasks/domain';
+import { NEXT_LABEL, goalIdOf, isProjectId, type AreaId, type AreaOverview, type Goal } from '@ntasks/domain';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed, type FixtureTask } from '@/api/fixture-data';
 import { byEpic, readEpics, type EpicSummary } from '@/lib/epics';
@@ -247,6 +247,28 @@ describe('the Epics tab', () => {
     expect(await screen.findByRole('heading', { name: 'Rebuild the account settings' })).toBeTruthy();
   });
 
+  it('links a designated Project and displays its stored delivery progress', async () => {
+    const api = createFixtureTasksApi({ seed: epicSeed() });
+    renderApp('/tasks?area=web&view=epics', {
+      ...api,
+      board: async (...args) => {
+        const board = await api.board(...args);
+        return {
+          ...board,
+          epics:
+            board.epics?.map((entry) =>
+              entry.id === 'web-e5' ? { ...entry, projectProgress: { done: 3, total: 5, retired: 1 } } : entry,
+            ) ?? null,
+        };
+      },
+    });
+    const link = await screen.findByRole('link', { name: 'Rebuild the account settings' });
+    expect(link.getAttribute('href')).toBe('/areas/web/projects/web-e5');
+    const row = link.closest<HTMLElement>('[data-epic-row]')!;
+    expect(within(row).getByLabelText('3 of 5 done')).toBeTruthy();
+    expect(within(row).getByText('1 retired')).toBeTruthy();
+  });
+
   it('narrows to the epics whose id or title holds the search, sub-epics included', async () => {
     renderApp('/tasks?project=web&view=epics&q=billing', createFixtureTasksApi({ seed: epicSeed() }));
     expect(await epicRows('Waiting for you')).toEqual(['web-e5.1']);
@@ -436,6 +458,7 @@ it('groups Project and loose work by Goal while showing its measurement separate
   };
   const api = {
     ...base,
+    capabilities: async () => ({ ...(await base.capabilities()), boundedProjects: true }),
     areaOverview: vi.fn(async (_key: string, page?: { cursor?: string }) => (page?.cursor ? more : overview)),
     goalDetail: async () => ({ goal, history: [], next: null }),
   };
@@ -458,6 +481,18 @@ it('groups Project and loose work by Goal while showing its measurement separate
 
   fireEvent.click(within(group).getByRole('link', { name: goal.title }));
   expect(await screen.findByRole('heading', { name: 'Success criterion' })).toBeTruthy();
+  expect(await screen.findByRole('link', { name: /Launch saved meals/ })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ask an agent to review this Goal' }));
+  const title = 'Check repeat logging for returning customers';
+  fireEvent.change(screen.getByRole('textbox', { name: /What should the agent check/ }), { target: { value: title } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add to Next' }));
+  await screen.findByRole('link', { name: /View planning task/ });
+  expect(base.state.tasks.find((row) => row.title === title)).toMatchObject({
+    project: 'web',
+    labels: [NEXT_LABEL],
+    description: expect.stringContaining(goal.id),
+    assignee: null,
+  });
   expect(screen.getByRole('link', { name: /evidence source/ }).getAttribute('href')).toBe('https://example.com/pilot');
   expect(
     within(screen.getByRole('navigation', { name: 'Area views' }))

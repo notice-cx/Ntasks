@@ -2,7 +2,7 @@
 // own task store, and a person, an agent and a service each reach only the
 // workspaces sign-in gives them, through the HTTP routes, the MCP endpoint,
 // a backup and a load.
-import { collectBackup, sendLoad, type BackupFile } from '@ntasks/domain';
+import { BACKUP_FORMAT, collectBackup, sendLoad, type BackupFile } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { areaChoice } from '../src/access/pages.ts';
 import { WORKSPACE_HEADER } from '../src/workspaces.ts';
@@ -505,7 +505,7 @@ async function backupWith(token: string): Promise<BackupFile> {
     const answer = await withToken(
       token,
       'GET',
-      page === null ? '/api/backup?format=ntasks-backup-v2' : `/api/backup?format=ntasks-backup-v2&page=${page}`,
+      page === null ? `/api/backup?format=${BACKUP_FORMAT}` : `/api/backup?format=${BACKUP_FORMAT}&page=${page}`,
     );
     if (answer.status !== 200) throw new Error(JSON.stringify(answer));
     return answer.body;
@@ -524,7 +524,7 @@ describe('a backup', () => {
     for (const other of [projectTwo, taskTwo, 'Filed in Two', 'A task of Two']) expect(text).not.toContain(other);
 
     // An owner backs up their workspace; a member may not.
-    expect((await as(ana, 'GET', '/api/backup')).status).toBe(200);
+    expect((await as(ana, 'GET', `/api/backup?format=${BACKUP_FORMAT}`)).status).toBe(200);
     expect(await as(cai, 'GET', '/api/backup', { workspace: one.id })).toEqual({
       status: 403,
       body: { error: 'insufficient_scope', detail: 'this route needs tasks:backup' },

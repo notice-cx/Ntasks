@@ -1,15 +1,25 @@
 // A project's custom fields in the engine: defining and listing them, the
 // values tasks carry and their history, filters, retiring, retries, and a
 // field retired while a write was being made.
-import type { Json, TaskEngine } from '@ntasks/domain';
+import type { AreaId, Json, TaskEngine } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { createEngine } from '../../src/engine/index.ts';
 import type { Database, Statement } from '../../src/engine/database.ts';
 import { storeDatabase } from '../store.ts';
-import { AGENT, clock, engine, everyTask, expectRefusal, newProject, OWNER, retryFor } from './helpers.ts';
+import {
+  AGENT,
+  clock,
+  engine,
+  everyTask,
+  expectRefusal,
+  newProject,
+  OWNER,
+  retryFor,
+  MISSING_AREA_ID,
+} from './helpers.ts';
 
 /** One field of each type, a minute apart when given a clock. */
-async function defineEach(tasks: TaskEngine, areaId: string, time?: ReturnType<typeof clock>) {
+async function defineEach(tasks: TaskEngine, areaId: AreaId, time?: ReturnType<typeof clock>) {
   const define = (key: string, name: string, type: string, options?: string[]) =>
     tasks.defineField(areaId, { key, name, type, ...(options ? { options } : {}) } as never, OWNER);
   await define('notes-short', 'Short note', 'text');
@@ -71,10 +81,7 @@ describe('defining fields', () => {
       const refused = await expectRefusal(tasks.defineField(project.id, input as never, OWNER), 'invalid');
       expect(refused.message).toContain(message);
     }
-    await expectRefusal(
-      tasks.defineField(crypto.randomUUID(), { key: 'a', name: 'A', type: 'text' }, OWNER),
-      'not_found',
-    );
+    await expectRefusal(tasks.defineField(MISSING_AREA_ID, { key: 'a', name: 'A', type: 'text' }, OWNER), 'not_found');
   });
 });
 
@@ -252,7 +259,7 @@ describe('retries', () => {
 
 /** A database that retires `key` in `areaId` just before its next batch
  * runs: a field retired after a write checked its values. */
-function retiringBeforeBatch(areaId: string, key: string): Database {
+function retiringBeforeBatch(areaId: AreaId, key: string): Database {
   const db = storeDatabase();
   let armed = true;
   return {

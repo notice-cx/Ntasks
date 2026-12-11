@@ -31,6 +31,7 @@ import {
   type MoveResult,
   type NewTaskLink,
   type Area,
+  type AreaId,
   type Retry,
   type Task,
   type TaskComment,
@@ -68,7 +69,6 @@ export interface WriteContext extends Reader {
 
 /** An answer to an approval that gates a pull request, as it landed. */
 export interface ApprovalAnswer {
-  readonly projectId: string;
   /** The approval as the answer left it. */
   readonly gate: Task;
   /** The pull request it gates (gatedPullRequest). */
@@ -263,11 +263,11 @@ export async function retryStanding(
  */
 export async function bindRetry(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   request: RetryRequest,
 ): Promise<void> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const retry = (await retryOf(context.principal, request))!;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     if ((await recorded(context, project, retry)) !== null) return;
@@ -399,12 +399,12 @@ export interface Written {
 /** Files a task, with its links, its card and any approval it waits on, in one batch. */
 export async function createTask(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   task: NewTask,
   model: string | undefined,
   retryRequest?: RetryRequest,
 ): Promise<Written> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   if (project.disabledAt !== null) {
     throw refused(
       `refused: ${areaNamed(project)} is disabled, so it takes no new tasks; its tasks stay readable. ` +
@@ -686,13 +686,13 @@ function planChange(context: WriteContext, task: Task, change: TaskChange, actor
 /** Changes a task's fields, claims it or hands it on. */
 export async function updateTask(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   change: TaskChange,
   model: string | undefined,
   retryRequest?: RetryRequest,
 ): Promise<Written> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -736,12 +736,12 @@ export async function updateTask(
 /** Changes queue membership, with the note and any reopen in the same write. */
 export async function setTaskNext(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   next: { queued: boolean; reopen: boolean; note: string | undefined },
   retryRequest?: RetryRequest,
 ): Promise<WriteResult> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -1017,13 +1017,13 @@ export function proofWarning(taskId: string, takes: string): string {
  * linking a duplicate to the task it duplicates. */
 export async function closeTask(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   closing: TaskClosing,
   model: string | undefined,
   retryRequest?: RetryRequest,
 ): Promise<Written> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -1215,7 +1215,7 @@ export async function unblockedBy(
   closed: readonly Task[],
 ): Promise<{ readonly id: string; readonly title: string }[]> {
   const done = new Set(closed.map((task) => task.id));
-  const waiting = new Map<string, Set<string>>();
+  const waiting = new Map<AreaId, Set<string>>();
   for (const task of closed) {
     for (const link of task.dependents) {
       if (link.type !== 'blocks' || link.status === 'closed' || done.has(link.taskId)) continue;
@@ -1225,10 +1225,10 @@ export async function unblockedBy(
     }
   }
   // One read holds at most a page of ids.
-  const reads = [...waiting].flatMap(([projectId, ids]) => {
+  const reads = [...waiting].flatMap(([areaId, ids]) => {
     const all = [...ids];
     return Array.from({ length: Math.ceil(all.length / TASK_LIMITS.page) }, (_, page) =>
-      engine.getTasks(projectId, all.slice(page * TASK_LIMITS.page, (page + 1) * TASK_LIMITS.page)),
+      engine.getTasks(areaId, all.slice(page * TASK_LIMITS.page, (page + 1) * TASK_LIMITS.page)),
     );
   });
   const read = await Promise.all(reads);
@@ -1265,7 +1265,7 @@ function notHolding(task: Task, actor: Actor): Refused | null {
  * work details, in the same change. */
 export async function commentOnTask(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   text: string,
   retryRequest?: RetryRequest,
@@ -1274,7 +1274,7 @@ export async function commentOnTask(
   pins?: CommentPins,
   test?: TaskTestResult,
 ): Promise<{ readonly project: Area; readonly comment: TaskComment; readonly replayed: boolean }> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   if (update !== undefined) {
@@ -1331,7 +1331,7 @@ function pairLinks(task: Task, other: string) {
  */
 export async function linkTasks(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   to: string,
   type: DependencyType | null,
@@ -1339,7 +1339,7 @@ export async function linkTasks(
 ): Promise<{
   readonly replaced: { readonly task: string; readonly to: string; readonly type: DependencyType } | null;
 }> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const task = await taskOf(context, project, taskId);
   const owner =
     type === null || ACROSS_PROJECTS.includes(type) ? ((await findTaskArea(context, to)) ?? project) : project;
@@ -1416,12 +1416,12 @@ export async function linkTasks(
  * one that names a pull request only of an approval that gates it. */
 export async function requestApproval(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   request: ApprovalRequest,
   model?: string,
 ): Promise<{ readonly gate: Task; readonly created: boolean }> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   let task = await taskOf(context, project, taskId);
   const actor = actorOf(context.principal, model);
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -1469,12 +1469,12 @@ function asksForSteps(gate: Task, request: ActionRequest): boolean {
  * steps, so a repeated request never asks a person twice. */
 export async function requestAction(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   taskId: string,
   request: ActionRequest,
   model?: string,
 ): Promise<{ readonly gate: Task; readonly created: boolean }> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   let task = await taskOf(context, project, taskId);
   const actor = actorOf(context.principal, model);
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -1511,12 +1511,12 @@ async function engineChecked<T>(work: () => Promise<T>): Promise<T> {
 /** The project's custom fields, retired ones included. */
 export async function fieldsOf(
   context: Reader,
-  projectId: string,
+  namedArea: string,
 ): Promise<{
   readonly project: Area;
   readonly fields: readonly CustomField[];
 }> {
-  const project = await namedAreaOf(context, projectId);
+  const project = await namedAreaOf(context, namedArea);
   return { project, fields: await context.engine.listFields(project.id) };
 }
 
@@ -1535,12 +1535,12 @@ export async function fieldFiltersOf(
 /** Defines a custom field in a project the sender may change. */
 export async function defineField(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   input: DefineFieldInput,
   retryRequest?: RetryRequest,
   model?: string,
 ): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   const { field, replayed } = await engineChecked(() =>
     context.engine.defineField(project.id, input, actorOf(context.principal, model), retry),
@@ -1551,12 +1551,12 @@ export async function defineField(
 /** Retires a custom field in a project the sender may change: it takes no new values. */
 export async function retireField(
   context: WriteContext,
-  projectId: string,
+  namedArea: string,
   key: string,
   retryRequest?: RetryRequest,
   model?: string,
 ): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
-  const project = await namedAreaOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, namedArea, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   try {
     const { field, replayed } = await context.engine.retireField(
@@ -1583,13 +1583,13 @@ export async function retireField(
  * write, or null when it could not be read: the write has happened either way. */
 export async function lintOf(
   { engine }: Reader,
-  projectId: string,
+  areaId: AreaId,
   tasks: readonly Task[],
 ): Promise<ReadonlyMap<string, readonly string[]> | null> {
   if (tasks.length === 0) return new Map();
   try {
     return await engine.lint(
-      projectId,
+      areaId,
       tasks.map((task) => task.id),
     );
   } catch {

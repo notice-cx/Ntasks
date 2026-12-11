@@ -12,6 +12,7 @@ import {
   type JsonObject,
   type ProjectId,
   type ProjectProgress,
+  type TaskResolution,
   type TaskStatus,
   type TaskType,
 } from '@ntasks/domain';
@@ -144,6 +145,15 @@ interface AreaRow {
 }
 type Phase = Pick<HomeTask, 'id' | 'title' | 'status'>;
 
+function standaloneAt(status: 'in_progress' | 'open' | 'blocked') {
+  // The index orders this status by priority and age. Its rowid breaks ties
+  // without sorting a busy Area's backlog before taking one root.
+  return `(SELECT json_object('id', t.id, 'title', t.title, 'status', t.status, 'assignee', t.assignee)
+    FROM tasks t INDEXED BY tasks_by_area_status WHERE t.area_id = shown.id
+      AND t.status = '${status}' AND t.parent_id IS NULL AND t.type NOT IN ('gate', 'decision')
+    ORDER BY t.priority, t.created_at, t.rowid LIMIT 1)`;
+}
+
 const AREAS = `WITH shown AS MATERIALIZED (
   SELECT a.id, a.key, a.name, a.prefix FROM json_each(?1) scope CROSS JOIN areas a ON a.id = scope.value
 ), selected_projects AS MATERIALIZED (
@@ -168,11 +178,8 @@ const AREAS = `WITH shown AS MATERIALIZED (
       WHERE t.parent_id = p.id AND t.area_id = shown.id AND t.type = 'epic'
       ORDER BY t.id LIMIT 2
     )) AS phases,
-    CASE WHEN p.id IS NULL THEN (
-      SELECT json_object('id', t.id, 'title', t.title, 'status', t.status, 'assignee', t.assignee)
-      FROM tasks t INDEXED BY tasks_by_area_status WHERE t.area_id = shown.id
-        AND t.status = 'in_progress' AND t.parent_id IS NULL AND t.type <> 'gate'
-      ORDER BY t.priority, t.created_at, t.id LIMIT 1
+    CASE WHEN p.id IS NULL THEN coalesce(
+      ${standaloneAt('in_progress')}, ${standaloneAt('open')}, ${standaloneAt('blocked')}
     ) END AS standalone
   FROM shown LEFT JOIN selected_projects p ON p.area_id = shown.id
 )
@@ -189,12 +196,14 @@ interface OutcomeRow {
   readonly actor: string;
   readonly model: string | null;
   readonly changes: string;
+  readonly closed_resolution: TaskResolution | null;
 }
 
 // Seek backwards within each readable Area. Check a moved task's current Area
 // too before exposing the event or attaching a link.
 const EVENTS = `WITH scope AS (SELECT value AS id FROM json_each(?1))
-  SELECT e.seq, t.id, a.key AS area_key, a.name AS area_name, t.title, e.kind, e.at, e.actor, e.model, e.changes
+  SELECT e.seq, t.id, a.key AS area_key, a.name AS area_name, t.title, e.kind, e.at, e.actor, e.model, e.changes,
+    t.resolution AS closed_resolution
   FROM scope
   CROSS JOIN task_events e INDEXED BY task_events_by_area ON e.area_id = scope.id
      AND e.seq >= coalesce((
@@ -211,10 +220,21 @@ function outcome(row: OutcomeRow): HomeOutcome | null {
   const changes = JSON.parse(row.changes) as JsonObject;
   const close = object(changes.close);
   const delivered = close?.by === row.actor && close.resolution === 'done';
+  const resolution = close?.resolution;
+  const retired =
+    row.kind === 'closed' &&
+    close?.by === row.actor &&
+    resolution === row.closed_resolution &&
+    (resolution === 'wont-do' || resolution === 'no-longer-needed' || resolution === 'duplicate')
+      ? resolution
+      : null;
   let kind: HomeOutcome['kind'];
   let summary: string | null;
   let proof: HomeOutcome['proof'] = null;
-  if ((row.kind === 'closed' || row.kind === 'created') && delivered) {
+  if (retired !== null) {
+    kind = 'closed';
+    summary = excerpt(close?.reason);
+  } else if ((row.kind === 'closed' || row.kind === 'created') && delivered) {
     kind = 'closed';
     summary = excerpt(close.reason);
     const delivery = object(changes.delivery);
@@ -251,6 +271,7 @@ function outcome(row: OutcomeRow): HomeOutcome | null {
     model: row.model,
     at: row.at,
     kind,
+    ...(retired === null ? {} : { resolution: retired }),
     summary,
     proof,
   };

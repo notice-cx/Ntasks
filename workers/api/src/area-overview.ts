@@ -1,11 +1,4 @@
-import {
-  goalIdOf,
-  isTaskId,
-  type AreaId,
-  type AreaOverviewQuery,
-  type GoalId,
-  type GoalPlacement,
-} from '@ntasks/domain';
+import { goalIdOf, type AreaId, type AreaOverviewQuery, type GoalId, type GoalPlacement } from '@ntasks/domain';
 import { refuse } from './args.ts';
 import { formerIdsOf, type Reader } from './lookup.ts';
 import { Refused } from './refused.ts';
@@ -16,7 +9,7 @@ export const OVERVIEW_PAGE_SIZE = 12;
 export function overviewQuery(limit: number, cursor?: string, group?: string): AreaOverviewQuery {
   const goalId = group === undefined || group === 'loose' ? group : goalIdOf(group);
   if (goalId === null) refuse('invalid arguments: goalId (a Goal ID or loose)');
-  if (cursor !== undefined && !(goalId === undefined ? goalIdOf(cursor) !== null : isTaskId(cursor)))
+  if (cursor !== undefined && goalId === undefined && goalIdOf(cursor) === null)
     refuse('invalid arguments: cursor (a cursor from the same Area overview or group)');
   return { limit, ...(cursor === undefined ? {} : { cursor }), ...(goalId === undefined ? {} : { goalId }) };
 }

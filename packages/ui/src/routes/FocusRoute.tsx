@@ -22,7 +22,7 @@ import {
   useTaskAreas,
   verbReason,
 } from '../hooks/useTasks';
-import { NO_FILTERS } from '../lib/board-read';
+import { boardFiltersOf } from '../lib/board-read';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { takesOwnKeys } from '../lib/symbols';
 import { actorLabel, askVerb, isGate, type BoardTask, type InboxAsk } from '../lib/task-model';
@@ -68,7 +68,8 @@ export function FocusRoute() {
   const areas = useTaskAreas();
   const area = areas.data?.find((entry) => entry.key === scope || entry.areaId === scope)?.key ?? scope;
   const start = params.get('task');
-  const board = useBoard({ ...NO_FILTERS, project: area ?? 'all' });
+  const filters = boardFiltersOf(params, area);
+  const board = useBoard(filters);
   const hides = useAnswerHides();
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
@@ -114,7 +115,16 @@ export function FocusRoute() {
         onRetry={() => void board.refetch()}
       />
     );
-  } else if (board.loading || (direct && current === null && board.pending.length > 0)) {
+  } else if (board.searchFailure) {
+    body = (
+      <ReadFailed
+        title="Couldn't search this queue"
+        error={board.searchFailure}
+        retrying={board.fetching}
+        onRetry={() => void board.refetch()}
+      />
+    );
+  } else if (board.loading || board.searching || (direct && current === null && board.pending.length > 0)) {
     body = <PageSkeleton shape="page" />;
   } else if (direct && current === null) {
     body = handledDirectly ? null : (
@@ -137,7 +147,14 @@ export function FocusRoute() {
             passed > 0
               ? `${formatInt(passed)} ${passed === 1 ? 'task' : 'tasks'} skipped`
               : board.complete
-                ? 'Nothing is waiting for you'
+                ? filters.q ||
+                  filters.label ||
+                  filters.assignee !== 'all' ||
+                  filters.priority !== 'all' ||
+                  filters.status !== 'all' ||
+                  Object.keys(filters.fields).length
+                  ? 'No more requests match these filters'
+                  : 'Nothing is waiting for you'
                 : 'Nothing waiting in the Areas that could be read'
           }
           action={
@@ -258,7 +275,7 @@ function FocusDecision({
   onSent: () => void;
   onConfirmed: () => void;
 }) {
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(task.project);
   const answer = useInboxAnswer();
   const paths = usePaths();
   const [option, setOption] = useState<TaskChoiceKey | null>(null);
@@ -533,7 +550,7 @@ function FocusDecision({
 
 /** Only a confirmed write reaches this read. The server reports the work's actual readiness. */
 function ConfirmedImpact({ task }: { task: BoardTask }) {
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(task.project);
   const ask = askVerb(task);
   const impact = useDecisionImpact(
     task,

@@ -35,6 +35,12 @@ Projects and standalone work by Goal and shows each Project's progress.
 The Area's **Tasks** tab opens its queue, where you can also see blocked work
 and open the **Epics** view. The workspace's **All tasks** shortcut opens all Areas.
 
+Choose **Plan with an agent** on the Overview and describe the outcome.
+**Add to Next** queues a planning task for a connected agent’s next
+working session. Open the task to follow its progress. From a Goal,
+**Ask an agent to review this Goal** queues a check of the current
+criterion, its evidence and the work that contributes to it.
+
 **Epics.** An Epic label appears before an epic's title in the task list and
 above its title on its own page. The epic's **Tasks** section shows its direct
 children with their statuses and counts older closes in the progress bar.

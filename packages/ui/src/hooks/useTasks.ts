@@ -40,7 +40,7 @@ import { newRequestId } from '../lib/request-id';
  * appears and then cannot work is a write the person believes happened. */
 const UNANSWERED: TasksCapabilities = { live: false, writable: false, reason: null };
 
-export function useCapabilities(): TasksCapabilities {
+export function useCapabilities(area?: string): TasksCapabilities {
   const api = useTasksApi();
   const { data } = useQuery({
     queryKey: ['tasks-capabilities'],
@@ -48,7 +48,13 @@ export function useCapabilities(): TasksCapabilities {
     staleTime: Infinity,
     retry: false,
   });
-  return data ?? UNANSWERED;
+  return areaCapabilities(data ?? UNANSWERED, area);
+}
+
+export function areaCapabilities(capabilities: TasksCapabilities, area?: string): TasksCapabilities {
+  if (area === undefined || capabilities.writableAreas === undefined || capabilities.writableAreas.includes(area))
+    return capabilities;
+  return { ...capabilities, writable: false, operations: [], editableFields: [] };
 }
 
 export function writesAvailable(capabilities: TasksCapabilities): boolean {
@@ -179,17 +185,18 @@ export function useFilteredBoard(project: string | null, fields: FieldFilters) {
 }
 
 /** How long the typed text holds still before the server is asked, and the shortest text it is asked for:
- * each search reads the row of every unfinished task in the workspace. */
+ * each search reads unfinished tasks in its scope. */
 export const SEARCH_DELAY_MS = 250;
 export const SEARCH_MIN_LENGTH = 2;
 
 /**
- * The server's search of every project this sign-in reaches for `text`,
+ * The server's search of the selected Area or the workspace for `text`,
  * asked once the text has held still for `SEARCH_DELAY_MS`. Its key is under
  * the boards', so whatever reads every board again reads it again too.
  * `searching` holds while the answer for the text typed has not arrived.
  */
-export function useTaskSearch(text: string) {
+export function useTaskSearch(text: string, scope: string | null = null) {
+  const area = useCapabilities().areaSearch && scope !== null ? scope : undefined;
   const api = useTasksApi();
   const typed = text.trim();
   const wanted = typed.length >= SEARCH_MIN_LENGTH ? typed : '';
@@ -200,8 +207,8 @@ export function useTaskSearch(text: string) {
   }, [wanted]);
   const search = useQuery<TaskSearch>({
     // An object, so no project's key, which is text, can name the same query.
-    queryKey: ['tasks', { search: asked }],
-    queryFn: ({ signal }) => api.search(asked, signal),
+    queryKey: ['tasks', { search: asked, area }],
+    queryFn: ({ signal }) => api.search(asked, signal, area),
     enabled: asked !== '',
     staleTime: 15_000,
     refetchOnWindowFocus: false,

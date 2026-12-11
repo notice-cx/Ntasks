@@ -184,6 +184,7 @@ export type {
   TaskRow,
 } from './store-rows.ts';
 export {
+  AREA_BACKUP_FORMAT,
   AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
   BACKUP_TABLES,
@@ -195,7 +196,7 @@ export {
   backupSelectSql,
   backupTableOf,
   collectBackup,
-  collectLegacyBackup,
+  collectHistoricalBackup,
   fromLegacyBackupRow,
   isBackupFormat,
   isBackupTable,

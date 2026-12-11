@@ -1,22 +1,29 @@
 // An epic is a container with no work of its own (STATE-22): the write that
 // leaves every task under it closed closes it too, recorded as Ntasks's
 // change, and the write that opens one of them again reopens it.
-import { NTASKS_ACTOR, type CreateTaskInput, type Task, type TaskEngine, type TaskResolution } from '@ntasks/domain';
+import {
+  NTASKS_ACTOR,
+  type AreaId,
+  type CreateTaskInput,
+  type Task,
+  type TaskEngine,
+  type TaskResolution,
+} from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../../src/engine/database.ts';
 import { createEngine } from '../../src/engine/index.ts';
 import { storeDatabase } from '../store.ts';
 import { AGENT, engine, expectRefusal, newProject, OWNER } from './helpers.ts';
 
-async function make(tasks: TaskEngine, projectId: string, input: CreateTaskInput): Promise<Task> {
+async function make(tasks: TaskEngine, projectId: AreaId, input: CreateTaskInput): Promise<Task> {
   return (await tasks.createTask(projectId, input, AGENT)).task;
 }
 
-async function read(tasks: TaskEngine, projectId: string, taskId: string): Promise<Task> {
+async function read(tasks: TaskEngine, projectId: AreaId, taskId: string): Promise<Task> {
   return (await tasks.getTask(projectId, taskId))!;
 }
 
-async function close(tasks: TaskEngine, projectId: string, taskId: string, resolution: TaskResolution = 'done') {
+async function close(tasks: TaskEngine, projectId: AreaId, taskId: string, resolution: TaskResolution = 'done') {
   const current = await read(tasks, projectId, taskId);
   return tasks.writeTask(
     projectId,
@@ -26,7 +33,7 @@ async function close(tasks: TaskEngine, projectId: string, taskId: string, resol
   );
 }
 
-async function reopen(tasks: TaskEngine, projectId: string, taskId: string) {
+async function reopen(tasks: TaskEngine, projectId: AreaId, taskId: string) {
   const current = await read(tasks, projectId, taskId);
   return tasks.writeTask(projectId, taskId, { expectedVersion: current.version, reopen: true }, AGENT);
 }
@@ -48,7 +55,7 @@ function racedEngine() {
 }
 
 /** An epic with `count` tasks under it. */
-async function epicWith(tasks: TaskEngine, projectId: string, count: number, epic: Partial<CreateTaskInput> = {}) {
+async function epicWith(tasks: TaskEngine, projectId: AreaId, count: number, epic: Partial<CreateTaskInput> = {}) {
   const made = await make(tasks, projectId, { title: 'Launch', type: 'epic', ...epic });
   const children: Task[] = [];
   for (let index = 1; index <= count; index += 1)

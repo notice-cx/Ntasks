@@ -1,7 +1,7 @@
 /**
  * Who sent a request, once the token verifier has checked it. The Worker
  * hands the API the sender in the API's own shape (authenticator.ts), which
- * src/auth.ts checks each project against; the task engine never sees a
+ * src/auth.ts checks each Area against; the task engine never sees a
  * principal, only the `Actor` and retry principal made from it.
  */
 import { TASK_LIMITS, actorIdentity, type Actor, type AreaId } from '@ntasks/domain';
@@ -21,7 +21,7 @@ export interface WorkspaceGrants {
 }
 
 /** A person, signed in in their own browser or through a connected app.
- * Reaches every project of each workspace they belong to; through an app,
+ * Reaches every Area of each workspace they belong to; through an app,
  * only the app's workspace. */
 export interface PersonPrincipal {
   readonly kind: 'person';
@@ -64,7 +64,7 @@ export interface AgentPrincipal {
   readonly clientId: string;
   /** The name the agent's client registered with, as the person saw it when approving. */
   readonly name: string;
-  /** The projects the person granted, by workspace, each lowered to what the
+  /** The Areas the person granted, by workspace, each lowered to what the
    * token's scopes allow; only in workspaces the person still belongs to. */
   readonly workspaces: readonly WorkspaceGrants[];
 }
@@ -78,19 +78,19 @@ export interface ServicePrincipal {
   /** The workspace the credential belongs to, which every request it sends reaches. */
   readonly workspace: Workspace;
   readonly areas: ReadonlyMap<AreaId, AreaAccess>;
-  /** Whether it may read the workspace's whole store for a backup, whatever its projects (GET /api/backup). */
+  /** Whether it may read the workspace's whole store for a backup, whatever its Areas (GET /api/backup). */
   readonly backup: boolean;
   /** Whether it may load rows into the workspace's store while it is empty (POST /api/restore). */
   readonly restore: boolean;
   /**
    * The agent the service says a request is for (authenticator.ts). It names
-   * the actor; it grants nothing beyond the credential's own projects.
+   * the actor; it grants nothing beyond the credential's own Areas.
    */
   readonly onBehalfOf?: string;
 }
 
 /** Anyone, reading the deployment's public workspace without signing in
- * (visitor.ts). It reads every project there and changes nothing. */
+ * (visitor.ts). It reads every Area there and changes nothing. */
 export interface VisitorPrincipal {
   readonly kind: 'visitor';
   readonly id: 'visitor';

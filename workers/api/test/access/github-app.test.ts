@@ -5,7 +5,7 @@
 // no owner made are refused.
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import type { Task } from '@ntasks/domain';
+import type { AreaId, Task } from '@ntasks/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { hex, randomSecret } from '../../src/access/crypto.ts';
 import { SCOPES, type Principal } from '../../src/auth.ts';
@@ -35,13 +35,13 @@ async function ownerBrowser(): Promise<Browser> {
   return owner;
 }
 
-async function createProject(name: string): Promise<string> {
+async function createProject(name: string): Promise<AreaId> {
   const id = crypto.randomUUID();
   const prefix = `p${id.slice(0, 8)}`;
-  await runInDurableObject(store(), (instance: TaskStore) =>
+  const area = await runInDurableObject(store(), (instance: TaskStore) =>
     instance.tasks.createArea({ id, key: `${prefix}.example.com`, prefix, name }),
   );
-  return id;
+  return area.id;
 }
 
 // A close or a delivery sets the store's check for a few seconds later. Left
@@ -180,7 +180,7 @@ function passed(
 /** A task of `projectId` closed with this pull request; answers its id. */
 async function closedWithPullRequest(
   owner: Browser,
-  projectId: string,
+  projectId: AreaId,
   number: number,
   repo = REPOSITORY,
 ): Promise<string> {
@@ -204,7 +204,7 @@ const FILER: Principal = Object.freeze({
  * inside the store in one call; answers their ids. Through the API, each
  * would be two signed-in requests, which on a busy CI runner take most of a
  * test's five seconds. */
-async function closedWithPullRequests(projectId: string, numbers: readonly number[]): Promise<string[]> {
+async function closedWithPullRequests(projectId: AreaId, numbers: readonly number[]): Promise<string[]> {
   return runInDurableObject(store(), async (instance: TaskStore) => {
     const context = { engine: instance.tasks, principal: FILER, now: () => new Date().toISOString() };
     const ids: string[] = [];
@@ -236,13 +236,13 @@ async function taskWithPullRequest(
   owner: Browser,
   number: number,
   repo = REPOSITORY,
-): Promise<{ projectId: string; id: string }> {
+): Promise<{ projectId: AreaId; id: string }> {
   const projectId = await createProject('Site');
   return { projectId, id: await closedWithPullRequest(owner, projectId, number, repo) };
 }
 
 /** A project whose changes go live by a deploy, as an earlier deploy or its owner turned it on. */
-async function deployingProject(owner: Browser): Promise<string> {
+async function deployingProject(owner: Browser): Promise<AreaId> {
   const projectId = await createProject('Site');
   expect((await inWorkspace(owner, 'PATCH', '/api/tasks/projects', { projectId, deploys: true })).status).toBe(200);
   return projectId;
@@ -259,13 +259,13 @@ function ago(ms: number): string {
   return new Date(Date.now() - ms).toISOString();
 }
 
-async function taskOf(projectId: string, id: string): Promise<Task> {
+async function taskOf(projectId: AreaId, id: string): Promise<Task> {
   const task = await runInDurableObject(store(), (instance: TaskStore) => instance.tasks.getTask(projectId, id));
   if (!task) throw new Error(`no task ${id}`);
   return task;
 }
 
-async function deploys(projectId: string): Promise<boolean | undefined> {
+async function deploys(projectId: AreaId): Promise<boolean | undefined> {
   const projects = await runInDurableObject(store(), (instance: TaskStore) => instance.tasks.listAreas());
   return projects.find((project) => project.id === projectId)?.deploys;
 }
@@ -711,7 +711,7 @@ describe('the app’s deliveries', () => {
   });
 
   describe('a task closed with a commit pushed before the close', () => {
-    async function closedWithCommit(owner: Browser, projectId: string, commit: string): Promise<string> {
+    async function closedWithCommit(owner: Browser, projectId: AreaId, commit: string): Promise<string> {
       const created = await inWorkspace(owner, 'POST', '/api/tasks', { projectId, title: 'Fix the footer' });
       const id = created.body.id as string;
       const closed = await inWorkspace(owner, 'POST', `/api/tasks/${id}/close`, { projectId, reason: 'Done.', commit });
@@ -1030,7 +1030,7 @@ describe('work waiting for a merge GitHub already made', () => {
   });
 
   /** A task an agent holds in progress for each number, its work naming that pull request and a branch, filed inside the store. */
-  async function heldNaming(projectId: string, numbers: readonly number[], labels: string[] = []): Promise<string[]> {
+  async function heldNaming(projectId: AreaId, numbers: readonly number[], labels: string[] = []): Promise<string[]> {
     const builder = { name: 'agent:Builder' };
     return runInDurableObject(store(), async (instance: TaskStore) => {
       const ids: string[] = [];
@@ -1464,7 +1464,7 @@ describe('an answer to an approval that gates a pull request', () => {
   }
 
   /** A task of a new project waiting on an approval that gates pull request `number` of the repository, or none. */
-  async function approvalFor(number: number | null): Promise<{ projectId: string; gate: string }> {
+  async function approvalFor(number: number | null): Promise<{ projectId: AreaId; gate: string }> {
     const projectId = await createProject('Site');
     return runInDurableObject(store(), async (instance: TaskStore) => {
       const context = { engine: instance.tasks, principal: WAITING, now: () => new Date().toISOString() };
@@ -1477,7 +1477,7 @@ describe('an answer to an approval that gates a pull request', () => {
   }
 
   /** The owner's answer, relayed by the waiting agent through reconcile_task. */
-  async function relay(projectId: string, gate: string, action: 'answer' | 'declined' | 'owner_performed') {
+  async function relay(projectId: AreaId, gate: string, action: 'answer' | 'declined' | 'owner_performed') {
     const answer = await runInDurableObject(store(), async (instance: TaskStore) => {
       const current = await instance.tasks.getTask(projectId, gate);
       const args = {
@@ -1493,7 +1493,7 @@ describe('an answer to an approval that gates a pull request', () => {
   }
 
   /** The approval's comments by service:GitHub: what GitHub did. */
-  async function recorded(projectId: string, gate: string): Promise<string[]> {
+  async function recorded(projectId: AreaId, gate: string): Promise<string[]> {
     const comments = await runInDurableObject(store(), (instance: TaskStore) =>
       instance.tasks.listComments(projectId, gate),
     );
@@ -1583,7 +1583,6 @@ describe('an answer to an approval that gates a pull request', () => {
     const gate = { ...(await taskOf(projectId, id)), title: 'Merge [this](https://x.example) @team' };
     const comment = pullRequestComment(
       {
-        projectId,
         gate,
         pullRequest: `https://github.com/${REPOSITORY}/pull/57`,
         answer: 'declined',

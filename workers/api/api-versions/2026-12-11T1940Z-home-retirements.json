@@ -1,0 +1,8 @@
+{
+  "added": "Home can show why an agent retired work. A closed outcome includes its resolution when the work was dropped or marked as a duplicate.",
+  "routes": {
+    "GET /api/home": {
+      "outcomes[].resolution": "absent|string"
+    }
+  }
+}

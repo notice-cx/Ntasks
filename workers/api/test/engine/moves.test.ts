@@ -1,7 +1,14 @@
 // A move puts tasks in a project under a parent. A task from another project
 // takes an id with the new project's prefix, and its old id stays a former id
 // that names it.
-import { NTASKS_ACTOR, type CreateTaskInput, type Task, type TaskEngine, type TaskPlacement } from '@ntasks/domain';
+import {
+  NTASKS_ACTOR,
+  type AreaId,
+  type CreateTaskInput,
+  type Task,
+  type TaskEngine,
+  type TaskPlacement,
+} from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../../src/engine/database.ts';
 import { createEngine } from '../../src/engine/index.ts';
@@ -24,11 +31,11 @@ function racedEngine() {
   return { tasks: createEngine(db), race };
 }
 
-async function make(tasks: TaskEngine, areaId: string, input: CreateTaskInput): Promise<Task> {
+async function make(tasks: TaskEngine, areaId: AreaId, input: CreateTaskInput): Promise<Task> {
   return (await tasks.createTask(areaId, input, AGENT)).task;
 }
 
-async function read(tasks: TaskEngine, areaId: string, taskId: string): Promise<Task> {
+async function read(tasks: TaskEngine, areaId: AreaId, taskId: string): Promise<Task> {
   return (await tasks.getTask(areaId, taskId))!;
 }
 
@@ -51,7 +58,7 @@ async function placing(tasks: TaskEngine, task: Task, parentId: string | null): 
 }
 
 /** Every row the store holds for these ids, to show a refused move changed nothing. */
-async function standing(tasks: TaskEngine, areaId: string, ids: readonly string[]) {
+async function standing(tasks: TaskEngine, areaId: AreaId, ids: readonly string[]) {
   return {
     tasks: await tasks.getTasks(areaId, ids),
     formerIds: await tasks.formerIds(ids),
@@ -105,9 +112,7 @@ describe('a move to another project', () => {
       ['created', from.id],
     ]);
     expect(history[0]!.changes).toEqual({ id: newId, areaId: to.id });
-    expect(await tasks.formerIds([task.id, blocker.id])).toEqual([
-      { formerId: task.id, taskId: newId, areaId: to.id },
-    ]);
+    expect(await tasks.formerIds([task.id, blocker.id])).toEqual([{ formerId: task.id, taskId: newId, areaId: to.id }]);
   });
 
   it('keeps a closed task’s delivery, which a signal naming its pull request moves on', async () => {

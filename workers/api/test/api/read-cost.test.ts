@@ -416,7 +416,8 @@ describe('the cost of each read', () => {
         expect(status).toBe(200);
         const { items, nextCursor } = body.loose as AreaRootsPage;
         expect(items).toHaveLength(4);
-        expect(nextCursor).toBe(items.at(-1)?.id);
+        expect(items.every(({ status }) => status !== 'closed' && status !== 'deferred')).toBe(true);
+        expect(nextCursor).not.toBeNull();
         return items.length;
       },
       'list_tasks, every project': () => read(target, 'list_tasks', {}),

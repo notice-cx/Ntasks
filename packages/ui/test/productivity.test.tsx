@@ -120,6 +120,8 @@ describe('recent activity', () => {
     expect(document.title).toBe('Recent activity — Ntasks');
     const nav = screen.getByRole('link', { name: 'Recent activity' });
     expect(nav.getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('link', { name: 'Browse recent task closures' }));
+    expect(await screen.findByRole('link', { name: 'Update the screenshots in the setup guide' })).toBeTruthy();
   });
 
   it('draws a finished epic apart, folds a busy day after eight wins, and reads the days before', async () => {
@@ -189,6 +191,9 @@ describe('recent activity', () => {
     renderApp('/tasks/activity/recent?project=docs', api, undefined, 'UTC');
     await screen.findByText('Fix the broken links in the README', { exact: true });
     expect(screen.getByRole('button', { name: /Example docs/ })).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Browse recent task closures' }).getAttribute('href')).toBe(
+      '/tasks?view=done&area=docs',
+    );
     await waitFor(() => expect(document.title).toBe('Recent activity · Example docs — Ntasks'));
     expect([...document.querySelectorAll('[data-wins-row]')].map((row) => row.textContent)).toEqual([
       expect.stringContaining('Fix the broken links in the README'),

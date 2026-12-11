@@ -34,11 +34,12 @@ import {
   useAnswerHides,
   useCapabilities,
   useAreaFields,
+  areaCapabilities,
   writesAvailable,
 } from '../hooks/useTasks';
 import {
   FIELD_FILTER_PREFIX,
-  fieldFiltersOf,
+  boardFiltersOf,
   groupRows,
   isWork,
   NO_FILTERS,
@@ -136,18 +137,10 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const paths = usePaths();
   const hasHome = useTasksApi().home !== undefined;
   const navigate = useNavigate();
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(project?.key ?? areaFilter(params) ?? undefined);
   const writable = writesAvailable(capabilities);
   const canCreate = operationAvailable(capabilities, 'create');
-  const filters: BoardFilters = {
-    q: params.get('q') ?? '',
-    project: project?.key ?? areaFilter(params) ?? 'all',
-    status: params.get('status') ?? 'all',
-    priority: params.get('priority') ?? 'all',
-    label: params.get('label') ?? '',
-    assignee: params.get('assignee') ?? 'all',
-    fields: fieldFiltersOf(params),
-  };
+  const filters = boardFiltersOf(params, project?.key ?? areaFilter(params));
   const named = sortOf(params);
   // Every address is read into a new object; one order keeps one object, so the groups sorted by it are kept.
   const addressSort = useMemo(() => named, [named?.by, named?.direction]);
@@ -212,7 +205,10 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
     params.has('project') ||
     ['assignee', 'status', 'priority', 'label'].some((name) => params.has(name)) ||
     Object.keys(fieldFilters).length > 0;
-  const focus = filters.project === 'all' ? paths.focus : `${paths.focus}?area=${encodeURIComponent(filters.project)}`;
+  const queue = new URLSearchParams(params);
+  for (const name of ['view', 'new', 'task', 'sort', 'direction']) queue.delete(name);
+  setAreaFilter(queue, filters.project === 'all' ? null : filters.project);
+  const focus = queue.size ? paths.focus + '?' + queue : paths.focus;
   const returnTo = `${location.pathname}${location.search}${location.hash}`;
 
   // `/` or the sidebar's search button asked for the search field: the top
@@ -460,7 +456,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
         <TaskComposer
           open
           onClose={closeComposer}
-          projects={board.active}
+          projects={board.active.filter((row) => writesAvailable(areaCapabilities(capabilities, row.key)))}
           loading={board.catalog.isPending}
           prefill={filters.project === 'all' ? null : { project: filters.project }}
         />
@@ -544,7 +540,8 @@ function Groups({
     return next;
   }, [grouped, sort, sortedMarks]);
   const capabilities = useCapabilities();
-  const writable = writesAvailable(capabilities);
+  const actionable = (task: BoardTask) =>
+    projects.get(task.project)?.ok === true && writesAvailable(areaCapabilities(capabilities, task.project));
   // The holders of every task read for the projects in view, not only of the rows the filters keep, and of rows only the search found.
   // Kept as one list per read: a row compares its context field by field, so a new list would draw every row again.
   const people = useMemo(
@@ -552,11 +549,11 @@ function Groups({
     [board.allTasks, board.rows],
   );
   const contextOf = (task: BoardTask): RowContext => ({
-    capabilities,
+    capabilities: areaCapabilities(capabilities, task.project),
     statuses: board.statuses,
     held: board.held,
     epicProgress: projects.get(task.project)?.epicProgress ?? NO_PROGRESS,
-    actionable: projects.get(task.project)?.ok === true && writable,
+    actionable: actionable(task),
     people,
     age: formatAge(ageMs(now, task.updatedAt)),
     nowMs: now,
@@ -653,7 +650,7 @@ function Groups({
                 areaNameOf={(task) => projects.get(task.project)?.name ?? task.project}
                 areaScope={filters.project === 'all' ? null : filters.project}
                 contextOf={waitingContextOf}
-                writable={(task) => projects.get(task.project)?.ok === true}
+                writable={actionable}
                 more={more(mark, rows.length, limit, drawnRows)}
               />
               {showNext ? nextGroup() : null}
