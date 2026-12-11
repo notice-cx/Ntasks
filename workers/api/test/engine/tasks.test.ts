@@ -95,7 +95,7 @@ describe('creating and reading a task', () => {
   it('refuses a project prefix with a hyphen', async () => {
     const tasks = engine();
     await expectRefusal(
-      tasks.createProject({ id: crypto.randomUUID(), key: 'web-app.example.com', name: 'Web app', prefix: 'web-app' }),
+      tasks.createArea({ id: crypto.randomUUID(), key: 'web-app.example.com', name: 'Web app', prefix: 'web-app' }),
       'invalid',
     );
   });

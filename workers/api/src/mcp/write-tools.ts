@@ -109,7 +109,7 @@ import {
   type TaskChange,
 } from '../task-writes.ts';
 import { reachable } from '../auth.ts';
-import { linksSeenBy, projectOf } from '../lookup.ts';
+import { linksSeenBy, namedAreaOf } from '../lookup.ts';
 import { commentView, mcpTask, parentView, writtenView, type McpTaskField } from '../views.ts';
 import { overlapsOf } from '../overlaps.ts';
 import { gatedPullRequest, githubPullOf, pullRequestUrl, shippedArgs, type ProofNames } from '../delivery.ts';
@@ -930,7 +930,7 @@ function filingOrder(planned: readonly (NewTask | null)[]): {
 async function taskOfPullRequest(context: ToolContext, args: Args, pr: string): Promise<string> {
   const { engine, principal } = context;
   const wanted = pullRequestUrl(pr) ?? pr;
-  const scope = args.project === undefined ? null : (await projectOf(context, projectArg(args))).id;
+  const scope = args.project === undefined ? null : (await namedAreaOf(context, projectArg(args))).id;
   const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
   const names = (url: string | undefined) => url !== undefined && pullRequestUrl(url) === wanted;
   const matches = (await engine.listBoard(scope, { statuses: OPEN_STATUSES }))
@@ -960,7 +960,7 @@ async function taskOfPullRequest(context: ToolContext, args: Args, pr: string): 
  * tree costs no read per level.
  */
 async function openUnder(context: ToolContext, args: Args, taskId: string): Promise<string[]> {
-  const project = await projectOf(context, await projectFor(context, args, taskId), 'write');
+  const project = await namedAreaOf(context, await projectFor(context, args, taskId), 'write');
   const children = new Map<string, string[]>();
   for (const task of await openTasksOf(context, project.id)) {
     if (task.parentId === null) continue;
@@ -1383,7 +1383,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const model = modelArg(args);
       const detail = detailArg(args);
       const retry = await retryRequest(context, 'create_task', args);
-      const named = await projectOf(context, await projectForNew(context, args, anchorsOf(args)), 'write');
+      const named = await namedAreaOf(context, await projectForNew(context, args, anchorsOf(args)), 'write');
       const open = await openTasksOf(context, named.id);
       const { project, result } = await createTask(context, named.id, task, model, retry);
       const id = result.task.id;
@@ -1450,7 +1450,11 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       );
       const { order, loops } = filingOrder(planned);
       const retry = await retryRequest(context, 'create_tasks', args);
-      const project = await projectOf(context, await projectForNew(context, args, entries.flatMap(anchorsOf)), 'write');
+      const project = await namedAreaOf(
+        context,
+        await projectForNew(context, args, entries.flatMap(anchorsOf)),
+        'write',
+      );
       const entry = async (generation: number, index: number): Promise<RetryRequest> => ({
         operation: 'create_tasks',
         key: await entryKey(retry.key, index, generation),

@@ -143,7 +143,7 @@ const PERSON: Principal = Object.freeze({
   id: 'person:owner',
   name: 'Person',
   scopes: [SCOPES.read, SCOPES.write, SCOPES.decide],
-  projects: 'all',
+  areas: 'all',
   person: 'Person',
 });
 

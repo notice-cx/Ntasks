@@ -4,11 +4,11 @@
  * of each workspace with their project grants. They are managed through the
  * routes in routes.ts.
  */
-import { NTASKS_ACTOR } from '@ntasks/domain';
+import { NTASKS_ACTOR, type AreaId } from '@ntasks/domain';
+import type { AreaAccess } from '../auth.ts';
 import { workspaceStore, type StoreBinding } from '../store/index.ts';
 import type { Workspace } from '../workspaces.ts';
 import { hex, randomSecret, sha256 } from './crypto.ts';
-import type { ProjectAccess } from './principal.ts';
 import { notAnApp } from './protocol.ts';
 import { serviceToken } from './service-token.ts';
 
@@ -17,7 +17,7 @@ export type ProjectSource = StoreBinding;
 
 export interface ProjectGrant {
   readonly projectId: string;
-  readonly access: ProjectAccess;
+  readonly access: AreaAccess;
 }
 
 /** A project grant of an agent, which names the workspace it is in. */
@@ -26,9 +26,18 @@ export interface AgentGrant extends ProjectGrant {
 }
 
 export interface ProjectSummary {
-  readonly id: string;
+  readonly id: AreaId;
   readonly key: string;
   readonly name: string;
+}
+
+interface AreaGrant {
+  readonly areaId: AreaId;
+  readonly access: AreaAccess;
+}
+
+export interface AgentAreaGrant extends AreaGrant {
+  readonly workspaceId: string;
 }
 
 /** Why a change to access records was refused, and the body field at fault when one is. */
@@ -120,7 +129,7 @@ export function parseGrants(value: unknown): ProjectGrant[] {
  * so it has no limit: a project left off would be one they could not grant.
  */
 export async function listProjects(env: ProjectSource, workspaceId: string): Promise<ProjectSummary[]> {
-  const projects = await workspaceStore(env, workspaceId).projects();
+  const projects = await workspaceStore(env, workspaceId).areas();
   return projects
     .map(({ id, key, name }) => ({ id, key, name }))
     .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
@@ -131,11 +140,14 @@ export async function listProjects(env: ProjectSource, workspaceId: string): Pro
  * grant tables cannot reference the task store's projects, so every grant is
  * checked here before it is recorded.
  */
-export function assertProjectsExist(projects: readonly ProjectSummary[], grants: readonly ProjectGrant[]): void {
-  const known = new Set(projects.map((project) => project.id));
-  if (!grants.every((grant) => known.has(grant.projectId))) {
-    throw new AccessRefused('unknown_project', 'a grant names a project that does not exist', 'grants');
-  }
+export function assertProjectsExist(areas: readonly ProjectSummary[], grants: readonly ProjectGrant[]): AreaGrant[] {
+  const known = new Map<string, AreaId>(areas.map(({ id }) => [id, id]));
+  return grants.map(({ projectId, access }) => {
+    const areaId = known.get(projectId);
+    if (areaId === undefined)
+      throw new AccessRefused('unknown_project', 'a grant names a project that does not exist', 'grants');
+    return { areaId, access };
+  });
 }
 
 /**
@@ -147,7 +159,7 @@ export async function setAgentGrants(
   db: D1Database,
   userId: string,
   clientId: string,
-  grants: readonly AgentGrant[],
+  grants: readonly AgentAreaGrant[],
 ): Promise<void> {
   const now = new Date().toISOString();
   await db.batch([
@@ -161,7 +173,7 @@ export async function setAgentGrants(
            SELECT ?1, ?2, ?3, ?4, ?5, ?6
            WHERE EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?3 AND user_id = ?1)`,
         )
-        .bind(userId, clientId, grant.workspaceId, grant.projectId, grant.access, now),
+        .bind(userId, clientId, grant.workspaceId, grant.areaId, grant.access, now),
     ),
   ]);
 }
@@ -256,7 +268,7 @@ export async function createServiceCredential(
     readonly restore?: unknown;
     readonly createdBy: string;
     /** The workspace's projects, which every grant must name. */
-    readonly projects: readonly ProjectSummary[];
+    readonly areas: readonly ProjectSummary[];
   },
 ): Promise<ServiceCredential & { readonly token: string }> {
   const name = typeof input.name === 'string' ? input.name.trim() : '';
@@ -280,7 +292,7 @@ export async function createServiceCredential(
   const restore = input.restore === true;
   const noGrants = input.grants === undefined || (Array.isArray(input.grants) && input.grants.length === 0);
   const grants = (backup || restore) && noGrants ? [] : parseGrants(input.grants);
-  assertProjectsExist(input.projects, grants);
+  const areaGrants = assertProjectsExist(input.areas, grants);
   const id = crypto.randomUUID();
   const secret = randomSecret(32);
   const createdAt = new Date().toISOString();
@@ -300,10 +312,10 @@ export async function createServiceCredential(
           backup ? 1 : 0,
           restore ? 1 : 0,
         ),
-      ...grants.map((grant) =>
+      ...areaGrants.map((grant) =>
         db
           .prepare('INSERT INTO access_service_area_grants (credential_id, area_id, access) VALUES (?, ?, ?)')
-          .bind(id, grant.projectId, grant.access),
+          .bind(id, grant.areaId, grant.access),
       ),
     ]);
   } catch (error) {

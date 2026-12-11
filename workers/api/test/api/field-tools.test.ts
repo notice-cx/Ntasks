@@ -80,7 +80,7 @@ describe('define_field and list_fields', () => {
     await define(project, { key: 'size', name: 'Size', type: 'number' });
     expect(
       await refusal(target, 'define_field', { ...base, idempotency_key: key(), key: 'size', name: 'S', type: 'text' }),
-    ).toBe('invalid arguments: the project already has a field size; a key names one field, retired or not');
+    ).toBe('invalid arguments: the Area already has a field size; a key names one field, retired or not');
   });
 });
 
@@ -157,7 +157,7 @@ describe('values through the task tools', () => {
       'invalid arguments: fields.public must be true or false: Public is a yes-no field',
     );
     expect(await refusal(target, 'update_task', { ...base, task: id, fields: { colour: 'red' } })).toBe(
-      'invalid arguments: fields.colour: the project has no field colour',
+      'invalid arguments: fields.colour: the Area has no field colour',
     );
     expect(
       await refusal(target, 'list_tasks', { workspace: WORKSPACE.id, project: project.id, fields: { points: 'x' } }),

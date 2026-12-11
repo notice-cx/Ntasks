@@ -2,7 +2,7 @@ import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { signInAuthenticator, type SignedIn } from '../../src/access/authenticator.ts';
 import { SERVICE_LIST_LIMIT } from '../../src/access/grants.ts';
-import { mayReach, type Principal } from '../../src/auth.ts';
+import { mayReachArea, type Principal } from '../../src/auth.ts';
 import { scopedTo } from '../../src/workspaces.ts';
 import { TEST_WORKSPACE } from '../store.ts';
 import { Browser, call, connectAgent, createProject, meWithToken, ORIGIN } from './client.ts';
@@ -63,11 +63,11 @@ describe('a service credential', () => {
       id: `service:${service.id}`,
       name: 'service:noticeos-laptop',
       scopes: ['tasks:read', 'tasks:write'],
-      projects: new Map([[granted, 'write']]),
+      areas: new Map([[granted, 'write']]),
     });
-    expect(mayReach(principal, granted, 'read')).toBe(true);
-    expect(mayReach(principal, granted, 'write')).toBe(true);
-    expect(mayReach(principal, other, 'read')).toBe(false);
+    expect(mayReachArea(principal, granted, 'read')).toBe(true);
+    expect(mayReachArea(principal, granted, 'write')).toBe(true);
+    expect(mayReachArea(principal, other, 'read')).toBe(false);
     // A service acts for no person: it holds no decide scope and its comments are nobody's own words.
     expect(principal.person).toBeUndefined();
     expect(await (await meWithToken(service.token)).json()).toEqual({
@@ -130,8 +130,8 @@ describe('a service credential', () => {
     ).json<{ service: CreatedService }>();
 
     const principal = await principalFor(service.token);
-    expect(mayReach(principal, project, 'read')).toBe(true);
-    expect(mayReach(principal, project, 'write')).toBe(false);
+    expect(mayReachArea(principal, project, 'read')).toBe(true);
+    expect(mayReachArea(principal, project, 'write')).toBe(false);
   });
 
   it('is refused once revoked, and a revoked credential cannot be revoked again', async () => {
@@ -279,7 +279,7 @@ describe('the backup route through the Worker', () => {
     expect(response.status).toBe(201);
     const { service } = await response.json<{ service: CreatedService & { backup: boolean } }>();
     expect(service).toMatchObject({ backup: true, grants: [] });
-    expect(await principalFor(service.token)).toMatchObject({ scopes: ['tasks:backup'], projects: new Map() });
+    expect(await principalFor(service.token)).toMatchObject({ scopes: ['tasks:backup'], areas: new Map() });
 
     const page = await getWith(service.token, '/api/backup');
     expect(page.status).toBe(200);
@@ -344,7 +344,7 @@ describe('the restore route through the Worker', () => {
     expect(response.status).toBe(201);
     const { service } = await response.json<{ service: CreatedService & { restore: boolean } }>();
     expect(service).toMatchObject({ restore: true, backup: false, grants: [] });
-    expect(await principalFor(service.token)).toMatchObject({ scopes: ['tasks:restore'], projects: new Map() });
+    expect(await principalFor(service.token)).toMatchObject({ scopes: ['tasks:restore'], areas: new Map() });
     // No migrations match the store's, so the load is refused, after the scope check let it through.
     expect(await beginWith(service.token)).toMatchObject({ status: 409, body: { error: 'schema_mismatch' } });
     expect((await getWith(service.token, '/api/tasks/projects')).status).toBe(403);

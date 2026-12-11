@@ -29,7 +29,7 @@ import {
 import { listed } from './args.ts';
 import { SCOPES } from './auth.ts';
 import { gatedPullRequest } from './delivery.ts';
-import { linksSeenBy, projectOf, taskOf, tasksIn } from './lookup.ts';
+import { linksSeenBy, namedAreaOf, taskOf, tasksIn } from './lookup.ts';
 import {
   askedOf,
   choiceName,
@@ -1438,7 +1438,7 @@ async function decide(
 ): Promise<Written> {
   const { principal } = context;
   if (!principal.scopes.includes(SCOPES.decide)) throw notAPerson();
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -1518,7 +1518,7 @@ export async function dismiss(
 ): Promise<Written> {
   if (dismissal.duplicateOf !== undefined) {
     if (!context.principal.scopes.includes(SCOPES.decide)) throw notAPerson();
-    await tasksIn(context, await projectOf(context, projectId, 'write'), [dismissal.duplicateOf]);
+    await tasksIn(context, await namedAreaOf(context, projectId, 'write'), [dismissal.duplicateOf]);
   }
   return decide(context, projectId, taskId, (task) => dismissalWrite(task, dismissal), retry, shown);
 }
@@ -1653,7 +1653,7 @@ export async function reconcileTask(
   retryRequest: RetryRequest,
 ): Promise<Written> {
   checkMaintenance(operation);
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, operation.taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);

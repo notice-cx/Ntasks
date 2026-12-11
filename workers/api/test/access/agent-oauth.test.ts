@@ -112,7 +112,7 @@ describe('an agent connecting over OAuth', () => {
     );
     if (!verified.ok || verified.principal.kind !== 'agent') throw new Error('the agent should verify');
     expect(
-      verified.principal.workspaces.map(({ workspace, projects }) => [workspace.id, [...projects.keys()]]),
+      verified.principal.workspaces.map(({ workspace, areas }) => [workspace.id, [...areas.keys()]]),
     ).toEqual([[TEST_WORKSPACE.id, [chosen]]]);
 
     // Through the Worker, the API lists only the chosen project and answers the other as missing.

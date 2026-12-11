@@ -4,11 +4,9 @@
  * src/auth.ts checks each project against; the task engine never sees a
  * principal, only the `Actor` and retry principal made from it.
  */
-import { TASK_LIMITS, actorIdentity, type Actor } from '@ntasks/domain';
-import { SCOPES, type ProjectAccess } from '../auth.ts';
+import { TASK_LIMITS, actorIdentity, type Actor, type AreaId } from '@ntasks/domain';
+import { SCOPES, type AreaAccess } from '../auth.ts';
 import type { Workspace, WorkspaceRole } from '../workspaces.ts';
-
-export type { ProjectAccess };
 
 /** A workspace a person belongs to, and their role there. */
 export interface Membership {
@@ -16,10 +14,10 @@ export interface Membership {
   readonly role: WorkspaceRole;
 }
 
-/** The projects an agent or a service was granted in one workspace. */
+/** The Areas an agent or a service was granted in one workspace. */
 export interface WorkspaceGrants {
   readonly workspace: Workspace;
-  readonly projects: ReadonlyMap<string, ProjectAccess>;
+  readonly areas: ReadonlyMap<AreaId, AreaAccess>;
 }
 
 /** A person, signed in in their own browser or through a connected app.
@@ -79,7 +77,7 @@ export interface ServicePrincipal {
   readonly name: string;
   /** The workspace the credential belongs to, which every request it sends reaches. */
   readonly workspace: Workspace;
-  readonly projects: ReadonlyMap<string, ProjectAccess>;
+  readonly areas: ReadonlyMap<AreaId, AreaAccess>;
   /** Whether it may read the workspace's whole store for a backup, whatever its projects (GET /api/backup). */
   readonly backup: boolean;
   /** Whether it may load rows into the workspace's store while it is empty (POST /api/restore). */

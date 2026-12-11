@@ -47,7 +47,7 @@ async function memberOf(userId: string, index: number): Promise<Space> {
   await addMember({ id, name }, userId, 'member');
   const project = crypto.randomUUID();
   await runInDurableObject(store(id), async (instance: TaskStore) => {
-    await instance.tasks.createProject({
+    await instance.tasks.createArea({
       id: project,
       key: `w${index}.example.com`,
       name: `Project ${index}`,

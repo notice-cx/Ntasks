@@ -53,10 +53,9 @@ import type {
   JsonObject,
   ParentContext,
   IconScheme,
-  ProjectIcons,
+  AreaIcons,
   ProjectProgress,
   StoredAreaIcon,
-  StoredProjectIcon,
   Task,
   TaskAcceptance,
   TaskComment,
@@ -113,7 +112,7 @@ export interface CreateAreaInput {
   readonly prefix: string;
 }
 
-/** A change to a project: each field it names, and only those. */
+/** A change to an Area: each field it names, and only those. */
 export interface AreaChange {
   readonly name?: string;
   /** Whether its changes go live by a deploy. */
@@ -121,11 +120,8 @@ export interface AreaChange {
   /** Whether it refuses new tasks. */
   readonly disabled?: boolean;
   /** Its website and the icons read from it, which replace the ones it had; null clears them all. */
-  readonly website?: { readonly url: string; readonly icons: ProjectIcons } | null;
+  readonly website?: { readonly url: string; readonly icons: AreaIcons } | null;
 }
-
-export type CreateProjectInput = CreateAreaInput;
-export type ProjectChange = AreaChange;
 
 /** A link a new task starts with. */
 export interface NewTaskLink {
@@ -183,7 +179,7 @@ export interface CreateTaskInput {
   readonly labels?: readonly string[];
   readonly links?: readonly NewTaskLink[];
   readonly externalLinks?: readonly NewExternalLink[];
-  /** Values of the project's custom fields, by key, each checked against its field. */
+  /** Values of the Area's custom fields, by key, each checked against its field. */
   readonly fields?: Readonly<Record<string, FieldValue>>;
   readonly deferUntil?: string;
   readonly dueAt?: string;
@@ -265,7 +261,7 @@ export interface TaskWrite {
   readonly addExternalLinks?: readonly NewExternalLink[];
   /** The URLs of external links to take off. */
   readonly removeExternalLinks?: readonly string[];
-  /** Values of the project's custom fields, by key; null takes a value off.
+  /** Values of the Area's custom fields, by key; null takes a value off.
    * A retired field takes no new value, though its value can be taken off. */
   readonly setFields?: Readonly<Record<string, FieldValue | null>>;
   /** Opens an approval: a gate task that this task waits on until a person
@@ -303,7 +299,7 @@ export interface TaskWrite {
   readonly pins?: CommentPins;
   /** The test run `comment` reports. Only with `comment`. */
   readonly test?: TaskTestResult;
-  /** Changes to other tasks of the same project, in the same batch: a decision
+  /** Changes to other tasks of the same Area, in the same batch: a decision
    * on an approval that also tells, or hands back, the tasks waiting on it. */
   readonly others?: readonly OtherTaskWrite[];
 }
@@ -333,12 +329,12 @@ export interface OtherTaskWrite extends Omit<
   readonly taskId: string;
 }
 
-/** Where a move puts one task: under `parentId`, in the project the move names. */
+/** Where a move puts one task: under `parentId`, in the Area the move names. */
 export interface TaskPlacement {
   readonly taskId: string;
   /** The task's version when the caller read it (rule 2). */
   readonly expectedVersion: number;
-  /** The task it goes under: one of the project's, or another task of the same
+  /** The task it goes under: one of the Area's, or another task of the same
    * move, named by its id before the move. Null puts it under none. */
   readonly parentId: string | null;
 }
@@ -360,11 +356,11 @@ export interface MoveResult {
   readonly replayed: boolean;
 }
 
-/** A former id of a moved task, and the task's id and project now. */
+/** A former id of a moved task, and the task's id and Area now. */
 export interface FormerId {
   readonly formerId: string;
   readonly taskId: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
 }
 
 /** The filters every list of tasks takes. */
@@ -419,7 +415,7 @@ export interface TaskExternalLinks {
   readonly externalLinks: readonly ExternalLink[];
 }
 
-/** One project's tasks carrying a label, by id, a page at a time. */
+/** One Area's tasks carrying a label, by id, a page at a time. */
 export interface LabelQuery {
   readonly label: string;
   /** 1 to TASK_LIMITS.page. */
@@ -509,7 +505,7 @@ export interface ChangePage {
  * No text of the task. */
 export interface WorkItem {
   readonly id: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
   readonly type: TaskType;
   readonly awaitType: 'human' | null;
   readonly status: TaskStatus;
@@ -534,7 +530,7 @@ export interface WorkItem {
  * closed as done. No description or comments. */
 export interface WinItem {
   readonly id: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
   readonly type: TaskType;
   readonly title: string;
   readonly status: TaskStatus;
@@ -559,7 +555,7 @@ export interface WinItem {
 /** The wins of a time span, and whether any change shipped before it. */
 export interface WinsRead {
   readonly items: readonly WinItem[];
-  /** Whether a change in these projects reached merged or live before the span began. */
+  /** Whether a change in these Areas reached merged or live before the span began. */
   readonly shippedBefore: boolean;
 }
 
@@ -604,10 +600,10 @@ export interface DeliverySignal {
 }
 
 /**
- * How a signal treats the projects of the tasks it names. With
- * `turnOnDeploys`, a `live` signal first marks each such project that does
+ * How a signal treats the Areas of the tasks it names. With
+ * `turnOnDeploys`, a `live` signal first marks each such Area that does
  * not deploy as one that does, unless `except` names it, so its tasks go
- * live: a deploy its repository reported shows the project deploys.
+ * live: a deploy its repository reported shows the Area deploys.
  */
 export interface DeliveryOptions {
   readonly turnOnDeploys?: { readonly except: readonly string[] };
@@ -616,7 +612,7 @@ export interface DeliveryOptions {
 /** A task a signal moved, and the stage it moved to. */
 export interface DeliveryMove {
   readonly taskId: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
   readonly stage: DeliveryStage;
 }
 
@@ -671,18 +667,7 @@ export interface CommentResult {
   readonly replayed: boolean;
 }
 
-/** Container methods retained for consumers of the original engine interface. */
-export interface LegacyAreaMethods {
-  /** Legacy name for the Areas of this workspace. */
-  listProjects(): Promise<readonly Area[]>;
-  createProject(input: CreateProjectInput): Promise<Area>;
-  /** Renames the project, says whether its changes go live by a deploy and whether it takes new tasks, and sets its website. */
-  updateProject(projectId: string, change: ProjectChange): Promise<Area>;
-  /** The project's icon for the colour scheme, or null when it has none. */
-  projectIcon(projectId: string, scheme: IconScheme): Promise<StoredProjectIcon | null>;
-}
-
-export interface TaskEngine extends LegacyAreaMethods {
+export interface TaskEngine {
   maintenanceInbox(areaId: AreaId, options: { after: number; limit: number }): Promise<MaintenanceInbox>;
   resolveMaintenance(
     areaId: AreaId,
@@ -739,62 +724,62 @@ export interface TaskEngine extends LegacyAreaMethods {
    */
   setRepository(name: string, mergesLive: boolean, actor: Actor): Promise<RepositoryResult>;
 
-  /** Null when the project holds no such task. */
-  getTask(projectId: string, taskId: string): Promise<Task | null>;
+  /** Null when the Area holds no such task. */
+  getTask(areaId: string, taskId: string): Promise<Task | null>;
   /** Of these ids, the ones that are a moved task's former id, each with the
-   * task's id and project now, in one read through the former ids' key. */
+   * task's id and Area now, in one read through the former ids' key. */
   formerIds(taskIds: readonly string[]): Promise<readonly FormerId[]>;
-  /** These tasks of the project, in one read; an id the project does not hold is left out. */
-  getTasks(projectId: string, taskIds: readonly string[]): Promise<readonly Task[]>;
-  /** Every task under these tasks of the project, at any depth and in any
+  /** These tasks of the Area, in one read; an id the Area does not hold is left out. */
+  getTasks(areaId: string, taskIds: readonly string[]): Promise<readonly Task[]>;
+  /** Every task under these tasks of the Area, at any depth and in any
    * status, at most `limit` (1 to TASK_LIMITS.page), in one read through the
-   * parent index: its cost follows the tasks under them, not the project. */
-  listUnder(projectId: string, taskIds: readonly string[], limit: number): Promise<readonly Task[]>;
-  /** Which of these ids the project holds, closed or not. */
-  findTasks(projectId: string, taskIds: readonly string[]): Promise<readonly string[]>;
-  /** A board, in one project or, with `projectId` null, in every project:
+   * parent index: its cost follows the tasks under them, not the Area. */
+  listUnder(areaId: string, taskIds: readonly string[], limit: number): Promise<readonly Task[]>;
+  /** Which of these ids the Area holds, closed or not. */
+  findTasks(areaId: string, taskIds: readonly string[]): Promise<readonly string[]>;
+  /** A board, in one Area or, with `areaId` null, in every Area:
    * every task it matches, most urgent first (priority, then oldest), in one
    * round trip and not paged. Ready work is worked out on the server (rule 5). */
-  listBoard(projectId: string | null, query: BoardQuery): Promise<readonly Task[]>;
-  listEpics(projectId: string): Promise<readonly EpicProgress[]>;
-  /** Work in this project directly waiting on its decision, using the same readiness rule as the board. */
-  decisionImpact(projectId: string, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
+  listBoard(areaId: string | null, query: BoardQuery): Promise<readonly Task[]>;
+  listEpics(areaId: string): Promise<readonly EpicProgress[]>;
+  /** Work in this Area directly waiting on its decision, using the same readiness rule as the board. */
+  decisionImpact(areaId: string, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
   /** Delivery work at every depth. An epic outside the area or one that does not exist has no summary. */
   projectProgress(areaId: AreaId, epicId: string): Promise<ProjectProgress | null>;
   listBoundedProjects(areaId: AreaId, query: ProjectListQuery): Promise<ProjectsPage>;
   boundedProject(areaId: AreaId, projectId: ProjectId, query: ProjectQuery): Promise<ProjectPage | null>;
   boundedProjectSummary(areaId: AreaId, projectId: ProjectId): Promise<ProjectSummary | null>;
   createBoundedProject(areaId: AreaId, input: NewProjectInput, actor: Actor, retry?: Retry): Promise<WriteResult>;
-  /** Every task of the project carrying the label, in every status and closed
+  /** Every task of the Area carrying the label, in every status and closed
    * of any age, by id. Its cost follows the tasks carrying the label, not the
-   * project's size. */
-  listLabelled(projectId: string, query: LabelQuery): Promise<LabelPage>;
+   * Area's size. */
+  listLabelled(areaId: string, query: LabelQuery): Promise<LabelPage>;
   /** The external links of these tasks, reading theirs and no other task's.
    * A task with none, or that does not exist, is left out. */
   listExternalLinks(taskIds: readonly string[]): Promise<readonly TaskExternalLinks[]>;
-  /** The project's custom fields, retired ones included, in the order they were defined. */
-  listFields(projectId: string): Promise<readonly CustomField[]>;
-  /** What agent statistics count, for the tasks of these projects that are in
+  /** The Area's custom fields, retired ones included, in the order they were defined. */
+  listFields(areaId: string): Promise<readonly CustomField[]>;
+  /** What agent statistics count, for the tasks of these Areas that are in
    * progress or blocked or that closed at or after `closedSince`, in one
-   * statement whatever the number of projects. */
-  listWork(projectIds: readonly string[], closedSince: string): Promise<readonly WorkItem[]>;
+   * statement whatever the number of Areas. */
+  listWork(areaIds: readonly string[], closedSince: string): Promise<readonly WorkItem[]>;
   /**
-   * The wins from `from` until `to` in these projects: changes that reached
+   * The wins from `from` until `to` in these Areas: changes that reached
    * merged or live, answers a person gave to a task's choices, and epics and
    * approvals closed as done. It reads the tasks not closed and the tasks
    * closed from `closedSince` on through their indexes, so a change merged
    * after its task closed is found while that close is at or after
    * `closedSince`. Its cost follows that window, not the history.
    */
-  listWins(projectIds: readonly string[], from: string, to: string, closedSince: string): Promise<WinsRead>;
+  listWins(areaIds: readonly string[], from: string, to: string, closedSince: string): Promise<WinsRead>;
   /**
-   * What a burn-down from `from` counts in these projects (burndown.ts): the
+   * What a burn-down from `from` counts in these Areas (burndown.ts): the
    * tasks not closed and those closed at or after `from`, each through its
    * index, and whether any closed before it. Its cost follows the open tasks
    * and that window, not the history.
    */
-  listBurndown(projectIds: readonly string[], from: string): Promise<BurndownRead>;
-  /** The open tasks `assignee` holds, in every project, most urgent first, in
+  listBurndown(areaIds: readonly string[], from: string): Promise<BurndownRead>;
+  /** The open tasks `assignee` holds, in every Area, most urgent first, in
    * one statement through the assignee index: its cost follows the tasks held. */
   listHeld(assignee: string): Promise<readonly HeldTask[]>;
   /** The earliest time after `time` at which any task stops being deferred,
@@ -802,49 +787,45 @@ export interface TaskEngine extends LegacyAreaMethods {
    * since a deferred parent holds its children back even once it is closed,
    * so a cached read of it stays true until that time. */
   nextDeferralAfter(time: string): Promise<string | null>;
-  listComments(projectId: string, taskId: string): Promise<readonly TaskComment[]>;
+  listComments(areaId: string, taskId: string): Promise<readonly TaskComment[]>;
   /** The task's full record and the authoritative planning links carried by its root. */
   taskDetail(areaId: AreaId, taskId: string): Promise<{ task: Task; planning: TaskPlanningContext | null } | null>;
   /** What the task's parent holds for it (ParentContext), cut to
-   * PARENT_CONTEXT_LIMITS; null when the task has no parent or the project
+   * PARENT_CONTEXT_LIMITS; null when the task has no parent or the Area
    * holds no such task. Its cost follows the parent's pinned comments and
-   * children, not the parent's other comments or the project's size. */
-  parentContext(projectId: string, taskId: string): Promise<ParentContext | null>;
+   * children, not the parent's other comments or the Area's size. */
+  parentContext(areaId: string, taskId: string): Promise<ParentContext | null>;
   /** The task's changes, newest first. */
   listHistory(
-    projectId: string,
+    areaId: string,
     taskId: string,
     options: { readonly limit: number; readonly beforeSeq?: number },
   ): Promise<readonly TaskEvent[]>;
   /** The sequence number of the latest change, or 0 before the first: where
    * a client that has just read a board starts reading changes. */
   latestChange(): Promise<number>;
-  /** Every change after `after`, across projects or in one, for clients that keep a copy. */
-  listChanges(query: {
-    readonly after: number;
-    readonly limit: number;
-    readonly projectId?: string;
-  }): Promise<ChangePage>;
+  /** Every change after `after`, across Areas or in one, for clients that keep a copy. */
+  listChanges(query: { readonly after: number; readonly limit: number; readonly areaId?: string }): Promise<ChangePage>;
   /** For each of these tasks that lacks a part its type expects, what it
    * lacks (`missingSections` in lint.ts). A task lacking none, or not in the
-   * project, is left out. */
-  lint(projectId: string, taskIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>>;
+   * Area, is left out. */
+  lint(areaId: string, taskIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>>;
 
   /** The answer of an earlier createTask or writeTask with this retry
    * identity, its tasks as they stand now and `replayed: true`, or null when no
    * write in the last seven days used the key. A key used for a different
-   * request or project is refused as `retry_conflict`. The API reads it before
+   * request or Area is refused as `retry_conflict`. The API reads it before
    * checking a rule that the write's own effect would break, such as a close's
    * rule that the task is open, so a retried close answers instead of being
    * refused. */
-  recordedWrite(projectId: string, retry: Retry): Promise<WriteResult | null>;
+  recordedWrite(areaId: string, retry: Retry): Promise<WriteResult | null>;
   /** Records a retry identity for a write that changed nothing, with the task
    * as its answer, so a retry of it replays and the same key with another
    * request is refused as `retry_conflict`. It writes only the retry record:
    * the task's version and history stay as they were. Refused as
    * `version_conflict`, recording nothing, when the task is no longer at
    * `expectedVersion`, so the caller reads the task again and decides again. */
-  recordUnchanged(projectId: string, taskId: string, expectedVersion: number, retry: Retry): Promise<WriteResult>;
+  recordUnchanged(areaId: string, taskId: string, expectedVersion: number, retry: Retry): Promise<WriteResult>;
 
   /** The answer of an earlier moveTasks with this retry identity, its tasks as
    * they stand now, wherever they moved since, and `replayed: true`, or null
@@ -852,33 +833,33 @@ export interface TaskEngine extends LegacyAreaMethods {
    * `retry_conflict` as recordedWrite is. */
   recordedMove(retry: Retry): Promise<MoveResult | null>;
 
-  createTask(projectId: string, input: CreateTaskInput, actor: Actor, retry?: Retry): Promise<WriteResult>;
+  createTask(areaId: string, input: CreateTaskInput, actor: Actor, retry?: Retry): Promise<WriteResult>;
   /** Changes an existing task in one batch (rules 1 to 4). */
-  writeTask(projectId: string, taskId: string, write: TaskWrite, actor: Actor, retry?: Retry): Promise<WriteResult>;
+  writeTask(areaId: string, taskId: string, write: TaskWrite, actor: Actor, retry?: Retry): Promise<WriteResult>;
   /**
-   * Puts tasks of any project of the store into project `projectId`, each
+   * Puts tasks of any Area of the store into Area `areaId`, each
    * under the parent its placement names, in one batch (rules 2 to 4). A task
-   * from another project takes a new id with this project's prefix: the next
+   * from another Area takes a new id with this Area's prefix: the next
    * child id of its new parent, or a new key; its old id becomes a former id
    * (formerIds) and everything filed under it follows it. A task from another
-   * project moves only with every task under it among the placements, which
+   * Area moves only with every task under it among the placements, which
    * keep their parents. Other tasks that name a moved task as their parent or
    * the task they duplicate follow it too, each with its own history event.
    * The epics a task leaves or joins close or reopen as a write's do. A
    * placement that leaves a task where it is changes nothing.
    */
-  moveTasks(projectId: string, placements: readonly TaskPlacement[], actor: Actor, retry?: Retry): Promise<MoveResult>;
-  /** Defines a custom field in the project. A key the project has used,
+  moveTasks(areaId: string, placements: readonly TaskPlacement[], actor: Actor, retry?: Retry): Promise<MoveResult>;
+  /** Defines a custom field in the Area. A key the Area has used,
    * retired or not, is refused as `invalid`. */
-  defineField(projectId: string, input: DefineFieldInput, actor: Actor, retry?: Retry): Promise<FieldResult>;
+  defineField(areaId: string, input: DefineFieldInput, actor: Actor, retry?: Retry): Promise<FieldResult>;
   /** Retires a custom field: it takes no new values from then on. Retiring a
    * retired field changes nothing. */
-  retireField(projectId: string, key: string, actor: Actor, retry?: Retry): Promise<FieldResult>;
+  retireField(areaId: string, key: string, actor: Actor, retry?: Retry): Promise<FieldResult>;
   /**
-   * Moves the closed tasks of these projects that a signal names to its
+   * Moves the closed tasks of these Areas that a signal names to its
    * stage: each built or merged task whose pull request, commit or merge
    * commit matches one the signal names. Two commits match when one is a
-   * prefix of the other. A project that does not deploy stops its tasks at
+   * prefix of the other. An Area that does not deploy stops its tasks at
    * merged, and a repository whose merges go live moves its tasks to live on
    * either signal. A task never moves back, so a repeated signal moves nothing. A
    * merged signal that names exactly one commit records it as the merge
@@ -886,7 +867,7 @@ export interface TaskEngine extends LegacyAreaMethods {
    * (rules 2 and 4), all in one batch.
    */
   reportDelivery(
-    projectIds: readonly string[],
+    areaIds: readonly string[],
     signal: DeliverySignal,
     actor: Actor,
     options?: DeliveryOptions,
@@ -894,7 +875,7 @@ export interface TaskEngine extends LegacyAreaMethods {
   /** Adds a comment, pinning it or unpinning others as `pins` says. It does
    * not change the task's version, so it never conflicts with a write. */
   addComment(
-    projectId: string,
+    areaId: string,
     taskId: string,
     text: string,
     actor: Actor,

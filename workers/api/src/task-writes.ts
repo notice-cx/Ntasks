@@ -45,9 +45,9 @@ import {
 } from '@ntasks/domain';
 import { listed, type WorkArgs } from './args.ts';
 import { closeProof, gatedPullRequest, pullRequestUrl } from './delivery.ts';
-import { mayReach, reachable, type Principal } from './auth.ts';
+import { mayReachArea, reachable, type Principal } from './auth.ts';
 import { fieldFilters, fieldValues } from './engine/validate.ts';
-import { ownerOf, projectNamed, projectOf, projectOfTask, taskOf, tasksIn, type Reader } from './lookup.ts';
+import { findTaskArea, areaNamed, namedAreaOf, areaOfTask, taskOf, tasksIn, type Reader } from './lookup.ts';
 import {
   asksAlike,
   choiceName,
@@ -232,7 +232,7 @@ export async function recorded(reader: Reader, project: Area, retry: Retry | und
     throw fromEngine(error);
   }
   // The task it wrote may have moved since to a project the sender cannot reach, which answers as no task.
-  if (replay !== null && !mayReach(principal, replay.task.areaId, 'read'))
+  if (replay !== null && !mayReachArea(principal, replay.task.areaId, 'read'))
     throw new Refused(
       'not_found',
       'refused: the task this idempotency_key wrote is in no project you can reach; choose a new key for a new change.',
@@ -267,7 +267,7 @@ export async function bindRetry(
   taskId: string,
   request: RetryRequest,
 ): Promise<void> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const retry = (await retryOf(context.principal, request))!;
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     if ((await recorded(context, project, retry)) !== null) return;
@@ -334,7 +334,7 @@ async function linkTargets(
 ): Promise<void> {
   const local: string[] = [];
   for (const link of links) {
-    const owner = ACROSS_PROJECTS.includes(link.type) ? await ownerOf(context, link.taskId) : undefined;
+    const owner = ACROSS_PROJECTS.includes(link.type) ? await findTaskArea(context, link.taskId) : undefined;
     if (owner !== undefined && owner.id !== project.id) await tasksIn(context, owner, [link.taskId]);
     else local.push(link.taskId);
   }
@@ -404,10 +404,10 @@ export async function createTask(
   model: string | undefined,
   retryRequest?: RetryRequest,
 ): Promise<Written> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   if (project.disabledAt !== null) {
     throw refused(
-      `refused: ${projectNamed(project)} is disabled, so it takes no new tasks; its tasks stay readable. ` +
+      `refused: ${areaNamed(project)} is disabled, so it takes no new tasks; its tasks stay readable. ` +
         "A workspace owner enables it again on the web app's Settings page, under Projects.",
       `${project.name} is disabled, so it takes no new tasks. An owner can enable it in Settings.`,
     );
@@ -692,7 +692,7 @@ export async function updateTask(
   model: string | undefined,
   retryRequest?: RetryRequest,
 ): Promise<Written> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -741,7 +741,7 @@ export async function setTaskNext(
   next: { queued: boolean; reopen: boolean; note: string | undefined },
   retryRequest?: RetryRequest,
 ): Promise<WriteResult> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -789,7 +789,7 @@ export interface MovedTasks {
 /** The project a move goes to, which must take new tasks; a name no project here has is refused as another workspace's. */
 async function destinationOf(context: WriteContext, move: TaskMove): Promise<Area> {
   const parent = move.parent ?? null;
-  const parentProject = parent === null ? null : await projectOfTask(context, parent);
+  const parentProject = parent === null ? null : await areaOfTask(context, parent);
   if (move.project === undefined && parentProject === null)
     throw new Refused(
       'invalid',
@@ -798,7 +798,7 @@ async function destinationOf(context: WriteContext, move: TaskMove): Promise<Are
     );
   let project: Area;
   try {
-    project = await projectOf(context, move.project ?? parentProject!.id, 'write');
+    project = await namedAreaOf(context, move.project ?? parentProject!.id, 'write');
   } catch (error) {
     if (!(error instanceof Refused) || error.kind !== 'not_found') throw error;
     throw new Refused(
@@ -810,12 +810,12 @@ async function destinationOf(context: WriteContext, move: TaskMove): Promise<Are
   if (parentProject !== null && parentProject.id !== project.id)
     throw new Refused(
       'invalid',
-      `invalid arguments: parent (${parent} is in ${projectNamed(parentProject)}, not in ${projectNamed(project)}, where the tasks go)`,
+      `invalid arguments: parent (${parent} is in ${areaNamed(parentProject)}, not in ${areaNamed(project)}, where the tasks go)`,
       `${parent} is in ${parentProject.name}, not in ${project.name}.`,
     );
   if (project.disabledAt !== null)
     throw refused(
-      `refused: ${projectNamed(project)} is disabled, so it takes no new tasks; its tasks stay readable. ` +
+      `refused: ${areaNamed(project)} is disabled, so it takes no new tasks; its tasks stay readable. ` +
         "A workspace owner enables it again on the web app's Settings page, under Projects.",
       `${project.name} is disabled, so it takes no new tasks. An owner can enable it in Settings.`,
     );
@@ -832,7 +832,7 @@ async function destinationOf(context: WriteContext, move: TaskMove): Promise<Are
 async function placementsOf(context: WriteContext, project: Area, move: TaskMove): Promise<TaskPlacement[]> {
   const owners = new Map<string, { readonly project: Area; readonly ids: string[] }>();
   for (const id of move.tasks) {
-    const owner = await projectOf(context, (await projectOfTask(context, id)).id, 'write');
+    const owner = await namedAreaOf(context, (await areaOfTask(context, id)).id, 'write');
     const group = owners.get(owner.id) ?? { project: owner, ids: [] };
     group.ids.push(id);
     owners.set(owner.id, group);
@@ -1023,7 +1023,7 @@ export async function closeTask(
   model: string | undefined,
   retryRequest?: RetryRequest,
 ): Promise<Written> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -1159,7 +1159,7 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
   const mergeCommit = signal.commits.length === 1 ? signal.commits[0] : undefined;
   const projects = new Map<string, Area>(
     (await context.engine.listAreas())
-      .filter((project) => mayReach(context.principal, project.id, 'write'))
+      .filter((project) => mayReachArea(context.principal, project.id, 'write'))
       .map((project) => [project.id, project]),
   );
   if (projects.size === 0) return { closed: [], kept: [] };
@@ -1274,7 +1274,7 @@ export async function commentOnTask(
   pins?: CommentPins,
   test?: TaskTestResult,
 ): Promise<{ readonly project: Area; readonly comment: TaskComment; readonly replayed: boolean }> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
   if (update !== undefined) {
@@ -1339,9 +1339,10 @@ export async function linkTasks(
 ): Promise<{
   readonly replaced: { readonly task: string; readonly to: string; readonly type: DependencyType } | null;
 }> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
-  const owner = type === null || ACROSS_PROJECTS.includes(type) ? ((await ownerOf(context, to)) ?? project) : project;
+  const owner =
+    type === null || ACROSS_PROJECTS.includes(type) ? ((await findTaskArea(context, to)) ?? project) : project;
   if (type !== null) await linkTargets(context, project, [{ taskId: to, type }]);
   const other = await context.engine.getTask(owner.id, to);
   if (other === null) await tasksIn(context, owner, [to]);
@@ -1420,7 +1421,7 @@ export async function requestApproval(
   request: ApprovalRequest,
   model?: string,
 ): Promise<{ readonly gate: Task; readonly created: boolean }> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   let task = await taskOf(context, project, taskId);
   const actor = actorOf(context.principal, model);
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -1473,7 +1474,7 @@ export async function requestAction(
   request: ActionRequest,
   model?: string,
 ): Promise<{ readonly gate: Task; readonly created: boolean }> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   let task = await taskOf(context, project, taskId);
   const actor = actorOf(context.principal, model);
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -1515,7 +1516,7 @@ export async function fieldsOf(
   readonly project: Area;
   readonly fields: readonly CustomField[];
 }> {
-  const project = await projectOf(context, projectId);
+  const project = await namedAreaOf(context, projectId);
   return { project, fields: await context.engine.listFields(project.id) };
 }
 
@@ -1539,7 +1540,7 @@ export async function defineField(
   retryRequest?: RetryRequest,
   model?: string,
 ): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   const { field, replayed } = await engineChecked(() =>
     context.engine.defineField(project.id, input, actorOf(context.principal, model), retry),
@@ -1555,7 +1556,7 @@ export async function retireField(
   retryRequest?: RetryRequest,
   model?: string,
 ): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   try {
     const { field, replayed } = await context.engine.retireField(
@@ -1569,7 +1570,7 @@ export async function retireField(
     if (error instanceof TaskRefused && error.refusal === 'not_found')
       throw new Refused(
         'not_found',
-        `refused: ${projectNamed(project)} has no field ${key}; list_fields lists its fields.`,
+        `refused: ${areaNamed(project)} has no field ${key}; list_fields lists its fields.`,
         `${project.name} has no field ${key}.`,
       );
     throw fromEngine(error);

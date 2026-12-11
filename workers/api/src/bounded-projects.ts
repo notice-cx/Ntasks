@@ -36,12 +36,13 @@ export async function projectReference(
 ): Promise<{ areaId: AreaId; projectId: ProjectId }> {
   const former = (await formerIdsOf(context, [projectId])).get(projectId);
   if (former === undefined) return { areaId: await areaForProjects(context, namedArea, 'read', byName), projectId };
-  const current = await areaOf(context, former.projectId, 'id');
+  const current = await areaOf(context, former.areaId, 'id');
   const namesCurrent =
     current.id === namedArea || (byName && (current.key === namedArea || current.prefix === namedArea));
   if (!namesCurrent) {
     const previous =
-      (await context.engine.area(namedArea as AreaId)) ?? (byName ? await areaOf(context, namedArea, 'name') : null);
+      (await context.engine.listAreas()).find(({ id }) => id === namedArea) ??
+      (byName ? await areaOf(context, namedArea, 'name') : null);
     if (previous === null || previous.prefix !== projectId.split('-', 1)[0]) missingProject();
   }
   if (!isProjectId(former.taskId)) missingProject();

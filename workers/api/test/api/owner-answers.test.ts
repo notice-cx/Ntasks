@@ -23,7 +23,7 @@ const AGENT: Principal = Object.freeze({
   id: 'principal-claude',
   name: 'agent:claude',
   scopes: [SCOPES.read, SCOPES.write],
-  projects: 'all',
+  areas: 'all',
   person: OWNER,
 });
 /** The owner, signed in to the web app. */
@@ -31,7 +31,7 @@ const PERSON: Principal = Object.freeze({
   id: 'person:owner',
   name: OWNER,
   scopes: [SCOPES.read, SCOPES.write, SCOPES.backup, SCOPES.decide],
-  projects: 'all',
+  areas: 'all',
   person: OWNER,
 });
 
@@ -712,7 +712,7 @@ describe('relayed approvals and their disputes', () => {
       id: 'service:credential-2/relay-agent',
       name: 'service:installation/relay-agent',
       scopes: [SCOPES.read, SCOPES.write],
-      projects: 'all',
+      areas: 'all',
     });
     const as = api({ principal: service, now: time.now, engine });
     const { project, photos, gate } = await relayGate();
@@ -1046,7 +1046,7 @@ describe('acceptances an agent relays', () => {
       id: 'service:credential-1/relay-agent',
       name: 'service:installation/relay-agent',
       scopes: [SCOPES.read, SCOPES.write],
-      projects: 'all',
+      areas: 'all',
     });
     const as = api({ principal: service, now: time.now, engine });
     const { project, work } = await accepting();
@@ -1094,7 +1094,7 @@ describe('who records an owner answer', () => {
       id: 'service:credential-1/relay-agent',
       name: 'service:installation/relay-agent',
       scopes: [SCOPES.read, SCOPES.write],
-      projects: 'all',
+      areas: 'all',
     });
     const as = api({ principal: service, now: time.now, engine });
     const project = await newProject(engine);
@@ -1131,7 +1131,7 @@ describe('who records an owner answer', () => {
       links: [{ direction: 'depends-on', taskId: secret.id, type: 'related' }],
     });
     const limited = api({
-      principal: { ...AGENT, projects: new Map([[project.id, 'write' as const]]) },
+      principal: { ...AGENT, areas: new Map([[project.id, 'write' as const]]) },
       now: time.now,
       engine,
     });

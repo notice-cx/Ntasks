@@ -370,6 +370,15 @@ export function fieldView(field: CustomField) {
   };
 }
 
+function taskChangesView({ areaId, ...changes }: JsonObject): JsonObject {
+  return areaId === undefined ? changes : { ...changes, projectId: areaId };
+}
+
+/** The event as the change stream has always published it. */
+export function taskEventView({ areaId, changes, ...event }: TaskEvent) {
+  return { ...event, projectId: areaId, changes: taskChangesView(changes) };
+}
+
 export function commentView(comment: TaskComment) {
   return {
     id: comment.id,
@@ -482,7 +491,7 @@ export function historyView(events: readonly TaskEvent[], limit: number, snapsho
       if (event.changes.unpinned !== undefined) fields.unpinned = { old: null, new: event.changes.unpinned };
       if (event.changes.test !== undefined) fields.test = { old: null, new: event.changes.test };
     } else {
-      for (const [field, value] of Object.entries(event.changes)) {
+      for (const [field, value] of Object.entries(taskChangesView(event.changes))) {
         fields[field] = { old: state[field] ?? null, new: value };
         state[field] = value;
       }

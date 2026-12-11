@@ -14,7 +14,7 @@ const OTHER: Principal = Object.freeze({
   id: 'principal-other',
   name: 'agent-o',
   scopes: [SCOPES.read, SCOPES.write],
-  projects: 'all',
+  areas: 'all',
 });
 let coordinator: TestApi;
 let other: TestApi;

@@ -17,8 +17,8 @@ import {
 import { AREAS_PATH, areaView, iconVersion, legacyProjectView } from '../area-view.ts';
 import { only, projectArg, refuse } from '../args.ts';
 import { movedView, reportDelivery, signalArgs } from '../delivery.ts';
-import { projectOf } from '../lookup.ts';
-import { readProjectIcons, websiteAddress } from '../project-icons.ts';
+import { namedAreaOf } from '../lookup.ts';
+import { readAreaIcons, websiteAddress } from '../area-icons.ts';
 import { ICON_SECURITY_POLICY } from '../svg-icon.ts';
 import { actorOf } from '../task-writes.ts';
 import type { ReadContext } from './tasks.ts';
@@ -50,7 +50,7 @@ export async function areaSettingsRoute(context: WriteContext, url: URL, request
   const canonical = url.pathname === AREAS_PATH;
   const nameField = canonical ? 'name' : 'displayName';
   only(body, ['projectId', nameField, 'deploys', 'disabled', 'websiteUrl']);
-  const project = await projectOf(context, projectArg(body, 'projectId', 'http'));
+  const project = await namedAreaOf(context, projectArg(body, 'projectId', 'http'));
   const change: { -readonly [K in keyof AreaChange]: AreaChange[K] } = {};
   const proposedName = body[nameField];
   if (proposedName !== undefined) {
@@ -75,7 +75,7 @@ export async function areaSettingsRoute(context: WriteContext, url: URL, request
           'the website is an http or https address, such as https://example.com',
           'websiteUrl',
         );
-      change.website = { url: website, icons: await readProjectIcons(website) };
+      change.website = { url: website, icons: await readAreaIcons(website) };
     }
   }
   if (Object.keys(change).length === 0)
@@ -133,7 +133,7 @@ export async function areaIconRoute(context: ReadContext, url: URL, projectId: s
   const { v, scheme = 'light' } = queryOf(url, ['v', 'scheme']);
   if (!(ICON_SCHEMES as readonly string[]).includes(scheme))
     throw new HttpRefused(400, 'invalid_request', `scheme is ${ICON_SCHEMES.join(' or ')}`, 'scheme');
-  const project = await projectOf(context, projectId);
+  const project = await namedAreaOf(context, projectId);
   const icon = await context.engine.areaIcon(project.id, scheme as IconScheme);
   if (icon === null) return json({ error: 'not_found', detail: `${project.name} has no icon` }, 404);
   const current = v === iconVersion(icon.readAt);

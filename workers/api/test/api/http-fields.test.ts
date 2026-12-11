@@ -123,7 +123,7 @@ describe("a task's values over HTTP", () => {
       invalid('field.points must be a number: Points is a number field'),
     );
     expect(await get(target, `/api/tasks?project=${own.id}&field.colour=red`)).toEqual(
-      invalid('field.colour: the project has no field colour'),
+      invalid('field.colour: the Area has no field colour'),
     );
     expect(await get(target, `/api/tasks?project=${own.id}&label=x&field.points=3`)).toEqual(
       invalid('a label read reads every task carrying the label: leave out field.'),

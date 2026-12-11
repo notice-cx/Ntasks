@@ -39,7 +39,7 @@ async function createProject(name: string): Promise<string> {
   const id = crypto.randomUUID();
   const prefix = `p${id.slice(0, 8)}`;
   await runInDurableObject(store(), (instance: TaskStore) =>
-    instance.tasks.createProject({ id, key: `${prefix}.example.com`, prefix, name }),
+    instance.tasks.createArea({ id, key: `${prefix}.example.com`, prefix, name }),
   );
   return id;
 }
@@ -197,7 +197,7 @@ const FILER: Principal = Object.freeze({
   id: 'person:filer',
   name: 'filer',
   scopes: [SCOPES.read, SCOPES.write],
-  projects: 'all',
+  areas: 'all',
 });
 
 /** A task of `projectId` closed with each of these pull requests, filed
@@ -266,7 +266,7 @@ async function taskOf(projectId: string, id: string): Promise<Task> {
 }
 
 async function deploys(projectId: string): Promise<boolean | undefined> {
-  const projects = await runInDurableObject(store(), (instance: TaskStore) => instance.tasks.listProjects());
+  const projects = await runInDurableObject(store(), (instance: TaskStore) => instance.tasks.listAreas());
   return projects.find((project) => project.id === projectId)?.deploys;
 }
 
@@ -1451,7 +1451,7 @@ describe('an answer to an approval that gates a pull request', () => {
     id: 'agent:waiting',
     name: 'agent:waiting',
     scopes: [SCOPES.read, SCOPES.write],
-    projects: 'all',
+    areas: 'all',
     person: 'Person 1001',
   });
 

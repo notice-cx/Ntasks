@@ -11,7 +11,7 @@
  * - **An AI agent**: an OAuth access token as a bearer token. The token must
  *   be unexpired and unrevoked, its client enabled, the person's consent
  *   still in place and the person still an admin or a member. It reaches
- *   only the projects the person granted it, in workspaces the person still
+ *   only the areas the person granted it, in workspaces the person still
  *   belongs to.
  * - **A person through a connected app**: an OAuth access token, checked as
  *   an agent's, whose client an owner registered as a connected app of one
@@ -19,7 +19,7 @@
  *   member of it, with what their role allows there bounded by the token's
  *   scopes.
  * - **A service**: a service credential as a bearer token, unrevoked. It
- *   reaches its credential's one workspace: the projects named in its grants,
+ *   reaches its credential's one workspace: the areas named in its grants,
  *   the whole store for a backup when its owner made it a backup credential,
  *   and loads into an empty store when its owner made it a restore credential.
  *
@@ -28,7 +28,8 @@
  * consent, a grant, a membership or a credential cuts the sender off at its
  * next request.
  */
-import { isTimeZone } from '@ntasks/domain';
+import { isTimeZone, type AreaId } from '@ntasks/domain';
+import type { AreaAccess } from '../auth.ts';
 import { COOKIE_PREFIX } from './auth.ts';
 import { isSecure, originOf, signInSecrets, storedOrigin, type Secrets, type SignInSecrets } from './config.ts';
 import { base64url, fromHex, sameBytes, sha256, verifyCookieSignature } from './crypto.ts';
@@ -38,7 +39,6 @@ import {
   type Membership,
   type PersonPrincipal,
   type Principal,
-  type ProjectAccess,
   type ServicePrincipal,
   type WorkspaceGrants,
 } from './principal.ts';
@@ -222,17 +222,18 @@ function parseJson(text: string | null): unknown {
   }
 }
 
-/** Project grants, from an array of [project id, access] pairs, lowered to `most`. */
-function grantsOf(pairs: unknown, most: ProjectAccess | null): ReadonlyMap<string, ProjectAccess> {
-  const projects = new Map<string, ProjectAccess>();
-  if (most === null || !Array.isArray(pairs)) return projects;
+/** The Area IDs and access stored by D1, lowered to the token's scopes. */
+function grantsOf(pairs: unknown, most: AreaAccess | null): ReadonlyMap<AreaId, AreaAccess> {
+  const areas = new Map<AreaId, AreaAccess>();
+  if (most === null || !Array.isArray(pairs)) return areas;
   for (const pair of pairs) {
     if (!Array.isArray(pair) || typeof pair[0] !== 'string') continue;
     const granted: unknown = pair[1];
-    if (granted === 'write') projects.set(pair[0], most);
-    else if (granted === 'read') projects.set(pair[0], 'read');
+    const areaId = pair[0] as AreaId;
+    if (granted === 'write') areas.set(areaId, most);
+    else if (granted === 'read') areas.set(areaId, 'read');
   }
-  return projects;
+  return areas;
 }
 
 /** A person's memberships, from a JSON array of [workspace id, workspace name, role] rows. */
@@ -249,7 +250,7 @@ function membershipsOf(text: string | null): Membership[] {
 
 /** An agent's grants by workspace, from a JSON array of [workspace id,
  * workspace name, project id, access] rows, lowered to `most`. */
-function workspaceGrantsOf(text: string | null, most: ProjectAccess | null): WorkspaceGrants[] {
+function workspaceGrantsOf(text: string | null, most: AreaAccess | null): WorkspaceGrants[] {
   const rows = parseJson(text);
   if (most === null || !Array.isArray(rows)) return [];
   const byWorkspace = new Map<string, { readonly name: string; readonly pairs: unknown[][] }>();
@@ -261,7 +262,7 @@ function workspaceGrantsOf(text: string | null, most: ProjectAccess | null): Wor
   }
   return [...byWorkspace].map(([id, { name, pairs }]) => ({
     workspace: { id, name },
-    projects: grantsOf(pairs, most),
+    areas: grantsOf(pairs, most),
   }));
 }
 
@@ -453,7 +454,7 @@ async function verifyServiceToken(db: D1Database, token: string): Promise<Servic
     credentialId: parsed.id,
     name: row.name,
     workspace: Object.freeze({ id: row.workspace_id, name: row.workspace_name }),
-    projects: grantsOf(parseJson(row.grants), 'write'),
+    areas: grantsOf(parseJson(row.grants), 'write'),
     backup: row.backup === 1,
     restore: row.restore === 1,
   });

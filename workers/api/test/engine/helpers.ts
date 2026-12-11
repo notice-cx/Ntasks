@@ -35,7 +35,7 @@ export function engine(options: EngineOptions = {}): TaskEngine {
 /** A project with a prefix no other test uses, so tests never see each other's tasks. */
 export async function newProject(tasks: TaskEngine): Promise<Area> {
   const id = crypto.randomUUID();
-  return tasks.createProject({
+  return tasks.createArea({
     id,
     key: `${id.slice(0, 8)}.example.com`,
     name: 'Test project',

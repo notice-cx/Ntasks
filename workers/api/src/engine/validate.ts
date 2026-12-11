@@ -325,7 +325,7 @@ function checkedValue(field: CustomField, value: unknown, filter: boolean): Fiel
 }
 
 function fieldOf(fields: readonly CustomField[], key: string, at: string): CustomField {
-  return fields.find((field) => field.key === key) ?? invalid(`${at}${key}: the project has no field ${key}`);
+  return fields.find((field) => field.key === key) ?? invalid(`${at}${key}: the Area has no field ${key}`);
 }
 
 function valuesObject(values: unknown, at: string): Record<string, unknown> {
@@ -337,7 +337,7 @@ function valuesObject(values: unknown, at: string): Record<string, unknown> {
 }
 
 /**
- * Values for a task's fields, checked against the project's fields and kept
+ * Values for a task's fields, checked against the Area's fields and kept
  * as the store keeps them. With `clearable`, null takes a value off, a
  * retired field's too; a retired field takes no other value. `at` names the
  * argument in a refusal, such as `fields.`.
@@ -364,7 +364,7 @@ export function fieldValues(
   return checked;
 }
 
-/** Filter values for the project's fields, retired ones included: for a
+/** Filter values for the Area's fields, retired ones included: for a
  * multiple-choice field, one of its options, which a task's options include. */
 export function fieldFilters(
   fields: readonly CustomField[],
@@ -409,7 +409,7 @@ export interface CreateFields {
   readonly labels: string[];
   readonly links: NewTaskLink[];
   readonly externalLinks: ExternalLink[];
-  /** Checked against the project's fields when the write is made. */
+  /** Checked against the Area's fields when the write is made. */
   readonly fields: Record<string, unknown> | null;
   readonly deferUntil: string | null;
   readonly dueAt: string | null;
@@ -592,7 +592,7 @@ export interface CheckedWrite {
   readonly removeLinks: string[];
   readonly addExternalLinks: ExternalLink[];
   readonly removeExternalLinks: string[];
-  /** Checked against the project's fields when the write is made. */
+  /** Checked against the Area's fields when the write is made. */
   readonly setFields: Record<string, unknown> | null;
   readonly requestApproval: CheckedApproval | null;
   readonly requestAction: CheckedAction | null;

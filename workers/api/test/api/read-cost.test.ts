@@ -135,7 +135,7 @@ beforeAll(async () => {
     .replace(/^[0-9]/u, 'x');
   for (const [index, [total, active]] of SIZES.entries()) {
     const prefix = `c${run}${String.fromCharCode(97 + index)}`;
-    const project = await setUp.engine.createProject({
+    const project = await setUp.engine.createArea({
       id: crypto.randomUUID(),
       key: `${prefix}.example.com`,
       name: `Cost ${index}`,
@@ -222,7 +222,7 @@ let linked: Promise<{ id: string }> | undefined;
 function linkedProject(): Promise<{ id: string }> {
   linked ??= (async () => {
     const prefix = `l${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}`;
-    const project = await target.engine.createProject({
+    const project = await target.engine.createArea({
       id: crypto.randomUUID(),
       key: `${prefix}.example.com`,
       name: 'Many links',

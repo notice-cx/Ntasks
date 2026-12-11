@@ -7,7 +7,7 @@
  */
 import { burndownDays, burndownWindow, type BurndownDay, type Area } from '@ntasks/domain';
 import { reachable } from './auth.ts';
-import { projectOf, type Reader } from './lookup.ts';
+import { namedAreaOf, type Reader } from './lookup.ts';
 
 export interface BurndownPayload {
   readonly readAt: string;
@@ -35,7 +35,7 @@ export async function burndown(
   const window = burndownWindow(Date.parse(readAt), timeZone);
   const { engine, principal } = context;
   const projects: readonly Area[] =
-    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await projectOf(context, projectId)];
+    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await namedAreaOf(context, projectId)];
   const read = await engine.listBurndown(
     projects.map((project) => project.id),
     window.from,

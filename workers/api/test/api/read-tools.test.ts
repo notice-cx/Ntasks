@@ -7,6 +7,7 @@ import {
   TASK_TYPES,
   type HeldTask,
   type Area,
+  type AreaId,
   type TaskEngine,
 } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
@@ -201,7 +202,7 @@ describe('list_workspaces and get_task_guide', () => {
       ],
     });
     const writer = api({
-      principal: { id: 'p-w', name: 'agent-w', scopes: [SCOPES.write, SCOPES.read, 'other:scope'], projects: 'all' },
+      principal: { id: 'p-w', name: 'agent-w', scopes: [SCOPES.write, SCOPES.read, 'other:scope'], areas: 'all' },
     });
     const listed = (await callTool<{ workspaces: { role: string; access: string[] }[] }>(writer, 'list_workspaces'))
       .value!;
@@ -295,7 +296,7 @@ describe('the workspace and scope of a call', () => {
       workspace,
       role: null,
       scopes: READER.scopes,
-      projects: 'all' as const,
+      areas: 'all' as const,
     });
     let ran = 0;
     const server = taskServer([reach(WORKSPACE), reach(other)], async () => {
@@ -1076,7 +1077,7 @@ describe('the instructions an agent reads when it connects', () => {
     id: `principal-${name}`,
     name,
     scopes: READER.scopes,
-    projects: 'all',
+    areas: 'all',
   });
   /** Files a task held by `name`, with its helper and work details, then moves the clock on. */
   const held = async (where: Area, name: string, title: string, work: Record<string, string> = {}) => {
@@ -1160,7 +1161,7 @@ describe('the instructions an agent reads when it connects', () => {
       workspace: { id, name: id },
       role: null,
       scopes: READER.scopes,
-      projects: 'all' as const,
+      areas: 'all' as const,
     });
     const plain = taskInstructions(MCP_TOOLS.map((tool) => tool.name));
     const run = async () => ({ ok: true as const, value: {} });
@@ -1170,7 +1171,7 @@ describe('the instructions an agent reads when it connects', () => {
     expect(await taskServer([reach('w-1')], run, hangs, 20).connecting!()).toBe(plain);
     const answered: HeldTask = {
       id: 'abc-1x2',
-      projectId: 'p-1',
+      areaId: 'p-1' as AreaId,
       title: 'Answered in time',
       priority: 2,
       assigneeFor: null,

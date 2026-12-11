@@ -16,7 +16,7 @@ import { store, storeDatabase, TEST_WORKSPACE } from './store.ts';
 
 async function newProject(tasks: TaskEngine) {
   const id = crypto.randomUUID();
-  return tasks.createProject({
+  return tasks.createArea({
     id,
     key: `${id.slice(0, 8)}.example.com`,
     name: 'Store project',
@@ -70,7 +70,7 @@ describe('the Worker and the store', () => {
   it('lists its projects to the rest of the Worker', async () => {
     const project = await runInDurableObject(store(), (instance: TaskStore) => newProject(instance.tasks));
 
-    const projects = await store().projects();
+    const projects = await store().areas();
 
     expect(projects.map((entry) => entry.id)).toContain(project.id);
   });

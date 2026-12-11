@@ -1,9 +1,9 @@
 // Shared set-up for the API tests: the API as the task store answers it, a
 // sender the Worker signed in with the scopes a test gives them, and calls to
 // its MCP endpoint and HTTP routes.
-import type { TaskEngine } from '@ntasks/domain';
+import type { AreaId, TaskEngine } from '@ntasks/domain';
 import { MCP_PATH, serveApi } from '../../src/api.ts';
-import { SCOPES, type Authenticator, type Principal, type ProjectAccess } from '../../src/auth.ts';
+import { SCOPES, type Authenticator, type Principal, type AreaAccess } from '../../src/auth.ts';
 import { createEngine } from '../../src/engine/index.ts';
 import { heldBy, runTaskTool, serveTaskMcp } from '../../src/mcp/server.ts';
 import type { Meter } from '../../src/store/sqlite.ts';
@@ -20,7 +20,7 @@ export function senderOf(principal: Principal): Sender {
     workspace: WORKSPACE,
     role: null,
     scopes: principal.scopes,
-    projects: principal.projects,
+    areas: principal.areas,
   };
   return Object.freeze({
     id: principal.id,
@@ -34,35 +34,35 @@ export const READER: Principal = Object.freeze({
   id: 'principal-reader',
   name: 'agent-a',
   scopes: [SCOPES.read],
-  projects: 'all',
+  areas: 'all',
 });
-export const NOBODY: Principal = Object.freeze({ id: 'principal-none', name: 'agent-z', scopes: [], projects: 'all' });
+export const NOBODY: Principal = Object.freeze({ id: 'principal-none', name: 'agent-z', scopes: [], areas: 'all' });
 
 /** A sender who may read and change every project. */
 export const WRITER: Principal = Object.freeze({
   id: 'principal-writer',
   name: 'agent-w',
   scopes: [SCOPES.read, SCOPES.write],
-  projects: 'all',
+  areas: 'all',
 });
 
 /** A sender with both scopes, granted these projects, each for reading or for writing too. */
-export function granted(grants: Readonly<Record<string, ProjectAccess>>, name = 'agent-g'): Principal {
+export function granted(grants: Readonly<Record<AreaId, AreaAccess>>, name = 'agent-g'): Principal {
   return Object.freeze({
     id: `principal-${name}`,
     name,
     scopes: [SCOPES.read, SCOPES.write],
-    projects: new Map(Object.entries(grants)),
+    areas: new Map(Object.entries(grants) as [AreaId, AreaAccess][]),
   });
 }
 
 /** A sender granted only these projects, for reading. */
-export function grantedOnly(...projectIds: readonly string[]): Principal {
+export function grantedOnly(...areaIds: readonly AreaId[]): Principal {
   return Object.freeze({
     id: 'principal-granted',
     name: 'agent-g',
     scopes: [SCOPES.read],
-    projects: new Map(projectIds.map((id) => [id, 'read'] as const)),
+    areas: new Map(areaIds.map((id) => [id, 'read'] as const)),
   });
 }
 

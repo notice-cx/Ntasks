@@ -87,7 +87,7 @@ export function githubSender(workspaceId: string): Principal {
     id: `github:${workspaceId}`,
     name: 'service:GitHub',
     scopes: [SCOPES.read, SCOPES.write],
-    projects: 'all',
+    areas: 'all',
   });
 }
 
@@ -355,9 +355,7 @@ async function moveDeployed(
     });
     const turnedOn = [
       ...new Set(
-        delivered
-          .filter((move) => move.stage === 'live' && !deploying.has(move.projectId))
-          .map((move) => move.projectId),
+        delivered.filter((move) => move.stage === 'live' && !deploying.has(move.areaId)).map((move) => move.areaId),
       ),
     ];
     if (turnedOn.length > 0) {

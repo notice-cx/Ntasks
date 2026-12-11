@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { signInAuthenticator } from '../../src/access/authenticator.ts';
-import { mayReach } from '../../src/auth.ts';
+import { mayReachArea } from '../../src/auth.ts';
 import { scopedTo } from '../../src/workspaces.ts';
 import { TEST_WORKSPACE } from '../store.ts';
 import { addMember, Browser, connectAgent, createProject, ORIGIN, OWNER_GITHUB_ID } from './client.ts';
@@ -47,12 +47,12 @@ describe('the authenticator the API layer calls', () => {
       principal: { kind: 'person', userId, admin: true },
     });
     expect(signedIn?.workspaces).toEqual([
-      { workspace: joined, role: 'member', scopes: ['tasks:read', 'tasks:write', 'tasks:decide'], projects: 'all' },
+      { workspace: joined, role: 'member', scopes: ['tasks:read', 'tasks:write', 'tasks:decide'], areas: 'all' },
       {
         workspace: TEST_WORKSPACE,
         role: 'owner',
         scopes: ['tasks:read', 'tasks:write', 'tasks:backup', 'tasks:restore', 'tasks:decide', 'workspace:manage'],
-        projects: 'all',
+        areas: 'all',
       },
     ]);
   });
@@ -75,12 +75,12 @@ describe('the authenticator the API layer calls', () => {
       principal: { kind: 'agent', clientId: client.clientId, userId },
     });
     expect(signedIn?.workspaces).toEqual([
-      { workspace: TEST_WORKSPACE, role: null, scopes: ['tasks:read'], projects: new Map([[granted, 'read']]) },
+      { workspace: TEST_WORKSPACE, role: null, scopes: ['tasks:read'], areas: new Map([[granted, 'read']]) },
     ]);
     const [reach] = signedIn?.workspaces ?? [];
     if (!signedIn || !reach) throw new Error('the agent should reach the test workspace');
-    expect(mayReach(scopedTo(signedIn, reach), granted, 'read')).toBe(true);
-    expect(mayReach(scopedTo(signedIn, reach), other, 'read')).toBe(false);
+    expect(mayReachArea(scopedTo(signedIn, reach), granted, 'read')).toBe(true);
+    expect(mayReachArea(scopedTo(signedIn, reach), other, 'read')).toBe(false);
     // The body is still there for the MCP endpoint to read.
     expect(await request.text()).toBe('{}');
   });

@@ -108,8 +108,11 @@ each with a new version and a history event, so the batch defers foreign
 keys until it commits. The move's own event is written twice, once in each
 Area's `area_id`, so each Area's changes show it, the one in the
 Area it left with the task's `formerId` there; a read of the task's
-history keeps the one the Area it joined recorded. A retry record
-answers for its task wherever the task moved since.
+history keeps the one the Area it joined recorded. New events name the
+destination `areaId` in their changes. The engine also reads older events
+that recorded it as `projectId`. The existing HTTP and MCP history
+responses still use `projectId`. A retry record answers for its task
+wherever the task moved since.
 
 A task's external links are http or https URLs, kept as the URL standard
 writes them, so one page has one URL and a task links to it once. The

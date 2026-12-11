@@ -1,9 +1,9 @@
-// A project's icon, read from its website (src/project-icons.ts): which
+// A project's icon, read from its website (src/area-icons.ts): which
 // declared icon is chosen, what is never kept, and how far a read goes. Every
 // read goes to an invented website below; none reaches the network.
-import { PROJECT_ICON_MAX_BYTES } from '@ntasks/domain';
+import { AREA_ICON_MAX_BYTES } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
-import { declaredIcons, readProjectIcons, sniffIcon, websiteAddress } from '../src/project-icons.ts';
+import { declaredIcons, readAreaIcons, sniffIcon, websiteAddress } from '../src/area-icons.ts';
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 const ICO = new Uint8Array([0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x10, 0x10]);
@@ -29,8 +29,8 @@ const page = (head: string) =>
     headers: { 'content-type': 'text/html; charset=utf-8' },
   });
 const image = (bytes: Uint8Array, type: string) => new Response(bytes, { headers: { 'content-type': type } });
-/** The light icon `readProjectIcons` reads. */
-const lightIcon = async (url: string, fetchImpl: typeof fetch) => (await readProjectIcons(url, fetchImpl)).light;
+/** The light icon `readAreaIcons` reads. */
+const lightIcon = async (url: string, fetchImpl: typeof fetch) => (await readAreaIcons(url, fetchImpl)).light;
 const redirect = (location: string) => new Response(null, { status: 301, headers: { location } });
 
 describe('the icons a page declares', () => {
@@ -194,7 +194,7 @@ describe('reading a website’s icon', () => {
   });
 
   it('refuses an icon too large to keep, and a page served where an icon was expected', async () => {
-    const large = new Uint8Array(PROJECT_ICON_MAX_BYTES + 1);
+    const large = new Uint8Array(AREA_ICON_MAX_BYTES + 1);
     large.set(PNG);
     const { fetchImpl } = website({
       'https://example.com/': page('<link rel="icon" href="/large.png" sizes="512x512">'),
@@ -237,7 +237,7 @@ describe('reading a website’s icon', () => {
       'https://example.com/light.png': image(PNG, 'image/png'),
       'https://example.com/dark.png': image(DARK_PNG, 'image/png'),
     });
-    const icons = await readProjectIcons('https://example.com/', fetchImpl);
+    const icons = await readAreaIcons('https://example.com/', fetchImpl);
     expect(icons.light).toMatchObject({ sourceUrl: 'https://example.com/light.png' });
     expect(icons.dark).toMatchObject({ sourceUrl: 'https://example.com/dark.png', contentType: 'image/png' });
     expect(new Uint8Array(icons.dark!.bytes)).toEqual(DARK_PNG);
@@ -247,7 +247,7 @@ describe('reading a website’s icon', () => {
       'https://example.com/light.png': image(PNG, 'image/png'),
       'https://example.com/favicon.ico': image(ICO, 'image/x-icon'),
     });
-    expect((await readProjectIcons('https://example.com/', lightOnly.fetchImpl)).dark).toBeNull();
+    expect((await readAreaIcons('https://example.com/', lightOnly.fetchImpl)).dark).toBeNull();
     expect(asked.filter((url) => url.endsWith('/favicon.ico'))).toEqual([]);
   });
 
@@ -268,7 +268,7 @@ describe('reading a website’s icon', () => {
       if (url.endsWith('/light.png')) await asked;
       return fetchImpl(input, init);
     }) as typeof fetch;
-    const icons = await readProjectIcons('https://example.com/', slowLight);
+    const icons = await readAreaIcons('https://example.com/', slowLight);
     expect(icons.light).toMatchObject({ sourceUrl: 'https://example.com/light.png' });
     expect(icons.dark).toMatchObject({ sourceUrl: 'https://example.com/dark.png' });
   });
@@ -290,7 +290,7 @@ describe('reading a website’s icon', () => {
       'https://example.com/light.png': image(PNG, 'image/png'),
       'https://example.com/dark.png': failsToClose,
     });
-    const icons = await readProjectIcons('https://example.com/', fetchImpl);
+    const icons = await readAreaIcons('https://example.com/', fetchImpl);
     expect(icons.light).toMatchObject({ sourceUrl: 'https://example.com/light.png' });
     expect(icons.dark).toBeNull();
   });
@@ -303,7 +303,7 @@ describe('reading a website’s icon', () => {
       'https://example.com/': page(dark.join('')),
       'https://example.com/dark5.png': image(PNG, 'image/png'),
     });
-    expect((await readProjectIcons('https://example.com/', fetchImpl)).dark).toMatchObject({
+    expect((await readAreaIcons('https://example.com/', fetchImpl)).dark).toMatchObject({
       sourceUrl: 'https://example.com/dark5.png',
     });
   });
@@ -317,7 +317,7 @@ describe('reading a website’s icon', () => {
       'https://example.com/dark.svg': image(darkSvg, 'image/svg+xml'),
       'https://example.com/favicon.ico': image(ICO, 'image/x-icon'),
     });
-    const icons = await readProjectIcons('https://example.com/', fetchImpl);
+    const icons = await readAreaIcons('https://example.com/', fetchImpl);
     expect(icons.light).toMatchObject({ sourceUrl: 'https://example.com/favicon.ico' });
     expect(icons.dark).toMatchObject({ contentType: 'image/svg+xml' });
     expect(new TextDecoder().decode(icons.dark!.bytes)).toBe(

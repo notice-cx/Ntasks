@@ -37,7 +37,7 @@ export const EXTERNAL_LINK_KINDS = ['pull-request', 'document', 'other'] as cons
 export type ExternalLinkKind = (typeof EXTERNAL_LINK_KINDS)[number];
 
 /**
- * What a project's custom field holds. Its values are, by type: text; a
+ * What an Area's custom field holds. Its values are, by type: text; a
  * finite number; a date as YYYY-MM-DD; one of the field's options; a list of
  * its options, in the field's order; an http or https URL; true or false.
  */
@@ -60,7 +60,7 @@ export type TaskResolution = (typeof TASK_RESOLUTIONS)[number];
 /**
  * Where a closed task's change is. A task closed as done with a commit or a
  * pull request is built; a signal from the repository moves it to merged, and
- * to live once a deploy ships it. A project whose changes do not go live by a
+ * to live once a deploy ships it. An Area whose changes do not go live by a
  * deploy stops at merged. A task only moves forward.
  */
 export const DELIVERY_STAGES = ['built', 'merged', 'live'] as const;
@@ -127,7 +127,7 @@ export const TASK_LIMITS = Object.freeze({
   externalLinks: 32,
   externalLinkUrl: 2048,
   externalLinkTitle: 512,
-  /** Custom fields a project defines, retired ones included. */
+  /** Custom fields an Area defines, retired ones included. */
   fields: 64,
   fieldKey: 64,
   fieldName: 128,
@@ -194,12 +194,12 @@ export interface Area {
   readonly darkIconAt: string | null;
 }
 
-/** The colour schemes a project keeps an icon for: light, which any page may draw, and dark, for a dark page. */
+/** The colour schemes an Area keeps an icon for: light, which any page may draw, and dark, for a dark page. */
 export const ICON_SCHEMES = ['light', 'dark'] as const;
 export type IconScheme = (typeof ICON_SCHEMES)[number];
 
-/** The image types a project's icon may have. An SVG, which can run script, is kept only once made safe (workers/api/src/svg-icon.ts). */
-export const PROJECT_ICON_TYPES = [
+/** The image types an Area's icon may have. An SVG, which can run script, is kept only once made safe (workers/api/src/svg-icon.ts). */
+export const AREA_ICON_TYPES = [
   'image/png',
   'image/x-icon',
   'image/jpeg',
@@ -207,31 +207,29 @@ export const PROJECT_ICON_TYPES = [
   'image/webp',
   'image/svg+xml',
 ] as const;
-export type ProjectIconType = (typeof PROJECT_ICON_TYPES)[number];
+export type AreaIconType = (typeof AREA_ICON_TYPES)[number];
 
-/** The largest project icon kept, in bytes. */
-export const PROJECT_ICON_MAX_BYTES = 100 * 1024;
+/** The largest Area icon kept, in bytes. */
+export const AREA_ICON_MAX_BYTES = 100 * 1024;
 
-/** The icon read from a project's website. */
-export interface ProjectIcon {
+/** The icon read from an Area's website. */
+export interface AreaIcon {
   /** The address it was read from, after redirects. */
   readonly sourceUrl: string;
-  readonly contentType: ProjectIconType;
+  readonly contentType: AreaIconType;
   readonly bytes: ArrayBuffer;
 }
 
-/** The icons read from a project's website: the light one, and the dark one when the website declares one. */
-export interface ProjectIcons {
-  readonly light: ProjectIcon | null;
-  readonly dark: ProjectIcon | null;
+/** The icons read from an Area's website: the light one, and the dark one when the website declares one. */
+export interface AreaIcons {
+  readonly light: AreaIcon | null;
+  readonly dark: AreaIcon | null;
 }
 
-/** A project's icon as the store keeps it. */
-export interface StoredAreaIcon extends ProjectIcon {
+/** An Area's icon as the store keeps it. */
+export interface StoredAreaIcon extends AreaIcon {
   readonly readAt: string;
 }
-
-export type StoredProjectIcon = StoredAreaIcon;
 
 /** Another task this one links to, with enough of it to show the link. */
 export interface TaskLink {
@@ -259,9 +257,9 @@ export interface ExternalLink {
 /** A custom field's value, as its type takes it (FIELD_TYPES). */
 export type FieldValue = string | number | boolean | readonly string[];
 
-/** A field a project defines, which its tasks carry values of. */
+/** A field an Area defines, which its tasks carry values of. */
 export interface CustomField {
-  readonly projectId: string;
+  readonly areaId: AreaId;
   /** Names the field in a task's `fields` and in filters: a lowercase letter,
    * then lowercase letters, digits, underscores or hyphens. */
   readonly key: string;
@@ -423,7 +421,7 @@ export interface Task {
   readonly reliesOnDropped: readonly DroppedLink[];
   /** Pages outside Ntasks, ordered by URL. */
   readonly externalLinks: readonly ExternalLink[];
-  /** The values of its project's custom fields that it carries, by field key. */
+  /** The values of its Area's custom fields that it carries, by field key. */
   readonly fields: Readonly<Record<string, FieldValue>>;
   /** Whether someone can start the task now, as the engine worked it out. */
   readonly ready: boolean;
@@ -511,7 +509,7 @@ export interface TaskEvent {
   /** Orders every change in the installation; never reused. */
   readonly seq: number;
   readonly taskId: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
   /** The task's version after this change. */
   readonly version: number;
   readonly kind: TaskEventKind;
@@ -613,7 +611,7 @@ export function activityOf(
 /** A task one holder holds, with what the holder recorded about the work in hand. */
 export interface HeldTask {
   readonly id: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
   readonly title: string;
   readonly priority: number;
   readonly assigneeFor: string | null;

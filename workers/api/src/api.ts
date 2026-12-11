@@ -302,7 +302,7 @@ async function followingMove(
   const scopes = ['area', 'project'].flatMap((name) => now.searchParams.getAll(name));
   if (before !== undefined && scopes.every((value) => value === before)) {
     for (const field of ['area', 'project']) {
-      if (now.searchParams.getAll(field).length === 1) now.searchParams.set(field, former.projectId);
+      if (now.searchParams.getAll(field).length === 1) now.searchParams.set(field, former.areaId);
     }
   }
   if (request.body === null) return { request: new Request(now, request), url: now };
@@ -322,7 +322,7 @@ async function followingMove(
     if (sent !== null && typeof sent === 'object' && !Array.isArray(sent) && before !== undefined) {
       const fields = legacyAreaInput(sent as Record<string, unknown>, 'projectId');
       if (fields.projectId === before) {
-        body = JSON.stringify({ ...fields, projectId: former.projectId });
+        body = JSON.stringify({ ...fields, projectId: former.areaId });
         headers.set(FORMER_PROJECT_HEADER, before);
       }
     }

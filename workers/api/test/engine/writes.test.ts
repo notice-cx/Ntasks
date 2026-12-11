@@ -10,8 +10,8 @@ import { createEngine } from '../../src/engine/index.ts';
 import { storeDatabase } from '../store.ts';
 import { AGENT, clock, engine, everyTask, expectRefusal, newProject, OTHER, OWNER, retryFor } from './helpers.ts';
 
-async function historyOf(tasks: TaskEngine, projectId: string, taskId: string) {
-  return [...(await tasks.listHistory(projectId, taskId, { limit: 200 }))].reverse();
+async function historyOf(tasks: TaskEngine, areaId: string, taskId: string) {
+  return [...(await tasks.listHistory(areaId, taskId, { limit: 200 }))].reverse();
 }
 
 describe('claiming a task (rule 1)', () => {
@@ -382,16 +382,16 @@ describe('history (rule 4)', () => {
   it('lists every change after a sequence number, for a client keeping a copy', async () => {
     const tasks = engine();
     const project = await newProject(tasks);
-    const { lastSeq: before } = await tasks.listChanges({ after: 0, limit: 1, projectId: project.id });
+    const { lastSeq: before } = await tasks.listChanges({ after: 0, limit: 1, areaId: project.id });
     const { task } = await tasks.createTask(project.id, { title: 'Synced' }, OWNER);
     await tasks.addComment(project.id, task.id, 'Noted.', AGENT);
     await tasks.writeTask(project.id, task.id, { expectedVersion: 1, set: { priority: 0 } }, AGENT);
 
-    const page = await tasks.listChanges({ after: before, limit: 10, projectId: project.id });
+    const page = await tasks.listChanges({ after: before, limit: 10, areaId: project.id });
 
     expect(page.events.map((event) => event.kind)).toEqual(['created', 'commented', 'updated']);
     expect(page.lastSeq).toBe(page.events.at(-1)!.seq);
-    expect((await tasks.listChanges({ after: page.lastSeq, limit: 10, projectId: project.id })).events).toEqual([]);
+    expect((await tasks.listChanges({ after: page.lastSeq, limit: 10, areaId: project.id })).events).toEqual([]);
   });
 });
 
@@ -1025,7 +1025,7 @@ describe('reading several tasks and the work agents did', () => {
 
     expect(work.map((item) => item.id).sort()).toEqual([held.id, late.id, waiting.id].sort());
     expect(work.find((item) => item.id === held.id)).toMatchObject({
-      projectId: project.id,
+      areaId: project.id,
       status: 'in_progress',
       assignee: 'agent-a',
       assigneeModel: 'model-a',

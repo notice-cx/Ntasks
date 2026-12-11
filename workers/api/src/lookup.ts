@@ -1,7 +1,6 @@
 /**
- * The project and the tasks a call names, among those its sender reaches.
- * A project the sender cannot reach is refused as if it did not exist, so a
- * sender learns nothing of another's projects. The MCP tools and the HTTP
+ * The Area and tasks a call names, among those its sender reaches.
+ * A sender learns only about Areas they can reach. The MCP tools and the HTTP
  * writes share these, and their refusals.
  */
 import {
@@ -10,12 +9,11 @@ import {
   type FormerId,
   type Json,
   type Area,
-  type AreaId,
   type Task,
   type TaskEngine,
   type TaskEvent,
 } from '@ntasks/domain';
-import { mayReach, mayReachArea, reachable, type AreaAccess, type Principal, type ProjectAccess } from './auth.ts';
+import { mayReachArea, reachable, type AreaAccess, type Principal } from './auth.ts';
 import { Refused } from './refused.ts';
 
 export interface Reader {
@@ -29,52 +27,38 @@ export async function areaOf(
   named: string,
   by: 'id' | 'name',
   need: AreaAccess = 'read',
+  legacyRefusals = false,
 ): Promise<Area> {
-  const areas = by === 'id' ? null : (await engine.listAreas()).filter((area) => mayReachArea(principal, area.id));
+  const areas = reachable(principal, await engine.listAreas());
   const area =
-    areas === null
-      ? await engine.area(named as AreaId)
-      : (areas.find((candidate) => candidate.id === named) ??
-        areas.find((candidate) => candidate.key === named) ??
-        areas.find((candidate) => candidate.prefix === named));
-  if (!area || !mayReachArea(principal, area.id))
-    throw new Refused('not_found', 'refused: no Area with that ID or name.');
-  if (!mayReachArea(principal, area.id, need))
-    throw new Refused('forbidden', 'refused: this operation needs write access to the Area.');
+    areas.find((candidate) => candidate.id === named) ??
+    (by === 'name'
+      ? (areas.find((candidate) => candidate.key === named) ?? areas.find((candidate) => candidate.prefix === named))
+      : undefined);
+  if (!area) {
+    if (!legacyRefusals) throw new Refused('not_found', 'refused: no Area with that ID or name.');
+    throw new Refused(
+      'not_found',
+      `refused: no accessible Area matches ${named}. Use an Area ID, key or prefix from list_areas.`,
+      `no accessible Area matches ${named}; /api/areas lists them`,
+    );
+  }
+  if (!mayReachArea(principal, area.id, need)) {
+    if (!legacyRefusals) throw new Refused('forbidden', 'refused: this operation needs write access to the Area.');
+    throw new Refused(
+      'forbidden',
+      `refused: this call needs tasks:write in ${areaNamed(area)}, where you have tasks:read.`,
+      `This sign-in may read ${area.name} but not change its tasks.`,
+    );
+  }
   return area;
 }
 
-export const projectNamed = (project: Area) => `Area ${project.name} (${project.key}, prefix ${project.prefix})`;
+export const areaNamed = (area: Area) => `Area ${area.name} (${area.key}, prefix ${area.prefix})`;
 
-/** The project a call names by its projectId, key or prefix, in that order,
- * or a refusal that says how to find one. With `write`, a project the sender
- * may only read is refused for that. */
-export async function projectOf(
-  { engine, principal }: Reader,
-  projectId: string,
-  access: ProjectAccess = 'read',
-): Promise<Area> {
-  const projects = reachable(principal, await engine.listAreas());
-  const project =
-    projects.find((candidate) => candidate.id === projectId) ??
-    projects.find((candidate) => candidate.key === projectId) ??
-    projects.find((candidate) => candidate.prefix === projectId);
-  if (!project) {
-    throw new Refused(
-      'not_found',
-      `refused: no accessible Area matches ${projectId}. Use an Area ID, key or prefix from list_areas.`,
-      `no accessible Area matches ${projectId}; /api/areas lists them`,
-    );
-  }
-  if (!mayReach(principal, project.id, access)) {
-    throw new Refused(
-      'forbidden',
-      `refused: this call needs tasks:write in ${projectNamed(project)}, where you have tasks:read.`,
-      `This sign-in may read ${project.name} but not change its tasks.`,
-    );
-  }
-  return project;
-}
+/** The original task tools and writes keep their published refusal messages. */
+export const namedAreaOf = (reader: Reader, named: string, need?: AreaAccess): Promise<Area> =>
+  areaOf(reader, named, 'name', need, true);
 
 /** The refusal for a task id the project does not hold: it names the project
  * whose prefix the id starts with, when that is another one the sender reaches. */
@@ -87,12 +71,12 @@ async function missing({ engine, principal }: Reader, project: Area, taskId: str
   return owner
     ? new Refused(
         'not_found',
-        `refused: ${taskId} is not in ${projectNamed(project)}, whose tasks start ${project.prefix}-; tasks with prefix ${owner.prefix} are in ${projectNamed(owner)}.`,
+        `refused: ${taskId} is not in ${areaNamed(project)}, whose tasks start ${project.prefix}-; tasks with prefix ${owner.prefix} are in ${areaNamed(owner)}.`,
         `${taskId} is not in ${project.name}; tasks starting ${owner.prefix}- are in ${owner.name}.`,
       )
     : new Refused(
         'not_found',
-        `refused: ${taskId} is not a task in ${projectNamed(project)}; list_tasks lists its tasks.`,
+        `refused: ${taskId} is not a task in ${areaNamed(project)}; list_tasks lists its tasks.`,
         `${taskId} is not a task in ${project.name}.`,
       );
 }
@@ -113,15 +97,15 @@ export async function tasksIn(reader: Reader, project: Area, taskIds: readonly s
 }
 
 /** The project a task id's prefix names among those the sender reaches, or undefined. */
-export async function ownerOf({ engine, principal }: Reader, taskId: string): Promise<Area | undefined> {
+export async function findTaskArea({ engine, principal }: Reader, taskId: string): Promise<Area | undefined> {
   const prefix = taskId.slice(0, taskId.indexOf('-'));
   return reachable(principal, await engine.listAreas()).find((candidate) => candidate.prefix === prefix);
 }
 
 /** The project a task id's prefix names, or the refusal of a task the sender
  * cannot reach, which says no more than one that does not exist. */
-export async function projectOfTask(reader: Reader, taskId: string): Promise<Area> {
-  const owner = await ownerOf(reader, taskId);
+export async function areaOfTask(reader: Reader, taskId: string): Promise<Area> {
+  const owner = await findTaskArea(reader, taskId);
   if (owner) return owner;
   const prefix = taskId.slice(0, taskId.indexOf('-'));
   throw new Refused(
@@ -144,7 +128,7 @@ export async function formerIdsOf(
   if (named.length === 0) return new Map();
   const found = await engine.formerIds(named);
   return new Map(
-    found.filter((former) => mayReach(principal, former.projectId)).map((former) => [former.formerId, former]),
+    found.filter((former) => mayReachArea(principal, former.areaId)).map((former) => [former.formerId, former]),
   );
 }
 
@@ -165,7 +149,7 @@ const EVERY_LINK: LinkView = Object.freeze({ task: (task: Task) => task, event: 
  * who reaches every project sees every link.
  */
 export async function linksSeenBy({ engine, principal }: Reader): Promise<LinkView> {
-  if (principal.projects === 'all') return EVERY_LINK;
+  if (principal.areas === 'all') return EVERY_LINK;
   const prefixes = new Set(reachable(principal, await engine.listAreas()).map((project) => project.prefix));
   const seen = (taskId: unknown) => typeof taskId === 'string' && prefixes.has(taskId.slice(0, taskId.indexOf('-')));
   const links = <T extends { readonly taskId: string }>(list: readonly T[]) => list.filter((link) => seen(link.taskId));

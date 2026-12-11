@@ -9,8 +9,8 @@
  */
 import { isTaskId } from '@ntasks/domain';
 import { listed, projectArg, type Args } from '../args.ts';
-import { mayReach, reachable } from '../auth.ts';
-import { projectOfTask, type Reader } from '../lookup.ts';
+import { mayReachArea, reachable } from '../auth.ts';
+import { areaOfTask, type Reader } from '../lookup.ts';
 import { Refused } from '../refused.ts';
 
 /** How many projects a refusal lists before pointing to list_projects. */
@@ -19,7 +19,7 @@ const LISTED = 10;
 /** The project of a call that names `taskId`: the one it names, else the id's. */
 export async function projectFor(reader: Reader, args: Args, taskId: string): Promise<string> {
   if (args.project !== undefined) return projectArg(args);
-  return (await projectOfTask(reader, taskId)).id;
+  return (await areaOfTask(reader, taskId)).id;
 }
 
 /**
@@ -31,11 +31,11 @@ export async function projectFor(reader: Reader, args: Args, taskId: string): Pr
 export async function projectForNew(reader: Reader, args: Args, named: readonly unknown[]): Promise<string> {
   if (args.project !== undefined) return projectArg(args);
   const first = named.find(isTaskId);
-  if (first !== undefined) return (await projectOfTask(reader, first)).id;
+  if (first !== undefined) return (await areaOfTask(reader, first)).id;
   const { engine, principal } = reader;
   // A disabled project takes no new tasks, so it is never the one a task goes to unnamed.
   const writable = reachable(principal, await engine.listAreas()).filter(
-    (project) => project.disabledAt === null && mayReach(principal, project.id, 'write'),
+    (project) => project.disabledAt === null && mayReachArea(principal, project.id, 'write'),
   );
   if (writable.length === 1) return writable[0]!.id;
   if (writable.length === 0) {

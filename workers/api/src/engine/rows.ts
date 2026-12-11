@@ -13,8 +13,8 @@ import type {
   JsonObject,
   Area,
   AreaId,
-  ProjectIconType,
-  StoredProjectIcon,
+  AreaIconType,
+  StoredAreaIcon,
   Task,
   TaskAcceptance,
   TaskTestResult,
@@ -105,7 +105,7 @@ export interface TaskRow extends StoredTaskRow {
 }
 
 export interface FieldRow {
-  readonly area_id: string;
+  readonly area_id: AreaId;
   readonly key: string;
   readonly name: string;
   readonly type: FieldType;
@@ -174,7 +174,7 @@ export interface ClosedSiblingRow {
 export interface EventRow {
   readonly seq: number;
   readonly task_id: string;
-  readonly area_id: string;
+  readonly area_id: AreaId;
   readonly version: number;
   readonly kind: TaskEventKind;
   readonly actor: string;
@@ -315,7 +315,7 @@ export function toTask(row: TaskRow): Task {
 
 export function toField(row: FieldRow): CustomField {
   return {
-    projectId: row.area_id,
+    areaId: row.area_id,
     key: row.key,
     name: row.name,
     type: row.type,
@@ -342,10 +342,10 @@ export function toArea(row: AreaRow): Area {
   };
 }
 
-export function toProjectIcon(row: AreaIconRow): StoredProjectIcon {
+export function toAreaIcon(row: AreaIconRow): StoredAreaIcon {
   return {
     sourceUrl: row.source_url,
-    contentType: row.content_type as ProjectIconType,
+    contentType: row.content_type as AreaIconType,
     bytes: row.bytes,
     readAt: row.read_at,
   };
@@ -378,10 +378,11 @@ export function toClosedSibling(row: ClosedSiblingRow): ClosedSibling {
 }
 
 export function toEvent(row: EventRow): TaskEvent {
+  const { projectId, ...changes } = JSON.parse(row.changes) as JsonObject;
   return {
     seq: row.seq,
     taskId: row.task_id,
-    projectId: row.area_id,
+    areaId: row.area_id,
     version: row.version,
     kind: row.kind,
     actor: row.actor,
@@ -389,7 +390,7 @@ export function toEvent(row: EventRow): TaskEvent {
     actorFor: row.actor_for,
     session: row.session,
     at: row.at,
-    changes: JSON.parse(row.changes) as JsonObject,
+    changes: projectId === undefined || changes.areaId !== undefined ? changes : { ...changes, areaId: projectId },
   };
 }
 
@@ -420,7 +421,7 @@ export type WorkRow = Pick<
 export function toWork(row: WorkRow): WorkItem {
   return {
     id: row.id,
-    projectId: row.area_id,
+    areaId: row.area_id,
     type: row.type,
     awaitType: row.await_type,
     status: row.status,
@@ -465,7 +466,7 @@ export type WinRow = Pick<
 export function toWin(row: WinRow, done: number): WinItem {
   return {
     id: row.id,
-    projectId: row.area_id,
+    areaId: row.area_id,
     type: row.type,
     title: row.title,
     status: row.status,
@@ -493,7 +494,7 @@ export type HeldRow = Pick<StoredTaskRow, 'id' | 'area_id' | 'title' | 'priority
 export function toHeld(row: HeldRow): HeldTask {
   return {
     id: row.id,
-    projectId: row.area_id,
+    areaId: row.area_id,
     title: row.title,
     priority: row.priority,
     assigneeFor: row.assignee_for,

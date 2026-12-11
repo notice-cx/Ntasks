@@ -25,7 +25,7 @@ import {
   takeRegistration,
   listAgents,
   listProjects,
-  type AgentGrant,
+  type AgentAreaGrant,
   type ProjectSource,
   listServiceCredentials,
   renameWorkspace,
@@ -85,7 +85,6 @@ import {
   setupEndPage,
   setupPage,
   signInPage,
-  type WorkspaceAreas,
 } from './pages.ts';
 import { ownSession, type PersonPrincipal, type Principal } from './principal.ts';
 import {
@@ -782,7 +781,7 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   const tooMany = picked.length > APPROVAL_WORKSPACES;
   const listing = (picked.length === 0 ? reaches : picked).slice(0, APPROVAL_WORKSPACES);
   // One store read for each workspace listed, APPROVAL_WORKSPACES at most.
-  const workspaces: WorkspaceAreas[] = await Promise.all(
+  const workspaces = await Promise.all(
     listing.map(async ({ workspace }) => ({
       id: workspace.id,
       name: workspace.name,
@@ -808,15 +807,14 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   if (access === null) return show('This agent asks for no access to tasks.');
   if (chosen.length === 0) return show('Choose at least one Area.');
   if (tooMany) return show(overLimit);
-  const grants = chosen.map((choice): AgentGrant | null => {
+  const grants = chosen.map((choice): AgentAreaGrant | null => {
     const slash = choice.indexOf('/');
     const workspace = workspaces.find((candidate) => candidate.id === choice.slice(0, slash));
-    const projectId = choice.slice(slash + 1);
-    return slash > 0 && workspace?.areas.some((project) => project.id === projectId)
-      ? { workspaceId: workspace.id, projectId, access }
-      : null;
+    const named = choice.slice(slash + 1);
+    const area = workspace?.areas.find(({ id }) => id === named);
+    return slash > 0 && workspace && area ? { workspaceId: workspace.id, areaId: area.id, access } : null;
   });
-  if (!grants.every((grant): grant is AgentGrant => grant !== null))
+  if (!grants.every((grant): grant is AgentAreaGrant => grant !== null))
     return show('A chosen Area no longer exists. Choose again.');
   // Grants first: a consent without grants would let the agent reach nothing.
   await setAgentGrants(env.DB, person.userId, clientId, grants);
@@ -1012,7 +1010,7 @@ async function accessApi(request: Request, env: AccessEnv, url: URL): Promise<Re
   if (typeof body === 'string') throw new AccessRefused('invalid_request', body);
   const created = await createServiceCredential(env.DB, {
     workspaceId,
-    projects: await listProjects(env, workspaceId),
+    areas: await listProjects(env, workspaceId),
     name: body.name,
     grants: body.grants,
     backup: body.backup,
@@ -1301,7 +1299,7 @@ function describe(principal: Principal): Record<string, unknown> {
   const projects =
     principal.kind === 'person'
       ? 'all'
-      : reachesOf(principal).flatMap(({ workspace, projects: granted }) =>
+      : reachesOf(principal).flatMap(({ workspace, areas: granted }) =>
           granted === 'all'
             ? []
             : [...granted].map(([projectId, access]) => ({ workspaceId: workspace.id, projectId, access })),

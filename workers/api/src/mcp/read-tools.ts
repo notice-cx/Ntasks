@@ -27,7 +27,7 @@ import {
 } from '@ntasks/domain';
 import { areaSummary } from '../area-view.ts';
 import { reachable, SCOPES, type Principal } from '../auth.ts';
-import { areaOf, linksSeenBy, projectOf, projectOfTask, taskOf } from '../lookup.ts';
+import { areaOf, linksSeenBy, namedAreaOf, areaOfTask, taskOf } from '../lookup.ts';
 import {
   allEvents,
   board,
@@ -368,7 +368,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         return { tasks: grouped.tasks, ...(activityCounted ? { activities: grouped.activities } : {}) };
       };
       if (args.project !== undefined) {
-        const project = await projectOf(context, projectArg(args));
+        const project = await namedAreaOf(context, projectArg(args));
         const fields =
           args.fields === undefined ? undefined : await fieldFiltersOf(context, project, args.fields, 'fields.');
         const found = await board(
@@ -486,7 +486,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const after = args.after === undefined ? undefined : taskArg(args, 'after');
       const answered = booleanArg(args, 'answered') ?? false;
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, DECISION_IMPACT_PAGE_SIZE);
-      const area = named === undefined ? await projectOfTask(context, task) : await areaOf(context, named, 'name');
+      const area = named === undefined ? await areaOfTask(context, task) : await areaOf(context, named, 'name');
       return readDecisionImpact(context.engine, area.id, task, {
         limit,
         answered,
@@ -517,7 +517,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const limit = integerArg(args, 'limit', 1, 200, 50);
       const snapshots = booleanArg(args, 'snapshots') ?? false;
       const taskId = taskArg(args);
-      const project = await projectOf(context, await projectFor(context, args, taskId));
+      const project = await namedAreaOf(context, await projectFor(context, args, taskId));
       const [, events, links] = await Promise.all([
         taskOf(context, project, taskId),
         allEvents(engine, project.id, taskId),
@@ -535,7 +535,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
  * not repeat their parent's. */
 async function oneTask(context: ToolContext, args: Args, taskId: string, alone: boolean) {
   const { engine } = context;
-  const project = await projectOf(context, await projectFor(context, args, taskId));
+  const project = await namedAreaOf(context, await projectFor(context, args, taskId));
   const [task, comments, links, parent] = await Promise.all([
     taskOf(context, project, taskId),
     engine.listComments(project.id, taskId),

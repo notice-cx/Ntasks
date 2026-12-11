@@ -26,20 +26,20 @@ const OWNER: Principal = Object.freeze({
   id: 'person:owner',
   name: 'owner',
   scopes: [SCOPES.read, SCOPES.write, SCOPES.backup],
-  projects: 'all',
+  areas: 'all',
 });
 /** A backup credential granted no project. */
 const BACKUP_ONLY: Principal = Object.freeze({
   id: 'service:backup',
   name: 'service:backup',
   scopes: [SCOPES.backup],
-  projects: new Map(),
+  areas: new Map(),
 });
 const WRITER: Principal = Object.freeze({
   id: 'service:writer',
   name: 'service:writer',
   scopes: [SCOPES.read, SCOPES.write],
-  projects: 'all',
+  areas: 'all',
 });
 
 /** A store no other test touches. */

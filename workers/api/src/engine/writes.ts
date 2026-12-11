@@ -11,8 +11,8 @@ import {
   NEXT_LABEL,
   NTASKS_ACTOR,
   ICON_SCHEMES,
-  PROJECT_ICON_MAX_BYTES,
-  PROJECT_ICON_TYPES,
+  AREA_ICON_MAX_BYTES,
+  AREA_ICON_TYPES,
   TASK_LIMITS,
   TaskRefused,
   WORK_DETAILS,
@@ -45,7 +45,7 @@ import {
   type AreaChange,
   type IconScheme,
   type RepositoryResult,
-  type ProjectIcon,
+  type AreaIcon,
   type Retry,
   type Task,
   type TaskDelivery,
@@ -133,7 +133,7 @@ function namesTask(taskId: string): (text: string) => boolean {
 }
 
 const MESSAGES: Readonly<Record<TaskRefusal, string>> = Object.freeze({
-  not_found: 'The task does not exist in this project.',
+  not_found: 'The task does not exist in this Area.',
   version_conflict: 'The task changed after you read it. Read it again and retry with its new version.',
   cycle: 'This would make tasks wait on each other in a loop.',
   held: 'Someone else holds this task.',
@@ -225,9 +225,9 @@ const DELIVERY_COLUMNS = [
 ] as const;
 
 /**
- * The built and merged tasks of the projects in ?1 whose pull request is in
+ * The built and merged tasks of the Areas in ?1 whose pull request is in
  * ?2, or whose commit or merge commit matches one in ?3, with whether their
- * project deploys. Two commits match when one is a prefix of the other; both
+ * area deploys. Two commits match when one is a prefix of the other; both
  * then share their first 7 characters, so each commit reads one range of an
  * index ('g' sorts after every hexadecimal digit).
  */
@@ -529,7 +529,7 @@ export class Writes {
 
   /** Fails the batch with `version_conflict` when one of these fields was
    * retired since the write checked it, so the caller checks again. */
-  #noneRetired(projectId: string, keys: readonly string[]): Statement {
+  #noneRetired(areaId: string, keys: readonly string[]): Statement {
     return this.#db
       .prepare(
         `INSERT INTO write_guard (ok, refusal) SELECT NOT EXISTS (
@@ -537,7 +537,7 @@ export class Writes {
            WHERE f.retired_at IS NOT NULL
          ), 'version_conflict'`,
       )
-      .bind(projectId, JSON.stringify(keys));
+      .bind(areaId, JSON.stringify(keys));
   }
 
   /** Fails the batch with `cycle` if `from` already waits, through blocks links, on `to`. */
@@ -576,7 +576,7 @@ export class Writes {
   #gate(
     gateId: string,
     taskId: string,
-    projectId: string,
+    areaId: string,
     priority: number,
     { reason, title: given, pullRequest }: check.CheckedApproval,
     actor: Actor,
@@ -603,7 +603,7 @@ export class Writes {
     return this.#request(
       gateId,
       taskId,
-      projectId,
+      areaId,
       priority,
       { title, description: reason, steps: null, link },
       actor,
@@ -615,19 +615,19 @@ export class Writes {
   #opened(
     gateId: string,
     taskId: string,
-    projectId: string,
+    areaId: string,
     priority: number,
     write: Pick<check.CheckedWrite, 'requestApproval' | 'requestAction'>,
     actor: Actor,
     at: string,
   ): Statement[] {
     if (write.requestApproval !== null)
-      return this.#gate(gateId, taskId, projectId, priority, write.requestApproval, actor, at);
+      return this.#gate(gateId, taskId, areaId, priority, write.requestApproval, actor, at);
     const { title, context, steps } = write.requestAction!;
     return this.#request(
       gateId,
       taskId,
-      projectId,
+      areaId,
       priority,
       { title, description: context, steps, link: null },
       actor,
@@ -642,7 +642,7 @@ export class Writes {
   #request(
     gateId: string,
     taskId: string,
-    projectId: string,
+    areaId: string,
     priority: number,
     ask: {
       readonly title: string;
@@ -657,7 +657,7 @@ export class Writes {
     return [
       this.#insert('tasks', {
         id: gateId,
-        area_id: projectId,
+        area_id: areaId,
         type: 'gate',
         await_type: 'human',
         status: 'open',
@@ -672,9 +672,9 @@ export class Writes {
         updated_at: at,
         steps: steps === null ? null : JSON.stringify(steps),
       }),
-      this.#event({ id: gateId, areaId: projectId }, 1, 'created', actor, at, {
+      this.#event({ id: gateId, areaId }, 1, 'created', actor, at, {
         id: gateId,
-        projectId,
+        areaId,
         parentId: null,
         type: 'gate',
         awaitType: 'human',
@@ -724,10 +724,10 @@ export class Writes {
    * The recorded result of an earlier write with this key, or null; a key
    * reused for another request is refused. A derived key's stale record
    * answers nothing, so the write runs again (#staleReceipt clears it). A
-   * record kept in another project answers when the task it wrote has moved
-   * to this one, and with a null project wherever it was kept.
+   * record kept in another area answers when the task it wrote has moved
+   * to this one, and with a null area wherever it was kept.
    */
-  async #recorded(retry: Retry | undefined, projectId: string | null): Promise<Record<string, Json> | null> {
+  async #recorded(retry: Retry | undefined, areaId: string | null): Promise<Record<string, Json> | null> {
     if (retry === undefined) return null;
     const row = await this.#db
       .prepare(
@@ -739,9 +739,9 @@ export class Writes {
     if (row === null) return null;
     if (row.request_hash !== retry.requestHash) refuse('retry_conflict');
     const recorded = JSON.parse(row.result) as Record<string, Json>;
-    if (projectId !== null && row.area_id !== projectId) {
+    if (areaId !== null && row.area_id !== areaId) {
       const [moved] = typeof recorded.taskId === 'string' ? await this.#tasksNow([recorded.taskId]) : [];
-      if (moved?.areaId !== projectId) refuse('retry_conflict');
+      if (moved?.areaId !== areaId) refuse('retry_conflict');
     }
     if (retry.derived === true && row.stale) return null;
     return recorded;
@@ -772,7 +772,7 @@ export class Writes {
    */
   #receipt(
     retry: Retry | undefined,
-    projectId: string,
+    areaId: string,
     result: JsonObject,
     at: string,
     left: readonly string[] = [],
@@ -795,7 +795,7 @@ export class Writes {
               retry.principal,
               retry.operation,
               retry.key,
-              projectId,
+              areaId,
               retry.requestHash,
               JSON.stringify(newTask ? { ...result, newTask: true } : result),
               at,
@@ -805,7 +805,7 @@ export class Writes {
             principal: retry.principal,
             operation: retry.operation,
             idempotency_key: retry.key,
-            area_id: projectId,
+            area_id: areaId,
             request_hash: retry.requestHash,
             result: JSON.stringify(result),
             created_at: at,
@@ -814,13 +814,13 @@ export class Writes {
   }
 
   async #result(
-    projectId: string,
+    areaId: string,
     taskId: string,
     created: readonly string[],
     replayed: boolean,
     epics: readonly string[] = [],
   ): Promise<WriteResult> {
-    const tasks = (await this.#reads.taskRows(projectId, [taskId, ...created, ...epics])).map(toTask);
+    const tasks = (await this.#reads.taskRows(areaId, [taskId, ...created, ...epics])).map(toTask);
     const found = (id: string) => tasks.find((candidate) => candidate.id === id) ?? refuse('not_found');
     return {
       task: found(taskId),
@@ -851,15 +851,15 @@ export class Writes {
     return comment === undefined ? result : { ...result, comment };
   }
 
-  async #replay(retry: Retry | undefined, projectId: string): Promise<WriteResult | null> {
-    const recorded = await this.#recorded(retry, projectId);
+  async #replay(retry: Retry | undefined, areaId: string): Promise<WriteResult | null> {
+    const recorded = await this.#recorded(retry, areaId);
     if (recorded === null) return null;
     return this.#recordedResult(recorded, recorded.taskId as string);
   }
 
-  async recordedWrite(projectId: string, retryInput: Retry): Promise<WriteResult | null> {
+  async recordedWrite(areaId: string, retryInput: Retry): Promise<WriteResult | null> {
     const retry = check.retry(retryInput) ?? check.invalid('a retry identity is required');
-    const recorded = await this.#recorded(retry, projectId);
+    const recorded = await this.#recorded(retry, areaId);
     if (recorded === null) return null;
     // A comment's record names no task: its key was used for another kind of request.
     if (typeof recorded.taskId !== 'string') refuse('retry_conflict');
@@ -867,7 +867,7 @@ export class Writes {
   }
 
   async recordUnchanged(
-    projectId: string,
+    areaId: string,
     taskId: string,
     expectedVersion: number,
     retryInput: Retry,
@@ -875,7 +875,7 @@ export class Writes {
     const retry = check.retry(retryInput) ?? check.invalid('a retry identity is required');
     if (!Number.isInteger(expectedVersion) || expectedVersion < 1)
       check.invalid('expectedVersion must be the version you read, a whole number of 1 or more');
-    const replayed = await this.#replay(retry, projectId);
+    const replayed = await this.#replay(retry, areaId);
     if (replayed !== null) return replayed;
     try {
       await this.#db.batch([
@@ -886,7 +886,7 @@ export class Writes {
                SELECT 1 FROM tasks WHERE id = ?1 AND area_id = ?2
              ), 'not_found'`,
           )
-          .bind(taskId, projectId),
+          .bind(taskId, areaId),
         // The guard, not an earlier read, decides: the task must stand at the
         // version the caller planned from when the record lands.
         this.#db
@@ -895,21 +895,21 @@ export class Writes {
                SELECT 1 FROM tasks WHERE id = ?1 AND area_id = ?2 AND version = ?3
              ), 'version_conflict'`,
           )
-          .bind(taskId, projectId, expectedVersion),
-        ...this.#receipt(retry, projectId, { taskId, created: [] }, this.#now(), [taskId]),
+          .bind(taskId, areaId, expectedVersion),
+        ...this.#receipt(retry, areaId, { taskId, created: [] }, this.#now(), [taskId]),
       ]);
     } catch (error) {
       // The same retried request may have recorded its answer while this one ran.
-      const replay = await this.#replay(retry, projectId);
+      const replay = await this.#replay(retry, areaId);
       if (replay !== null) return replay;
       failureOf(error);
       refuse('retry_conflict');
     }
-    return this.#result(projectId, taskId, [], false);
+    return this.#result(areaId, taskId, [], false);
   }
 
-  async #areaOf(projectId: string): Promise<Area> {
-    return (await this.#reads.area(projectId)) ?? refuse('not_found', 'The project does not exist.');
+  async #areaOf(areaId: string): Promise<Area> {
+    return (await this.#reads.area(areaId)) ?? refuse('not_found', 'The Area does not exist.');
   }
 
   /** The id the parent's next child takes: its id, a dot and one more than the highest child number used. */
@@ -931,14 +931,14 @@ export class Writes {
     return row?.next ?? 1;
   }
 
-  async #existing(projectId: string | null, taskIds: readonly string[]): Promise<Map<string, StoredTaskRow>> {
+  async #existing(areaId: string | null, taskIds: readonly string[]): Promise<Map<string, StoredTaskRow>> {
     if (taskIds.length === 0) return new Map();
     const { results } = await this.#db
       .prepare(
         `SELECT t.* FROM (SELECT DISTINCT value AS id FROM json_each(?1)) wanted CROSS JOIN tasks t ON t.id = wanted.id` +
-          (projectId === null ? '' : ' WHERE t.area_id = ?2'),
+          (areaId === null ? '' : ' WHERE t.area_id = ?2'),
       )
-      .bind(...(projectId === null ? [JSON.stringify(taskIds)] : [JSON.stringify(taskIds), projectId]))
+      .bind(...(areaId === null ? [JSON.stringify(taskIds)] : [JSON.stringify(taskIds), areaId]))
       .all<StoredTaskRow>();
     const found = new Map(results.map((row) => [row.id, row]));
     for (const id of taskIds) if (!found.has(id)) refuse('not_found', `There is no task ${id}.`);
@@ -962,7 +962,7 @@ export class Writes {
     unkept: readonly string[] = [],
   ): Promise<{ readonly statements: Statement[]; readonly epics: string[] }> {
     const formerIds = moved.flatMap((task) => (task.formerId === undefined ? [] : [task.formerId]));
-    // A task this write moves to another project is read by its old id, and the batch gives it its new one.
+    // A task this write moves to another Area is read by its old id, and the batch gives it its new one.
     const renamed = new Map(moved.flatMap((task) => (task.formerId === undefined ? [] : [[task.formerId, task.id]])));
     const written = new Set([...moved.map((task) => task.id), ...formerIds]);
     const left = new Map<string, Placed>(moved.map((task) => [task.id, task]));
@@ -1004,7 +1004,7 @@ export class Writes {
           epicId,
           await this.#db
             .prepare(
-              // A move leaves an epic of another project; any other write's epics are in its project.
+              // A move leaves an epic of another area; any other write's epics are in its area.
               `SELECT area_id, status, parent_id, closed_by, assignee_for, work,
                  EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?2) AS kept
                FROM tasks WHERE id = ?1 AND type = 'epic'`,
@@ -1159,16 +1159,16 @@ export class Writes {
       await this.#insert('areas', { id, key, name, prefix: input.prefix, created_at: this.#now() }).run();
     } catch (error) {
       if (error instanceof Error && error.message.includes('UNIQUE constraint failed'))
-        check.invalid('another project already uses this id, key or prefix');
+        check.invalid('another Area already uses this id, key or prefix');
       throw error;
     }
     return this.#areaOf(id);
   }
 
-  async updateArea(projectId: string, change: AreaChange): Promise<Area> {
-    await this.#areaOf(projectId);
+  async updateArea(areaId: string, change: AreaChange): Promise<Area> {
+    await this.#areaOf(areaId);
     const set = (column: string, value: Bindable) =>
-      this.#db.prepare(`UPDATE areas SET ${column} = ?2 WHERE id = ?1`).bind(projectId, value);
+      this.#db.prepare(`UPDATE areas SET ${column} = ?2 WHERE id = ?1`).bind(areaId, value);
     const statements: Statement[] = [];
     if (change.name !== undefined) {
       const name = check.text(change.name, 'name', 128, true).trim();
@@ -1181,11 +1181,11 @@ export class Writes {
     }
     if (change.disabled !== undefined) {
       if (typeof change.disabled !== 'boolean') check.invalid('disabled must be true or false');
-      // Disabling a disabled project keeps the time it was first disabled.
+      // Disabling a disabled area keeps the time it was first disabled.
       statements.push(
         this.#db
           .prepare('UPDATE areas SET disabled_at = CASE WHEN ?2 THEN coalesce(disabled_at, ?3) END WHERE id = ?1')
-          .bind(projectId, change.disabled, this.#now()),
+          .bind(areaId, change.disabled, this.#now()),
       );
     }
     if (change.website !== undefined) {
@@ -1193,44 +1193,44 @@ export class Writes {
       if (change.website !== null && url === null) check.invalid('website must be an http or https URL');
       statements.push(set('website_url', url));
       // The icons belong to the website they were read from: a new website, or none, replaces them.
-      statements.push(this.#db.prepare('DELETE FROM area_icons WHERE area_id = ?1').bind(projectId));
+      statements.push(this.#db.prepare('DELETE FROM area_icons WHERE area_id = ?1').bind(areaId));
       for (const scheme of ICON_SCHEMES) {
         const icon = change.website?.icons[scheme] ?? null;
-        if (icon !== null) statements.push(this.#iconInsert(projectId, scheme, icon));
+        if (icon !== null) statements.push(this.#iconInsert(areaId, scheme, icon));
       }
     }
     if (statements.length > 0) await this.#db.batch(statements);
-    return this.#areaOf(projectId);
+    return this.#areaOf(areaId);
   }
 
-  #iconInsert(projectId: string, scheme: IconScheme, icon: ProjectIcon): Statement {
+  #iconInsert(areaId: string, scheme: IconScheme, icon: AreaIcon): Statement {
     const sourceUrl = check.httpUrl(icon.sourceUrl) ?? check.invalid('icon.sourceUrl must be an http or https URL');
-    if (!(PROJECT_ICON_TYPES as readonly string[]).includes(icon.contentType))
-      check.invalid(`icon.contentType must be one of ${PROJECT_ICON_TYPES.join(', ')}`);
+    if (!(AREA_ICON_TYPES as readonly string[]).includes(icon.contentType))
+      check.invalid(`icon.contentType must be one of ${AREA_ICON_TYPES.join(', ')}`);
     if (
       !(icon.bytes instanceof ArrayBuffer) ||
       icon.bytes.byteLength === 0 ||
-      icon.bytes.byteLength > PROJECT_ICON_MAX_BYTES
+      icon.bytes.byteLength > AREA_ICON_MAX_BYTES
     )
-      check.invalid(`icon.bytes must hold 1 to ${PROJECT_ICON_MAX_BYTES} bytes`);
+      check.invalid(`icon.bytes must hold 1 to ${AREA_ICON_MAX_BYTES} bytes`);
     return this.#db
       .prepare(
         'INSERT INTO area_icons (area_id, scheme, source_url, content_type, bytes, read_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)',
       )
-      .bind(projectId, scheme, sourceUrl, icon.contentType, icon.bytes, this.#now());
+      .bind(areaId, scheme, sourceUrl, icon.contentType, icon.bytes, this.#now());
   }
 
   async reportDelivery(
-    projectIdsInput: readonly string[],
+    areaIdsInput: readonly string[],
     signalInput: DeliverySignal,
     actorInput: Actor,
     options: DeliveryOptions = {},
   ): Promise<DeliveryMove[]> {
     const actor = check.actor(actorInput);
     const signal = check.deliverySignal(signalInput);
-    if (!Array.isArray(projectIdsInput) || !projectIdsInput.every((id) => typeof id === 'string'))
-      check.invalid('projectIds must be project ids');
-    if (projectIdsInput.length === 0) return [];
+    if (!Array.isArray(areaIdsInput) || !areaIdsInput.every((id) => typeof id === 'string'))
+      check.invalid('areaIds must be Area IDs');
+    if (areaIdsInput.length === 0) return [];
     const turnOn = signal.stage === 'live' ? options.turnOnDeploys : undefined;
     const kept = new Set(turnOn?.except ?? []);
     // Only a merge names its merge commit: the one it says brought the work in, or else its only commit.
@@ -1242,7 +1242,7 @@ export class Writes {
       const { results } = await this.#db
         .prepare(DELIVERY_CANDIDATES)
         .bind(
-          JSON.stringify([...new Set(projectIdsInput)]),
+          JSON.stringify([...new Set(areaIdsInput)]),
           JSON.stringify(signal.pullRequests),
           JSON.stringify(signal.commits),
           JSON.stringify(signal.taskIds ?? []),
@@ -1275,7 +1275,7 @@ export class Writes {
             this.#db.prepare('UPDATE areas SET deploys = 1 WHERE id = ?1 AND deploys = 0').bind(row.area_id),
           );
         }
-        // A project that does not deploy has nothing after merged.
+        // A area that does not deploy has nothing after merged.
         const stage: DeliveryStage = mergesLive
           ? 'live'
           : signal.stage === 'live' && row.deploys !== 1 && !turnsOn
@@ -1291,7 +1291,7 @@ export class Writes {
           liveAt: stage === 'live' ? reached : null,
         };
         statements.push(...this.#delivered(row, next, actor, at));
-        moves.push({ taskId: row.id, projectId: row.area_id, stage });
+        moves.push({ taskId: row.id, areaId: row.area_id, stage });
       }
       statements.push(...this.#pushed(signal, reached, at));
       if (statements.length === 0) return [];
@@ -1356,7 +1356,7 @@ export class Writes {
           statements.push(
             ...this.#delivered(row, { ...current, stage: 'live', liveAt: current.mergedAt ?? at }, actor, at),
           );
-          moves.push({ taskId: row.id, projectId: row.area_id, stage: 'live' });
+          moves.push({ taskId: row.id, areaId: row.area_id, stage: 'live' });
         }
       }
       try {
@@ -1543,7 +1543,7 @@ export class Writes {
   }
 
   async createTask(
-    projectId: string,
+    areaId: string,
     input: CreateTaskInput,
     actorInput: Actor,
     retryInput?: Retry,
@@ -1553,12 +1553,12 @@ export class Writes {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     const fields = check.createInput(input);
-    const project = await this.#areaOf(projectId);
-    const replayed = await this.#replay(retry, projectId);
+    const area = await this.#areaOf(areaId);
+    const replayed = await this.#replay(retry, areaId);
     if (replayed !== null) return replayed;
-    if ((boundedProject || review !== undefined) && project.disabledAt !== null)
+    if ((boundedProject || review !== undefined) && area.disabledAt !== null)
       refuse('invalid', 'This Area is disabled and takes no new tasks.');
-    if (fields.parentId !== null) await this.#existing(projectId, [fields.parentId]);
+    if (fields.parentId !== null) await this.#existing(areaId, [fields.parentId]);
     await this.#existing(
       null,
       fields.links.map((link) => link.taskId),
@@ -1572,12 +1572,11 @@ export class Writes {
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       // Read again on every attempt: the caller named no version for these
       // tasks, so a change to one of them since is retried, not refused.
-      const others = (await this.#reads.taskRows(projectId, changedOthers)).map(toTask);
+      const others = (await this.#reads.taskRows(areaId, changedOthers)).map(toTask);
       if (others.length !== changedOthers.length)
-        refuse('not_found', 'A task this new one blocks is not in this project.');
-      const id =
-        fields.parentId === null ? `${project.prefix}-${this.#newKey()}` : await this.#childId(fields.parentId);
-      const gateId = fields.requestApproval === null ? null : `${project.prefix}-${this.#newKey()}`;
+        refuse('not_found', 'A task this new one blocks is not in this Area.');
+      const id = fields.parentId === null ? `${area.prefix}-${this.#newKey()}` : await this.#childId(fields.parentId);
+      const gateId = fields.requestApproval === null ? null : `${area.prefix}-${this.#newKey()}`;
       const created = gateId === null ? [] : [gateId];
       const at = this.#now();
       const dependencies = new Map<string, DependencyType>();
@@ -1585,7 +1584,7 @@ export class Writes {
       // Checked on every attempt: a field retired since the last one takes no value.
       const values = new Map<string, FieldValue>();
       if (fields.fields !== null) {
-        const checked = check.fieldValues(await this.#reads.listFields(projectId), fields.fields, false);
+        const checked = check.fieldValues(await this.#reads.listFields(areaId), fields.fields, false);
         for (const [key, value] of Object.entries(checked)) if (value !== null) values.set(key, value);
       }
       const close = fields.close;
@@ -1607,7 +1606,7 @@ export class Writes {
         ...this.#staleReceipt(retry),
         this.#insert('tasks', {
           id,
-          area_id: projectId,
+          area_id: areaId,
           parent_id: fields.parentId,
           type: fields.type,
           status: filed.status,
@@ -1633,10 +1632,10 @@ export class Writes {
         ...(boundedProject ? [this.#insert('projects', { root_task_id: id })] : []),
         ...fields.labels.map((label) => this.#insert('task_labels', { task_id: id, label })),
         ...fields.externalLinks.map((link) => this.#externalLink(id, link, actor, at)),
-        ...(values.size === 0 ? [] : [this.#noneRetired(projectId, [...values.keys()])]),
+        ...(values.size === 0 ? [] : [this.#noneRetired(areaId, [...values.keys()])]),
       ];
       if (gateId !== null && fields.requestApproval !== null) {
-        statements.push(...this.#gate(gateId, id, projectId, fields.priority, fields.requestApproval, actor, at));
+        statements.push(...this.#gate(gateId, id, areaId, fields.priority, fields.requestApproval, actor, at));
       }
       for (const link of fields.links) {
         if (link.taskId === id) refuse('invalid', 'A task cannot link to itself.');
@@ -1674,9 +1673,9 @@ export class Writes {
         );
       }
       statements.push(
-        this.#event({ id, areaId: projectId }, 1, 'created', actor, at, {
+        this.#event({ id, areaId }, 1, 'created', actor, at, {
           id,
-          projectId,
+          areaId,
           parentId: fields.parentId,
           type: fields.type,
           awaitType: null,
@@ -1709,12 +1708,10 @@ export class Writes {
           filedModel: actor.model ?? null,
         }),
         ...(epicsAfter?.statements ?? []),
-        ...(review === undefined
-          ? []
-          : this.maintenance.finish(projectId, review.id, review.disposition, actor, at, id)),
+        ...(review === undefined ? [] : this.maintenance.finish(areaId, review.id, review.disposition, actor, at, id)),
         ...this.#receipt(
           retry,
-          projectId,
+          areaId,
           { taskId: id, created, ...(epics.length === 0 ? {} : { epics }) },
           at,
           [id, ...created],
@@ -1723,7 +1720,7 @@ export class Writes {
       );
       try {
         await this.#db.batch(statements);
-        return await this.#result(projectId, id, created, false, epics);
+        return await this.#result(areaId, id, created, false, epics);
       } catch (error) {
         if (guardRefusalOf(messageOf(error)) === 'version_conflict') {
           if (review !== undefined) refuse('version_conflict', 'The maintenance review changed.');
@@ -1735,12 +1732,12 @@ export class Writes {
           lastFailure = 'id_taken';
           continue;
         }
-        return (await this.#replay(retry, projectId)) ?? refuse('retry_conflict');
+        return (await this.#replay(retry, areaId)) ?? refuse('retry_conflict');
       }
     }
     if (lastFailure === 'version_conflict')
       refuse('version_conflict', 'A task this new one blocks kept changing; try again.');
-    throw new Error(`No free task id in project ${projectId} after ${ATTEMPTS} attempts.`);
+    throw new Error(`No free task id in Area ${areaId} after ${ATTEMPTS} attempts.`);
   }
 
   async resolveMaintenance(
@@ -1805,7 +1802,7 @@ export class Writes {
   }
 
   async writeTask(
-    projectId: string,
+    areaId: string,
     taskId: string,
     writeInput: TaskWrite,
     actorInput: Actor,
@@ -1816,17 +1813,17 @@ export class Writes {
     const write = check.write(writeInput);
     if (write.others.some((other) => other.taskId === taskId))
       refuse('invalid', 'others names other tasks than the one written');
-    const project = await this.#areaOf(projectId);
-    const rows = await this.#reads.taskRows(projectId, [taskId, ...write.others.map((other) => other.taskId)]);
+    const area = await this.#areaOf(areaId);
+    const rows = await this.#reads.taskRows(areaId, [taskId, ...write.others.map((other) => other.taskId)]);
     const row = rows.find((candidate) => candidate.id === taskId);
     if (row === undefined) refuse('not_found');
-    const replayed = await this.#replay(retry, projectId);
+    const replayed = await this.#replay(retry, areaId);
     if (replayed !== null) return replayed;
     if (row.version !== write.expectedVersion) refuse('version_conflict');
     const at = this.#now();
     const commentId = write.comment === null ? null : crypto.randomUUID();
     const current = toTask(row);
-    const change = await this.#prepare(projectId, current, write, actor, at, false, commentId);
+    const change = await this.#prepare(areaId, current, write, actor, at, false, commentId);
     const others = await Promise.all(
       write.others.map(async (other) => {
         const found = rows.find((candidate) => candidate.id === other.taskId);
@@ -1834,7 +1831,7 @@ export class Writes {
         if (found.version !== other.write.expectedVersion) refuse('version_conflict');
         const otherComment = other.write.comment === null ? null : crypto.randomUUID();
         const task = toTask(found);
-        const plan = await this.#prepare(projectId, task, other.write, actor, at, true, otherComment);
+        const plan = await this.#prepare(areaId, task, other.write, actor, at, true, otherComment);
         return { task, write: other.write, plan };
       }),
     );
@@ -1848,7 +1845,7 @@ export class Writes {
 
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       const opens = write.requestApproval !== null || write.requestAction !== null;
-      const gateId = opens ? `${project.prefix}-${this.#newKey()}` : null;
+      const gateId = opens ? `${area.prefix}-${this.#newKey()}` : null;
       const recorded = {
         taskId,
         created: gateId === null ? [] : [gateId],
@@ -1858,12 +1855,10 @@ export class Writes {
       const statements: Statement[] = [
         ...this.#staleReceipt(retry),
         ...(await change.statements(gateId, written)),
-        ...(writeInput.reviewOwnerAnswer === true
-          ? ownerAnswerReview(this.#db, projectId, taskId, row.version + 1)
-          : []),
+        ...(writeInput.reviewOwnerAnswer === true ? ownerAnswerReview(this.#db, areaId, taskId, row.version + 1) : []),
         ...beside.flat(),
         ...settled,
-        ...this.#receipt(retry, projectId, recorded, at, [
+        ...this.#receipt(retry, areaId, recorded, at, [
           taskId,
           ...recorded.created,
           ...write.others.map((other) => other.taskId),
@@ -1871,7 +1866,7 @@ export class Writes {
       ];
       try {
         await this.#db.batch(statements);
-        const result = await this.#result(projectId, taskId, recorded.created, false, epics);
+        const result = await this.#result(areaId, taskId, recorded.created, false, epics);
         if (commentId === null || write.comment === null) return result;
         const comment: TaskComment = {
           id: commentId,
@@ -1887,18 +1882,18 @@ export class Writes {
         // The same retried request may have committed while this attempt ran;
         // its version then moved on, and the recorded result is the answer.
         if (guardRefusalOf(messageOf(error)) === 'version_conflict') {
-          const replay = await this.#replay(retry, projectId);
+          const replay = await this.#replay(retry, areaId);
           if (replay !== null) return replay;
         }
         const failure = failureOf(error);
         if (failure === 'id_taken') continue;
-        return (await this.#replay(retry, projectId)) ?? refuse('retry_conflict');
+        return (await this.#replay(retry, areaId)) ?? refuse('retry_conflict');
       }
     }
-    throw new Error(`No free task id in project ${projectId} after ${ATTEMPTS} attempts.`);
+    throw new Error(`No free task id in Area ${areaId} after ${ATTEMPTS} attempts.`);
   }
 
-  /** The task with each of these ids, or the id it moved to, read in the project it is in now: one entry for each id, undefined for an id that names no task. */
+  /** The task with each of these ids, or the id it moved to, read in the area it is in now: one entry for each id, undefined for an id that names no task. */
   async #tasksNow(taskIds: readonly string[]): Promise<(Task | undefined)[]> {
     if (taskIds.length === 0) return [];
     const now = new Map(taskIds.map((id) => [id, id]));
@@ -1907,11 +1902,11 @@ export class Writes {
       .prepare('SELECT t.id, t.area_id FROM json_each(?1) w CROSS JOIN tasks t ON t.id = w.value')
       .bind(JSON.stringify([...new Set(now.values())]))
       .all<{ id: string; area_id: string }>();
-    const byProject = new Map<string, string[]>();
-    for (const row of results) byProject.set(row.area_id, [...(byProject.get(row.area_id) ?? []), row.id]);
+    const byArea = new Map<string, string[]>();
+    for (const row of results) byArea.set(row.area_id, [...(byArea.get(row.area_id) ?? []), row.id]);
     const tasks = new Map<string, Task>();
-    for (const [projectId, ids] of byProject)
-      for (const row of await this.#reads.taskRows(projectId, ids)) tasks.set(row.id, toTask(row));
+    for (const [areaId, ids] of byArea)
+      for (const row of await this.#reads.taskRows(areaId, ids)) tasks.set(row.id, toTask(row));
     return taskIds.map((id) => tasks.get(now.get(id)!));
   }
 
@@ -1938,7 +1933,7 @@ export class Writes {
     return this.#replayMove(retry);
   }
 
-  /** A new key in the project that is no task's id or former id, nor one of `taken`. */
+  /** A new key in the area that is no task's id or former id, nor one of `taken`. */
   async #freeId(prefix: string, taken: ReadonlySet<string>): Promise<string> {
     for (let tries = 0; ; tries += 1) {
       const id = `${prefix}-${this.#newKey()}`;
@@ -1955,7 +1950,7 @@ export class Writes {
   }
 
   async moveTasks(
-    projectId: string,
+    areaId: string,
     placementsInput: readonly TaskPlacement[],
     actorInput: Actor,
     retryInput?: Retry,
@@ -1963,7 +1958,7 @@ export class Writes {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     const placements = check.placements(placementsInput);
-    const project = await this.#areaOf(projectId);
+    const area = await this.#areaOf(areaId);
     const replayed = await this.#replayMove(retry);
     if (replayed !== null) return replayed;
 
@@ -1974,7 +1969,7 @@ export class Writes {
     for (const placement of placements)
       if (rows.get(placement.taskId)!.version !== placement.expectedVersion) refuse('version_conflict');
     const placing = new Map(placements.map((placement) => [placement.taskId, placement]));
-    await this.#existing(projectId, [
+    await this.#existing(areaId, [
       ...new Set(placements.flatMap(({ parentId }) => (parentId === null || placing.has(parentId) ? [] : [parentId]))),
     ]);
     // Parents before their children, so a child takes its new parent's id; a loop among them is refused.
@@ -1991,7 +1986,7 @@ export class Writes {
         placed.add(placement.taskId);
       }
     }
-    const leaving = placements.filter(({ taskId }) => rows.get(taskId)!.area_id !== projectId);
+    const leaving = placements.filter(({ taskId }) => rows.get(taskId)!.area_id !== areaId);
     if (leaving.length > 0) {
       const { results } = await this.#db
         .prepare(
@@ -2002,7 +1997,7 @@ export class Writes {
         .all<{ id: string; parent_id: string }>();
       const behind = results.find((child) => !placing.has(child.id));
       if (behind !== undefined)
-        refuse('invalid', `${behind.parent_id} moves to another project only with ${behind.id}, a task under it`);
+        refuse('invalid', `${behind.parent_id} moves to another Area only with ${behind.id}, a task under it`);
     }
 
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -2010,10 +2005,10 @@ export class Writes {
       const newIds = new Map<string, string>();
       const children = new Map<string, number>();
       for (const { taskId, parentId } of ordered) {
-        if (rows.get(taskId)!.area_id === projectId) continue;
+        if (rows.get(taskId)!.area_id === areaId) continue;
         const parent = parentId === null ? null : (newIds.get(parentId) ?? parentId);
         if (parent === null) {
-          newIds.set(taskId, await this.#freeId(project.prefix, new Set(newIds.values())));
+          newIds.set(taskId, await this.#freeId(area.prefix, new Set(newIds.values())));
           continue;
         }
         const next = children.get(parent) ?? (await this.#childNumber(parent));
@@ -2051,7 +2046,7 @@ export class Writes {
           assigneeFor: row.assignee_for,
           work: JSON.parse(row.work) as TaskWork,
         });
-        if (id !== taskId) Object.assign(changes, { id, projectId });
+        if (id !== taskId) Object.assign(changes, { id, areaId });
         if (
           row.parent_id === null &&
           (parent !== null || id !== taskId) &&
@@ -2081,9 +2076,9 @@ export class Writes {
               `UPDATE tasks SET id = ?1, area_id = ?2, parent_id = ?3, duplicate_of = ?4, version = version + 1,
                  updated_at = ?5 WHERE id = ?6 AND version = ?7`,
             )
-            .bind(id, projectId, parent, duplicateOf, at, taskId, row.version),
+            .bind(id, areaId, parent, duplicateOf, at, taskId, row.version),
           this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
-          // A client that reads one project's changes sees the task leave it, by the id it had there, as well as
+          // A client that reads one area's changes sees the task leave it, by the id it had there, as well as
           // arrive in the other.
           ...(id === taskId
             ? []
@@ -2098,7 +2093,7 @@ export class Writes {
                   through,
                 ),
               ]),
-          this.#event({ id, areaId: projectId }, row.version + 1, 'updated', actor, at, changes, through),
+          this.#event({ id, areaId }, row.version + 1, 'updated', actor, at, changes, through),
         );
         if (parent !== null) loops.push(this.#noParentLoop(parent, id));
         const closed = row.status === 'closed';
@@ -2128,7 +2123,7 @@ export class Writes {
                FROM tasks WHERE duplicate_of = ?1 AND id NOT IN (SELECT value FROM json_each(?5))`,
             )
             .bind(to, actor.name, actor.model ?? null, at, placedIds),
-          // A task filed under a moved task since the move was planned would be left in the old project.
+          // A task filed under a moved task since the move was planned would be left in the old area.
           this.#db
             .prepare(
               `INSERT INTO write_guard (ok, refusal) SELECT NOT EXISTS (
@@ -2149,7 +2144,7 @@ export class Writes {
       };
       statements.push(
         ...settled,
-        ...this.#receipt(retry, projectId, recorded as unknown as JsonObject, at, recorded.tasks),
+        ...this.#receipt(retry, areaId, recorded as unknown as JsonObject, at, recorded.tasks),
       );
       try {
         await this.#db.batch(statements);
@@ -2164,7 +2159,7 @@ export class Writes {
         return (await this.#replayMove(retry)) ?? refuse('retry_conflict');
       }
     }
-    throw new Error(`No free task id in project ${projectId} after ${ATTEMPTS} attempts.`);
+    throw new Error(`No free task id in Area ${areaId} after ${ATTEMPTS} attempts.`);
   }
 
   /**
@@ -2175,7 +2170,7 @@ export class Writes {
    * task's version as it is.
    */
   async #prepare(
-    projectId: string,
+    areaId: string,
     current: Task,
     write: check.CheckedWrite,
     actor: Actor,
@@ -2232,12 +2227,12 @@ export class Writes {
 
     if (set.parentId !== undefined && set.parentId !== current.parentId) {
       if (set.parentId === taskId) refuse('cycle');
-      if (set.parentId !== null) await this.#existing(projectId, [set.parentId]);
+      if (set.parentId !== null) await this.#existing(areaId, [set.parentId]);
       change('parent_id', 'parentId', set.parentId);
       if (
         current.parentId === null &&
         set.parentId !== null &&
-        (await this.#reads.goalPlacement(projectId as AreaId, taskId)) !== null
+        (await this.#reads.goalPlacement(areaId as AreaId, taskId)) !== null
       )
         changes.primaryGoalId = null;
     }
@@ -2285,7 +2280,7 @@ export class Writes {
       kind = 'closed';
       if (write.close.duplicateOf !== null) {
         if (write.close.duplicateOf === taskId) refuse('invalid', 'A task cannot duplicate itself.');
-        await this.#existing(projectId, [write.close.duplicateOf]);
+        await this.#existing(areaId, [write.close.duplicateOf]);
       }
       columns.status = 'closed';
       columns.closed_at = at;
@@ -2394,7 +2389,7 @@ export class Writes {
     const setValues: [string, FieldValue][] = [];
     const clearValues: string[] = [];
     if (write.setFields !== null) {
-      const checked = check.fieldValues(await this.#reads.listFields(projectId), write.setFields, true);
+      const checked = check.fieldValues(await this.#reads.listFields(areaId), write.setFields, true);
       for (const [key, value] of Object.entries(checked)) {
         const standing = values.get(key);
         if (value === null) {
@@ -2468,7 +2463,7 @@ export class Writes {
                  SELECT 1 FROM tasks WHERE id = ?1 AND area_id = ?2 AND version = ?3
                ), 'version_conflict'`,
             )
-            .bind(taskId, projectId, current.version),
+            .bind(taskId, areaId, current.version),
           ...comment(current.version),
         ];
       }
@@ -2498,14 +2493,13 @@ export class Writes {
             `UPDATE tasks SET ${[...assignments, 'version = version + 1', `updated_at = ?${values.length + 1}`].join(', ')}
              WHERE id = ?${values.length + 2} AND area_id = ?${values.length + 3} AND version = ?${values.length + 4}`,
           )
-          .bind(...values, at, taskId, projectId, current.version),
+          .bind(...values, at, taskId, areaId, current.version),
         this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
       ];
       if (set.parentId !== undefined && set.parentId !== null && set.parentId !== current.parentId) {
         statements.push(this.#noParentLoop(set.parentId, taskId));
       }
-      if (gateId !== null)
-        statements.push(...this.#opened(gateId, taskId, projectId, current.priority, write, actor, at));
+      if (gateId !== null) statements.push(...this.#opened(gateId, taskId, areaId, current.priority, write, actor, at));
       for (const label of removeLabels) {
         statements.push(
           this.#db.prepare('DELETE FROM task_labels WHERE task_id = ?1 AND label = ?2').bind(taskId, label),
@@ -2537,7 +2531,7 @@ export class Writes {
       if (setValues.length > 0)
         statements.push(
           this.#noneRetired(
-            projectId,
+            areaId,
             setValues.map(([key]) => key),
           ),
         );
@@ -2548,7 +2542,7 @@ export class Writes {
   }
 
   /**
-   * The open tasks, in any project, whose description, acceptance, notes or
+   * The open tasks, in any area, whose description, acceptance, notes or
    * design name this task by its id or a former id, as a whole id, newest
    * change first, at most NAMED_LINKS of them, leaving out those in `linked`.
    * It reads one index entry and one row for each task that is not closed.
@@ -2623,27 +2617,27 @@ export class Writes {
     return { statements, links: linkList(links) };
   }
 
-  /** The project's field with this key, or null. */
-  async #field(projectId: string, key: string): Promise<CustomField | null> {
+  /** The Area's field with this key, or null. */
+  async #field(areaId: string, key: string): Promise<CustomField | null> {
     const row = await this.#db
       .prepare('SELECT * FROM custom_fields WHERE area_id = ?1 AND key = ?2')
-      .bind(projectId, key)
+      .bind(areaId, key)
       .first<FieldRow>();
     return row === null ? null : toField(row);
   }
 
   /** The answer of an earlier define or retire with this retry identity, or null. */
-  async #recordedField(retry: Retry | undefined, projectId: string): Promise<FieldResult | null> {
-    const recorded = await this.#recorded(retry, projectId);
+  async #recordedField(retry: Retry | undefined, areaId: string): Promise<FieldResult | null> {
+    const recorded = await this.#recorded(retry, areaId);
     if (recorded === null) return null;
     // A task write's record names no field: its key was used for another kind of request.
     if (typeof recorded.fieldKey !== 'string') refuse('retry_conflict');
-    const field = (await this.#field(projectId, recorded.fieldKey)) ?? refuse('not_found');
+    const field = (await this.#field(areaId, recorded.fieldKey)) ?? refuse('not_found');
     return { field, replayed: true };
   }
 
   async defineField(
-    projectId: string,
+    areaId: string,
     input: DefineFieldInput,
     actorInput: Actor,
     retryInput?: Retry,
@@ -2651,8 +2645,8 @@ export class Writes {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     const definition = check.fieldDefinition(input);
-    await this.#areaOf(projectId);
-    const replayed = await this.#recordedField(retry, projectId);
+    await this.#areaOf(areaId);
+    const replayed = await this.#recordedField(retry, areaId);
     if (replayed !== null) return replayed;
     const at = this.#now();
     try {
@@ -2666,7 +2660,7 @@ export class Writes {
              WHERE (SELECT count(*) FROM custom_fields WHERE area_id = ?1) < ?8`,
           )
           .bind(
-            projectId,
+            areaId,
             definition.key,
             definition.name,
             definition.type,
@@ -2676,28 +2670,28 @@ export class Writes {
             TASK_LIMITS.fields,
           ),
         this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'not_found')"),
-        ...this.#receipt(retry, projectId, { fieldKey: definition.key }, at),
+        ...this.#receipt(retry, areaId, { fieldKey: definition.key }, at),
       ]);
     } catch (error) {
       const message = messageOf(error);
-      const replay = await this.#recordedField(retry, projectId);
+      const replay = await this.#recordedField(retry, areaId);
       if (replay !== null) return replay;
       if (message.includes('UNIQUE constraint failed: custom_fields'))
-        refuse('invalid', `the project already has a field ${definition.key}; a key names one field, retired or not`);
+        refuse('invalid', `the Area already has a field ${definition.key}; a key names one field, retired or not`);
       if (guardRefusalOf(message) === 'not_found')
-        refuse('invalid', `a project defines at most ${TASK_LIMITS.fields} fields, retired ones included`);
+        refuse('invalid', `an Area defines at most ${TASK_LIMITS.fields} fields, retired ones included`);
       failureOf(error);
       refuse('retry_conflict');
     }
-    return { field: (await this.#field(projectId, definition.key)) ?? refuse('not_found'), replayed: false };
+    return { field: (await this.#field(areaId, definition.key)) ?? refuse('not_found'), replayed: false };
   }
 
-  async retireField(projectId: string, key: string, actorInput: Actor, retryInput?: Retry): Promise<FieldResult> {
+  async retireField(areaId: string, key: string, actorInput: Actor, retryInput?: Retry): Promise<FieldResult> {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
     if (!check.isFieldKey(key)) check.invalid('key must be a field key, such as severity');
-    await this.#areaOf(projectId);
-    const replayed = await this.#recordedField(retry, projectId);
+    await this.#areaOf(areaId);
+    const replayed = await this.#recordedField(retry, areaId);
     if (replayed !== null) return replayed;
     const at = this.#now();
     try {
@@ -2708,28 +2702,28 @@ export class Writes {
                SELECT 1 FROM custom_fields WHERE area_id = ?1 AND key = ?2
              ), 'not_found'`,
           )
-          .bind(projectId, key),
+          .bind(areaId, key),
         // Retiring a retired field changes nothing; its key is still recorded for a retry.
         this.#db
           .prepare(
             `UPDATE custom_fields SET retired_at = ?3, retired_by = ?4
              WHERE area_id = ?1 AND key = ?2 AND retired_at IS NULL`,
           )
-          .bind(projectId, key, at, actor.name),
-        ...this.#receipt(retry, projectId, { fieldKey: key }, at),
+          .bind(areaId, key, at, actor.name),
+        ...this.#receipt(retry, areaId, { fieldKey: key }, at),
       ]);
     } catch (error) {
-      const replay = await this.#recordedField(retry, projectId);
+      const replay = await this.#recordedField(retry, areaId);
       if (replay !== null) return replay;
-      if (guardRefusalOf(messageOf(error)) === 'not_found') refuse('not_found', `The project has no field ${key}.`);
+      if (guardRefusalOf(messageOf(error)) === 'not_found') refuse('not_found', `The Area has no field ${key}.`);
       failureOf(error);
       refuse('retry_conflict');
     }
-    return { field: (await this.#field(projectId, key)) ?? refuse('not_found'), replayed: false };
+    return { field: (await this.#field(areaId, key)) ?? refuse('not_found'), replayed: false };
   }
 
   async addComment(
-    projectId: string,
+    areaId: string,
     taskId: string,
     textInput: string,
     actorInput: Actor,
@@ -2742,12 +2736,12 @@ export class Writes {
     const text = check.text(textInput, 'comment', 4096, true);
     const pins = check.pins(pinsInput);
     const test = testInput === undefined ? null : check.testResult(testInput, 'test');
-    const [row] = await this.#reads.taskRows(projectId, [taskId]);
+    const [row] = await this.#reads.taskRows(areaId, [taskId]);
     if (row === undefined) refuse('not_found');
     const replayComment = async (): Promise<CommentResult | null> => {
-      const recorded = await this.#recorded(retry, projectId);
+      const recorded = await this.#recorded(retry, areaId);
       if (recorded === null) return null;
-      const comment = (await this.#reads.listComments(projectId, taskId)).find(
+      const comment = (await this.#reads.listComments(areaId, taskId)).find(
         (candidate) => candidate.id === recorded.commentId,
       );
       return comment === undefined ? refuse('not_found') : { comment, replayed: true };
@@ -2762,7 +2756,7 @@ export class Writes {
         ...this.#staleReceipt(retry),
         // A write may land between the read above and this batch: the event records the version then.
         ...this.#comment({ id: taskId, areaId: row.area_id }, null, id, text, pins, test, actor, at),
-        ...this.#receipt(retry, projectId, { commentId: id }, at, [taskId]),
+        ...this.#receipt(retry, areaId, { commentId: id }, at, [taskId]),
       ]);
     } catch (error) {
       failureOf(error);

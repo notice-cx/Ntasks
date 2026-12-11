@@ -55,7 +55,7 @@ async function ownerWithWebhook(): Promise<Browser> {
 async function deployingProject(): Promise<string> {
   const projectId = await createProject('Hooks');
   await runInDurableObject(store(), (instance: TaskStore) =>
-    instance.tasks.updateProject(projectId, { deploys: true }),
+    instance.tasks.updateArea(projectId, { deploys: true }),
   );
   return projectId;
 }

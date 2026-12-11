@@ -232,7 +232,7 @@ export const HELD_WAIT_MS = 1500;
 export async function heldBy({ engine, principal }: Reader): Promise<readonly HeldTask[]> {
   if (!principal.scopes.includes(SCOPES.read)) return [];
   const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
-  return (await engine.listHeld(principal.name)).filter((task) => reached.has(task.projectId));
+  return (await engine.listHeld(principal.name)).filter((task) => reached.has(task.areaId));
 }
 
 /** What the sender may do: the scopes this endpoint knows, of those it holds. */
