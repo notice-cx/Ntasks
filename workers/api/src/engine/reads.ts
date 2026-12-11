@@ -185,7 +185,8 @@ const RECHECK_ACTIVITY = `max(
 )`;
 
 // Seek old open tasks at each priority within a readable Area. Stop at the
-// first eligible result without sorting or examining any closed history.
+// first eligible result. CROSS JOIN from the ancestor chain keeps SQLite
+// from building a temporary index over every dependency in the workspace.
 const RECHECK = `
 SELECT t.id AS taskId, t.area_id AS areaId, t.title, ${RECHECK_ACTIVITY} AS lastActivityAt
 FROM json_each(?1) allowed CROSS JOIN areas a ON a.id = allowed.value
@@ -202,7 +203,7 @@ WHERE a.disabled_at IS NULL AND t.type IN (${PROVED_TASK_TYPES}) AND t.choices I
   AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label IN ('human', '${NEXT_LABEL}'))
   AND NOT EXISTS (
     WITH RECURSIVE ${openChain('SELECT t.id, t.id')}
-    SELECT 1 FROM chain JOIN task_edges e ON e.task_id = chain.ancestor_id
+    SELECT 1 FROM chain CROSS JOIN task_edges e ON e.task_id = chain.ancestor_id
     JOIN tasks blocker ON blocker.id = e.depends_on_id
     WHERE ${openBlocker()}
       AND (blocker.type IN ('gate', 'decision')

@@ -419,7 +419,14 @@ describe('the cost of each read', () => {
       expect(outcomes).toEqual([]);
       return body;
     };
+    const later = new Date(Date.parse(NOW) + 31 * 86_400_000).toISOString();
+    const session = api({ now: () => later, meter, principal: WRITER });
     const reads: Record<string, () => Promise<unknown>> = {
+      'list_maintenance_reviews, old work': async () => {
+        const inbox = await read(session, 'list_maintenance_reviews', {});
+        expect(inbox).toHaveProperty('recheck.taskId');
+        return inbox;
+      },
       // The board's position in the change feed moves with the history added.
       'HTTP board, largest project': async () => {
         const { lastSeq: _, ...board } = (await get(target, `/api/tasks?project=${big.id}`)).body;
