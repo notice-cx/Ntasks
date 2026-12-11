@@ -33,7 +33,7 @@ export function AreaPlanning({ area, fallback }: { area: string; fallback: React
   });
   if (api.areaOverview === undefined || (read.error instanceof ApiError && read.error.status === 404)) return fallback;
   if (read.isPending) return <PageSkeleton shape="page" />;
-  if (read.isError && read.data === undefined)
+  if (read.isError && !read.isFetchNextPageError)
     return (
       <ReadFailed
         title="Couldn't load the Area overview"

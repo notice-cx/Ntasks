@@ -278,11 +278,14 @@ export function createFixtureTasksApi({
     const deferred = (row?: FixtureTask) => row?.deferUntil && Date.parse(row.deferUntil) > now();
     if (deferred(task) || deferred(parent(task))) return false;
     const personal = task.issueType !== 'epic' && task.labels.includes('human');
+    const visited = new Set<string>();
     for (
       let current: FixtureTask | undefined = task;
       current && current.status !== 'closed';
       current = parent(current)
     ) {
+      if (visited.has(current.id)) return false;
+      visited.add(current.id);
       if (
         current.dependencies.some(
           (edge) =>
