@@ -1481,7 +1481,7 @@ misspelt filter fails instead of being ignored.
 | `GET /api/tasks` with `activity` | `project` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the project's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
 | `GET /api/tasks/search` | `q`, 1 to 512 characters, and optionally `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks of every project the sender reaches whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names a project the sender reaches, that task comes first, closed at any time. Each task carries `project`, its project's key; `total` counts every match, and `tasks` holds the first `limit`. |
 | `GET /api/tasks/:id` | `project` | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)) |
-| `GET /api/tasks/:id/decision-impact` | `project`, optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness for a closed decision. `next` is the id to send as `after` on the next page, or null on the last page. |
+| `GET /api/tasks/:id/decision-impact` | `project`, optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness, including when a relayed answer leaves the decision open. `next` is the id to send as `after` on the next page, or null on the last page. |
 | `GET /api/tasks/:id/history` | `project`, optionally `limit` (1 to 200, default 100) | `{ changes }`, newest first |
 | `GET /api/changes` | optionally `after` (default 0), `limit` (1 to 200, default 100) and `project` | `{ events, lastSeq }` |
 | `GET /api/fields` | `project` | `{ project, fields }`: the project's key and its custom fields, as `list_fields` lists them |
@@ -1613,6 +1613,10 @@ and `limit`. `set_goal_placement` takes `area`, `task` and `goal`. Set
 `goal` to null to clear the placement.
 
 ### Bounded Projects
+
+For a designated Project, the board includes `epics[].projectProgress`
+with the same recursive counts as the Project page. The epic's `closed` and
+`total` still count direct children.
 
 A Project belongs to an Area and uses a root epic as its record. Its ID is
 the epic's task ID. The Area's read and write permissions apply.
@@ -1902,24 +1906,25 @@ whatever projects the sender was granted. Any other sender gets `403` with
 
 | Request | Answer |
 |---|---|
-| `GET /api/backup` | The first page |
-| `GET /api/backup?page=<next>` | The page after the one whose `next` this is |
-| `GET /api/backup?format=ntasks-backup-v2` | The first page with Area table and column names. Include the same `format` on later requests. |
+| `GET /api/backup?format=ntasks-backup-v3` | The first page of a complete backup, including planning records |
+| `GET /api/backup?format=ntasks-backup-v3&page=<next>` | The page identified by the preceding page's `next` |
 
 Each page is a JSON object:
 
 | Field | Holds |
 |---|---|
-| `format` | `ntasks-backup-v1` by default, or `ntasks-backup-v2` when requested |
+| `format` | `ntasks-backup-v3` |
 | `takenAt` | When the first page was read. Every page holds the store as it stood then. |
 | `migrations` | The names of the store's schema migrations. A backup loads only into a store with exactly these. |
 | `table` | The table the rows are from. The tables come in the order the task store lists them. |
 | `rows` | Rows of that table in primary key order, each with every column |
 | `next` | The token that asks for the next page, or null after the last |
 
-In `ntasks-backup-v1`, the Area table is called `projects` and the Area ID
-column is called `project_id`. The format `ntasks-backup-v2` uses `areas`
-and `area_id`. Both formats carry the actual store migration names.
+Requests without a format or with `ntasks-backup-v1` or `ntasks-backup-v2`
+receive `409` with `backup_format_upgrade_required` before any rows are sent.
+Update the backup tool before upgrading the Worker. The current tool can
+download backups from earlier releases and
+[upgrade existing backup files](../tools/migrate/README.md#back-up-and-restore).
 
 A page holds at most 500 rows, or rows holding about 512 KB of values,
 whichever comes first, so one request stays well inside the free plan's
@@ -1954,7 +1959,7 @@ query.
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /api/restore` | `migrations`: the names of the store migrations the rows were made with. `format` is `ntasks-backup-v1` by default. Send `ntasks-backup-v2` for Area table and column names. | `{ load }`: the load's id. Refused unless the store holds no row in any table a backup holds, and has exactly these migrations. A load that was waiting is dropped. |
+| `POST /api/restore` | `migrations`: the names of the store migrations the rows were made with. Send `format: "ntasks-backup-v3"` for current files. | `{ load }`: the load's id. Refused unless the store holds no row in any table a backup holds, and has exactly these migrations. A load that was waiting is dropped. |
 | `POST /api/restore/rows` | `load`, `table` and `rows`: 1 to 500 rows of that table, each an object holding exactly the table's columns, as GET /api/backup gives them | `{ table, page, rows }`: the page's number and its rows |
 | `POST /api/restore/commit` | `load` and `counts`: the rows sent for each table | `{ rows, rowsWritten }`: the rows written, and the rows Cloudflare counts as written for them, index entries included |
 | `POST /api/restore/abort` | `load` | `{ aborted: true }`: the waiting load and its pages are gone |

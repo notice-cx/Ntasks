@@ -437,7 +437,7 @@ export interface DecisionImpactQuery {
   readonly limit: number;
   /** Only tasks whose id sorts after this one: the previous page's `next`. */
   readonly after?: string;
-  /** Read current readiness for a closed decision instead of previewing the close of an open decision. */
+  /** Read current readiness with every open blocker counted. */
   readonly answered: boolean;
 }
 

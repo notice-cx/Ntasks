@@ -357,7 +357,7 @@ async function runBackup(
     api,
     token,
     fetch: network.fetch,
-    onRestart: (attempt) => io.err(`The store was written to during attempt ${attempt}; starting again.`),
+    onRestart: (attempt) => io.err(`The store changed during attempt ${attempt}. Starting again.`),
   });
   // The backup holds every task: private to its owner, and never written over.
   await writeFile(out, `${JSON.stringify(file)}\n`, { mode: 0o600, flag: 'wx' });

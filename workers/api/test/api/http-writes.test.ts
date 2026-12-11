@@ -949,20 +949,22 @@ it('assesses a Goal from sourced results for the agreed population and preserves
   const reader = api({ principal: granted({ [project.id]: 'read' }), engine });
   expect((await send(reader, 'PATCH', detail, { version: 4, title: 'No write grant' })).status).toBe(403);
 
-  // The Goal changes twice while the agent is away.
-  for (const [version, targetValue] of [
-    [4, 24],
-    [5, 23],
-  ] as const) {
-    expect(
-      (
-        await send(target, 'PATCH', detail, {
-          version,
-          criterion: { ...criterion, target: targetValue },
-        })
-      ).status,
-    ).toBe(200);
-  }
+  expect((await send(target, 'PATCH', detail, { version: 4, criterion: { ...criterion, target: 24 } })).status).toBe(
+    200,
+  );
+  const newerReview = await read<{ reviews: { id: number }[] }>(target, 'list_maintenance_reviews', reviewArea);
+  const followUp = await read<{ taskId: string }>(target, 'resolve_maintenance_review', {
+    ...reviewArea,
+    review: newerReview.reviews[0]!.id,
+    outcome: 'follow_up',
+    reason: 'Review the revised pilot plan.',
+  });
+  expect(await current(followUp.taskId)).toMatchObject({ ready: true, assignee: null });
+  await read(target, 'comment_on_task', { task: followUp.taskId, text: 'The pilot still uses the same cohort.' });
+
+  expect((await send(target, 'PATCH', detail, { version: 5, criterion: { ...criterion, target: 23 } })).status).toBe(
+    200,
+  );
   const reconnected = api({ principal: WRITER, now: time.now, engine });
   expect(await read(reconnected, 'list_maintenance_reviews', reviewArea)).toMatchObject({
     reviews: [{ kind: 'goal', goalId: goal.id, by: WRITER.name, revision: 6, criterionVersion: 4 }],
@@ -979,8 +981,13 @@ it('assesses a Goal from sourced results for the agreed population and preserves
     ).refused,
   ).toContain('no current maintenance review');
   expect(
-    (await reconnected.engine.listBoard(project.id, { statuses: ['open'] })).some((row) =>
-      row.title.startsWith('Review work after'),
+    (await reconnected.engine.listBoard(project.id, { statuses: ['open'], ready: true })).some(
+      (row) => row.id === followUp.taskId,
     ),
   ).toBe(false);
+  expect((await callTool(reconnected, 'claim_task', { task: followUp.taskId })).refused).toContain('was replaced');
+  expect(await current(followUp.taskId)).toMatchObject({ ready: false, assignee: null });
+  expect(await engine.listComments(project.id, followUp.taskId)).toMatchObject([
+    { text: 'The pilot still uses the same cohort.' },
+  ]);
 });

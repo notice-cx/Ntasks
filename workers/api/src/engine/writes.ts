@@ -1775,7 +1775,7 @@ export class Writes {
               : 'Review work after a Goal criterion change',
             description: `Review the work affected by ${reference}.\n\n${disposition.reason}`,
             acceptance:
-              'Record the evidence on the affected tasks. Ask the owner for any decision or approval still required.',
+              'Confirm the answer or Goal criterion is current. Record the evidence on the affected tasks. Ask the owner for any decision or approval still required.',
             metadata: {
               maintenanceReview: decision
                 ? { id, taskId: source.taskId, revision: source.revision }
@@ -2188,6 +2188,9 @@ export class Writes {
   }> {
     const taskId = current.id;
     const set = write.set;
+    const claimsFollowUp =
+      current.metadata.maintenanceReview !== undefined && set.assignee != null && set.assignee !== current.assignee;
+    if (claimsFollowUp) await this.maintenance.checkFollowUpClaim(taskId);
     const columns: Row = {};
     const changes: Record<string, Json> = {};
     const change = (column: string, field: string, value: string | number | null, recorded: Json = value) => {
@@ -2501,6 +2504,7 @@ export class Writes {
           .bind(...values, at, taskId, projectId, current.version),
         this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
       ];
+      if (claimsFollowUp) statements.push(this.maintenance.guardFollowUpClaim(taskId));
       if (set.parentId !== undefined && set.parentId !== null && set.parentId !== current.parentId) {
         statements.push(this.#noParentLoop(set.parentId, taskId));
       }

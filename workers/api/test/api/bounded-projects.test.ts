@@ -53,6 +53,14 @@ describe('bounded Projects', () => {
       epic: launch.id,
     });
     expect(promotion.project).toMatchObject({ id: launch.id, progress: { done: 1, total: 2, retired: 0 } });
+    const epics = (await get(target, '/api/tasks?project=' + area.id)).body.epics as { id: string }[];
+    expect(epics.find(({ id }) => id === launch.id)).toMatchObject({
+      total: 2,
+      closed: 1,
+      projectProgress: promotion.project.progress,
+    });
+    expect(epics.find(({ id }) => id === pilot.id)).toBeDefined();
+    expect(epics.find(({ id }) => id === pilot.id)).not.toHaveProperty('projectProgress');
     const projectPath = listing(area) + '/' + launch.id;
     const first = await get(target, projectPath + '?limit=1');
     expect(first.status).toBe(200);

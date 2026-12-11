@@ -83,6 +83,7 @@ import type { Bindable, Database, Statement } from './database.ts';
 import { instant } from './validate.ts';
 import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
+import { currentFollowUp } from './maintenance.ts';
 
 /** A project's row with the times its light and dark icons were read, as `AreaRow` holds it. */
 const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at FROM areas p
@@ -169,6 +170,7 @@ function readyIf(except?: string): string {
   return `(t.status = 'open' AND t.type <> 'gate'
   AND (t.defer_until IS NULL OR t.defer_until <= ?2)
   AND (p.defer_until IS NULL OR p.defer_until <= ?2)
+  AND ${currentFollowUp('t')}
   AND (t.id NOT IN (SELECT id FROM blocked)
     OR (t.type <> 'epic'
       AND EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human')
@@ -275,7 +277,7 @@ wanted(id) AS (
   SELECT e.task_id FROM decision
   CROSS JOIN task_edges e INDEXED BY task_edges_by_dependency ON e.depends_on_id = decision.id AND e.type = 'blocks'
   CROSS JOIN tasks t ON t.id = e.task_id
-  WHERE (decision.status = 'closed') = ?6
+  WHERE (?6 = 1 OR decision.status <> 'closed')
     AND t.area_id = ?1 AND e.task_id > ?4
     AND t.status IN ('open', 'blocked', 'deferred') AND t.type <> 'gate'
   ORDER BY e.task_id LIMIT ?5
@@ -749,14 +751,21 @@ export class Reads {
     const { results } = await this.#db
       .prepare(
         `SELECT t.id, t.title, t.status, t.priority, count(c.id) AS children,
-           coalesce(sum(c.status = 'closed'), 0) AS closed_children
+           coalesce(sum(c.status = 'closed'), 0) AS closed_children,
+           EXISTS (SELECT 1 FROM projects p WHERE p.root_task_id = t.id) AS bounded_project
          FROM tasks t LEFT JOIN tasks c ON c.parent_id = t.id
          WHERE t.area_id = ?1 AND t.status IN ${NOT_CLOSED} AND t.type = 'epic'
          GROUP BY t.id ORDER BY t.priority, t.created_at, t.id`,
       )
       .bind(projectId)
-      .all<EpicRow>();
-    return results.map(toEpic);
+      .all<EpicRow & { bounded_project: number }>();
+    const ids = results.filter(({ bounded_project }) => bounded_project === 1).map(({ id }) => id);
+    if (ids.length === 0) return results.map(toEpic);
+    const progress = await this.#progressUnder(projectId as AreaId, ids);
+    return results.map((row) => {
+      const projectProgress = progress.get(row.id);
+      return projectProgress === undefined ? toEpic(row) : { ...toEpic(row), projectProgress };
+    });
   }
 
   areaOverview(goals: Goals, areaId: AreaId, query: AreaOverviewQuery) {

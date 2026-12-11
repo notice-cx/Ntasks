@@ -60,6 +60,7 @@ function epicView(epic: EpicProgress) {
     total: epic.children,
     closed: epic.closedChildren,
     eligibleForClose: epic.eligibleForClose,
+    ...(epic.projectProgress === undefined ? {} : { projectProgress: epic.projectProgress }),
   };
 }
 
