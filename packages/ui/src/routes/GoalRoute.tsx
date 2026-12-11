@@ -15,6 +15,8 @@ import { httpUrl } from '../lib/custom-fields';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { actorLabel } from '../lib/task-model';
+import { PlanningRoots } from './AreaPlanning';
+import { PlanningRequest } from './PlanningRequest';
 import { CriterionLine, GoalAssessment, measurement } from './GoalOutcome';
 
 const BODY = 'mx-auto w-full max-w-[880px] min-w-0 px-4 pt-5 pb-10 sm:px-7 sm:pt-7';
@@ -103,6 +105,8 @@ export default function GoalRoute() {
           </section>
         ) : null}
       </div>
+      <PlanningRoots key={goal.id} area={area.key} group={goal.id} />
+      <PlanningRequest key={area.key + goal.id} area={area.key} goal={goal} />
       {history.length > 0 || read.hasNextPage ? (
         <details className="min-w-0 border-t border-border pt-2">
           <summary className="min-h-10 cursor-pointer py-2 text-label font-semibold text-ink">

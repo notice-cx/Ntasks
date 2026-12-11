@@ -1,5 +1,7 @@
 import type { HeadConfig } from 'vitepress';
-import { SITE_ORIGIN } from './site.ts';
+import { PRODUCT_TITLE, SITE_ORIGIN } from './site.ts';
+
+const IMAGE_ALT = `Ntasks. ${PRODUCT_TITLE}. The example Home screen shows requests waiting for review.`;
 
 export const iconHead: HeadConfig[] = [
   ['link', { rel: 'icon', href: '/favicon.ico', sizes: '16x16 32x32 48x48' }],
@@ -17,22 +19,10 @@ export const socialHead: HeadConfig[] = [
   ['meta', { property: 'og:image:type', content: 'image/jpeg' }],
   ['meta', { property: 'og:image:width', content: '1200' }],
   ['meta', { property: 'og:image:height', content: '630' }],
-  [
-    'meta',
-    {
-      property: 'og:image:alt',
-      content: 'Ntasks. One task list for you and your AI agents. Task cards in a wooden organizer.',
-    },
-  ],
+  ['meta', { property: 'og:image:alt', content: IMAGE_ALT }],
   ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
   ['meta', { name: 'twitter:image', content: `${SITE_ORIGIN}/social.jpg` }],
-  [
-    'meta',
-    {
-      name: 'twitter:image:alt',
-      content: 'Ntasks. One task list for you and your AI agents. Task cards in a wooden organizer.',
-    },
-  ],
+  ['meta', { name: 'twitter:image:alt', content: IMAGE_ALT }],
 ];
 
 /** Renders the same head entries VitePress accepts into a static Vite page. */
@@ -40,9 +30,9 @@ export function headHtml(head: HeadConfig[]): string {
   return head
     .map(
       ([tag, attributes, content]) =>
-        `<${tag} ${Object.entries(attributes ?? {})
-          .map(([key, value]) => `${key}="${value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`)
-          .join(' ')}${content === undefined ? ' />' : `>${content}</${tag}>`}`,
+        `<${tag}${Object.entries(attributes ?? {})
+          .map(([key, value]) => ` ${key}="${value.replaceAll('&', '&amp;').replaceAll('"', '&quot;')}"`)
+          .join('')}${content === undefined ? ' />' : `>${content}</${tag}>`}`,
     )
     .join('\n');
 }

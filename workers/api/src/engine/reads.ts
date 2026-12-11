@@ -85,7 +85,7 @@ import type { Bindable, Database, Statement } from './database.ts';
 import { instant } from './validate.ts';
 import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
-import { currentFollowUp } from './maintenance.ts';
+import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
 
 /** A project's row with the times its light and dark icons were read, as `AreaRow` holds it. */
@@ -520,7 +520,13 @@ export class Reads {
     const tasks = results
       .slice(0, query.limit)
       .flatMap((row) => (row.id === null ? [] : [{ id: row.id, title: row.title, ready: row.ready === 1 }]));
-    return { tasks, next: results.length > query.limit ? (tasks.at(-1)?.id ?? null) : null };
+    const review =
+      query.answered && query.after === undefined ? await decisionReview(this.#db, projectId, taskId) : undefined;
+    return {
+      tasks,
+      next: results.length > query.limit ? (tasks.at(-1)?.id ?? null) : null,
+      ...(review === undefined ? {} : { review }),
+    };
   }
 
   /** The work agent statistics count, with where its change is: in progress
@@ -563,6 +569,10 @@ export class Reads {
       t.delivery_stage, t.merged_at, t.live_at`;
     const answered = `(t.choice IS NOT NULL AND json_extract(t.choice, '$.at') >= ?2 AND json_extract(t.choice, '$.at') < ?3)`;
     const shipped = 'coalesce(t.merged_at, t.live_at)';
+    const completed = "t.closed_at >= ?2 AND t.closed_at < ?3 AND t.resolution = 'done'";
+    const projectArea = `CASE WHEN t.type = 'epic' AND ${completed} THEN (
+      SELECT a.key FROM projects p CROSS JOIN areas a ON a.id = t.area_id WHERE p.root_task_id = t.id
+    ) END`;
     const args: Bindable[] = [
       JSON.stringify([...new Set(projectIds)]),
       instant(from, 'from'),
@@ -572,13 +582,15 @@ export class Reads {
     const [found, before] = await this.#db.batch<WinRow | { shipped_before: number }>([
       this.#db
         .prepare(
-          `SELECT ${columns} FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+          `SELECT ${columns}, NULL AS project_area_key
+           FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_status
              ON t.area_id = wanted.value WHERE t.status IN ${NOT_CLOSED} AND ${answered}
            UNION ALL
-           SELECT ${columns} FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_closed
+           SELECT ${columns}, ${projectArea} AS project_area_key
+           FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_closed
              ON t.area_id = wanted.value WHERE t.closed_at >= ?4 AND (${answered}
                OR (${shipped} >= ?2 AND ${shipped} < ?3)
-               OR (t.closed_at >= ?2 AND t.closed_at < ?3 AND t.resolution = 'done' AND t.type IN ('epic', 'gate')))`,
+               OR (${completed} AND t.type IN ('epic', 'gate')))`,
         )
         .bind(...args),
       this.#db

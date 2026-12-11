@@ -303,14 +303,12 @@ code {
   gap: 48px;
 }
 
-.hero-photo,
 .setup-photo {
   display: block;
   overflow: hidden;
   border-radius: 4px;
 }
 
-.hero-photo img,
 .setup-photo img {
   display: block;
   width: 100%;
@@ -374,7 +372,7 @@ code {
 }
 
 .hero-shot {
-  margin-top: 80px;
+  min-width: 0;
 }
 
 .hero-shot img {
@@ -393,21 +391,11 @@ code {
   background: var(--canvas);
 }
 
-.section-label {
-  padding-top: 18px;
-  border-top: 1px solid var(--border);
-  color: var(--ink-2);
-  font-size: 12px;
-  letter-spacing: 1.25px;
-  text-transform: uppercase;
-}
-
 .section-intro {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: end;
   gap: 24px 64px;
-  margin-top: 56px;
 }
 
 .section h2 {
@@ -627,15 +615,6 @@ code {
   line-height: 1.35;
   text-align: left;
   cursor: pointer;
-}
-
-.tab-number {
-  display: block;
-  margin-bottom: 6px;
-  color: var(--ink-3);
-  font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 1.25px;
 }
 
 [role='tab']:hover {
@@ -1470,10 +1449,6 @@ code {
     padding: 80px 0;
   }
 
-  .section-intro {
-    margin-top: 40px;
-  }
-
   .section-intro p {
     font-size: 17px;
   }
@@ -1489,18 +1464,9 @@ code {
     margin-top: 48px;
   }
 
-  /* The phone screenshot, at a phone's width, framed and faded out at its foot. */
-  .hero-shot {
-    margin-top: 48px;
-    mask-image: linear-gradient(to bottom, #000 75%, transparent);
-  }
-
   .hero-shot img {
     max-width: 320px;
     margin-inline: auto;
-    aspect-ratio: 780 / 1300;
-    object-fit: cover;
-    object-position: top;
     border: 1px solid var(--border);
     border-radius: 16px;
     background: var(--canvas);

@@ -16,14 +16,14 @@ It writes WebP files to `docs/images/`:
 
 | File | Shows |
 |---|---|
-| `hero-light.webp`, `hero-dark.webp` | The README's picture: the top of the Tasks board, 1100 by 590 pixels, from Waiting for you to the end of Open, in a frame with rounded corners, a border and a shadow on a transparent margin, so its edges show on GitHub's light and dark pages |
+| `hero-light.webp`, `hero-dark.webp` | Home's waiting requests and first Area card, 1100 by 736 pixels before framing, with a transparent margin so the frame shows on GitHub's light and dark pages |
 | `board-light.webp`, `board-dark.webp` | The Tasks board, 1100 pixels wide: the sidebar, Waiting for you, then every group to Done |
 | `task-light.webp`, `task-dark.webp` | The page of task `web-b2r6`, 1100 pixels wide, whose description uses headings, lists, a code block and a task-id link |
 | `focus-light.webp`, `focus-dark.webp` | Focus on the decision `web-d4x1`, 1100 pixels wide: its card with three options |
 | `live-light.webp`, `live-dark.webp` | The Live page's board, 1100 pixels wide, with two cards in each column |
-| `phone-light.webp`, `phone-dark.webp` | The Tasks board, 390 pixels wide |
+| `phone-light.webp`, `phone-dark.webp` | Home's waiting requests and first Area card, 390 by 940 pixels |
 | `sign-in-light.webp`, `sign-in-dark.webp` | The Worker's sign-in page, 560 pixels wide |
-| `agent-access-light.webp`, `agent-access-dark.webp` | The Worker's agent approval page for an invented agent and the two example projects, 560 pixels wide |
+| `agent-access-light.webp`, `agent-access-dark.webp` | The Worker's agent approval page for an invented agent and the two example Areas, 560 pixels wide |
 | `design-light.webp`, `design-dark.webp` | The design gallery at `/design`, 1440 pixels wide and as tall as the page |
 
 The desktop pictures are 1100 pixels wide so that their text stays readable
@@ -49,7 +49,7 @@ whole page, then zooms in on the feature. They are written to `docs/images/`:
 
 | Files | Shows |
 |---|---|
-| `walkthrough-decide-light.webp`, `walkthrough-decide-dark.webp` | The docs project's board. The cursor picks the recommended option of the decision `docs-r4s9` in Waiting for you; the row leaves the list, and `docs-k8f2`, which waited on it, moves from Blocked to Open, where pointing at it shows Claim |
+| `walkthrough-decide-light.webp`, `walkthrough-decide-dark.webp` | The Example docs Area in All tasks. The cursor picks the recommended option of the decision `docs-r4s9` in Waiting for you; the row leaves the list, and `docs-k8f2`, which waited on it, moves from Blocked to Open, where pointing at it shows Claim |
 | `walkthrough-live-work-light.webp`, `walkthrough-live-work-dark.webp` | The Tasks board's In progress row of `web-k3m9.2`, with the helper its holder works for and its last activity. The cursor opens it, and its page shows the assignee for the helper, the last activity, the next step, the branch and the pull request |
 | `walkthrough-shipped-light.webp`, `walkthrough-shipped-dark.webp` | Activity's Waiting to ship column, then the Done view: closed tasks marked Built, Merged and Live, and one marked No proof |
 | `walkthrough-approve-light.webp`, `walkthrough-approve-dark.webp` | The approval `web-g7p2`, whose description names its action, environment, scope and verification. The cursor presses Approve, and the task shows it closed as Done with Approved. Then the approval `web-r2v9`, which Claude recorded for a person, with the person's words and its Dispute button |
@@ -78,8 +78,8 @@ decodes it with Chrome's `ImageDecoder` and stops if Chrome does not read
 every frame.
 
 The `shipped` walkthrough first ticks "Changes go live by a deploy" for the
-docs project in Settings, Projects, which no frame shows, so the docs
-project's merged task waits for a deploy.
+Example docs in Settings → Areas before recording, so a merged task in that
+Area waits for a deploy.
 
 ## Phone fit
 
@@ -88,7 +88,7 @@ pnpm screenshots fit
 ```
 
 Checks that every page fits a phone's screen, and draws no picture. It opens
-Home, the board's views, Focus, both Activity views, each Settings tab and every
+Home, the board's views, Focus, Live, Recent activity, Productivity, each Settings tab and every
 task the board links to, 320 and 390 pixels wide on an emulated touch screen.
 A page fails when:
 

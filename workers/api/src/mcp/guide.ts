@@ -40,7 +40,7 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
   '- The request version (`proposalVersion` in `get_task`) includes the task ID, type, title, description, acceptance and choices. It also includes any step text and commands and the pull request on a merge approval. Checking off a step leaves the version unchanged.',
   '- When rewriting a request, preserve the action, scope and existing options. Even a wording-only edit can change the version. Ntasks refuses an answer submitted for an older version. Show the owner the current request again before recording their answer.',
   '- A recorded choice stays tied to the version the owner saw. Once they choose, `update_task` refuses changes to the choices. File a new request if you need the owner to decide on a different action or scope.',
-  '- For a decision, use the human label and pass the question and two to six options as choices. Key them a through f in order and mark exactly one recommended. Give each option a short label and its consequence.',
+  '- For a decision, use the human label and pass the question and two to six options as choices. Key them a through f in order and mark exactly one recommended. Give each option a short label and its consequence. Put the reason for your recommendation in that option’s detail.',
   "- For approval, use request_human_approval or create_task's approval field with the action as title. Use ## Why this needs you, ## What the agent will do (with exact commands), ## What it changes, ## How we'll confirm and ## If you decline. For a merge, pass pr and leave auto-merge off. Approval turns it on and Ntasks posts the answer on the pull request.",
   '- Put small independent fixes in one pull request when they can safely ship together under the same approval. Ask once for the combined scope.',
   '- Keep one task labelled human when a person’s steps are the whole job. Put their steps in the description. When they mark their work done, the agent can verify and record the result on that task. Ask the person for a specific result only when the agent needs it and only the person can access it.',
@@ -50,10 +50,10 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
 
 /** What the task tools and rules gained lately, oldest first, at most four. */
 export const WHATS_CHANGED: readonly string[] = Object.freeze([
-  '2026-11-12: Connection instructions show the writing checklist and how to read the Markdown templates with get_task_template.',
   '2026-11-13: people can put work in Next with a note. The default ready-work list shows unassigned Next tasks first (workflow step 2).',
   '2026-11-13: Detailed comments lead with a short TL;DR that the web app shows before the full comment.',
   '2026-12-10: The guide explains how to review open work when an owner decision changes direction.',
+  '2026-12-11: Agents can read Project pages and preview the work directly waiting on a decision.',
 ]);
 
 /** Where everything about a task is kept, so the next person or agent finds it from the task. */
@@ -76,7 +76,7 @@ export const TASK_START =
 /** The order of task work, in the tools' own names: one call for each step. */
 export const TASK_WORKFLOW: readonly string[] = Object.freeze([
   '1. A session starts with the open tasks you hold, listed in these instructions with each one’s next step: carry them on first. list_areas names each Area and its task prefix. Older clients use list_projects for the same Areas.',
-  `2. Choose: list_tasks with ready: true and no area lists work nothing blocks. Pick unassigned work from Next first when choosing new work. It carries the \`${NEXT_LABEL}\` label and comes first in that list. Read the task and its comments with get_task before claiming it, including any note left when it was queued. Keep watch on work in progress with list_tasks activity: ["quiet","stalled"]: a quiet task may be done and not closed, such as one whose pull request merged, and a stalled one has a holder that stopped, to pick up or free (step 8).`,
+  `2. Choose: list_tasks with ready: true and no area lists work nothing blocks. Pick unassigned work from Next first when choosing new work. It carries the \`${NEXT_LABEL}\` label and comes first in that list. Read the task and its comments with get_task before claiming it, including any note left when it was queued. Keep watch on work in progress with list_tasks activity: ["quiet","stalled"]: a quiet task may be done and not closed, such as one whose pull request merged, and a stalled one lacks a recent update from its holder. Verify that the holder stopped before taking over (step 8).`,
   "3. Start: claim_task, or claim_task with pr alone for the task that pull request names. Pass for, branch and pr when a helper agent works under you, and touches, the files or other things your work changes; the answer's overlaps names other work in progress that changes the same, so agree with its holder which pull request merges first. create_task with claim: true files new work and claims it. On a task in an epic, get_task and claim_task show parent: the facts the epic's tasks pinned for each other, and what its closed tasks left, with each one's close reason and proof; read them before you build.",
   `4. Progress: comment_on_task with what changed, and next, commit or pr when they change; with tasks, one check is recorded on each. After each push to the task's branch, comment_on_task with what the pushed commit does, commit when you tested it, test when it reports a test run, and pr once the pull request is open: the task then shows active for the next hour. See Writing a comment for the summary format. ${ON_THE_TASK} ${PIN_ON_THE_EPIC}`,
   '5. Finish: before closing work as done, handled elsewhere or no longer needed, check the evidence against each acceptance criterion. Record what it covers and keep the task open for any work that still applies. Use close_task with evidence, commit, pr or link, and test when you ran one. If nothing shipped, explain why and use the appropriate resolution instead of delivery proof. GitHub closes a task on a merge to the default branch when its work names that pr, except for epics, human requests, open approvals or Do requests, open children, and keep-open. Use keep-open when the PR covers only part of the work. An epic closes when all its direct children close and reopens when one reopens if Ntasks closed it. Use create_task with done for work already finished, and report_delivery for a merge or deploy when no signal reports it.',
@@ -86,7 +86,7 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
 ]);
 
 const MAINTENANCE_START =
-  'Before choosing new work, use list_maintenance_reviews in the Areas you work in to catch owner answers and Goal changes recorded while you were away.';
+  'Before choosing new work, use list_areas and list_maintenance_reviews to catch owner answers and Goal changes in the Areas you work in. Pass next as after to continue the review list.';
 
 export const TASK_GUIDE_TOOL = 'get_task_guide';
 
@@ -112,6 +112,11 @@ export const GUIDE_TOOLS: readonly string[] = Object.freeze([
   'request_human_action',
   'reconcile_task',
   'get_agent_stats',
+  'list_bounded_projects',
+  'get_bounded_project',
+  'get_decision_impact',
+  'get_goal',
+  'get_area_overview',
   'list_maintenance_reviews',
   'resolve_maintenance_review',
 ]);
@@ -156,6 +161,16 @@ function guideBody(offered: readonly string[]): string {
     '## Workflow',
     '',
     ...TASK_WORKFLOW,
+    '',
+    '## Plan work and check decision impact',
+    '',
+    ...(offered.includes('create_bounded_project')
+      ? [
+          '- When asked to plan an outcome, read get_area_overview and the existing tasks first. Reuse a matching Goal. Use create_goal only for an agreed measure and target. For a delivery with a clear end, pass its existing root epic as epic to create_bounded_project. Use set_goal_placement on the root when a Goal applies. Leave independent tasks in the Area. Link the resulting work and evidence on the request. Ask for judgment only where direction or authority is missing.',
+        ]
+      : []),
+    '- Call list_bounded_projects for an Area to find its Projects. Use get_bounded_project for a Project’s progress, Goal, pending decisions, recent changes and direct work. Read a phase or child task’s own work with parent. Reuse the returned nextCursor as cursor with the same parent.',
+    '- Use get_decision_impact to preview whether work directly blocked by a pending decision can proceed. After an answer is recorded, pass answered: true to check current readiness, including after a relay that leaves the decision open. Continue with next as after.',
     '',
     '## When a decision changes direction',
     '',

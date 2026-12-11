@@ -1,0 +1,8 @@
+{
+  "added": "Home shows why an agent closed a task. A closed outcome includes its resolution when the agent chose a reason other than done.",
+  "routes": {
+    "GET /api/home": {
+      "outcomes[].resolution": "absent|string"
+    }
+  }
+}

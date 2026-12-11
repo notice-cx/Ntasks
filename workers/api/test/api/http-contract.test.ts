@@ -307,7 +307,7 @@ async function drive(): Promise<readonly Sample[]> {
   const projectRoute = `GET ${plan}/:projectId`;
   const projectPath = `${plans}/${epic}`;
   await as(`POST ${plan}`, plans, { epicId: epic });
-  await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' });
+  const nextLaunch = idOf(await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' }), 'project');
   await as(`GET ${plan}`, `${plans}?limit=1`);
   await create({ title: 'Publish the release', type: 'epic', parent: epic });
   const choice = await offer('Pick the headline', 'Which headline?', epic);
@@ -508,7 +508,7 @@ async function drive(): Promise<readonly Sample[]> {
   // An epic finished, so the wins feed answers every kind of win: a change shipped, an answer and an epic.
   const wrapUp = await create({ title: 'Wrap up the launch', type: 'epic' });
   const recap = await create({ title: 'Write the recap', parent: wrapUp });
-  for (const id of [recap, wrapUp])
+  for (const id of [recap, wrapUp, nextLaunch])
     await as('POST /api/tasks/:id/close', task(id, '/close'), inProject({ reason: 'Done.' }));
   // The pull request and the agent's commit closed above merge.
   await as('POST /api/delivery', '/api/delivery', {
@@ -599,26 +599,32 @@ async function drive(): Promise<readonly Sample[]> {
     [WORKSPACE_HEADER]: TEST_WORKSPACE.id,
   };
   const outcomeTask = await create({ title: 'Summarize the pilot evidence', parent: epic });
-  const reported = await call('/api/mcp', {
-    method: 'POST',
-    headers: agentHeaders,
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: {
-        name: 'close_task',
-        arguments: {
-          workspace: TEST_WORKSPACE.id,
-          task: outcomeTask,
-          reason: 'Recorded the pilot results.',
-          link: proof,
-          model: 'claude-sonnet-5-5',
+  const closeAsAgent = async (fields: Body) => {
+    const reported = await call('/api/mcp', {
+      method: 'POST',
+      headers: agentHeaders,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'close_task',
+          arguments: { ...fields, workspace: TEST_WORKSPACE.id, model: 'claude-sonnet-5-5' },
         },
-      },
-    }),
+      }),
+    });
+    const reply = await reported.json<{ result?: { isError?: boolean; content?: unknown[] } }>();
+    expect(reply).toMatchObject({ result: { content: expect.any(Array) } });
+    expect(reply.result?.isError).not.toBe(true);
+  };
+  await closeAsAgent({ task: outcomeTask, reason: 'Recorded the pilot results.', link: proof });
+  const retired = await create({ title: 'Schedule a separate pilot review', parent: epic });
+  const retireReason = 'The weekly review already covers the pilot.';
+  await closeAsAgent({
+    task: retired,
+    reason: retireReason,
+    resolution: 'already-handled',
   });
-  expect(await reported.json()).toMatchObject({ result: { content: expect.any(Array) } });
   const home = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
   expect(home.asks[0]).toMatchObject({
     taskId: pending,
@@ -635,11 +641,18 @@ async function drive(): Promise<readonly Sample[]> {
     project: { id: epic },
   });
   expect(home.areas.find(({ id }) => id === area.areaId)?.standalone).toMatchObject({ id: standalone.id });
-  expect(home.outcomes[0]).toMatchObject({
+  expect(home.outcomes.find(({ taskId }) => taskId === outcomeTask)).toMatchObject({
     taskId: outcomeTask,
     kind: 'closed',
     actor: expect.stringMatching(/^agent:/u),
     proof: { url: proof },
+  });
+  expect(home.outcomes.find(({ taskId }) => taskId === retired)).toMatchObject({
+    kind: 'closed',
+    actor: expect.stringMatching(/^agent:/u),
+    resolution: 'already-handled',
+    summary: retireReason,
+    proof: null,
   });
   const scoped = await keep(
     samples,
@@ -660,13 +673,48 @@ async function drive(): Promise<readonly Sample[]> {
   expect(agentHome).toMatchObject({ canDecide: false, canManageAreas: false });
 
   await as('POST /api/tasks/:id/choose', task(pending, '/choose'), inProject({ option: 'a' }));
+  await as(
+    'PATCH /api/tasks/:id',
+    task(retired),
+    inProject({ next: { queued: true, reopen: true, note: 'Recheck the regular review agenda.' } }),
+  );
+  await as('PATCH /api/areas/:areaId/overview', overview, { taskId: epic, goalId: null });
   const answeredHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(answeredHome.areas.find(({ id }) => id === projectId)).toMatchObject({ goal: null, project: { id: epic } });
   expect(answeredHome.asks.map(({ taskId }) => taskId)).not.toContain(pending);
+  expect(answeredHome.outcomes.map(({ taskId }) => taskId)).not.toContain(retired);
+  await as(
+    'PATCH /api/tasks/:id',
+    task(outcomeTask),
+    inProject({ next: { queued: true, reopen: true, note: 'Check the results again.' } }),
+  );
+  const reopenedHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(reopenedHome.outcomes.map(({ taskId }) => taskId)).not.toContain(outcomeTask);
   const { tasks: afterAnswer } = await as(
     'GET /api/tasks/:id/decision-impact',
     task(pending, `/decision-impact?project=${projectId}&answered=true`),
   );
   expect(afterAnswer).toEqual([{ id: released, title: 'Build saved meals', ready: true }]);
+  const { reviews } = await tool(owner, 'list_maintenance_reviews', { area: projectId });
+  for (const [taskId, outcome] of [
+    [decision, 'routine'],
+    [pending, 'follow_up'],
+  ] as const) {
+    const source = (reviews as Body[]).find((item) => item.taskId === taskId)!;
+    const recorded = await tool(owner, 'resolve_maintenance_review', {
+      area: projectId,
+      review: source.id,
+      outcome,
+      reason:
+        outcome === 'routine' ? 'The release plan already covers Monday.' : 'Adjust the pilot brief for saved meals.',
+    });
+    const result = await as(
+      'GET /api/tasks/:id/decision-impact',
+      task(taskId, `/decision-impact?project=${projectId}&answered=true`),
+    );
+    expect(result.review).toEqual(recorded);
+    expect(await tool(owner, 'get_decision_impact', { task: taskId, answered: true })).toEqual(result);
+  }
 
   await as('GET /api/access/agents', '/api/access/agents');
   await as('POST /api/access/agents/:id/revoke', `/api/access/agents/${client.clientId}/revoke`, {});

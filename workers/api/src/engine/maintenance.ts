@@ -26,16 +26,39 @@ const SOURCES = `FROM maintenance_reviews r
   LEFT JOIN tasks task ON task.id = e.task_id
   LEFT JOIN goals goal ON goal.id = r.goal_id
   LEFT JOIN goal_criteria c ON c.goal_id = r.goal_id AND c.criterion_version = r.criterion_version`;
-function currentSource(area: string): string {
-  return `(
-  (task.area_id = ${area} AND task.type <> 'gate'
+function currentAnswer(area: string): string {
+  return `(task.area_id = ${area} AND task.type <> 'gate'
     AND (task.type <> 'decision' OR task.status = 'closed' OR NOT (${DIRECT}))
-    AND ${OWNER_ANSWER} AND json_extract(task.metadata, '$.noticeos_maintenance') = ${ANSWER})
+    AND ${OWNER_ANSWER} AND json_extract(task.metadata, '$.noticeos_maintenance') = ${ANSWER})`;
+}
+
+function currentSource(area: string): string {
+  return `(${currentAnswer(area)}
   OR (goal.area_id = ${area} AND c.criterion_version = goal.criterion_version)
 )`;
 }
 
 const CURRENT = currentSource('r.area_id');
+
+const RECEIPT_FIELDS = `r.seq AS id, r.outcome, r.reason, r.handled_by AS by, r.handled_at AS at, t.id AS taskId`;
+const FOLLOW_UP = 'LEFT JOIN tasks t ON t.id = r.follow_up AND t.area_id = r.area_id';
+
+/** Start with this decision's history. A receipt belongs to its original Area even when a task moves. */
+export async function decisionReview(db: Database, areaId: string, taskId: string) {
+  const row = await db
+    .prepare(
+      `SELECT ${RECEIPT_FIELDS}
+    FROM task_events e CROSS JOIN maintenance_reviews r ON r.decision_event_seq = e.seq
+    JOIN tasks task ON task.id = e.task_id
+    ${FOLLOW_UP}
+    WHERE e.task_id = ?2 AND r.area_id = ?1 AND ${currentAnswer('r.area_id')}
+    ORDER BY e.seq DESC LIMIT 1`,
+    )
+    .bind(areaId, taskId)
+    .first<MaintenanceReceipt | { outcome: null }>();
+  if (row === null) return undefined;
+  return row.outcome === null ? null : row;
+}
 
 /** Retain the handoff and its history after a new answer or criterion replaces it. */
 export function currentFollowUp(task: string): string {
@@ -197,9 +220,7 @@ export class MaintenanceReviews {
   async receipt(areaId: string, id: number): Promise<MaintenanceReceipt | null> {
     return this.db
       .prepare(
-        `SELECT r.seq AS id, r.outcome, r.reason, r.handled_by AS by, r.handled_at AS at,
-      t.id AS taskId FROM maintenance_reviews r
-      LEFT JOIN tasks t ON t.id = r.follow_up AND t.area_id = r.area_id
+        `SELECT ${RECEIPT_FIELDS} FROM maintenance_reviews r ${FOLLOW_UP}
       WHERE r.area_id = ?1 AND r.seq = ?2 AND r.outcome IS NOT NULL`,
       )
       .bind(areaId, id)

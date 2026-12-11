@@ -441,6 +441,14 @@ describe('POST /api/tasks/:id/choose', () => {
     ].sort((a, b) => a.id.localeCompare(b.id));
     expect(first).toMatchObject({ status: 200, body: { tasks: expected.slice(0, 1), next: expected[0]!.id } });
     expect(next).toMatchObject({ status: 200, body: { tasks: expected.slice(1), next: null } });
+    expect(await read(scoped, 'get_decision_impact', { task: decision.id, limit: 1 })).toEqual(first.body);
+    expect(
+      await read(scoped, 'get_decision_impact', { task: decision.id, area: project.key, after: first.body.next }),
+    ).toEqual(next.body);
+    const hiddenReader = api({ principal: granted({ [hiddenProject.id]: 'read' }), now: time.now, engine });
+    expect((await callTool(hiddenReader, 'get_decision_impact', { task: decision.id })).refusal).toMatchObject({
+      text: expect.stringContaining('no accessible Area'),
+    });
     expect(await current(scheduling.id)).toMatchObject({ ready: false });
     expect(await current(decision.id)).toMatchObject({ status: 'open', choice: null });
 
@@ -449,6 +457,11 @@ describe('POST /api/tasks/:id/choose', () => {
     expect(await get(scoped, `${path}&answered=true`)).toMatchObject({
       status: 200,
       body: { tasks: expected, next: null },
+    });
+    expect(await read(scoped, 'get_decision_impact', { task: decision.id, answered: true })).toEqual({
+      review: null,
+      tasks: expected,
+      next: null,
     });
     expect(await current(scheduling.id)).toMatchObject({ ready: true });
     expect(await current(pilotBrief.id)).toMatchObject({ ready: false });

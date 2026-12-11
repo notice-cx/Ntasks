@@ -24,6 +24,8 @@ guide, and `get_task_template` for the Markdown to start a task, bug,
 decision or request for a person to do steps. The skill tells the agent to
 file work it finds in any session.
 
+For existing work, start with `list_workspaces` and `get_task_guide`. Use `list_areas` to discover the Areas your sign-in can reach. `get_area_overview` shows measured Goals, Projects and standalone work in one Area. The [API reference](api.md#the-mcp-endpoint) documents the tools, arguments and access rules.
+
 ## Set up with one command
 
 Run this on each machine your agents use:
@@ -39,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/notice-cx/Ntasks/main/install.sh | 
    up;
 3. shows what it will change, and asks before changing anything;
 4. for each agent, registers an MCP server named `ntasks` at
-   `<address>/api/mcp` for every project, and writes the skill file.
+   `<address>/api/mcp` for all your local repositories, and writes the skill file.
 
 It needs no `sudo`.
 
@@ -89,7 +91,7 @@ folder are documented by its maker. Other agents connect by hand, below.
 ## Set up by hand
 
 Replace `<your address>` with the deployment's address. Each command
-registers the server for every project on the machine.
+registers the server for all your local repositories.
 
 ### Claude Code
 
@@ -214,6 +216,19 @@ claimed it. Re-read the answer or criterion before applying changes. Close
 the follow-up with the evidence. Other sessions that resolve the same review
 receive the recorded result. A superseded follow-up stays in the task history
 and leaves ready work.
+
+## Planning work in an Area
+
+When a person queues a planning request in Next, claim the task and read
+the Area overview and the work already underway. Reuse existing work.
+With an agreed target, use `create_goal` if the Goal does not exist yet.
+A delivery with a defined end can use an existing root epic. Pass its ID
+as `epic` to `create_bounded_project`. Use `set_goal_placement` to link
+a root to a Goal. Work can also stand on its own in an Area.
+
+Record the links and evidence on the planning task. Use a decision if
+the plan depends on a choice only the person can make. A request to plan
+work does not grant permission to publish it.
 
 ## Working on a task
 

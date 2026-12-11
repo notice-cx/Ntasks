@@ -17,8 +17,8 @@ describe('the words and days of the wins', () => {
   it('names days in words', () => {
     expect(dayLabel('2026-11-10')).toBe('Tue, Nov 10');
     expect(weekdayDay('2026-11-10')).toBe('Tue 10');
-    expect(winsDayRule({ shipped: 42, decided: 10, finished: 1 })).toBe('42 shipped, 10 decided, 1 epic finished');
-    expect(winsDayRule({ shipped: 0, decided: 0, finished: 2 })).toBe('2 epics finished');
+    expect(winsDayRule({ shipped: 42, decided: 10, finished: 1 })).toBe('42 shipped, 10 decided, 1 finished');
+    expect(winsDayRule({ shipped: 0, decided: 0, finished: 2 })).toBe('2 finished');
   });
 
   it("groups wins by their day in the viewer's time zone, newest first", () => {
@@ -86,7 +86,7 @@ describe('recent activity', () => {
     expect(totals).toEqual([
       ['Changes shipped', '2'],
       ['Decisions answered', '1'],
-      ['Epics finished', '0'],
+      ['Projects and epics finished', '0'],
       ['Approvals', '1'],
     ]);
     expect(document.title).toBe('Productivity — Ntasks');
@@ -120,6 +120,8 @@ describe('recent activity', () => {
     expect(document.title).toBe('Recent activity — Ntasks');
     const nav = screen.getByRole('link', { name: 'Recent activity' });
     expect(nav.getAttribute('aria-current')).toBe('page');
+    fireEvent.click(screen.getByRole('link', { name: 'Browse recent task closures' }));
+    expect(await screen.findByRole('link', { name: 'Update the screenshots in the setup guide' })).toBeTruthy();
   });
 
   it('draws a finished epic apart, folds a busy day after eight wins, and reads the days before', async () => {
@@ -129,7 +131,7 @@ describe('recent activity', () => {
       seed.tasks.push({
         ...seed.tasks[0]!,
         id: `web-e${n}`,
-        title: `Finished epic ${n}`,
+        title: n === 1 ? 'Released workflow' : `Finished epic ${n}`,
         issueType: 'epic',
         status: 'closed',
         resolution: 'done',
@@ -147,19 +149,38 @@ describe('recent activity', () => {
       resolution: 'done',
       closedAt: at,
     });
-    renderApp('/tasks/activity/recent', createFixtureTasksApi({ seed }), undefined, 'UTC');
+    const api = createFixtureTasksApi({ seed });
+    renderApp(
+      '/tasks/activity/recent',
+      {
+        ...api,
+        wins: async (...args) => {
+          const page = await api.wins(...args);
+          return {
+            ...page,
+            wins: page.wins.map((win) =>
+              win.kind === 'finished' && win.id === 'web-e1' ? { ...win, projectAreaKey: 'web' } : win,
+            ),
+          };
+        },
+      },
+      undefined,
+      'UTC',
+    );
 
     const today = new Date(Date.now() - 2 * 3_600_000).toISOString().slice(0, 10);
     const group = await screen.findByRole('region', { name: dayLabel(today) });
     const finished = () => group.querySelectorAll('[data-wins-row="finished"]').length;
     expect(finished()).toBe(8);
-    expect(group.textContent).toContain('10 epics finished');
+    expect(group.textContent).toContain('10 finished');
     fireEvent.click(within(group).getByRole('button', { name: 'Show 2 more' }));
     expect(finished()).toBe(10);
-    const first = [...group.querySelectorAll('[data-wins-row="finished"]')].find((row) =>
-      row.textContent?.includes('Finished epic 1 '),
-    );
-    expect(first?.textContent ?? group.textContent).toContain('1 task done');
+    const planned = within(group).getByRole('link', { name: 'Released workflow' });
+    const legacy = within(group).getByRole('link', { name: 'Finished epic 2' });
+    expect(planned.getAttribute('href')).toBe('/areas/web/projects/web-e1');
+    expect(planned.closest('[data-wins-row]')?.textContent).toContain('Project finished · 1 direct child done');
+    expect(legacy.getAttribute('href')).toBe('/tasks/web-e2');
+    expect(legacy.closest('[data-wins-row]')?.textContent).toContain('Epic finished');
 
     fireEvent.click(screen.getByRole('button', { name: 'Show the 7 days before' }));
     expect(await screen.findByText(/^No activity from /)).not.toBeNull();
@@ -170,6 +191,9 @@ describe('recent activity', () => {
     renderApp('/tasks/activity/recent?project=docs', api, undefined, 'UTC');
     await screen.findByText('Fix the broken links in the README', { exact: true });
     expect(screen.getByRole('button', { name: /Example docs/ })).not.toBeNull();
+    expect(screen.getByRole('link', { name: 'Browse recent task closures' }).getAttribute('href')).toBe(
+      '/tasks?view=done&area=docs',
+    );
     await waitFor(() => expect(document.title).toBe('Recent activity · Example docs — Ntasks'));
     expect([...document.querySelectorAll('[data-wins-row]')].map((row) => row.textContent)).toEqual([
       expect.stringContaining('Fix the broken links in the README'),

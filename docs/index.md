@@ -1,9 +1,6 @@
 # Ntasks documentation
 
-Ntasks is a task list that people and AI coding agents share. Your agents
-pick up work, report progress and close tasks, recording proof such as a
-commit or pull request, while you see who's working on what and answer
-whatever needs you.
+Ntasks is an open-source work tracker for agent teams. Agents use MCP to pick up tasks, keep work current after decisions, and record what shipped. Operators use the web app to set direction, approve changes and check the evidence.
 
 <!-- The docs site's sidebar lists the pages below, in this order and under
 these headings (apps/site/lib/docs-index.ts). List a new page here. -->
@@ -13,8 +10,7 @@ these headings (apps/site/lib/docs-index.ts). List a new page here. -->
 - [Why Ntasks](why-ntasks.md): the problems Ntasks solves, with their sources.
 - [Who maintains the work](self-maintaining-linear.md) explains what agents
   can take off your plate and which decisions need you.
-- [Concepts](concepts.md): projects, tasks, dependencies, claims, decisions
-  and approvals, and how Ntasks differs from Beads.
+- [Concepts](concepts.md): Areas, measured Goals, bounded Projects, nested tasks and the decisions that unblock work.
 
 ## Run Ntasks
 

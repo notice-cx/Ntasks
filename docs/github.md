@@ -69,11 +69,11 @@ move it from there:
   and switch off its entry under **Deploys** if it has one. A name that is
   also a deploy by the rules above still counts the first time it is seen
   ([API](api.md#set-up-by-hand)).
-- **A project that deploys.** The first deploy seen for a project's tasks
-  turns on **Changes go live by a deploy** for that project, in Settings,
-  Projects. A project with no deploy, such as a library, stops at Merged. An
+- **An Area that deploys.** The first deploy seen for an Area’s tasks
+  turns on **Changes go live by a deploy** for that Area, in Settings,
+  Areas. An Area with no deploy, such as a library, stops at Merged. An
   owner who turns the setting off keeps it off.
-- **A repository with no deploy in a project that deploys.** A project that
+- **A repository with no deploy in an Area that deploys.** An Area that
   takes work from a website and from a tool that runs from its default
   branch keeps the tool's tasks at Merged. Tick the tool's repository under
   **Merges go live**, in Settings, GitHub: a merge there then moves its
@@ -135,7 +135,7 @@ An app connected before Ntasks read pushes receives none until you
   the deploy's event from **Recent Deliveries** ([below](#check-that-it-works))
   to move it to Live; GitHub keeps them for 3 days, and after that a signal
   (below) does it. The event turns on **Changes go live by a deploy** for
-  a project no deploy has turned it on for; where an owner turned it off,
+  an Area no deploy has turned it on for; where an owner turned it off,
   turn it on again in Settings, Areas first.
 - **Many tasks waiting at once.** Each check reads up to about 40 pull
   requests, starting from the newest waiting task, within the free plan's
@@ -145,8 +145,8 @@ An app connected before Ntasks read pushes receives none until you
 In each case, a signal that names the pull request or commit moves the task:
 `report_delivery` from an agent, or `POST /api/delivery`
 ([Delivery](api.md#delivery)). A `live` signal moves a task to Live only in
-a project with **Changes go live by a deploy** turned on, in Settings,
-Projects; in any other project it stops at Merged. A task whose repository
+an Area with **Changes go live by a deploy** turned on, in Settings,
+Areas. In any other Area it stops at Merged. A task whose repository
 is ticked under **Merges go live** moves to Live on either signal. A change
 that went live with no deploy GitHub reports is moved with **Mark as live**
 on its task page, or `report_delivery` naming the task by id.

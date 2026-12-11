@@ -8,6 +8,7 @@ import {
   newProjectOf,
   PROJECT_PAGE_SIZE,
   projectReference,
+  readBoundedProject,
 } from '../bounded-projects.ts';
 import { formerIdsOf } from '../lookup.ts';
 import { invalidRequest, json, queryOf, wholeOf, writtenJson } from './respond.ts';
@@ -36,17 +37,18 @@ export async function projectPageRoute(
   const query = queryOf(url, ['parent', 'cursor', 'limit']);
   const page = pageOf(query);
   if (query.parent !== undefined && !isTaskId(query.parent)) invalidRequest('parent must be a task ID');
-  const { areaId, projectId } = await projectReference(context, area, project);
+  const reference = await projectReference(context, area, project);
   const namedParent = query.parent;
   const parent =
     namedParent === undefined
       ? undefined
       : ((await formerIdsOf(context, [namedParent])).get(namedParent)?.taskId ?? namedParent);
-  const view = await context.engine.boundedProject(areaId, projectId, {
-    ...page,
-    ...(parent === undefined ? {} : { parent }),
-  });
-  return json(view ?? missingProject());
+  return json(
+    await readBoundedProject(context, reference, {
+      ...page,
+      ...(parent === undefined ? {} : { parent }),
+    }),
+  );
 }
 
 export async function createBoundedProjectRoute(

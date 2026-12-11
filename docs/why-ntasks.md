@@ -32,7 +32,7 @@ tells it which tasks it holds and the next step of each.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/task-dark.webp">
-  <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, project, epic and labels.">
+  <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, Area, parent task and labels.">
 </picture>
 
 <details>
@@ -229,7 +229,7 @@ its own sign-in and settings.
 
 - Claiming, commenting and closing are one call each, and commenting and
   closing can cover many tasks in one call.
-- A call names its task by id alone. The project, retry key and model are
+- A call names its task by id alone. The Area, retry key and model are
   optional, and so is the workspace when the agent reaches only one.
 - Replies are short, and every error says what to fix and whether retrying
   is safe.

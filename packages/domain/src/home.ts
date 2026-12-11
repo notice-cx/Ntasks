@@ -1,7 +1,7 @@
 import type { DecisionImpactPage } from './engine.ts';
 import type { Goal } from './goals.ts';
 import type { ProjectId } from './projects.ts';
-import type { AreaId, ProjectProgress, TaskStatus } from './task.ts';
+import type { AreaId, ProjectProgress, TaskResolution, TaskStatus } from './task.ts';
 
 export interface HomeAsk {
   readonly taskId: string;
@@ -54,6 +54,8 @@ export interface HomeOutcome {
   readonly model: string | null;
   readonly at: string;
   readonly kind: 'closed' | 'updated' | 'commented';
+  /** The reason for closing without marking the task done. */
+  readonly resolution?: TaskResolution;
   readonly summary: string | null;
   readonly proof: { readonly url: string; readonly label: string } | null;
 }

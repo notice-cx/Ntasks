@@ -1,8 +1,6 @@
 # Concepts
 
-Ntasks keeps work as tasks that people and AI agents share. This page
-introduces its ideas in the order you meet them, from a single task to the
-rules that let many agents work on one graph at once.
+An Area holds a team’s work. A Goal measures an outcome. A Project organizes work with a beginning and an end. Tasks can nest under other tasks, sit directly in an Area, or contribute to a Goal without a Project.
 
 It describes the task model. The [status table](architecture.md#what-is-built)
 shows which parts of it run today.
@@ -391,7 +389,7 @@ that went live where no signal reaches Ntasks, such as a deploy by hand, is
 moved by the person who knows: **Mark as live** on the closed task, or
 `report_delivery` naming the task.
 
-In the web app, **Activity → Now → Waiting to ship** shows work waiting
+In the web app, **Activity → Live → Waiting to ship** shows work waiting
 for a merge or deploy. An explicit request for someone to approve a merge
 also appears in **Waiting for you** until they answer.
 [API](api.md#delivery) gives the rules.

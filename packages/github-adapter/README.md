@@ -16,7 +16,7 @@ implementation, after Ntasks, and shares no code with Ntasks's Worker.
 
 ## How the protocol maps onto GitHub
 
-A **project** is one repository's issues, or the issues of one that carry a
+The protocol calls a task scope a **project**. Ntasks calls that scope an Area. In this adapter it is one repository's issues, or the issues of one that carry a
 label, so one repository can hold several projects. A task's id is the
 project's prefix and the issue number, as `web-42`. An issue filed in GitHub,
 with the project's label when the project has one, is a task the adapter

@@ -460,7 +460,7 @@ export type WinRow = Pick<
   | 'delivery_stage'
   | 'merged_at'
   | 'live_at'
->;
+> & { readonly project_area_key: string | null };
 
 export function toWin(row: WinRow, done: number): WinItem {
   return {
@@ -481,6 +481,7 @@ export function toWin(row: WinRow, done: number): WinItem {
     mergedAt: row.merged_at,
     liveAt: row.live_at,
     done,
+    ...(row.project_area_key === null ? {} : { projectAreaKey: row.project_area_key }),
   };
 }
 

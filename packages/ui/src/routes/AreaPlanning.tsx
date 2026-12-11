@@ -13,6 +13,7 @@ import { httpUrl } from '../lib/custom-fields';
 import { formatInt } from '../lib/format';
 import { usePaths } from '../lib/paths';
 import { statusMarkOfStored, statusTint } from '../lib/symbols';
+import { PlanningRequest } from './PlanningRequest';
 import { CriterionLine, GoalAssessment, measurement } from './GoalOutcome';
 
 const LINK =
@@ -44,11 +45,10 @@ export function AreaPlanning({ area, fallback }: { area: string; fallback: React
 
   const groups = read.data?.pages.flatMap((page) => page.goals) ?? [];
   const loose = read.data?.pages[0]?.loose ?? null;
-  if (groups.length === 0 && (loose === null || loose.items.length === 0))
-    return <p className="m-0 text-label text-ink-3">No work in this Area yet.</p>;
-
   return (
     <div className="mx-auto grid w-full max-w-[880px] min-w-0 gap-7" data-area-planning="">
+      <PlanningRequest key={area} area={area} />
+      {!groups.length && !loose?.items.length && <p className="m-0 text-label text-ink-3">No work in this Area yet.</p>}
       {groups.length > 0 ? (
         <div className="grid gap-6">
           {groups.map(({ goal, roots }) => (
@@ -127,25 +127,31 @@ function rootsOf(page: AreaOverview, group: RootGroup): AreaRootsPage | null {
   return group === 'loose' ? page.loose : (page.goals.find(({ goal }) => goal.id === group)?.roots ?? null);
 }
 
-/** Extra pages are read only when a person expands the Work under one heading. */
-function PlanningRoots({ area, group, preview }: { area: string; group: RootGroup; preview: AreaRootsPage }) {
+/** An Area supplies the preview. A Goal page reads the group from the start. */
+export function PlanningRoots({ area, group, preview }: { area: string; group: RootGroup; preview?: AreaRootsPage }) {
   const api = useTasksApi();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(preview === undefined);
   const pages = useInfiniteQuery({
-    queryKey: ['tasks', area, 'overview', group, preview.nextCursor],
+    queryKey: ['tasks', area, 'overview', group, preview?.nextCursor],
     queryFn: async ({ pageParam, signal }) =>
-      rootsOf(await api.areaOverview!(area, { goalId: group, cursor: pageParam }, signal), group),
-    initialPageParam: preview.nextCursor ?? undefined,
+      rootsOf(
+        await api.areaOverview!(area, { goalId: group, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+        group,
+      ),
+    initialPageParam: preview?.nextCursor ?? undefined,
     getNextPageParam: (page) => page?.nextCursor ?? undefined,
-    enabled: expanded && preview.nextCursor !== null,
+    enabled: api.areaOverview !== undefined && expanded && preview?.nextCursor !== null,
     retry: retryRead,
     refetchInterval: planningRefresh,
   });
-  const roots = [...preview.items, ...(pages.data?.pages.flatMap((page) => page?.items ?? []) ?? [])];
-  const more = !expanded ? preview.nextCursor !== null : pages.hasNextPage;
-  if (roots.length === 0 && !more) return null;
+  const roots = [...(preview?.items ?? []), ...(pages.data?.pages.flatMap((page) => page?.items ?? []) ?? [])];
+  const more = !expanded ? preview?.nextCursor !== null : pages.hasNextPage;
+  if (!api.areaOverview) return null;
+  if (!preview && pages.isPending) return <PageSkeleton shape="list" />;
+  if (!pages.isError && roots.length === 0 && !more) return null;
   return (
     <div className="grid min-w-0 gap-2">
+      {!preview && <h3 className="m-0 text-label font-semibold text-ink">Work toward this Goal</h3>}
       <ul className="m-0 list-none divide-y divide-border p-0">
         {roots.map((root) => (
           <RootRow key={root.id} area={area} root={root} />

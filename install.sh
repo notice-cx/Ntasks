@@ -319,7 +319,7 @@ main() {
     path=$(skill_path "$id")
     printf '  %s\n' "$(agent_name "$id")"
     case ${!plan} in
-      add) printf '    register the MCP server %s at %s, for every project\n' "$SERVER" "$endpoint" ;;
+      add) printf '    register the MCP server %s at %s for all your local repositories\n' "$SERVER" "$endpoint" ;;
       replace) printf '    replace the MCP server %s %s with %s\n' "$SERVER" "$(described "${!was}")" "$endpoint" ;;
       keep) printf '    keep the MCP server %s: already at %s\n' "$SERVER" "$endpoint" ;;
       other) printf '    keep the MCP server %s %s\n' "$SERVER" "$(described "${!was}")" ;;
@@ -359,7 +359,7 @@ main() {
     done
   fi
 
-  printf '\nSign each agent in to Ntasks. Its first sign-in opens Ntasks in your browser, where you allow the agent and choose its projects.\n'
+  printf '\nSign each agent in to Ntasks. Its first sign-in opens Ntasks in your browser, where you allow the agent and choose which Areas it can access.\n'
   for id in $chosen; do
     printf '  %s: %s\n' "$(agent_name "$id")" "$(sign_in_step "$id")"
   done

@@ -1,6 +1,6 @@
 import type { HeadConfig } from 'vitepress';
 import { readIndex } from './docs-index.ts';
-import { DESCRIPTION, DOCS_BASE, REPOSITORY, SITE_ORIGIN } from './site.ts';
+import { DESCRIPTION, DOCS_BASE, REPOSITORY, SITE_ORIGIN, SPEC_BASE } from './site.ts';
 
 /** Escaping < keeps page titles from ending an inline JSON-LD script. */
 export function jsonLd(value: object): HeadConfig {
@@ -31,10 +31,10 @@ export const landingSchema = jsonLd({
       image: `${SITE_ORIGIN}/social.jpg`,
       softwareHelp: { '@type': 'CreativeWork', name: 'Ntasks documentation', url: `${SITE_ORIGIN}${DOCS_BASE}` },
       featureList: [
-        'Shared tasks for people and AI agents',
-        'Task claims and dependencies',
-        'Decisions and approvals',
-        'Completion evidence',
+        'Measured Goals and Project phases within Areas',
+        'Agent-maintained tasks and dependencies over MCP',
+        'Decisions and approvals with the work an answer can release',
+        'Completion proof, delivery status and work history',
       ],
     },
   ],
@@ -70,6 +70,7 @@ export function llmsText(index: string): string {
     `- [Website](${SITE_ORIGIN}/)`,
     `- [Source code](${REPOSITORY})`,
     `- [Documentation](${SITE_ORIGIN}${DOCS_BASE})`,
+    `- [Shared Work Protocol](${SITE_ORIGIN}${SPEC_BASE}): Public specification, MCP profile, HTTP binding and schemas.`,
     ...readIndex(index).flatMap((group) => [
       '',
       `## ${group.text}`,

@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://ntasks.notice.cx/docs/sitemap.xml
+Sitemap: https://ntasks.notice.cx/sitemap.xml
+Sitemap: https://ntasks.notice.cx/spec/sitemap.xml

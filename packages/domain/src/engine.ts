@@ -444,6 +444,8 @@ export interface DecisionImpactQuery {
 }
 
 export interface DecisionImpactPage {
+  /** First answered page only. Null while queued, omitted without a current review. */
+  readonly review?: MaintenanceReceipt | null;
   readonly tasks: readonly { readonly id: string; readonly title: string; readonly ready: boolean }[];
   /** The last task's id when more remain; null on the last page. */
   readonly next: string | null;
@@ -552,6 +554,8 @@ export interface WinItem {
   readonly liveAt: string | null;
   /** For an epic closed as done: its direct children closed as done. 0 for any other task. */
   readonly done: number;
+  /** The Area key when this completion is the backing task of a registered Project. */
+  readonly projectAreaKey?: string;
 }
 
 /** The wins of a time span, and whether any change shipped before it. */

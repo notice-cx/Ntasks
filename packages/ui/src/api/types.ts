@@ -315,6 +315,8 @@ export interface FinishedWin {
   readonly id: string;
   readonly title: string;
   readonly done: number;
+  /** The Area for the Project overview, when this task is still a registered Project. */
+  readonly projectAreaKey?: string;
 }
 
 export type Win = ShippedWin | DecidedWin | FinishedWin;

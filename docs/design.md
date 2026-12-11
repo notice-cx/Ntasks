@@ -917,11 +917,12 @@ same Area into its dated outcomes.
 
 The seven days, today and the six before it in the person's time zone
 ([Dates](#dates)), open with four totals: changes shipped, decisions answered,
-epics finished and approvals. A pull request counts once however many tasks
-it closed. The strip below (`ol`, named Recorded outcomes by day) names each
-day and its count of changes shipped, decisions answered and epics finished.
-Its bar shows shipped in Done under decided in Text 2, each against the
-busiest day, with green rings for finished epics. A day with no outcomes
+Projects and epics finished, and approvals. A pull request counts once
+however many tasks it closed. The strip below (`ol`, named Recorded outcomes
+by day) names each day and its count of changes shipped, decisions answered,
+and Projects and epics finished. Its bar shows shipped in Done under
+decided in Text 2, each against the busiest day, with green rings for
+completed Projects and epics. A day with no outcomes
 shows a dash. Today's cell is ringed in Accent. When no merges are known
 before the week, the earliest recorded merge date appears beneath the strip.
 
@@ -959,7 +960,7 @@ independently.
 ### Recent activity
 
 Recent activity at `/tasks/activity/recent` reads decisions, deliveries and
-completed epics by day. Its Area menu sets the same filter as Productivity.
+completed Projects and epics by day. Its Area menu sets the same filter as Productivity.
 Each day with recorded outcomes appears newest first under a `GroupHeader` naming the day
 (`Tue, Nov 10`), its count and, from 640 px wide, its wins in words (`42
 shipped, 10 decided`). A day shows eight wins, then Show more, a `ghost`
@@ -969,11 +970,11 @@ button with the count it adds. Each win is a `Row` ending in `RowAge`:
 |---|---|
 | Shipped | The `git-merge` icon, its first task's `RowId` and title as a link, `and 2 more` when it closed more, the pull request's number as a link after `git-pull-request`, or else the commit's first seven characters after `git-commit-horizontal`, and Merged or Live |
 | Decided | The `split` icon, the Decision type's, `RowId`, the title as a link, `Chose` and the option's label, and the person's `Avatar` |
-| Epic finished | 48 px tall: the Done mark at 20 px, `RowId`, the title as a link in semibold, and `Epic finished · 33 tasks done` |
+| Finished | 48 px tall: the Done mark at 20 px, `RowId`, the title as a link in semibold, and the number of direct children done. A registered Project is marked Project finished and links to its overview. An ordinary epic is marked Epic finished and links to its task. |
 
 At the foot, Show the 7 days before, a `ghost` button, reads the seven days
 before the oldest shown, back to eight weeks; there the foot says The feed
-reaches back 8 weeks. An empty first week says No recent decisions, deliveries or completed epics. An empty earlier week names its dates.
+reaches back 8 weeks. An empty first week says No recent decisions, deliveries or completions. An empty earlier week names its dates.
 
 ### Settings and the first workspace
 

@@ -281,6 +281,13 @@ describe('GET /api/tasks/wins', () => {
     const epic = await make(project, 'Productivity page', { type: 'epic' });
     for (const title of ['Read', 'Page'])
       await close(project, (await make(project, title, { parentId: epic.id })).id, {});
+    time.advance(5);
+    const { task: bounded } = await engine.createBoundedProject(
+      project.id,
+      { title: 'Release the operator console' },
+      OWNER,
+    );
+    await close(project, (await make(project, 'Confirm the operator workflow', { parentId: bounded.id })).id, {});
     const dropped = await make(project, 'Old plan', { type: 'epic' });
     await engine.writeTask(
       project.id,
@@ -310,12 +317,14 @@ describe('GET /api/tasks/wins', () => {
       earlier: '2026-10-31',
       projects: 1,
       shippedBefore: false,
-      totals: { shipped: 1, decided: 1, finished: 1, approved: 0 },
+      totals: { shipped: 1, decided: 1, finished: 2, approved: 0 },
     });
-    expect(body.wins.map((win) => win.kind)).toEqual(['finished', 'decided', 'shipped']);
-    expect(body.wins[0]).toMatchObject({ title: 'Productivity page', done: 2 });
-    expect(body.wins[1]).toMatchObject({ title: 'Pick the page', option: 'b', label: 'Wins feed', by: 'Person' });
-    const shipped = body.wins[2]!;
+    expect(body.wins.map((win) => win.kind)).toEqual(['finished', 'finished', 'decided', 'shipped']);
+    expect(body.wins[0]).toMatchObject({ title: 'Release the operator console', done: 1, projectAreaKey: project.key });
+    expect(body.wins[1]).toMatchObject({ title: 'Productivity page', done: 2 });
+    expect(body.wins[1]).not.toHaveProperty('projectAreaKey');
+    expect(body.wins[2]).toMatchObject({ title: 'Pick the page', option: 'b', label: 'Wins feed', by: 'Person' });
+    const shipped = body.wins[3]!;
     expect(shipped).toMatchObject({ kind: 'shipped', stage: 'merged', pullRequest: pr });
     // Both merged at once, so they come in the order of their ids.
     expect(shipped.kind === 'shipped' && shipped.tasks.map((task) => task.title).sort()).toEqual([
@@ -323,14 +332,14 @@ describe('GET /api/tasks/wins', () => {
       'Wins feed read',
     ]);
     expect(body.days).toHaveLength(7);
-    expect(body.days.at(-1)).toEqual({ day: '2026-11-06', shipped: 1, decided: 1, finished: 1 });
+    expect(body.days.at(-1)).toEqual({ day: '2026-11-06', shipped: 1, decided: 1, finished: 2 });
   });
 
   it('reads every project the sender reaches when it names none, and refuses one it cannot reach', async () => {
     const every = await winsOf(target);
     expect(every.body.totals.finished).toBeGreaterThanOrEqual(2);
     const limited = api({ principal: granted({ [project.id]: 'read' }), now: time.now, engine });
-    expect((await winsOf(limited)).body).toMatchObject({ projects: 1, totals: { finished: 1 } });
+    expect((await winsOf(limited)).body).toMatchObject({ projects: 1, totals: { finished: 2 } });
     expect((await get(limited, `/api/tasks/wins?project=${hidden.id}`)).status).toBe(404);
   });
 
@@ -339,7 +348,7 @@ describe('GET /api/tasks/wins', () => {
     const later = await winsOf(target, `?project=${project.id}`);
     expect(later.body).toMatchObject({ shippedBefore: true, totals: { shipped: 0, decided: 0, finished: 0 } });
     const earlier = await winsOf(target, `?project=${project.id}&before=${later.body.earlier}`);
-    expect(earlier.body).toMatchObject({ shippedBefore: false, totals: { shipped: 1, decided: 1, finished: 1 } });
+    expect(earlier.body).toMatchObject({ shippedBefore: false, totals: { shipped: 1, decided: 1, finished: 2 } });
     expect(Date.parse(earlier.body.to) - Date.parse(earlier.body.from)).toBe(7 * DAY);
     const local = await winsOf(target, `?project=${project.id}&timeZone=America/Los_Angeles`);
     expect(local.body).toMatchObject({ timeZone: 'America/Los_Angeles' });

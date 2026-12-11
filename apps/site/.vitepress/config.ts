@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { copyFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitepress';
 import { docsSidebar, pageSummary } from '../lib/docs-index.ts';
@@ -30,6 +30,10 @@ export default defineConfig({
     hostname: `${SITE_ORIGIN}${DOCS_BASE}`,
     // The landing page is outside the docs' base, and has no page of its own here.
     transformItems: (items) => [{ url: `${SITE_ORIGIN}/` }, ...items],
+  },
+  buildEnd(site) {
+    // The sitemap includes the landing page, which sits outside the docs directory.
+    copyFileSync(`${site.outDir}/sitemap.xml`, `${site.outDir}/../sitemap.xml`);
   },
   head: [
     // The landing page's build writes the icons at these paths.

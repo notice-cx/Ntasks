@@ -3,27 +3,12 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Ntasks · One task list for you and your AI agents</title>
-    <meta
-      name="description"
-      content="One task list for people and AI agents. Track work, answer decisions and see proof of what shipped. Open source, on your own Cloudflare account."
-    />
     <link rel="canonical" href="https://ntasks.notice.cx/" />
     <meta property="og:site_name" content="Ntasks" />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://ntasks.notice.cx/" />
-    <meta property="og:title" content="Ntasks · One task list for you and your AI agents" />
-    <meta
-      property="og:description"
-      content="A task list that people and AI coding agents share, on your own Cloudflare account."
-    />
-    <!--social-head-->
+    <!--product-head-->
     <!--icons-->
-    <meta name="twitter:title" content="Ntasks · One task list for you and your AI agents" />
-    <meta
-      name="twitter:description"
-      content="A task list that people and AI coding agents share, on your own Cloudflare account."
-    />
     <script>
       // The theme, before the first paint: the choice saved by this page's or
       // the docs' switch, or the system's preference.
@@ -89,8 +74,8 @@
               <span class="title-lead">One task list</span> <span class="title-rest">for you and your AI agents.</span>
             </h1>
             <p class="hero-text">
-              Your agents pick up work and leave proof of what shipped. You see who's working on what and answer
-              whatever needs you.
+              You set the direction. Agents keep the plan current and show what shipped. When work needs your judgment,
+              see the agent’s recommendation and which tasks your answer will release.
             </p>
             <div class="actions">
               <a class="button primary" href="#get-started">
@@ -105,47 +90,35 @@
             </div>
             <p class="fine">Works with Claude Code, Codex CLI, Gemini CLI and any other MCP client.</p>
           </div>
-          <picture class="hero-photo">
-            <source
-              media="(max-width: 640px)"
-              srcset="./src/images/work-in-order-small.webp"
-              width="768"
-              height="512"
-            />
-            <img src="./src/images/work-in-order.webp" width="1536" height="1024" fetchpriority="high" alt="" />
-          </picture>
-        </div>
-        <!-- The hero pictures draw their own frame; the phone screenshots get the page's. -->
-        <div class="hero-shot">
-          <picture class="only-light">
-            <source media="(max-width: 640px)" srcset="../../docs/images/phone-light.webp" width="780" height="1688" />
-            <img
-              src="../../docs/images/hero-light.webp"
-              width="1749"
-              height="984"
-              loading="lazy"
-              alt="The Ntasks board: Waiting for you lists an approval with an Approve button, two decisions with their options and a task with an Answer button; below it are two tasks in progress, one of them worked on by a helper agent, and four open tasks."
-            />
-          </picture>
-          <picture class="only-dark">
-            <source media="(max-width: 640px)" srcset="../../docs/images/phone-dark.webp" width="780" height="1688" />
-            <img
-              src="../../docs/images/hero-dark.webp"
-              width="1749"
-              height="984"
-              loading="lazy"
-              alt="The Ntasks board: Waiting for you lists an approval with an Approve button, two decisions with their options and a task with an Answer button; below it are two tasks in progress, one of them worked on by a helper agent, and four open tasks."
-            />
-          </picture>
+          <div class="hero-shot">
+            <picture class="only-light">
+              <source media="(max-width: 640px)" srcset="../../docs/images/phone-light.webp" width="780" height="1880" />
+              <img
+                src="../../docs/images/hero-light.webp"
+                width="1749"
+                height="1203"
+                fetchpriority="high"
+                alt="Ntasks Home shows requests waiting for you, links to review them, and current work in the Example web app Area."
+              />
+            </picture>
+            <picture class="only-dark">
+              <source media="(max-width: 640px)" srcset="../../docs/images/phone-dark.webp" width="780" height="1880" />
+              <img
+                src="../../docs/images/hero-dark.webp"
+                width="1749"
+                height="1203"
+                fetchpriority="high"
+                alt="Ntasks Home shows requests waiting for you, links to review them, and current work in the Example web app Area."
+              />
+            </picture>
+          </div>
         </div>
       </section>
 
       <section class="section" id="what-it-solves" aria-labelledby="what-it-solves-title">
         <div class="wrap">
-          <p class="section-label">01 / What it solves</p>
           <div class="section-intro">
-            <h2 id="what-it-solves-title">Every agent's work. <span class="title-accent">In one list.</span></h2>
-            <p>The problems people and agents run into when they share work, and what Ntasks does about each one.</p>
+            <h2 id="what-it-solves-title">What agents handle <span class="title-accent">and where you come in.</span></h2>
           </div>
           <ul class="features">
             <li>
@@ -158,11 +131,11 @@
             </li>
             <li>
               <h3>It’s hard to see what each agent is doing.</h3>
-              <p>Every task shows who holds it, the helper agent working on it and when it last moved.</p>
+              <p>Live shows who is working now and which changes are waiting to ship. Productivity shows completed work and how the backlog changes over eight weeks.</p>
             </li>
             <li>
               <h3>Decisions get lost in chat.</h3>
-              <p>Everything that needs you is in one list, and each decision takes one click.</p>
+              <p>Waiting for you gathers decisions and approvals across Areas. Answer once and the next agent can pick up the affected work.</p>
             </li>
             <li>
               <h3>Task tools slow agents down.</h3>
@@ -178,23 +151,22 @@
 
       <section class="section band" id="see-it-work" aria-labelledby="see-it-work-title">
         <div class="wrap">
-          <p class="section-label">02 / See it work</p>
           <div class="section-intro">
             <h2 id="see-it-work-title">Answer, approve. <span class="title-accent">See what shipped.</span></h2>
-            <p>Recorded in the web app with its invented example tasks.</p>
+            <p>Follow a decision from its recommendation to the work it releases. These recordings use example tasks.</p>
           </div>
           <div class="tabs" role="tablist" aria-label="Walkthroughs" data-tabs>
             <button type="button" role="tab" id="tab-decide" aria-controls="panel-decide" aria-selected="true">
-              <span class="tab-number">01</span>Answer a decision
+              Answer a decision
             </button>
             <button type="button" role="tab" id="tab-approve" aria-controls="panel-approve" aria-selected="false" tabindex="-1">
-              <span class="tab-number">02</span>Approve exactly what you saw
+              Approve exactly what you saw
             </button>
             <button type="button" role="tab" id="tab-live" aria-controls="panel-live" aria-selected="false" tabindex="-1">
-              <span class="tab-number">03</span>See who works on what
+              See who works on what
             </button>
             <button type="button" role="tab" id="tab-shipped" aria-controls="panel-shipped" aria-selected="false" tabindex="-1">
-              <span class="tab-number">04</span>Know what shipped
+              Know what shipped
             </button>
           </div>
 
@@ -215,11 +187,11 @@
             <p>An approval covers the action, environment and scope you read, and nothing beyond it. An answer an agent relays from a chat shows your words, and you can dispute it.</p>
             <div class="window">
                 <picture class="only-light">
-                  <source media="(prefers-reduced-motion: reduce)" srcset="../../docs/images/board-light.webp" width="1650" height="1440" />
+                  <source media="(prefers-reduced-motion: reduce)" srcset="../../docs/images/board-light.webp" width="1650" height="1566" />
                   <img src="../../docs/images/walkthrough-approve-light.webp" width="960" height="540" loading="lazy" alt="An approval names its action, environment, scope and verification; the cursor approves it and the task shows Done, Approved; then an approval Claude recorded for a person shows the person's words and a Dispute button." />
                 </picture>
                 <picture class="only-dark">
-                  <source media="(prefers-reduced-motion: reduce)" srcset="../../docs/images/board-dark.webp" width="1650" height="1440" />
+                  <source media="(prefers-reduced-motion: reduce)" srcset="../../docs/images/board-dark.webp" width="1650" height="1566" />
                   <img src="../../docs/images/walkthrough-approve-dark.webp" width="960" height="540" loading="lazy" alt="An approval names its action, environment, scope and verification; the cursor approves it and the task shows Done, Approved; then an approval Claude recorded for a person shows the person's words and a Dispute button." />
                 </picture>
             </div>
@@ -249,7 +221,6 @@
 
       <section class="section" id="two-loops" aria-labelledby="two-loops-title">
         <div class="wrap">
-          <p class="section-label">03 / Two loops</p>
           <div class="section-intro">
             <h2 id="two-loops-title">Shipped or stalled. <span class="title-accent">You see it without asking.</span></h2>
             <p>
@@ -394,7 +365,6 @@
 
       <section class="section band" id="how-it-differs" aria-labelledby="how-it-differs-title">
         <div class="wrap">
-          <p class="section-label">04 / How it differs</p>
           <div class="section-intro">
             <h2 id="how-it-differs-title">Your agents stay where they are. <span class="title-accent">Ntasks keeps the list.</span></h2>
             <p>
@@ -448,7 +418,7 @@
               </div>
               <h3>There is nothing to install in your repositories.</h3>
               <p>
-                Every agent connects to one address and one list covers every project, with nothing added to a
+                Every agent connects to one address and can work across the Areas you allow, with nothing added to a
                 repository.
               </p>
             </li>
@@ -462,7 +432,6 @@
 
       <section class="section" id="get-started" aria-labelledby="get-started-title">
         <div class="wrap">
-          <p class="section-label">05 / Get started</p>
           <div class="section-intro setup-intro">
             <div>
               <h2 id="get-started-title">Your own Ntasks. <span class="title-accent">In three steps.</span></h2>
@@ -507,8 +476,8 @@
               </p>
             </li>
             <li>
-              <h3><span class="step-number">3</span>Create a workspace and a project</h3>
-              <p>Then invite people by GitHub username.</p>
+              <h3><span class="step-number">3</span>Create a workspace and an Area</h3>
+              <p>Choose an Area for your first tasks, such as a product or operations. Invite teammates by GitHub username.</p>
             </li>
           </ol>
           <div class="alt-deploy">
@@ -559,7 +528,6 @@
 
       <section class="section band" id="docs" aria-labelledby="docs-title">
         <div class="wrap">
-          <p class="section-label">06 / Docs</p>
           <div class="section-intro">
             <h2 id="docs-title">Read the docs.</h2>
             <p>From why Ntasks exists to the API, for people who use it and people who build on it.</p>

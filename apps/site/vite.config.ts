@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { docsList } from './lib/landing-docs.ts';
 import { inlineMark } from './lib/mark.ts';
-import { DOCS_BASE } from './lib/site.ts';
+import { DESCRIPTION, DOCS_BASE, PRODUCT_TITLE, SITE_TITLE } from './lib/site.ts';
 import { headHtml, iconHead, socialHead } from './lib/social.ts';
 import { withStatcounter } from './lib/statcounter.ts';
 import { landingSchema, llmsText } from './lib/discovery.ts';
@@ -31,7 +31,20 @@ function landing(): Plugin {
       const mark = inlineMark(read('apps/web/public/brand/notice-icon.svg').toString(), 'mark');
       const page = withStatcounter(html)
         .replaceAll('<!--mark-->', mark)
-        .replace('<!--social-head-->', headHtml([...socialHead, landingSchema]))
+        .replace('<!--social-title-->', PRODUCT_TITLE)
+        .replace(
+          '<!--product-head-->',
+          headHtml([
+            ['title', {}, SITE_TITLE],
+            ['meta', { property: 'og:title', content: SITE_TITLE }],
+            ['meta', { name: 'twitter:title', content: SITE_TITLE }],
+            ['meta', { name: 'description', content: DESCRIPTION }],
+            ['meta', { property: 'og:description', content: DESCRIPTION }],
+            ['meta', { name: 'twitter:description', content: DESCRIPTION }],
+            ...socialHead,
+            landingSchema,
+          ]),
+        )
         .replace('<!--icons-->', headHtml(iconHead))
         .replace('<!--docs-->', docsList(read('docs/index.md').toString(), DOCS_BASE));
       // The build bundles each file a relative URL names, such as

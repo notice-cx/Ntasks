@@ -267,7 +267,7 @@ export function useDecisionImpact(task: { id: string; project: string }, enabled
     getNextPageParam: (page) => page.next,
     enabled: enabled && api.decisionImpact !== undefined,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: answered,
   });
 }
 
