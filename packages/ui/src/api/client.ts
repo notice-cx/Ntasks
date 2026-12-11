@@ -119,6 +119,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** One project's closed tasks whose change is built or merged, whenever they closed. */
   delivery(project: string, signal?: AbortSignal): Promise<LiveTasksPayload>;
   task(id: string, project: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
+  /** A task link whose original Area is absent from the caller's catalog. */
+  formerTask?(id: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
   listProjects?(area: string, cursor?: string, signal?: AbortSignal): Promise<ProjectsPage>;
   getProject?(
     area: string,
@@ -240,7 +242,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   setRepository(repository: string, mergesLive: boolean): Promise<{ repository: TaskRepository; moved: string[] }>;
 }
 
-type HomeCalls = Required<Pick<TasksApi, 'home'>>;
+type WorkspaceOptionalReads = Required<Pick<TasksApi, 'home' | 'formerTask'>>;
 
 /** The calls made in one workspace. */
 type WorkspaceCalls = Omit<
@@ -249,7 +251,7 @@ type WorkspaceCalls = Omit<
 > &
   AreaCalls &
   PlanningCalls &
-  HomeCalls & { declineGate: NonNullable<TasksApi['declineGate']> };
+  WorkspaceOptionalReads & { declineGate: NonNullable<TasksApi['declineGate']> };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -476,8 +478,17 @@ function readWorkspaces(payload: unknown): readonly Workspace[] {
 
 function readAccount(payload: unknown): Account {
   if (!isRecord(payload)) throw new UnreadableAnswer('The sign-in could not be read.');
+  const session =
+    typeof payload.kind !== 'string'
+      ? undefined
+      : payload.kind === 'person'
+        ? payload.app === undefined
+          ? 'browser'
+          : 'connected'
+        : 'credential';
   return {
     name: typeof payload.name === 'string' ? payload.name : '',
+    ...(session === undefined ? {} : { session }),
     deploymentAdmin: payload.deploymentAdmin === true,
     // An Ntasks older than API version 11 names none.
     timeZone: typeof payload.timeZone === 'string' ? payload.timeZone : null,
@@ -662,7 +673,7 @@ async function writeJson(
 }
 
 /** The Tasks API over HTTP, on the page's own origin. */
-export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls & HomeCalls {
+export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls & WorkspaceOptionalReads {
   let selected: string | null = null;
   /** Each workspace's calls, made once, so each keeps its own project list. */
   const scopes = new Map<string | null, WorkspaceCalls>();
@@ -718,6 +729,7 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
     board: (project, signal, fields) => scope().board(project, signal, fields),
     delivery: (project, signal) => scope().delivery(project, signal),
     task: (id, project, signal) => scope().task(id, project, signal),
+    formerTask: (id, signal) => scope().formerTask(id, signal),
     listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
     getProject: (area, id, page, signal) => scope().getProject!(area, id, page, signal),
     decisionImpact: (id, project, options, signal) => scope().decisionImpact!(id, project, options, signal),
@@ -999,6 +1011,16 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     async task(id, project, signal) {
       const params = new URLSearchParams(await queryScope(project, signal));
       return read<LiveTaskDetail>(`${taskPath(id)}?${params}`, `Task ${id}`, signal);
+    },
+    async formerTask(id, signal) {
+      try {
+        return await read<LiveTaskDetail>(taskPath(id), `Task ${id}`, signal);
+      } catch (error) {
+        // Older Workers require an Area on every task detail read.
+        if (error instanceof ApiError && error.status === 400)
+          throw new ApiError(`No task with id ${id}.`, 404, 'not_found');
+        throw error;
+      }
     },
     async listProjects(area, cursor, signal) {
       const id = await areaId(area, signal);

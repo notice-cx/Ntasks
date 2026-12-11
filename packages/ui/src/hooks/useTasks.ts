@@ -227,14 +227,23 @@ export function useAreaFields(project: string | null) {
   });
 }
 
-export function useTask(id: string, project: string | null) {
+export function useTask(id: string, project: string | null, followFormer = false) {
   const api = useTasksApi();
-  return useQuery<LiveTaskDetail>({
+  const client = useQueryClient();
+  const supported = project !== null || (followFormer && api.formerTask !== undefined);
+  const read = useQuery<LiveTaskDetail>({
     queryKey: ['task', project, id],
-    queryFn: ({ signal }) => api.task(id, project as string, signal),
-    enabled: project !== null && id !== '',
+    queryFn: async ({ signal }) => {
+      if (project !== null) return api.task(id, project, signal);
+      const detail = await api.formerTask!(id, signal);
+      if (!signal.aborted && detail.task.id !== id)
+        client.setQueryData<LiveTaskDetail>(['task', detail.project, detail.task.id], (found) => found ?? detail);
+      return detail;
+    },
+    enabled: supported && id !== '',
     staleTime: 15_000,
   });
+  return { ...read, supported };
 }
 
 /** A page at a time of work directly waiting on a decision, when the server offers it. */

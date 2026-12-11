@@ -31,6 +31,7 @@ function page(title: string, body: string, scriptNonce?: string): Response {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
+<meta name="robots" content="noindex">
 <link rel="icon" type="image/png" sizes="32x32" href="/brand/notice-icon-32.png">
 <link rel="icon" type="image/svg+xml" href="/brand/notice-icon.svg">
 <link rel="apple-touch-icon" href="/brand/notice-icon-180.png">
@@ -77,7 +78,7 @@ export const NOT_INVITED = 'not_invited';
 function signInError(code: string | null): string | null {
   if (code === null) return null;
   if (code === NOT_INVITED) {
-    return 'This GitHub account is not a member of a workspace here. Ask a workspace owner to invite your GitHub username, then sign in again.';
+    return 'This GitHub account is not a member of a workspace here. Ask a workspace owner to invite this GitHub username, then sign in again.';
   }
   return 'Signing in did not finish. Try again.';
 }
@@ -140,10 +141,10 @@ export function setupPage(input: { readonly error: string | null; readonly statu
   const response = page(
     'Set up sign-in',
     `<h1>Set up sign-in</h1>
-<p class="sub">Enter this deployment's AUTH_SECRET. GitHub then creates the app people sign in through, under your GitHub account, and that account becomes this deployment's admin.</p>
+<p class="sub">Enter your deployment’s AUTH_SECRET to set up GitHub sign-in. The GitHub account you use becomes the deployment admin.</p>
 ${alert(input.error)}
 <form method="post" action="${SIGN_IN_PAGE}">
-<label class="field">AUTH_SECRET<input type="password" name="${AUTH_SECRET_FIELD}" required autocomplete="off" spellcheck="false"></label>
+<label class="field"><span>AUTH_SECRET <span aria-hidden="true">*</span></span><input type="password" name="${AUTH_SECRET_FIELD}" required autocomplete="off" spellcheck="false"></label>
 <button type="submit" name="action" value="${SETUP_ACTION}" class="button primary wide">${githubSvg(16)}Create the GitHub App</button>
 </form>`,
   );
@@ -242,7 +243,7 @@ export function agentAccessPage(input: {
   readonly oauthQuery: string;
   readonly error: string | null;
 }): Response {
-  const from = input.client.uri ? ` <span class="quiet">${escape(input.client.uri)}</span>` : '';
+  const website = input.client.uri ? `<dt>Website</dt><dd>${escape(input.client.uri)}</dd>` : '';
   const access = input.access === null ? '<span class="quiet">None</span>' : ACCESS_WORDS[input.access];
   const listed = input.workspaces.filter((workspace) => workspace.areas.length > 0);
   const choosing = input.access !== null && listed.length > 0;
@@ -253,7 +254,7 @@ export function agentAccessPage(input: {
     input.access !== null && input.choosable !== undefined
       ? `<fieldset>
 <legend>Workspaces</legend>
-<p class="sub">Choose up to ${APPROVAL_WORKSPACES}, then Show areas.</p>
+<p class="sub">Choose up to ${APPROVAL_WORKSPACES} workspaces to see their Areas.</p>
 <div class="options">
 ${input.choosable
   .map(
@@ -286,7 +287,7 @@ ${options.join('\n')}
     `<h1>Allow ${escape(input.client.name)} to use Ntasks?</h1>
 ${alert(input.error)}
 <dl>
-<dt>Agent</dt><dd>${escape(input.client.name)}${from}</dd>
+${website}
 <dt>Access</dt><dd>${access}</dd>
 ${input.access !== null && listed.length === 0 ? '<dt>Areas</dt><dd><span class="quiet">None yet</span></dd>' : ''}
 <dt>Account</dt><dd>${escape(input.personName)}</dd>
@@ -295,9 +296,10 @@ ${input.access !== null && listed.length === 0 ? '<dt>Areas</dt><dd><span class=
 <form method="post" action="${AGENT_ACCESS_PAGE}">
 <input type="hidden" name="oauth_query" value="${escape(input.oauthQuery)}">
 ${chooser}
+${choosing ? '<p class="sub">Choose the Areas this agent can access.</p>' : ''}
 ${areas}
 <div class="actions">
-<button type="submit" name="decision" value="deny" class="button secondary">Deny</button>
+<button type="submit" name="decision" value="deny" class="button ${choosing ? 'secondary' : 'primary'}">Deny</button>
 ${choosing ? '<button type="submit" name="decision" value="allow" class="button primary">Allow</button>' : ''}
 </div>
 </form>`,
@@ -326,7 +328,7 @@ export function appAccessPage(input: {
   readonly oauthQuery: string;
   readonly error: string | null;
 }): Response {
-  const from = input.app.uri ? ` <span class="quiet">${escape(input.app.uri)}</span>` : '';
+  const website = input.app.uri ? `<dt>Website</dt><dd>${escape(input.app.uri)}</dd>` : '';
   const held = input.held ?? null;
   const error = !input.member
     ? `You are not a member of ${input.workspaceName}.`
@@ -341,11 +343,11 @@ export function appAccessPage(input: {
   return page(
     'Allow an app',
     `<h1>Allow ${escape(input.app.name)} to act as you?</h1>
-<p class="sub">It works in ${escape(input.workspaceName)} under your name: its changes and decisions are recorded as yours.</p>
+<p class="sub">This app uses your account in ${escape(input.workspaceName)}. Any changes it makes are recorded under your name.</p>
 ${homeNetwork}
 ${alert(error)}
 <dl>
-<dt>App</dt><dd>${escape(input.app.name)}${from}</dd>
+${website}
 <dt>Workspace</dt><dd>${escape(input.workspaceName)}</dd>
 <dt>Access</dt><dd>${input.access === null ? '<span class="quiet">None</span>' : escape(input.access)}</dd>
 <dt>Account</dt><dd>${escape(input.personName)}</dd>
@@ -354,7 +356,7 @@ ${alert(error)}
 <form method="post" action="${AGENT_ACCESS_PAGE}">
 <input type="hidden" name="oauth_query" value="${escape(input.oauthQuery)}">
 <div class="actions">
-<button type="submit" name="decision" value="deny" class="button secondary">Deny</button>
+<button type="submit" name="decision" value="deny" class="button ${allowing ? 'secondary' : 'primary'}">Deny</button>
 ${allowing ? '<button type="submit" name="decision" value="allow" class="button primary">Allow</button>' : ''}
 </div>
 </form>`,
@@ -366,7 +368,7 @@ export function addressHeldPage(input: { readonly address: string }): Response {
   const response = page(
     'Waiting for an owner',
     `<h1>A workspace owner has to allow this address</h1>
-<p class="sub">No one signs in from ${escape(input.address)} until a workspace owner allows it on the approval page.</p>`,
+<p class="sub">Ask a workspace owner to approve sign-in from ${escape(input.address)}, then try again in your app.</p>`,
   );
   return new Response(response.body, { status: 403, headers: response.headers });
 }
@@ -376,7 +378,8 @@ export function expiredPage(): Response {
   const response = page(
     'Link expired',
     `<h1>This link has expired</h1>
-<p class="sub">Start again from the agent.</p>`,
+<p class="sub">Start again in the app or agent that opened this link.</p>
+<div class="actions"><a class="button secondary" href="/">Open Ntasks</a></div>`,
   );
   return new Response(response.body, { status: 400, headers: response.headers });
 }

@@ -28,39 +28,37 @@ export interface TaskPageStatus {
 }
 
 /**
- * The task's place, as the top bar's title: its project, its epic when it
- * has one, then its id, copy button and title. On a phone the project and
- * epic are available in Facts.
+ * The task's place, as the top bar's title: its Area and its Project or
+ * immediate parent, then its ID and title. The links are also in Facts.
  */
 export function TaskPath({
   id,
   title,
-  project,
-  parent,
+  area,
+  ancestor,
 }: {
   id: string;
   title?: string | null;
-  project: { name: string; prefix: string; iconUrl?: string | null; darkIconUrl?: string | null; to: string } | null;
-  parent: { id: string; title: string | null } | null;
+  area: { name: string; prefix: string; iconUrl?: string | null; darkIconUrl?: string | null; to: string } | null;
+  ancestor: { label: string; title?: string | null; to: string } | null;
 }) {
-  const paths = usePaths();
   const here = useRef<HTMLSpanElement>(null);
   const crumb = 'flex min-w-0 max-w-1/4 items-center gap-1.5 text-ink-2 no-underline hover:text-ink';
   return (
     <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-1.5 text-label font-medium text-ink-3">
-      {project ? (
+      {area ? (
         <>
-          <Link to={project.to} aria-label={project.name} className={cn(crumb, 'max-sm:hidden')}>
-            <AreaIcon area={project} />
-            <span className="truncate">{project.name}</span>
+          <Link to={area.to} aria-label={area.name} className={cn(crumb, 'max-sm:hidden')}>
+            <AreaIcon area={area} />
+            <span className="truncate">{area.name}</span>
           </Link>
           <ChevronRight aria-hidden size={14} className="shrink-0 max-sm:hidden" />
         </>
       ) : null}
-      {parent ? (
+      {ancestor ? (
         <>
-          <Link to={paths.task(parent.id)} title={parent.title ?? undefined} className={cn(crumb, 'max-sm:hidden')}>
-            <span className="nums truncate">{parent.id}</span>
+          <Link to={ancestor.to} title={ancestor.title ?? undefined} className={cn(crumb, 'max-sm:hidden')}>
+            <span className="truncate">{ancestor.label}</span>
           </Link>
           <ChevronRight aria-hidden size={14} className="shrink-0 max-sm:hidden" />
         </>

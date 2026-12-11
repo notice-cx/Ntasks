@@ -68,9 +68,9 @@ describe('the pages’ titles', () => {
     await titled('Choose a pilot group · Waiting for you — Ntasks');
   });
 
-  it('names Activity and Settings, including a legacy Activity link', async () => {
+  it('names Live and Settings, including the Activity entry address', async () => {
     const view = renderApp('/tasks/live');
-    await titled('Activity — Ntasks');
+    await titled('Live — Ntasks');
     view.unmount();
     renderApp('/tasks/settings');
     await titled('Settings — Ntasks');

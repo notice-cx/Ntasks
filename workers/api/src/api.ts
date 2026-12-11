@@ -349,9 +349,13 @@ function withoutFormerHeaders(request: Request): Request {
 export async function serveApi(given: Request, principal: Principal, context: ApiContext): Promise<Response> {
   const sent = withoutFormerHeaders(given);
   const url = new URL(sent.url);
-  const id = Object.hasOwn(PATHS, url.pathname)
-    ? undefined
-    : (taskPath(url.pathname)?.taskId ?? gatePath(url.pathname)?.gateId);
+  const task = taskPath(url.pathname);
+  // The task detail read without an Area already looked up the former ID.
+  const resolvedByRoute = task?.part === null && url.search === '' && (sent.method === 'GET' || sent.method === 'HEAD');
+  const id =
+    Object.hasOwn(PATHS, url.pathname) || resolvedByRoute
+      ? undefined
+      : (task?.taskId ?? gatePath(url.pathname)?.gateId);
   const spare = id !== undefined && sent.body !== null ? sent.clone() : null;
   const first = await answer(sent, url, principal, context);
   const followed =

@@ -1,5 +1,4 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2 } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -8,7 +7,6 @@ import { useAnswerQueue, useTasksApi } from '../api/context';
 import type { Workspace } from '../api/types';
 import { PageSkeleton, ReadFailed, SignIn } from './surface';
 import { Button } from './ui/button';
-import { EmptyState } from './ui/empty-state';
 import { Field, FieldError, Input } from './ui/field';
 import { GitHubMark, NtasksLogo } from './ui/symbols';
 import { useRetryKey } from '../hooks/useTasks';
@@ -62,6 +60,11 @@ export function WorkspaceGate() {
   const switchTo = useCallback((next: string) => setChosen(next), []);
   const navigate = useNavigate();
   const location = useLocation();
+  const requested = newWorkspaceRequested(location.state);
+  const account = useAccount(requested);
+  const mayCreate =
+    account.data?.deploymentAdmin === true &&
+    (account.data.session === undefined || account.data.session === 'browser');
   const paths = usePaths();
   const open = useMemo<OpenWorkspace | null>(
     () => (workspace && list.data ? { workspace, workspaces: list.data, switchTo } : null),
@@ -71,13 +74,13 @@ export function WorkspaceGate() {
   // it pending and never sends it twice, and the gate knows whether a form is on screen when it ends.
   const create = useCreateWorkspace();
   const formShown = useRef(false);
-  const showsForm = list.data !== undefined && (open === null || newWorkspaceRequested(location.state));
+  const showsForm = list.data !== undefined && (open === null || (requested && mayCreate));
   useLayoutEffect(() => {
     formShown.current = showsForm;
   }, [showsForm]);
   const { mutateAsync } = create;
-  // A new workspace joins the list. While its form is on screen it opens at once on Settings's Projects tab,
-  // where its first project is made, and Back from there never shows the form again; after Back has left the
+  // While its form is on screen, a new workspace opens on the form for its first Area.
+  // Back never shows the workspace form again; after Back has left the
   // form, it does not take the page over, and a refusal shows as a notice since no form is there to show it.
   const createWorkspace = useCallback(
     async (name: string, idempotencyKey: string) => {
@@ -106,7 +109,7 @@ export function WorkspaceGate() {
     return (
       <Centered>
         {needsSignIn(list.error) ? (
-          <SignIn />
+          <SignIn standalone />
         ) : (
           <ReadFailed
             title="Couldn't load your workspaces"
@@ -119,7 +122,8 @@ export function WorkspaceGate() {
     );
   }
   if (open === null) return <FirstStep create={create} onCreate={createWorkspace} />;
-  if (newWorkspaceRequested(location.state)) {
+  if (requested && account.isPending) return <Loading />;
+  if (requested && mayCreate) {
     const { pathname, search, hash } = location;
     return (
       <CreateWorkspace
@@ -157,7 +161,7 @@ function Centered({ children }: { children: ReactNode }) {
         <div className="w-full">{children}</div>
         <a
           href={SOURCE_URL}
-          className="inline-flex items-center gap-1.5 rounded-sm text-meta text-ink-3 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-meta text-ink-3 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
           data-source-link=""
         >
           <GitHubMark size={14} />
@@ -177,7 +181,10 @@ type CreateWorkspaceCall = (name: string, idempotencyKey: string) => Promise<boo
 /** A deployment admin creates the first workspace; anyone else has none to open. */
 function FirstStep({ create, onCreate }: { create: Creation; onCreate: CreateWorkspaceCall }) {
   const account = useAccount(true);
-  usePageTitle('New workspace');
+  const creates =
+    account.data?.deploymentAdmin === true &&
+    (account.data.session === undefined || account.data.session === 'browser');
+  usePageTitle(creates ? 'New workspace' : 'Workspace access');
   if (account.isPending) return <Loading />;
   if (account.isError) {
     // Without the account it is unknown whether this person may create a workspace.
@@ -192,14 +199,14 @@ function FirstStep({ create, onCreate }: { create: Creation; onCreate: CreateWor
       </Centered>
     );
   }
-  if (account.data?.deploymentAdmin) return <CreateWorkspace create={create} onCreate={onCreate} />;
+  if (creates) return <CreateWorkspace create={create} onCreate={onCreate} />;
   return (
     <Centered>
-      <EmptyState
-        icon={<Building2 aria-hidden />}
-        title="No workspace"
-        action={<p className="m-0 text-label text-ink-2">Ask a workspace owner to invite you.</p>}
-      />
+      <section className="flex flex-col items-start gap-3 rounded-xl border border-border bg-surface p-6 sm:p-7">
+        <NtasksLogo size={32} />
+        <h1 className="m-0 text-page-title text-ink">No workspace access</h1>
+        <p className="m-0 text-label text-ink-2">Ask a workspace owner to invite you.</p>
+      </section>
     </Centered>
   );
 }
@@ -241,7 +248,7 @@ function CreateWorkspace({
   return (
     <Centered>
       <form
-        className="flex flex-col gap-4 rounded-xl bg-background p-6 shadow-pop"
+        className="flex flex-col gap-4 rounded-xl border border-border bg-surface p-6 sm:p-7"
         aria-labelledby={headingId}
         noValidate
         data-first-step="workspace"
@@ -250,8 +257,8 @@ function CreateWorkspace({
           void submit();
         }}
       >
-        <NtasksLogo size={28} />
-        <h1 id={headingId} className="m-0 text-heading text-ink">
+        <NtasksLogo size={32} />
+        <h1 id={headingId} className="m-0 text-page-title text-ink">
           New workspace
         </h1>
         <Field label="Name" required error={nameError}>
@@ -265,7 +272,7 @@ function CreateWorkspace({
         </Field>
         {formError ? <FieldError id={errorId}>{formError}</FieldError> : null}
         <div className="flex flex-col gap-2">
-          <Button variant="primary" type="submit" disabled={trimmed === '' || create.isPending}>
+          <Button variant="primary" type="submit" className="min-h-11" disabled={trimmed === '' || create.isPending}>
             {create.isPending ? 'Creating…' : 'Create workspace'}
           </Button>
           {onCancel ? (

@@ -1,0 +1,14 @@
+{
+  "added": "GET /api/tasks/:id returns planning links to the task's current bounded Project and Goal, inherited from its root.",
+  "routes": {
+    "GET /api/tasks/:id": {
+      "planning": "null|object",
+      "planning.project": "null|object",
+      "planning.project.id": "string",
+      "planning.project.title": "string",
+      "planning.goal": "null|object",
+      "planning.goal.id": "string",
+      "planning.goal.title": "string"
+    }
+  }
+}

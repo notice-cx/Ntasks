@@ -2,9 +2,8 @@
 
 The npm package [`@notice-cx/ntasks-ui`](../packages/ui/README.md) holds the web app's
 pages as one React component, `NtasksApp`. Another site renders it inside one
-of its own pages: the board, a task's page, Focus, Live and Settings, with its
-Projects and Members tabs, appear under an address the site picks, and every read and write
-goes to an Ntasks as the person signed in, never as the site. The Worker's
+of its own pages. Home, the decision queue, Area planning, tasks, Live, Productivity and Settings
+use addresses the host picks. The person’s access determines which data and actions are available. The Worker's
 own web app ([`apps/web`](../apps/web/README.md)) renders the same component
 on the Worker's origin.
 
@@ -46,7 +45,7 @@ import '@notice-cx/ntasks-ui/styles.css';
 />;
 ```
 
-The board is then at `/tasks` and a task at `/tasks/<id>`. The stylesheet
+Home then opens at `/tasks` when the server supports it. The full task list opens at `/tasks?view=all` and a task at `/tasks/<id>`. The stylesheet
 applies only inside the app's root element, `[data-ntasks]`, so the host's
 page keeps its own styles. The package's README lists every prop, the
 addresses, the token source, the styles and the invented tasks a host's
@@ -54,5 +53,4 @@ development server and tests can use ([`@notice-cx/ntasks-ui`](../packages/ui/RE
 
 ## Releases
 
-`@notice-cx/ntasks-ui` is published to npm from this repository when the owner pushes
-a `ui-v<version>` tag ([Releasing](../packages/ui/README.md#releasing)).
+`@notice-cx/ntasks-ui` is published to npm after the owner merges its release pull request and approves the publish run ([Releasing](../packages/ui/README.md#releasing)).

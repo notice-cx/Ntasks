@@ -58,8 +58,8 @@ const NARROW = '(width < 64rem)';
 
 /**
  * Settings: one tab at a time, each at its own address under the top bar's
- * tabs. Workspace is the workspace's name and ID; Projects and Members its
- * projects and people; GitHub how merges and deploys reach it; Apps the apps
+ * tabs. Workspace holds its name and ID; Areas and Members show its
+ * Areas and people; GitHub how merges and deploys reach it; Apps the apps
  * that act for whoever signs in to them; Services the credentials services
  * sign in with; You the person's own settings in every workspace.
  * `/settings` opens the first tab, as does a tab this
@@ -72,10 +72,22 @@ export default function SettingsRoute() {
   const { workspace } = useWorkspace();
   const paths = usePaths();
   const narrow = useMedia(NARROW);
-  const owner = workspace.role === 'owner';
-  const tabs = TABS.filter((entry) => owner || !entry.owner);
+  const account = useAccount(true);
+  const browserSession =
+    !account.isError && (account.data?.session === undefined || account.data.session === 'browser');
+  const owner = workspace.role === 'owner' && browserSession;
+  const tabs = TABS.filter((entry) => (owner || !entry.owner) && (entry.key !== 'apps' || browserSession));
   const current = tabs.find((entry) => entry.key === tab);
   usePageTitle(current?.label ?? 'Settings', current === undefined ? null : 'Settings');
+  if (account.isPending)
+    return (
+      <>
+        <TopBar title="Settings" />
+        <div className="w-full max-w-180 p-4 sm:p-6">
+          <PageSkeleton shape="page" />
+        </div>
+      </>
+    );
   if (current === undefined) {
     const fromGitHub = owner && tab === undefined && (params.has('installation_id') || params.has('github'));
     const to = paths.settingsTab(fromGitHub ? 'github' : tabs[0]!.key);
@@ -85,6 +97,7 @@ export default function SettingsRoute() {
   const tabLinks = (
     <TabLinks
       label="Settings"
+      className={narrow ? 'flex-wrap gap-y-1' : undefined}
       items={tabs.map((entry) => ({
         to: paths.settingsTab(entry.key),
         label: entry.label,
@@ -96,34 +109,31 @@ export default function SettingsRoute() {
     <>
       <TopBar title="Settings">{narrow ? null : tabLinks}</TopBar>
       {narrow ? (
-        <div
-          className="overflow-x-auto border-b border-border px-4 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          data-narrow-views=""
-        >
+        <div className="border-b border-border bg-surface px-4 py-2" data-narrow-views="">
           {tabLinks}
         </div>
       ) : null}
       <div className="flex w-full max-w-180 flex-col px-6 py-6 max-sm:px-4" data-settings-tab={current.key}>
-        <TabContent tab={current.key} workspace={workspace} />
+        <TabContent tab={current.key} workspace={workspace} owner={owner} />
       </div>
     </>
   );
 }
 
-function TabContent({ tab, workspace }: { tab: Tab; workspace: Workspace }) {
+function TabContent({ tab, workspace, owner }: { tab: Tab; workspace: Workspace; owner: boolean }) {
   switch (tab) {
     case 'you':
       return <YouSection />;
     case 'workspace':
-      return <WorkspaceSection workspace={workspace} />;
+      return <WorkspaceSection workspace={workspace} owner={owner} />;
     case 'areas':
-      return <AreasSection />;
+      return <AreasSection owner={owner} />;
     case 'members':
       return <MembersSection />;
     case 'github':
       return <GitHubWebhookSection />;
     case 'apps':
-      return <ConnectedApps owner={workspace.role === 'owner'} />;
+      return <ConnectedApps owner={owner} />;
     case 'services':
       return <ServicesSection />;
   }
@@ -133,28 +143,37 @@ function TabContent({ tab, workspace }: { tab: Tab; workspace: Workspace }) {
 function YouSection() {
   const account = useAccount(true);
   return (
-    <SettingsSection title="You" description="Your own settings, in every workspace.">
-      <SettingsGroup>
-        <SettingsRow label="Name">
-          <span className="min-w-0 truncate">{account.data?.name ?? ''}</span>
-        </SettingsRow>
-        <TimeZoneSetting />
-      </SettingsGroup>
+    <SettingsSection title="You">
+      {account.isError ? (
+        <ReadFailed
+          title="Couldn't load your account"
+          error={account.error}
+          retrying={account.isFetching}
+          onRetry={() => void account.refetch()}
+        />
+      ) : (
+        <SettingsGroup>
+          <SettingsRow label="Name">
+            <span className="min-w-0 truncate">{account.data?.name ?? ''}</span>
+          </SettingsRow>
+          {account.data?.session === 'credential' ? null : <TimeZoneSetting />}
+        </SettingsGroup>
+      )}
     </SettingsSection>
   );
 }
 
 /** The workspace's name and ID. An owner renames it; anyone else reads the name. The API and agents name a
  * workspace by its ID, which never changes. */
-function WorkspaceSection({ workspace }: { workspace: Workspace }) {
+function WorkspaceSection({ workspace, owner }: { workspace: Workspace; owner: boolean }) {
   return (
     <SettingsSection
       title="Workspace"
-      description="People see the workspace name. Agents use its ID."
+      description="Use the workspace ID when connecting an agent or service."
       icon={<WorkspaceIcon workspaceId={workspace.workspaceId} name={workspace.name} size={32} />}
     >
       <SettingsGroup>
-        {workspace.role === 'owner' ? (
+        {owner ? (
           <RenameRow workspace={workspace} />
         ) : (
           <SettingsRow label="Name">
@@ -195,7 +214,7 @@ function ConnectedApps({ owner }: { owner: boolean }) {
       />
     );
   else if (apps.isPending) list = <PageSkeleton shape="list" />;
-  else if (apps.data.length === 0) list = <p className="m-0 text-label text-ink-3">No apps yet.</p>;
+  else if (apps.data.length === 0) list = <p className="m-0 text-label text-ink-3">No apps registered.</p>;
   else
     list = (
       <SettingsGroup>
@@ -209,7 +228,7 @@ function ConnectedApps({ owner }: { owner: boolean }) {
   return (
     <SettingsSection
       title="Connected apps"
-      description="An app here acts as whoever signs in to it, in this workspace only."
+      description="Connected apps use the permissions of whoever signs in to them in this workspace."
       action={
         owner ? (
           <Button disabled={registering} onClick={() => setRegistering(true)}>
@@ -402,7 +421,7 @@ function GitHubWebhookSection() {
   return (
     <SettingsSection
       title="GitHub"
-      description="GitHub moves a closed task to Merged when its pull request merges, and to Live when its deploy passes."
+      description="Track merges and successful deployments on tasks with GitHub pull requests."
     >
       {body}
     </SettingsSection>
@@ -478,7 +497,9 @@ function GitHubConnected({ github }: { github: GitHubWebhook }) {
       <SettingsGroup title="Installed on">
         <div data-github-installations="">
           {github.installations.length === 0 ? (
-            <p className="m-0 px-4 py-3 text-label text-ink-3">No account yet.</p>
+            <p className="m-0 px-4 py-3 text-label text-ink-3">
+              Install the app on the GitHub account that owns your repositories.
+            </p>
           ) : (
             <ul className="m-0 list-none p-0">
               {github.installations.map((installation) => (
@@ -505,7 +526,7 @@ function GitHubConnected({ github }: { github: GitHubWebhook }) {
         <div data-github-deploys="">
           {github.detected.length === 0 ? (
             <p className="m-0 px-4 py-3 text-label text-ink-3">
-              None seen yet. A passing Workers Builds check or a production deployment shows here.
+              Passing Workers Builds checks and production deployments appear here.
             </p>
           ) : (
             <ul className="m-0 flex list-none flex-col gap-2 px-4 py-3">
@@ -543,7 +564,7 @@ function GitHubConnected({ github }: { github: GitHubWebhook }) {
       <div className="flex flex-wrap items-center gap-2">
         {confirming ? (
           <>
-            <span className="text-meta text-ink-2">The app's events are refused after this.</span>
+            <span className="text-meta text-ink-2">Task updates from this GitHub app will stop.</span>
             <Button type="button" variant="ghost" disabled={disconnect.isPending} onClick={() => setConfirming(false)}>
               Cancel
             </Button>
@@ -594,13 +615,11 @@ function MergesGoLive({ hideEmpty = false }: { hideEmpty?: boolean }) {
             onRetry={() => void repositories.refetch()}
           />
         ) : repositories.data.length === 0 ? (
-          <p className="m-0 px-4 py-3 text-label text-ink-3">
-            None seen yet. A repository shows here once a merge in it moves a task.
-          </p>
+          <p className="m-0 px-4 py-3 text-label text-ink-3">Repositories appear here after a merge updates a task.</p>
         ) : (
           <>
             <p className="m-0 px-4 pt-3 text-meta text-ink-2">
-              Tick a repository with no deploy: its merged tasks then show as Live.
+              Select repositories whose merges go live without a separate deploy.
             </p>
             <ul className="m-0 flex list-none flex-col gap-2 px-4 py-3">
               {repositories.data.map(({ repository, mergesLive }) => (
@@ -772,7 +791,7 @@ function GitHubWebhookForm({ webhook }: { webhook: GitHubWebhook }) {
         ) : null}
         {confirming ? (
           <>
-            <span className="text-meta text-ink-2">GitHub's deliveries are refused after this.</span>
+            <span className="text-meta text-ink-2">Task updates from this webhook will stop.</span>
             <Button type="button" variant="ghost" disabled={remove.isPending} onClick={() => setConfirming(false)}>
               Cancel
             </Button>

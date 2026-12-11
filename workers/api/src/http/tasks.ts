@@ -19,14 +19,16 @@ import {
 } from '@ntasks/domain';
 import { mayReach, reachable, SCOPES, type Principal } from '../auth.ts';
 import { burndown } from '../burndown.ts';
-import { linksSeenBy } from '../lookup.ts';
+import { areaOf, formerIdsOf, linksSeenBy } from '../lookup.ts';
 import {
   allEvents,
   board,
   byActivity,
   CLOSED_DAYS,
   CLOSED_HISTORY_DAYS,
+  DECISION_IMPACT_PAGE_SIZE,
   isActivityList,
+  readDecisionImpact,
   withExternalLinks,
 } from '../service.ts';
 import { fieldFiltersOf } from '../task-writes.ts';
@@ -357,18 +359,24 @@ async function taskIn(engine: TaskEngine, project: Area, taskId: string) {
   return (await engine.getTask(project.id, taskId)) ?? notFound(`no task ${taskId} in project ${project.id}`);
 }
 
-/** GET /api/tasks/:id?project=…: the task with its comments and, when it
- * has a parent, what the parent holds for it (`parent`, null otherwise). */
+/** Without an Area, this read follows only a readable former ID. */
 export async function taskRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
-  const { engine, now } = context;
   const query = queryOf(url, ['project']);
-  const project = await projectOf(context, query.project);
-  const [task, comments, links, parent] = await Promise.all([
-    taskIn(engine, project, taskId),
+  if (query.project !== undefined) return taskDetail(context, await projectOf(context, query.project), taskId);
+  const former = (await formerIdsOf(context, [taskId])).get(taskId);
+  if (former === undefined) return notFound(`no task ${taskId}`);
+  return taskDetail(context, await areaOf(context, former.projectId, 'id'), former.taskId);
+}
+
+async function taskDetail(context: ReadContext, project: Area, taskId: string): Promise<Response> {
+  const { engine, now } = context;
+  const [detail, comments, links, parent] = await Promise.all([
+    engine.taskDetail(project.id, taskId),
     engine.listComments(project.id, taskId),
     linksSeenBy(context),
     engine.parentContext(project.id, taskId),
   ]);
+  const { task, planning } = detail ?? notFound(`no task ${taskId} in project ${project.id}`);
   const readAt = now();
   const [[view], proposalVersion] = await Promise.all([webTasks([links.task(task)], readAt), proposalVersionOf(task)]);
   return json({
@@ -379,6 +387,7 @@ export async function taskRoute(context: ReadContext, url: URL, taskId: string):
     task: view,
     comments: comments.map(commentView),
     parent: parent === null ? null : parentView(parent),
+    planning,
     actors: [],
     proposal: proposalOf(task),
     proposalVersion,
@@ -388,16 +397,17 @@ export async function taskRoute(context: ReadContext, url: URL, taskId: string):
 /** GET /api/tasks/:id/decision-impact: the work directly waiting on a decision. */
 export async function decisionImpactRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
   const query = queryOf(url, ['project', 'after', 'limit', 'answered']);
-  const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, 6);
+  const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, DECISION_IMPACT_PAGE_SIZE);
   if (query.after !== undefined && !isTaskId(query.after)) invalidRequest('after must be a task id');
   if (query.answered !== undefined && query.answered !== 'true') invalidRequest('answered must be true or left out');
   const project = await projectOf(context, query.project);
-  const impact = await context.engine.decisionImpact(project.id, taskId, {
-    limit,
-    answered: query.answered === 'true',
-    ...(query.after === undefined ? {} : { after: query.after }),
-  });
-  return impact === null ? notFound(`no decision ${taskId} in project ${project.id}`) : json(impact);
+  return json(
+    await readDecisionImpact(context.engine, project.id, taskId, {
+      limit,
+      answered: query.answered === 'true',
+      ...(query.after === undefined ? {} : { after: query.after }),
+    }),
+  );
 }
 
 /** GET /api/tasks/:id/history?project=…&limit=…: the task's changes, newest first. */

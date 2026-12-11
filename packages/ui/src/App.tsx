@@ -26,7 +26,7 @@ import { AppShell, TopBar, type SidebarPlace } from './components/ui/shell';
 import { BoardsProvider } from './hooks/useBoard';
 import { CHANGE_POLL_MS, LIVE_POLL_MS } from './hooks/useChangeFeed';
 import { useShortcut } from './hooks/useShortcut';
-import { useCapabilities, writesAvailable } from './hooks/useTasks';
+import { operationAvailable, useCapabilities } from './hooks/useTasks';
 import { useAccount } from './hooks/useWorkspace';
 import { COMPOSE_STATE, SEARCH_STATE } from './lib/page-state';
 import { appPathname, areaFilter, isHomeLocation, PathsProvider, usePaths, type AppPaths } from './lib/paths';
@@ -100,7 +100,7 @@ export function App({
                         <Route path="focus" element={<FocusRoute />} />
                         <Route path=":id" element={<TaskRoute />} />
                         <Route path="activity" element={<LiveRoute />} />
-                        <Route path="activity/recent" element={<ProductivityRoute />} />
+                        <Route path="activity/recent" element={<ProductivityRoute recent />} />
                         <Route path="live" element={<LiveRoute />} />
                         <Route path="productivity" element={<ProductivityRoute />} />
                         <Route path="areas" element={<MovedTo page="areas" />} />
@@ -174,7 +174,7 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
   const pathname = appPathname(location.pathname);
   const navigate = useNavigate();
   const paths = usePaths();
-  const writable = writesAvailable(useCapabilities());
+  const canCreate = operationAvailable(useCapabilities(), 'create');
   const area = useMatch(`${paths.areaBase}/:area/*`)?.params.area;
   const api = useTasksApi();
   const home = (paths.home !== paths.board || api.home !== undefined) && isHomeLocation(paths, location);
@@ -201,7 +201,7 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
   useShortcut(
     'c',
     () => void navigate(board, { state: { [COMPOSE_STATE]: true } }),
-    writable && !onProject && !focusFromProject,
+    canCreate && !onProject && !focusFromProject,
   );
   useShortcut('/', () => void navigate(board, { state: { [SEARCH_STATE]: Date.now() } }));
   // On Focus itself, F would start it again and drop the decision and project its address names.

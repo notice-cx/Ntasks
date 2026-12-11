@@ -509,7 +509,10 @@ describe('the sidebar', () => {
     const sidebar = within(screen.getByRole('navigation', { name: 'Ntasks' }));
     expect(sidebar.getByRole('link', { name: /Waiting for you/ }).getAttribute('href')).toBe('/tasks?view=waiting');
     expect(sidebar.getByRole('link', { name: 'All tasks' }).getAttribute('href')).toBe('/tasks?view=all');
-    expect(sidebar.getByRole('link', { name: 'Activity' }).getAttribute('href')).toBe('/tasks/activity');
+    const activity = within(sidebar.getByRole('region', { name: 'Activity' }));
+    expect(activity.getByRole('link', { name: 'Live' }).getAttribute('href')).toBe('/tasks/live');
+    expect(activity.getByRole('link', { name: 'Recent activity' }).getAttribute('href')).toBe('/tasks/activity/recent');
+    expect(activity.getByRole('link', { name: 'Productivity' }).getAttribute('href')).toBe('/tasks/productivity');
     const area = sidebar.getByRole('link', { name: 'Example web app' });
     expect(area.getAttribute('href')).toBe('/areas/web');
     expect(area.getAttribute('aria-current')).toBe('page');

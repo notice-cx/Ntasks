@@ -1,4 +1,3 @@
-import { ActivityNavigation } from './ActivityNavigation';
 import { Activity as ActivityIcon, Bot, GitBranch, GitPullRequest, Layers } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -54,7 +53,7 @@ const VIEWS: readonly { value: LiveView; label: string }[] = [
 ];
 
 /**
- * The Now view in Activity. The board shows work in progress, work waiting on a
+ * Live shows work in progress, work waiting on a
  * pull request or a deploy, and work that went live. It moves a card
  * to its new column as it ships. The list shows the tasks in progress grouped by how
  * recently their holder changed or commented on them: Active within the hour,
@@ -109,7 +108,7 @@ export function LiveRoute() {
   const epicOf = (task: BoardTask): EpicSummary | null =>
     task.parent === null ? null : (epics.get(task.project)?.byId.get(task.parent) ?? null);
   const total = ACTIVITIES.reduce((sum, activity) => sum + groups[activity].length, 0);
-  usePageTitle('Activity');
+  usePageTitle('Live');
   const shown = board.readFailure === null && !board.loading && total > 0;
   const views = (
     <Tabs
@@ -207,38 +206,42 @@ export function LiveRoute() {
 
   return (
     <>
-      <TopBar title="Activity">
-        {shown ? (
-          <span className="flex items-center gap-4 max-sm:hidden" data-live-summary="">
-            {ACTIVITIES.map((activity) => {
-              const count = (
-                <>
-                  <ActivityMark activity={activity} label={null} />
-                  {formatInt(groups[activity].length)} {ACTIVITY_LABELS[activity].toLowerCase()}
-                </>
-              );
-              const look = 'nums inline-flex items-center gap-1.5 text-label font-medium text-ink-2';
-              // On the board each count opens the List view, which groups the tasks it counts.
-              return view === 'list' ? (
-                <span key={activity} className={look}>
-                  {count}
-                </span>
-              ) : (
-                <Link
-                  key={activity}
-                  to={{ search: `?${listSearch}` }}
-                  className={cn(look, 'no-underline outline-none hover:text-ink focus-visible:underline')}
-                >
-                  {count}
-                </Link>
-              );
-            })}
-          </span>
-        ) : null}
+      <TopBar title="Live">
         <BarSpacer />
         {views}
       </TopBar>
-      <ActivityNavigation current="now" />
+      {shown ? (
+        <div
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2 sm:px-6"
+          aria-label="Work in progress by activity"
+          role="group"
+          data-live-summary=""
+        >
+          {ACTIVITIES.map((activity) => {
+            const count = (
+              <>
+                <ActivityMark activity={activity} label={null} />
+                {formatInt(groups[activity].length)} {ACTIVITY_LABELS[activity].toLowerCase()}
+              </>
+            );
+            const look = 'nums inline-flex items-center gap-1.5 text-label font-medium text-ink-2';
+            // On the board each count opens the List view, which groups the tasks it counts.
+            return view === 'list' ? (
+              <span key={activity} className={look}>
+                {count}
+              </span>
+            ) : (
+              <Link
+                key={activity}
+                to={{ search: `?${listSearch}` }}
+                className={cn(look, 'no-underline outline-none hover:text-ink focus-visible:underline')}
+              >
+                {count}
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
       {view === 'board' && board.readFailure === null && waits.unread.length > 0 ? (
         <ReadBanner
           title="Couldn't read the work waiting for a merge or a deploy in:"

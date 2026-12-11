@@ -182,7 +182,7 @@ export default function ProjectWorkRoute() {
   const first = result.data?.pages[0];
   const project = first?.project;
   usePageTitle(project?.title ?? 'Project');
-  const canCreate = !!project && !!selectedArea && operationAvailable(capabilities, 'create');
+  const canCreate = !!project && !!selectedArea && !selectedArea.disabled && operationAvailable(capabilities, 'create');
   const compose = () => setComposing(true);
   useShortcut('c', compose, canCreate && !composing);
   const decisions = first?.decisions ?? [];
@@ -246,14 +246,19 @@ export default function ProjectWorkRoute() {
               <h1 className="m-0 text-[28px]/tight font-semibold tracking-[-0.035em] text-ink sm:text-[36px]/tight [overflow-wrap:anywhere]">
                 {project.title}
               </h1>
-              {project.goal && (
-                <Link
-                  to={paths.areaGoal(currentArea?.key ?? area, project.goal.id)}
-                  className="mt-2 inline-block text-label font-medium text-accent-text hover:underline"
-                >
-                  {project.goal.title}
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-label font-medium">
+                {project.goal && (
+                  <Link
+                    to={paths.areaGoal(currentArea?.key ?? area, project.goal.id)}
+                    className="min-w-0 text-accent-text hover:underline [overflow-wrap:anywhere]"
+                  >
+                    {project.goal.title}
+                  </Link>
+                )}
+                <Link to={paths.task(project.id)} className="text-ink-2 hover:text-ink hover:underline">
+                  Open Project task
                 </Link>
-              )}
+              </div>
               {project.description && (
                 <p className="mt-2 mb-0 max-w-prose whitespace-pre-line text-sm text-ink-2 [overflow-wrap:anywhere]">
                   {project.description}

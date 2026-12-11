@@ -18,6 +18,7 @@ import {
   type AreaOverviewQuery,
   type GoalId,
   type HomeRead,
+  type TaskPlanningContext,
   type BoardQuery,
   type BurndownRead,
   type ChangePage,
@@ -214,6 +215,24 @@ const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${LAST_ACTIVITY} AS last_
 
 const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS},
   ${EXTERNAL_LINKS} AS external_links_json`;
+
+/** Follow the stored parent links in this Area. UNION terminates a cycle imported from an older store. */
+const TASK_PLANNING = `(
+  WITH RECURSIVE ancestors(id, parent_id, title) AS (
+    SELECT t.id, t.parent_id, t.title
+    UNION
+    SELECT parent.id, parent.parent_id, parent.title
+    FROM ancestors JOIN tasks parent ON parent.id = ancestors.parent_id AND parent.area_id = t.area_id
+  )
+  SELECT json_object(
+    'project', CASE WHEN project.root_task_id IS NOT NULL THEN json_object('id', root.id, 'title', root.title) END,
+    'goal', CASE WHEN goal.id IS NOT NULL THEN json_object('id', goal.id, 'title', goal.title) END)
+  FROM ancestors root
+  LEFT JOIN projects project ON project.root_task_id = root.id
+  LEFT JOIN goal_placements placement ON placement.root_task_id = root.id
+  LEFT JOIN goals goal ON goal.id = placement.goal_id AND goal.area_id = t.area_id
+  WHERE root.parent_id IS NULL AND (project.root_task_id IS NOT NULL OR goal.id IS NOT NULL)
+)`;
 
 /** The index a read of closed tasks reaches them through: by close date, or by stage of delivery. */
 type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage';
@@ -463,6 +482,19 @@ export class Reads {
   async getTask(projectId: string, taskId: string): Promise<Task | null> {
     const [row] = await this.taskRows(projectId, [taskId]);
     return row === undefined ? null : toTask(row);
+  }
+
+  async taskDetail(areaId: AreaId, taskId: string) {
+    const row = await this.#db
+      .prepare(tasksAmong(`${TASK_COLUMNS}, ${TASK_PLANNING} AS planning`))
+      .bind(areaId, this.#now(), JSON.stringify([taskId]))
+      .first<TaskRow & { planning: string | null }>();
+    return row === null
+      ? null
+      : {
+          task: toTask(row),
+          planning: row.planning === null ? null : (JSON.parse(row.planning) as TaskPlanningContext),
+        };
   }
 
   async getTasks(projectId: string, taskIds: readonly string[]): Promise<Task[]> {

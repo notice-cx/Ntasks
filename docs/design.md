@@ -576,7 +576,7 @@ the same order on a phone.
 `AppShell` puts a 236 px `Sidebar` on Canvas beside the page on Background.
 The sidebar holds `SidebarHeader` (the workspace's icon and name, and the
 search button), `NavItem`s (a 16 px icon, a name and a count; the current
-one on Hover). Home, Waiting for you, Activity and All tasks come first.
+one on Hover). Home, Waiting for you and All tasks appear together. The Activity group has direct links to Live, Recent activity and Productivity.
 Only Waiting for you carries a count. A `NavSection` lists Areas using
 `ProjectBadge` (the icon read from an Area's website, or its prefix's
 first letter in a ringed square) and `SidebarSpacer`, which pushes Settings
@@ -591,7 +591,7 @@ workspace, which shows the first step's New workspace form in place of the page.
 search and actions. Below 768 px the board's views leave the top bar for a
 row of their own under it. On a task or epic detail page, the bar takes the
 status tint and the path ends with the task ID, its copy button and the task
-name. Phones show the Area and epic in Facts. The path can truncate long
+name. Phones show the Area and parent task in Facts. The path can truncate long
 names, and Close or Close as shows its icon alone when another button is the
 main action. For a closed task with delivery details, the stage, pull request
 and short commit SHA sit before the header actions, or on a second line in
@@ -624,10 +624,10 @@ you"), and the action that fills it, when there is one.
 
 ### A task's page
 
-The top bar holds the task's path: its Area's badge and name, its epic's
+The top bar holds the task's path: its Area's badge and name, its parent task's
 id, then its id. Its end holds Copy link, the More menu (claim the task, add or edit the
 description, Done when, design and notes, add a link, move the task to
-another Area or epic, copy the id or the link) and the task's verbs. When the task
+another Area or parent task, copy the id or the link) and the task's verbs. When the task
 can be added to Next and the server supports it, Add to Next is the primary button
 after Close; it opens a popover with Note for the agent and Add to Next. A task
 already in Next shows Remove from Next as a secondary button. A closed task
@@ -737,11 +737,11 @@ Stalled, with the holder's last activity, in place of Active.
 
 ### Live
 
-Activity’s Now tab at `/tasks/activity` (also `/tasks/live`) has two views: Board, which the
-page opens on, and List, at `?view=list`. `Tabs` at the bar's end switch them.
-The bar also holds each activity group's count after its activity mark
-(`6 active`, `3 quiet`, `50 stalled`, from 640 px wide); on the board each
-count is a link to the List view, which groups the tasks it counts, keeping
+Live under Activity at `/tasks/live` also opens at `/tasks/activity`.
+Board opens first and List uses `?view=list`. `Tabs` at the end of the top bar
+switch them. The row below the bar shows each activity group's count on
+desktop and phone (`6 active`, `3 quiet`, `50 stalled`). On the board each
+count opens the List view, which groups the tasks it counts, keeping
 the rest of the address. While the page is
 open the change feed is asked every 5 seconds instead of every 30, so a card
 moves within seconds of the change.
@@ -908,26 +908,22 @@ epics match this search with Clear search.
 
 ### Productivity
 
-Activity’s Recent tab at `/tasks/activity/recent` (also `/tasks/productivity`) shows decisions and deliveries,
-day by day, from `GET /api/tasks/wins` ([Wins](api.md#wins)). A win is a
-change that merged or went live (a pull request counts once, however many
-tasks it closed), an answer a person gave to a task's choices, or an epic
-closed as done. No win is a task closed, and nobody is ranked; the chart of
-open tasks below shows closes only as context for the open work. The
-`TopBar` titled Activity says Last 7 days (from 640 px wide) and ends
-with the Area menu: All Areas, then each Area, the one in view
-ticked; an Area chosen is kept in the address as `?area=`.
+Productivity at `/tasks/productivity` shows recorded outcomes for seven days
+from `GET /api/tasks/wins` ([Wins](api.md#wins)) and the eight-week chart of
+open tasks. Live, Recent activity and Productivity share the Activity
+group in the sidebar. The Area menu selects All Areas or an Area and keeps
+the choice in the address as `?area=`. **Open recent activity** carries the
+same Area into its dated outcomes.
 
-Below the feed, **Show work trends** opens the charts. The seven days, today and the six before it in the person's
-time zone ([Dates](#dates)), form a strip
-of cells (`ol`, named Wins by day). Each cell names its day (`Tue 10`) and its
-count of wins, then one bar: shipped in green (Done) under decided in Text
-2, each part as tall as its count against the busiest day, and above it a
-green ring for each epic finished. A day with no wins says Nothing in Text 3;
-it is never red. Today's cell is ringed in Accent. Under the strip, the
-week's counts beside their colour keys (shipped, decided, epics finished),
-the approvals closed as done in Text 3, and in Text 3 the first day merges
-were recorded on when none shipped before.
+The seven days, today and the six before it in the person's time zone
+([Dates](#dates)), open with four totals: changes shipped, decisions answered,
+epics finished and approvals. A pull request counts once however many tasks
+it closed. The strip below (`ol`, named Recorded outcomes by day) names each
+day and its count of changes shipped, decisions answered and epics finished.
+Its bar shows shipped in Done under decided in Text 2, each against the
+busiest day, with green rings for finished epics. A day with no outcomes
+shows a dash. Today's cell is ringed in Accent. When no merges are known
+before the week, the earliest recorded merge date appears beneath the strip.
 
 Below the weekly counts, Open tasks
 (`BurndownChart.tsx`, from `GET /api/tasks/burndown`,
@@ -957,10 +953,14 @@ An Area with no tasks in the eight weeks shows No tasks in the last 8 weeks
 in Text 3 instead of the chart. A visually hidden table, Open tasks by day,
 last 8 weeks, holds every day's counts for a screen reader. While it loads, a
 skeleton the chart's height holds its place; a failed read shows
-`ReadFailed` there, with Retry, and the wins stay; another Area's chart
-keeps the last one dimmed until it arrives.
+`ReadFailed` there, with Retry. The weekly outcomes and the chart load
+independently.
 
-Then each day with wins, newest first, under a `GroupHeader` naming the day
+### Recent activity
+
+Recent activity at `/tasks/activity/recent` reads decisions, deliveries and
+completed epics by day. Its Area menu sets the same filter as Productivity.
+Each day with recorded outcomes appears newest first under a `GroupHeader` naming the day
 (`Tue, Nov 10`), its count and, from 640 px wide, its wins in words (`42
 shipped, 10 decided`). A day shows eight wins, then Show more, a `ghost`
 button with the count it adds. Each win is a `Row` ending in `RowAge`:

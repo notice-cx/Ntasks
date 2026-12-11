@@ -18,23 +18,23 @@ export function SettingsSection({
   children,
 }: {
   title: string;
-  description: ReactNode;
+  description?: ReactNode;
   /** Drawn before the title, such as the workspace's icon. */
   icon?: ReactNode;
-  /** The section's one action, such as New project. */
+  /** The section's one action, such as New Area. */
   action?: ReactNode;
   children: ReactNode;
 }) {
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-5" data-settings-section="">
-      <header className="flex items-center gap-3">
+      <header className="flex flex-wrap items-start gap-3">
         {icon}
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h2 id={titleId} className="m-0 text-heading text-ink">
+        <div className="flex min-w-37 flex-1 flex-col gap-1">
+          <h2 id={titleId} className="m-0 text-page-title text-ink">
             {title}
           </h2>
-          <p className="m-0 text-label text-ink-2">{description}</p>
+          {description === undefined ? null : <p className="m-0 text-label text-ink-2">{description}</p>}
         </div>
         {action}
       </header>
@@ -65,7 +65,7 @@ export function SettingsGroup({
           {title}
         </h3>
       )}
-      <div className="flex flex-col overflow-hidden rounded-xl bg-background inset-ring inset-ring-border [&>*+*]:border-t [&>*+*]:border-border">
+      <div className="flex flex-col overflow-hidden rounded-xl border border-border bg-surface [&>*+*]:border-t [&>*+*]:border-border">
         {children}
       </div>
     </div>

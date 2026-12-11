@@ -52,8 +52,11 @@ With `basePath="/tasks"`:
 | Waiting for you | `/tasks?view=waiting` |
 | A task | `/tasks/<id>`, such as `/tasks/web-b2r6` |
 | Focus | `/tasks/focus` |
-| Activity | `/tasks/activity` (Now) and `/tasks/activity/recent` |
+| Live | `/tasks/live`; `/tasks/activity` also opens the Live board |
+| Recent activity | `/tasks/activity/recent` |
+| Productivity | `/tasks/productivity` |
 | Area Overview and Tasks | `/tasks/areas/<key>` and `/tasks/areas/<key>/tasks`; with `areaBasePath="/areas"`, both start at `/areas/<key>` |
+| Goal and Project | `/tasks/areas/<key>/goals/<id>` and `/tasks/areas/<key>/projects/<id>` |
 | Settings | `/tasks/settings/<tab>`: `workspace`, `areas`, `members`, `github`, `apps`, `services` or `you`. `/tasks/settings` opens `workspace`. |
 
 A task id always holds a hyphen, so it is never the name of another page.
@@ -182,7 +185,7 @@ resolution, Vite's default.
 |---|---|
 | `/tasks` | Home shows decisions, work across Areas and recent agent actions. An older embedded API without the Home read opens the task board. |
 | `/tasks?view=all` | The board: what waits for you first, answered on its row, then every task grouped by status (In progress, Open, Blocked, Parked, Done). The view (`?view=active`, `done` or `waiting`), the search and the filters are part of the address. `?new=1` opens the composer. |
-| `/tasks/:id` | One task: its title, description, a decision's options, Done when, design, notes, links, epic tasks and activity, with a side panel of its facts. A fact this sign-in may change opens a menu of values; the others are plain words. |
+| `/tasks/:id` | One task: its title, description, a decision's options, Done when, design, notes, links, subtasks and activity, with a side panel of its facts. A fact this sign-in may change opens a menu of values; the others are plain words. |
 | `/tasks/focus` | Your decisions one at a time, each on a card: an option's letter selects it, Enter submits a selected choice, → skips. An approval requires activating Approve. |
 | `/tasks/activity/recent` | Recorded decisions, deliveries and completed epics by day, with links to the underlying work. |
 | `/tasks/activity` | The board shows In progress, Waiting to ship and Live. The list shows every task in progress, grouped by its holder's last activity: Active (changed or commented on within the hour), Quiet (until the Stalled after choice: 4 hours, 1 day, 3 days or 1 week, kept in this browser) and Stalled (after it, or with nothing recorded, the five most recent first and the rest under Show more). Each row shows the next step, the pull request or else the branch, the helper, the holder and how long since their last change. Stalled changes nothing on the task (`src/lib/live.ts`). |
@@ -190,9 +193,9 @@ resolution, Vite's default.
 | `/tasks/settings/areas` | The workspace's Areas and their icons and prefixes. An owner creates an Area with New Area (`N`) and sets its name, website, deployment settings and whether it takes new tasks. A disabled Area leaves the sidebar, board and composer. Its task pages still open. |
 | `/tasks/settings/members` | For an owner: the workspace's members and pending invitations. Invite (`I`) takes a GitHub username and a role; each invitation has Revoke and each member Remove. Anyone else has no such tab. |
 | `/tasks/settings/github` | For an owner: Connect GitHub, where it is installed, the deploys it saw, Disconnect, and the webhook set up by hand. |
-| `/tasks/settings/apps` | The workspace's connected apps. An owner registers an app, copies its client ID and removes it; anyone else revokes their own sign-in to an app. |
+| `/tasks/settings/apps` | Available to a person using a browser session. Lists the workspace's connected apps. An owner registers an app, copies its client ID and removes it; anyone else revokes their own sign-in to an app. |
 | `/tasks/settings/services` | For an owner: the workspace's service credentials, each with the Areas it reaches, Backup and Load. New credential takes a Name, required, each Area's access (No access, Read, or Read and change), Back up the workspace and Load tasks into this workspace while it is empty; it needs an Area grant, Backup or Load. The token shows once, with Copy token, until Done. Each credential has Revoke; a revoked one stays listed under Revoked, since it keeps its name. Anyone else has no such tab. |
-| `/tasks/settings/you` | The person's own name and the time zone every date shows in, in every workspace. |
+| `/tasks/settings/you` | The current identity’s name. A person can set the time zone for dates across workspaces. |
 
 Every page opens in a workspace (`src/components/WorkspaceGate.tsx`): the
 one chosen last in this browser, kept in local storage, else the first
@@ -205,7 +208,7 @@ draws the pages again.
 
 Every page sits in one frame (`src/App.tsx`): the sidebar
 (`src/components/AppSidebar.tsx`) with the workspace's icon and name, Home, Waiting
-for you, Activity, All tasks and each enabled Area, followed by Settings and
+for you, All tasks, the Live, Recent activity and Productivity pages, and each enabled Area, followed by Settings and
 the source-code link. Filter All tasks by assignee to see one person's or
 agent's work. With two or more workspaces, the name is a menu that
 switches between them and opens Settings. For a deployment admin the name is

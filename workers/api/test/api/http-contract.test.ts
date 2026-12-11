@@ -442,13 +442,28 @@ async function drive(): Promise<readonly Sample[]> {
     `/api/areas/${projectId}/projects/${planned}`,
   );
   expect(linkedProject.project).toMatchObject({ goal: { id: sampleGoal, title: 'Log repeat meals faster' } });
+  const planPhase = await create({ title: 'Try with pilot participants', type: 'epic', parent: planned });
+  const planLeaf = await create({ title: 'Time the first repeat log', parent: planPhase });
+  const planning = {
+    project: { id: planned, title: 'Meal improvements' },
+    goal: { id: sampleGoal, title: 'Log repeat meals faster' },
+  };
+  for (const id of [planned, planLeaf]) {
+    const detail = await as('GET /api/tasks/:id', `${task(id)}?area=${projectId}`);
+    expect(detail.planning).toEqual(planning);
+  }
   await as('PATCH /api/areas/:areaId/overview', overview, { taskId: donations, goalId: sampleGoal });
+  expect((await as('GET /api/tasks/:id', `${task(donations)}?area=${projectId}`)).planning).toEqual({
+    project: null,
+    goal: planning.goal,
+  });
   await as('GET /api/areas/:areaId/overview', `${overview}?limit=1`);
   const group = await as('GET /api/areas/:areaId/overview', `${overview}?goalId=${sampleGoal}&limit=1`);
   const firstRoots = (group.goals as { roots: { nextCursor: string } }[])[0]!.roots;
   await as('GET /api/areas/:areaId/overview', `${overview}?goalId=${sampleGoal}&cursor=${firstRoots.nextCursor}`);
   await as('GET /api/areas/:areaId/overview', `${overview}?goalId=loose&limit=1`);
   await as('PATCH /api/areas/:areaId/overview', overview, { taskId: donations, goalId: null });
+  expect((await as('GET /api/tasks/:id', `${task(donations)}?area=${projectId}`)).planning).toBeNull();
 
   await as('GET /api/tasks/projects', '/api/tasks/projects');
   await as('GET /api/tasks/capabilities', '/api/tasks/capabilities');
@@ -837,6 +852,22 @@ async function drive(): Promise<readonly Sample[]> {
     })
   ).id as string;
   await as('POST /api/tasks/move', '/api/tasks/move', { tasks: [leaving], projectId: archive });
+  const archivePlan = idOf(
+    await tool(owner, 'create_bounded_project', { area: archive, title: 'Retain the pilot records' }),
+    'project',
+  );
+  await as('POST /api/tasks/move', '/api/tasks/move', {
+    tasks: [planPhase],
+    projectId: archive,
+    parent: archivePlan,
+    withChildren: true,
+  });
+  const followed = await as('GET /api/tasks/:id', `${task(planLeaf)}?project=${projectId}`);
+  expect(followed.task).toMatchObject({ title: 'Time the first repeat log' });
+  expect(followed.planning).toEqual({ project: { id: archivePlan, title: 'Retain the pilot records' }, goal: null });
+  const withoutArea = await as('GET /api/tasks/:id', task(planLeaf));
+  expect(withoutArea.task).toMatchObject({ id: (followed.task as { id: string }).id });
+  expect(withoutArea.planning).toEqual(followed.planning);
   await as('GET /api/access/apps', '/api/access/apps');
   await as('POST /api/access/apps/:id/revoke', `/api/access/apps/${app.clientId}/revoke`, {});
   await as('POST /api/access/apps/:id/remove', `/api/access/apps/${app.clientId}/remove`, {});

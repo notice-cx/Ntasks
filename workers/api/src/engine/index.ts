@@ -70,6 +70,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
     createBoundedProject: (areaId, input, actor, retry) => writes.createBoundedProject(areaId, input, actor, retry),
     nextDeferralAfter: (time) => reads.nextDeferralAfter(time),
     listComments: (projectId, taskId) => reads.listComments(projectId, taskId),
+    taskDetail: (areaId, taskId) => reads.taskDetail(areaId, taskId),
     parentContext: (projectId, taskId) => reads.parentContext(projectId, taskId),
     listHistory: (projectId, taskId, options) => reads.listHistory(projectId, taskId, options.limit, options.beforeSeq),
     latestChange: () => reads.latestChange(),

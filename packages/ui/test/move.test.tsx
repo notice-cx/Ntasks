@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import { ApiError } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
@@ -76,7 +76,7 @@ async function openMove() {
   return {
     form,
     project: within(form).getByRole('combobox', { name: 'Area' }) as HTMLSelectElement,
-    epic: within(form).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement,
+    epic: within(form).getByRole('combobox', { name: 'Parent task' }) as HTMLSelectElement,
     move: within(form).getByRole('button', { name: 'Move' }) as HTMLButtonElement,
   };
 }
@@ -101,26 +101,26 @@ describe('Move to…', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Rename the Settings tab to Account' })).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Path' })).getByText('docs-e1.1')).toBeTruthy();
     expect(within(fact('Area')).getByText('Example docs')).toBeTruthy();
-    expect(within(fact('Epic')).getByText('Example guides')).toBeTruthy();
+    expect(within(fact('Parent task')).getByText('Example guides')).toBeTruthy();
     // The new page took the old one's place in the history.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(where()).toBe('/tasks'));
   });
 
-  it('moves a task to an epic of its own project and stays on its id, showing the new epic', async () => {
+  it('moves a task under an ordinary task in its Area and keeps its original address', async () => {
     const { api, sent } = recording();
     renderAt(['/tasks/web-t5w3'], api);
     await screen.findByRole('heading', { level: 1, name: 'Rename the Settings tab to Account' });
     const { epic, move } = await openMove();
 
-    await waitFor(() => expect(epicValues(epic)).toContain('web-k3m9'));
-    fireEvent.change(epic, { target: { value: 'web-k3m9' } });
+    await waitFor(() => expect(epicValues(epic)).toContain('web-k3m9.2'));
+    fireEvent.change(epic, { target: { value: 'web-k3m9.2' } });
     fireEvent.click(move);
 
-    expect(await within(fact('Epic')).findByText('Ship the new sign-in page')).toBeTruthy();
-    expect(sent).toEqual([{ ids: ['web-t5w3'], project: 'web', parent: 'web-k3m9', withChildren: true }]);
+    expect(await within(fact('Parent task')).findByText('Check the sign-in form with a screen reader')).toBeTruthy();
+    expect(sent).toEqual([{ ids: ['web-t5w3'], project: 'web', parent: 'web-k3m9.2', withChildren: true }]);
     expect(where()).toBe('/tasks/web-t5w3');
-    expect(api.state.tasks.find((row) => row.id === 'web-t5w3')?.parent).toBe('web-k3m9');
+    expect(api.state.tasks.find((row) => row.id === 'web-t5w3')?.parent).toBe('web-k3m9.2');
     expect(document.querySelector('[data-task-form="move"]')).toBeNull();
   });
 
@@ -131,7 +131,7 @@ describe('Move to…', () => {
     const { epic, move } = await openMove();
     fireEvent.change(epic, { target: { value: '' } });
     fireEvent.click(move);
-    expect(await within(fact('Epic')).findByText('None')).toBeTruthy();
+    expect(await within(fact('Parent task')).findByText('None')).toBeTruthy();
     expect(sent).toEqual([{ ids: ['web-k3m9.4'], project: 'web', parent: null, withChildren: true }]);
   });
 
@@ -153,7 +153,7 @@ describe('Move to…', () => {
     expect([epic.value, move.disabled]).toEqual(['web-k3m9', true]);
   });
 
-  it('offers the open epics of the project picked, never the task itself or an epic under it', async () => {
+  it('offers open parent tasks in the selected Area, excluding the whole moving subtree', async () => {
     const { api } = recording();
     addEpic(api, 'web', 'web-k3m9.5', 'Sign-in page follow-ups', 'web-k3m9');
     addEpic(api, 'web', 'web-e2', 'Example pricing page');
@@ -162,9 +162,13 @@ describe('Move to…', () => {
     await screen.findByRole('heading', { level: 1, name: 'Ship the new sign-in page' });
     const { project, epic } = await openMove();
 
-    await waitFor(() => expect(epicValues(epic)).toEqual(['', 'web-e2']));
+    await waitFor(() => expect(epicValues(epic)).toContain('web-e2'));
+    expect(epicValues(epic)).toContain('web-t5w3');
+    expect(epicValues(epic)).not.toContain('web-k3m9');
+    expect(epicValues(epic)).not.toContain('web-k3m9.5');
     fireEvent.change(project, { target: { value: 'docs' } });
-    await waitFor(() => expect(epicValues(epic)).toEqual(['', 'docs-e1']));
+    await waitFor(() => expect(epicValues(epic)).toContain('docs-e1'));
+    expect(epicValues(epic)).not.toContain('web-e2');
   });
 
   it("shows a refusal in the server's words and stays on the task", async () => {
@@ -210,7 +214,7 @@ describe('Move to…', () => {
 });
 
 describe("a moved task's old id", () => {
-  it('opens the task under its new id, with the tasks under it and their links following it', async () => {
+  it('follows a saved child URL with only destination access and edits the current task', async () => {
     const api = createFixtureTasksApi();
     const { moved } = await api.moveTasks({ ids: ['web-k3m9'], project: 'docs', withChildren: true });
     const epic = moved['web-k3m9'];
@@ -218,7 +222,19 @@ describe("a moved task's old id", () => {
     expect(epic?.startsWith('docs-')).toBe(true);
     expect(child?.startsWith(`${epic}.`)).toBe(true);
 
-    renderAt(['/tasks', '/tasks/web-k3m9.2'], api);
+    const taskRead = vi.fn(api.task);
+    const formerTask = vi.fn(async (id: string) => {
+      expect(id).toBe('web-k3m9.2');
+      return api.task(child!, 'docs');
+    });
+    const comment = vi.fn(api.comment);
+    renderAt(['/tasks', '/tasks/web-k3m9.2'], {
+      ...api,
+      task: taskRead,
+      formerTask,
+      comment,
+      projects: async (signal) => (await api.projects(signal)).filter((area) => area.logicalKey === 'docs'),
+    });
     await waitFor(() => expect(where()).toBe(`/tasks/${child}`));
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' }),
@@ -227,6 +243,15 @@ describe("a moved task's old id", () => {
     // The task that waited on it waits on its new id.
     const holds = (await screen.findByText('Holds back')).closest('section') as HTMLElement;
     expect(holds.querySelector(`[data-linked-task="${moved['web-k3m9.3']}"]`)).not.toBeNull();
+    expect(formerTask).toHaveBeenCalledTimes(1);
+    expect(taskRead).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Comment' }), {
+      target: { value: 'Reviewed the moved task.' },
+    });
+    fireEvent.click(await enabledButton('Comment'));
+    await screen.findByText('Comment added');
+    expect(comment.mock.calls[0]?.slice(0, 3)).toEqual([child, 'docs', 'Reviewed the moved task.']);
+    expect(api.state.comments.get(child!)?.at(-1)?.text).toBe('Reviewed the moved task.');
     // The old address was replaced, so Back does not open it again.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(where()).toBe('/tasks'));

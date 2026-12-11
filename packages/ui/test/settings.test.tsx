@@ -76,10 +76,25 @@ describe('Settings', () => {
     expect(said?.textContent).toMatch(/128/);
   });
 
-  it('offers a member neither Members, GitHub nor Services', async () => {
+  it.each(['member', 'connected'] as const)('keeps Settings within a %s sign-in’s permissions', async (session) => {
     const [, labs] = fixtureWorkspaces(Date.now());
-    renderApp('/tasks/settings', createFixtureTasksApi({ workspaces: labs ? [labs] : [] }));
-    expect(await tabNames()).toEqual(['Workspace', 'Areas', 'Apps', 'You']);
+    const fixture = createFixtureTasksApi(session === 'member' ? { workspaces: labs ? [labs] : [] } : {});
+    const api =
+      session === 'member'
+        ? fixture
+        : {
+            ...fixture,
+            account: async () => ({ ...(await fixture.account()), session: 'connected' as const }),
+          };
+    renderApp('/tasks/settings', api);
+    expect(await tabNames()).toEqual(
+      session === 'member' ? ['Workspace', 'Areas', 'Apps', 'You'] : ['Workspace', 'Areas', 'You'],
+    );
+    expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+    fireEvent.click(within(await settingsTabs()).getByRole('link', { name: 'Areas' }));
+    await screen.findByRole('list', { name: 'Areas' });
+    expect(screen.queryByRole('button', { name: 'New Area' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 });
 

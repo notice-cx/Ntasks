@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { needsSignIn } from '../api/client';
 import { useSignIn } from '../api/context';
 import { Button } from './ui/button';
+import { NtasksLogo } from './ui/symbols';
 import { cn } from '../lib/utils';
 
 /** A read that failed: what could not be read, the server's words, and Retry. */
@@ -49,27 +50,44 @@ export function ReadFailed({
  * The step a signed-out visitor takes: by default the Worker's sign-in page,
  * which returns here; inside a host, whatever its token source's sign-in does.
  */
-export function SignIn() {
+export function SignIn({ standalone = false }: { standalone?: boolean } = {}) {
   const signIn = useSignIn();
   const label = (
     <>
-      <LogIn aria-hidden />
+      {standalone ? null : <LogIn aria-hidden />}
       Sign in
     </>
   );
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-background p-4 inset-ring inset-ring-border"
+      className={cn(
+        'rounded-xl border border-border bg-surface',
+        standalone
+          ? 'flex flex-col items-start gap-4 p-6 sm:p-7'
+          : 'flex flex-wrap items-center justify-between gap-3 p-4',
+      )}
       data-sign-in=""
     >
-      <span className="text-sm font-medium text-ink">Sign in to see your tasks</span>
+      {standalone ? (
+        <>
+          <NtasksLogo size={32} />
+          <h1 className="m-0 text-page-title text-ink">Sign in to see your tasks</h1>
+        </>
+      ) : (
+        <span className="text-sm font-medium text-ink">Sign in to see your tasks</span>
+      )}
       {typeof signIn === 'string' ? (
-        <Button variant="primary" asChild>
+        <Button variant="primary" asChild className={standalone ? 'min-h-11 w-full' : undefined}>
           {/* A full page load: the sign-in page is not one of this app's. */}
           <a href={signIn}>{label}</a>
         </Button>
       ) : (
-        <Button variant="primary" type="button" onClick={() => signIn()}>
+        <Button
+          variant="primary"
+          type="button"
+          className={standalone ? 'min-h-11 w-full' : undefined}
+          onClick={() => signIn()}
+        >
           {label}
         </Button>
       )}

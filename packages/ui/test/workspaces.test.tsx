@@ -268,7 +268,7 @@ describe('the Settings page', () => {
 });
 
 describe('a sign-in with no workspace', () => {
-  it("creates the first one as a deployment admin, and lands on the New project form in Settings's Projects tab", async () => {
+  it('creates the first workspace as a deployment admin and opens the first Area form', async () => {
     const api = createFixtureTasksApi({ workspaces: [], deploymentAdmin: true });
     renderApp('/tasks', api);
     const step = await screen.findByRole('form', { name: 'New workspace' });
@@ -296,7 +296,8 @@ describe('a sign-in with no workspace', () => {
     const api = createFixtureTasksApi({ workspaces: [] });
     const create = vi.spyOn(api, 'createWorkspace');
     renderApp('/tasks', api);
-    expect(await screen.findByRole('link', { name: 'Source code' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'No workspace access' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Source code' })).toBeTruthy();
     expect(screen.queryByRole('form', { name: 'New workspace' })).toBeNull();
     expect(create).not.toHaveBeenCalled();
   });

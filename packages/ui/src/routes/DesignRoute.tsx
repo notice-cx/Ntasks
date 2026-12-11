@@ -11,6 +11,7 @@ import {
   Building2,
   Bell,
   Calendar,
+  ChartNoAxesColumn,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -23,6 +24,8 @@ import {
   GitBranch,
   GitPullRequest,
   Hand,
+  History,
+  House,
   Inbox,
   Keyboard,
   Link as LinkIcon,
@@ -230,7 +233,7 @@ const WAITING: readonly {
     age: '9d',
     answer: [
       { key: 'a', label: "In the repository's docs folder", recommended: true },
-      { key: 'b', label: 'In a separate docs project' },
+      { key: 'b', label: 'In the Docs Area' },
     ],
   },
   { id: 'web-q8n5', title: 'Confirm the support address on the error page', priority: 2, age: '5d', answer: 'answer' },
@@ -845,10 +848,10 @@ function DecisionCard() {
 
 function SignInCard() {
   return (
-    <div className="grid justify-items-start gap-1.5 rounded-xl bg-background p-7 shadow-pop">
+    <div className="grid justify-items-start gap-1.5 rounded-xl border border-border bg-surface p-7">
       <NtasksLogo size={32} />
       <h4 className="m-0 mt-3.5 text-page-title">Sign in to Ntasks</h4>
-      <Button variant="primary" className="mt-4 h-9 w-full text-sm">
+      <Button variant="primary" className="mt-4 min-h-11 w-full text-sm">
         <GitHubMark size={16} />
         Sign in with GitHub
       </Button>
@@ -913,7 +916,7 @@ function RowsSample() {
 function WaitingRows() {
   return (
     <div className="mt-5">
-      <h3 className="m-0 mb-3 text-label font-semibold text-ink-2">Waiting for you: answer in place</h3>
+      <h3 className="m-0 mb-3 text-label font-semibold text-ink-2">Inline answers in All tasks</h3>
       <div className="overflow-hidden rounded-xl bg-background inset-ring inset-ring-border [&>*:last-child]:border-b-0">
         {WAITING.map((task) => (
           <Row key={task.id} answer>
@@ -959,50 +962,44 @@ function ShellSample() {
             >
               <IconButton size="sm" label="Search" shortcut="/" icon={<Search aria-hidden />} />
             </SidebarHeader>
+            <NavItem href="#home" icon={<House aria-hidden />}>
+              Home
+            </NavItem>
             <NavItem
               href="#waiting"
               icon={<StatusMark status="waiting" label={null} />}
-              count={<Count value={4} tone="wait" />}
+              count={<Count value={2} tone="wait" />}
             >
               Waiting for you
             </NavItem>
-            <NavItem href="#tasks" icon={<List aria-hidden />} count={13} active>
-              Tasks
+            <NavItem href="#tasks" icon={<List aria-hidden />} active>
+              All tasks
             </NavItem>
-            <NavItem href="#live" icon={<Activity aria-hidden />} count={2}>
-              Live
-            </NavItem>
-            <NavItem href="#focus" icon={<Target aria-hidden />}>
-              Focus
-            </NavItem>
+            <NavSection title="Activity">
+              <NavItem href="#live" icon={<Activity aria-hidden />}>
+                Live
+              </NavItem>
+              <NavItem href="#recent" icon={<History aria-hidden />}>
+                Recent activity
+              </NavItem>
+              <NavItem href="#productivity" icon={<ChartNoAxesColumn aria-hidden />}>
+                Productivity
+              </NavItem>
+            </NavSection>
             <NavSection title="Areas">
-              <NavItem href="#web" icon={<ProjectBadge prefix="web" />} count={9}>
+              <NavItem href="#web" icon={<ProjectBadge prefix="web" />}>
                 Example web app
               </NavItem>
-              <NavItem href="#docs" icon={<ProjectBadge prefix="docs" />} count={4}>
+              <NavItem href="#docs" icon={<ProjectBadge prefix="docs" />}>
                 Example docs
               </NavItem>
             </NavSection>
-            <NavSection title="People">
-              <NavItem href="#you" icon={<Avatar name="Example Owner" size={18} live decorative />}>
-                You
-              </NavItem>
-              <NavItem href="#claude" icon={<Avatar name="Claude" agent size={18} decorative />}>
-                Claude
-              </NavItem>
-              <NavItem href="#codex" icon={<Avatar name="Codex" agent size={18} live decorative />}>
-                Codex
-              </NavItem>
-            </NavSection>
             <SidebarSpacer />
-            <NavItem href="#areas" icon={<Folder aria-hidden />}>
-              Areas
-            </NavItem>
-            <NavItem href="#members" icon={<Users aria-hidden />}>
-              Members
-            </NavItem>
             <NavItem href="#settings" icon={<Settings aria-hidden />}>
               Settings
+            </NavItem>
+            <NavItem href={SOURCE_URL} icon={<GitHubMark size={16} />}>
+              Source code
             </NavItem>
           </Sidebar>
         }

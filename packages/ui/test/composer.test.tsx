@@ -70,11 +70,11 @@ describe('the composer', () => {
     fireEvent.change(await screen.findByLabelText(/Title/), { target: { value: 'Show the sign-in errors in red' } });
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'bug' } });
-    fireEvent.change(screen.getByLabelText('Parent epic'), { target: { value: 'docs-m2v7' } });
+    fireEvent.change(screen.getByLabelText('Parent task'), { target: { value: 'docs-m2v7' } });
     fireEvent.click(await enabledButton('File task'));
     // A parent from another project cannot hold the task.
     expect(await screen.findByText('A parent in Example web app starts with web-.')).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Parent epic'), { target: { value: 'web-k3m9' } });
+    fireEvent.change(screen.getByLabelText('Parent task'), { target: { value: 'web-k3m9' } });
     fireEvent.change(screen.getByLabelText('Labels'), { target: { value: 'copy' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     fireEvent.change(screen.getByLabelText('Description'), { target: { value: 'Errors are grey today.' } });

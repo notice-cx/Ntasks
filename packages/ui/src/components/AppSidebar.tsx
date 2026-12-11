@@ -1,4 +1,4 @@
-import { Activity, House, List, Plus, Search, Settings } from 'lucide-react';
+import { Activity, ChartNoAxesColumn, History, House, List, Plus, Search, Settings } from 'lucide-react';
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { AreaIcon } from './AreaIcon';
 import { Count } from './ui/badge';
@@ -63,7 +63,8 @@ function WorkspaceSwitcher({ admin }: { admin: boolean }) {
 
 export function AppSidebar() {
   const { workspace, workspaces } = useWorkspace();
-  const admin = useAccount(true).data?.deploymentAdmin === true;
+  const account = useAccount(true).data;
+  const admin = account?.deploymentAdmin === true && (account.session === undefined || account.session === 'browser');
   const areas = (useTaskAreas().data ?? []).filter((area) => area.disabled !== true);
   const navigate = useNavigate();
   const paths = usePaths();
@@ -78,6 +79,11 @@ export function AppSidebar() {
   const params = new URLSearchParams(search);
   const waiting = onBoard && params.get('view') === 'waiting';
   const scope = onBoard || onFocus ? areaFilter(params) : null;
+  const onLive = pathname === paths.live || pathname === paths.activity;
+  const onRecent = pathname === paths.activityRecent;
+  const onProductivity = pathname === paths.productivity;
+  const activityArea = onRecent || onProductivity ? areaFilter(params) : null;
+  const activityScope = activityArea ? `?${new URLSearchParams({ area: activityArea })}` : '';
   const taskId = matchPath(`${paths.board}/:id`, pathname)?.params.id;
   const activeArea = areas.find((area) => {
     const base = paths.area(area.key);
@@ -130,16 +136,20 @@ export function AppSidebar() {
       >
         <Link to={paths.waiting}>Waiting for you</Link>
       </NavItem>
-      <NavItem
-        asChild
-        icon={<Activity aria-hidden />}
-        active={[paths.activity, paths.activityRecent, paths.live, paths.productivity].includes(pathname)}
-      >
-        <Link to={paths.activity}>Activity</Link>
-      </NavItem>
       <NavItem asChild icon={<List aria-hidden />} active={onBoard && !waiting && activeArea === undefined}>
         <Link to={paths.allTasks}>All tasks</Link>
       </NavItem>
+      <NavSection title="Activity">
+        <NavItem asChild icon={<Activity aria-hidden />} active={onLive}>
+          <Link to={paths.live}>Live</Link>
+        </NavItem>
+        <NavItem asChild icon={<History aria-hidden />} active={onRecent}>
+          <Link to={`${paths.activityRecent}${activityScope}`}>Recent activity</Link>
+        </NavItem>
+        <NavItem asChild icon={<ChartNoAxesColumn aria-hidden />} active={onProductivity}>
+          <Link to={`${paths.productivity}${activityScope}`}>Productivity</Link>
+        </NavItem>
+      </NavSection>
       {areas.length > 0 ? (
         <NavSection title="Areas">
           {areas.map((area) => (

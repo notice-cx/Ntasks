@@ -28,7 +28,7 @@ import type { FieldFilters, LiveTask, TaskField } from '../api/types';
 import { useBoard, type Board } from '../hooks/useBoard';
 import { useMedia } from '../hooks/useMedia';
 import { useNow } from '../hooks/useNow';
-import { READ_ONLY, useAnswerHides, useCapabilities, useAreaFields, writesAvailable } from '../hooks/useTasks';
+import { operationAvailable, READ_ONLY, useAnswerHides, useCapabilities, useAreaFields, writesAvailable } from '../hooks/useTasks';
 import {
   FIELD_FILTER_PREFIX,
   fieldFiltersOf,
@@ -131,6 +131,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const navigate = useNavigate();
   const capabilities = useCapabilities();
   const writable = writesAvailable(capabilities);
+  const canCreate = operationAvailable(capabilities, 'create');
   const filters: BoardFilters = {
     q: params.get('q') ?? '',
     project: project?.key ?? areaFilter(params) ?? 'all',
@@ -148,7 +149,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const requested = viewOf(params.get('view'));
   const [asked, showView] = useOptimistic(requested);
   const [sort, showSort] = useOptimistic(addressSort);
-  const composing = params.get('new') === '1' || composeRequested(location.state);
+  const composing = canCreate && (params.get('new') === '1' || composeRequested(location.state));
   // A filter by custom field narrows the server's read to the tasks holding the value, which would shrink every
   // epic's counts; the Epics view reads the whole project and keeps those filters in the address for the task views.
   const board = useBoard(asked === 'epics' ? { ...filters, fields: {} } : filters);
@@ -346,7 +347,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
       ) : (
         <Button
           variant="primary"
-          disabled={!writable}
+          disabled={!canCreate}
           onClick={openComposer}
           aria-label="New task"
           aria-keyshortcuts="C"

@@ -5,6 +5,7 @@ import {
   Ellipsis,
   FileText,
   FolderInput,
+  FolderKanban,
   GitPullRequest,
   Hand,
   Link as LinkIcon,
@@ -18,10 +19,11 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ACCEPTED_REASON, criteriaOf, isTaskId, type TaskResolution } from '@ntasks/domain';
+import { ACCEPTED_REASON, criteriaOf, isTaskId, type TaskPlanningContext, type TaskResolution } from '@ntasks/domain';
 import { ApiError } from '../api/client';
 import type { LiveEpic, LiveTask, ParentContext, TaskActor, TaskChoiceKey, TaskComment, TaskArea } from '../api/types';
 import { AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
+import { TaskComposer } from '../components/TaskComposer';
 import { EpicBadge } from '../components/EpicBadge';
 import { DecisionImpact } from './tasks/decision-impact';
 import { TaskTimeline, type TimelineEntry } from '../components/TaskTimeline';
@@ -122,14 +124,15 @@ export function TaskRoute() {
   const now = useNow();
   const catalog = useTaskAreas();
   const project = catalog.data?.find((row) => row.prefix === taskPrefix(id)) ?? null;
-  const detail = useTask(id, project?.key ?? null);
+  const detail = useTask(id, project?.key ?? null, catalog.data !== undefined && project === null && isTaskId(id));
   const [board] = useBoards(project ? [project.key] : []);
   const task = detail.data?.task ?? null;
+  const planning = detail.data?.planning ?? null;
   const prefixes = useMemo(() => new Set((catalog.data ?? []).map((row) => row.prefix)), [catalog.data]);
   const siblings = board?.data?.tasks ?? [];
   const epics = board?.data?.epics ?? [];
   const notFound =
-    (catalog.data !== undefined && project === null) ||
+    (catalog.data !== undefined && project === null && !detail.supported) ||
     (detail.error instanceof ApiError && detail.error.status === 404);
   // The id leads: people find a tab, a bookmark or a page in their history by it.
   usePageTitle(id, notFound ? 'Not found' : task?.title);
@@ -139,7 +142,7 @@ export function TaskRoute() {
     <TaskPath
       id={id}
       title={title}
-      project={
+      area={
         project
           ? {
               name: project.name,
@@ -150,13 +153,22 @@ export function TaskRoute() {
             }
           : null
       }
-      parent={parent}
+      ancestor={
+        planning?.project && project
+          ? planning.project.id === id
+            ? null
+            : { label: planning.project.title, to: paths.boundedProject(project.key, planning.project.id) }
+          : parent
+            ? { label: parent.id, title: parent.title, to: paths.task(parent.id) }
+            : null
+      }
     />
   );
 
   if (task !== null && project !== null && detail.data !== undefined && !notFound && !detail.isError) {
     const parent = task.parent ? (epics.find((epic) => epic.id === task.parent) ?? null) : null;
-    const parentTitle = parent?.title ?? siblings.find((row) => row.id === task.parent)?.title ?? null;
+    const parentTitle =
+      detail.data.parent?.title ?? parent?.title ?? siblings.find((row) => row.id === task.parent)?.title ?? null;
     return (
       <TaskPrefixesProvider value={prefixes}>
         {/* Keyed by the task, so a draft, an open form or a pick never carries over to the next task. */}
@@ -168,6 +180,7 @@ export function TaskRoute() {
           fetchedAt={detail.dataUpdatedAt || null}
           comments={detail.data.comments}
           parentContext={detail.data.parent ?? null}
+          planning={planning}
           actors={detail.data.actors}
           shown={detail.data.proposalVersion ?? task.proposalVersion ?? null}
           parent={parent}
@@ -241,6 +254,7 @@ function TaskPage({
   fetchedAt,
   comments,
   parentContext,
+  planning,
   actors,
   shown,
   parent,
@@ -258,6 +272,7 @@ function TaskPage({
   comments: TaskComment[];
   /** What the task's parent holds for it, from the task's read; null when it has no parent. */
   parentContext: ParentContext | null;
+  planning: TaskPlanningContext | null;
   actors: readonly TaskActor[] | undefined;
   /** The proposal version the task's read returned, which an acceptance names. */
   shown: string | null;
@@ -271,6 +286,7 @@ function TaskPage({
 }) {
   const key = project.key;
   const paths = usePaths();
+  const projectRoot = planning?.project?.id === task.id;
   const capabilities = useCapabilities();
   const hides = useAnswerHides();
   const answer = useInboxAnswer();
@@ -279,6 +295,7 @@ function TaskPage({
   const [editing, setEditing] = useState<TextField | null>(null);
   const [ticking, setTicking] = useState(false);
   const [addingLink, setAddingLink] = useState(false);
+  const [addingSubtask, setAddingSubtask] = useState(false);
   const [answerText, setAnswerText] = useState('');
   const [option, setOption] = useState<TaskChoiceKey | null>(null);
   const [note, setNote] = useState('');
@@ -553,6 +570,14 @@ function TaskPage({
 
   return (
     <div className="@container flex min-h-screen flex-col">
+      {addingSubtask ? (
+        <TaskComposer
+          open
+          onClose={() => setAddingSubtask(false)}
+          projects={[project]}
+          prefill={{ project: key, parent: task.id }}
+        />
+      ) : null}
       <TopBar
         title={path}
         className={cn(
@@ -575,6 +600,11 @@ function TaskPage({
             claim={claimable && ask === null && !answered ? { project: key, disabledReason: claimReason } : null}
             onEdit={setEditing}
             onAddLink={() => setAddingLink(true)}
+            onAddSubtask={
+              !closed && !project.disabled && operationAvailable(capabilities, 'create')
+                ? () => setAddingSubtask(true)
+                : null
+            }
             onReply={
               ask === 'done' && askReason === null
                 ? () => {
@@ -604,7 +634,13 @@ function TaskPage({
       >
         <header className={cn(COLUMN, 'flex flex-col gap-4 pt-9 max-lg:pb-4 lg:col-start-1 max-md:pt-5')}>
           <div className="flex flex-col items-start gap-2">
-            {task.issueType === 'epic' ? <EpicBadge /> : null}
+            {projectRoot ? (
+              <Badge icon={<FolderKanban size={12} aria-hidden />} className="rounded-sm bg-hover px-1.5 font-semibold">
+                Project task
+              </Badge>
+            ) : task.issueType === 'epic' ? (
+              <EpicBadge />
+            ) : null}
             <h1 className="m-0 text-task-title text-ink [overflow-wrap:anywhere] max-sm:text-page-title">
               <LinkedText text={task.title} />
             </h1>
@@ -673,6 +709,8 @@ function TaskPage({
             task={task}
             status={status}
             project={project}
+            planning={planning}
+            projectRoot={projectRoot}
             parent={parent}
             parentTitle={parentTitle}
             epics={epics}
@@ -745,7 +783,7 @@ function TaskPage({
             canAdd={{ pages: writable('addExternalLinks'), tasks: writable('addLinks') }}
             canRemove={{ pages: writable('removeExternalLinks'), tasks: writable('removeLinks') }}
           />
-          {parentContext ? <FromTheEpic parent={parentContext} actors={actors} nowMs={nowMs} /> : null}
+          {parentContext ? <ParentNotes parent={parentContext} actors={actors} nowMs={nowMs} /> : null}
           <Activity task={task} project={key} comments={comments} actors={actors} nowMs={nowMs} />
         </div>
       </div>
@@ -832,6 +870,7 @@ function MoreMenu({
   claim,
   onEdit,
   onAddLink,
+  onAddSubtask,
   onReply,
   onMove,
   canEdit,
@@ -840,6 +879,7 @@ function MoreMenu({
   claim: { project: string; disabledReason: string | null } | null;
   onEdit: (field: TextField) => void;
   onAddLink: () => void;
+  onAddSubtask: (() => void) | null;
   onReply: (() => void) | null;
   /** Opens Move to…; null where this sign-in may not move the task. */
   onMove: (() => void) | null;
@@ -873,6 +913,11 @@ function MoreMenu({
         {onReply ? (
           <MenuItem icon={<Reply aria-hidden />} onSelect={onReply}>
             Reply to agent
+          </MenuItem>
+        ) : null}
+        {onAddSubtask ? (
+          <MenuItem icon={<Plus aria-hidden />} onSelect={onAddSubtask}>
+            Add subtask
           </MenuItem>
         ) : null}
         {fields
@@ -1560,7 +1605,7 @@ function ExternalLinkRow({ row }: { row: Extract<LinkRow, { kind: 'external' }> 
   );
 }
 
-function FromTheEpic({
+function ParentNotes({
   parent,
   actors,
   nowMs,
@@ -1573,8 +1618,8 @@ function FromTheEpic({
   if (parent.pinned.length === 0) return null;
   const more = parent.pinnedTotal - parent.pinned.length;
   return (
-    <section aria-label="From the epic" className="flex flex-col gap-4" data-parent-context="">
-      <SectionHeading title="From the epic">
+    <section aria-label="From the parent task" className="flex flex-col gap-4" data-parent-context="">
+      <SectionHeading title="From the parent task">
         <Link to={paths.task(parent.id)} className="nums text-sm text-ink-3 no-underline hover:underline">
           {parent.title}
         </Link>

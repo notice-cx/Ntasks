@@ -102,7 +102,7 @@ describe('delivery waits in Activity', () => {
     renderApp('/tasks?view=waiting', api);
     await screen.findByRole('region', { name: 'Waiting for you' });
     expect(document.querySelector(`[data-task-row="${BUILT}"], [data-task-row="${MERGED}"]`)).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: 'Activity' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Live' }));
     await waitFor(() => {
       expect(document.querySelector(`[data-board-card="${BUILT}"][data-column="shipping"]`)).not.toBeNull();
       expect(document.querySelector(`[data-board-card="${MERGED}"][data-column="shipping"]`)).not.toBeNull();

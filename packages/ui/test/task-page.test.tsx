@@ -69,7 +69,7 @@ describe('a task page', () => {
   it('shows pinned epic comments on a task page and hides closed siblings', async () => {
     renderApp('/tasks/web-k3m9.2');
     await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' });
-    const fromEpic = await screen.findByRole('region', { name: 'From the epic' });
+    const fromEpic = await screen.findByRole('region', { name: 'From the parent task' });
     const pinned = fromEpic.querySelector('[data-parent-pinned]') as HTMLElement;
     expect(within(pinned).getByText(/change them there/u)).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Closed in this epic' })).toBeNull();
@@ -81,7 +81,7 @@ describe('a task page', () => {
     api.state.comments.delete('web-k3m9');
     renderApp('/tasks/web-k3m9.2', api);
     await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' });
-    expect(screen.queryByRole('region', { name: 'From the epic' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'From the parent task' })).toBeNull();
   });
 
   it('lists the closed tasks that closed at the same time lowest id first, as the Worker does', async () => {
@@ -107,7 +107,7 @@ describe('a task page', () => {
     renderApp('/tasks/web-k3m9');
     await screen.findByRole('heading', { level: 1, name: 'Ship the new sign-in page' });
     await waitFor(() => expect(document.querySelector('[data-comment-pinned]')?.textContent).toBe('Pinned'));
-    expect(screen.queryByRole('region', { name: 'From the epic' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'From the parent task' })).toBeNull();
   });
 
   it('starts with the comment summary and lets readers expand and collapse its Markdown', async () => {

@@ -43,12 +43,11 @@ function tableRows(section: HTMLElement): string[][] {
 
 const readout = (section: HTMLElement) => section.querySelector('[data-burndown-readout]')?.textContent;
 
-describe('on-demand work trends in Activity', () => {
+describe('work trends in Productivity', () => {
   it('shows every day of the eight weeks, today first in words, and a day pointed at or stepped to', async () => {
     const api = createFixtureTasksApi();
     const page = await api.burndown({ timeZone: 'UTC' });
     renderApp('/tasks/productivity', api, undefined, 'UTC');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show work trends' }));
 
     const section = await screen.findByRole('region', { name: 'Open tasks' });
     const today = page.days.at(-1)!;
@@ -98,7 +97,6 @@ describe('on-demand work trends in Activity', () => {
     // The docs project's invented history starts three weeks ago.
     expect(first).toBeGreaterThan(8);
     renderApp('/tasks/productivity?project=docs', api, undefined, 'UTC');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show work trends' }));
 
     const section = await screen.findByRole('region', { name: 'Open tasks' });
     const rows = tableRows(section);
@@ -122,7 +120,6 @@ describe('on-demand work trends in Activity', () => {
     });
     seed.fields.set('empty', []);
     renderApp('/tasks/productivity?project=empty', createFixtureTasksApi({ seed }), undefined, 'UTC');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show work trends' }));
 
     const section = await screen.findByRole('region', { name: 'Open tasks' });
     expect(section.querySelector('[data-burndown-empty]')).not.toBeNull();
@@ -139,9 +136,8 @@ describe('on-demand work trends in Activity', () => {
       });
     const api: TasksApi = { ...fixture, burndown: () => answer() };
     renderApp('/tasks/productivity', api, undefined, 'UTC');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show work trends' }));
 
-    await screen.findByRole('list', { name: 'Wins by day' });
+    await screen.findByRole('list', { name: 'Recorded outcomes by day' });
     const place = document.querySelector('[data-burndown-section]') as HTMLElement;
     expect(within(place).getByRole('status').textContent).toBe('Loading…');
     expect(screen.queryByRole('region', { name: 'Open tasks' })).toBeNull();
@@ -149,7 +145,7 @@ describe('on-demand work trends in Activity', () => {
     refuse(new Error('The task store did not answer.'));
     const failed = await within(place).findByRole('alert');
     expect(failed.textContent).toContain('The task store did not answer.');
-    expect(screen.getByRole('list', { name: 'Wins by day' })).not.toBeNull();
+    expect(screen.getByRole('list', { name: 'Recorded outcomes by day' })).not.toBeNull();
 
     answer = () => fixture.burndown({ timeZone: 'UTC' });
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));
@@ -159,7 +155,6 @@ describe('on-demand work trends in Activity', () => {
   it('follows the project menu', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks/productivity', api, undefined, 'UTC');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show work trends' }));
     const every = await screen.findByRole('region', { name: 'Open tasks' });
     expect(every.querySelector('[data-burndown-gap]')).toBeNull();
 

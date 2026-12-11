@@ -279,7 +279,7 @@ export function TaskComposer({
       >
         <header className="flex h-14 items-center justify-between gap-3 border-b border-border ps-5 pe-3">
           <h2 id={titleId} className="m-0 text-heading text-ink">
-            File a task
+            {prefill?.parent ? 'File a subtask' : 'File a task'}
           </h2>
           <IconButton label="Close" shortcut="Esc" icon={<X aria-hidden />} onClick={onClose} />
         </header>
@@ -294,6 +294,9 @@ export function TaskComposer({
             }
           }}
         >
+          {prefill?.parent && parent ? (
+            <p className="m-0 text-label text-ink-2">Under <span className="nums">{parent}</span></p>
+          ) : null}
           <Field label="Title" required error={errors.title}>
             <Input
               value={title}
@@ -378,7 +381,7 @@ export function TaskComposer({
                     ))}
                   </Select>
                 </Field>
-                <Field label="Parent epic" error={errors.parent}>
+                <Field label="Parent task" error={errors.parent}>
                   <Input
                     className="nums"
                     value={parent}

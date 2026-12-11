@@ -517,10 +517,10 @@ describe('the Live page', () => {
 
   it('opens Activity from the sidebar and its keyboard shortcut', async () => {
     renderApp('/tasks');
-    const link = await screen.findByRole('link', { name: 'Activity' });
-    expect(link.getAttribute('href')).toBe('/tasks/activity');
+    const link = await screen.findByRole('link', { name: 'Live' });
+    expect(link.getAttribute('href')).toBe('/tasks/live');
     fireEvent.keyDown(window, { key: 'l' });
-    expect(await screen.findByRole('heading', { name: 'Activity' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Activity' }).getAttribute('aria-current')).toBe('page');
+    expect(await screen.findByRole('heading', { name: 'Live', level: 1 })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Live' }).getAttribute('aria-current')).toBe('page');
   });
 });

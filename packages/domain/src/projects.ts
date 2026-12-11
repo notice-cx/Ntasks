@@ -32,6 +32,12 @@ export interface ProjectDetail extends ProjectSummary {
   readonly goal: Pick<Goal, 'id' | 'title'> | null;
 }
 
+/** The registered Project and the Goal placement inherited from a task's actual root. */
+export interface TaskPlanningContext {
+  readonly project: Pick<ProjectSummary, 'id' | 'title'> | null;
+  readonly goal: ProjectDetail['goal'];
+}
+
 export interface ProjectActivity {
   readonly seq: number;
   readonly taskId: string;

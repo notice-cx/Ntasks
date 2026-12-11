@@ -72,24 +72,27 @@ describe('the words and days of the wins', () => {
 });
 
 describe('recent activity', () => {
-  it('shows the days, then each win under its day: changes shipped and answers given, and no task closed', async () => {
+  it('shows recorded counts and opens their dated evidence in Recent activity', async () => {
     const api = createFixtureTasksApi();
     await api.choose('web-d4x1', 'web', 'a');
     renderApp('/tasks/productivity', api);
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Show work trends' }));
-    const strip = await screen.findByRole('list', { name: 'Wins by day' });
+    const strip = await screen.findByRole('list', { name: 'Recorded outcomes by day' });
     expect(within(strip).getAllByRole('listitem')).toHaveLength(7);
     const summary = document.querySelector('[data-wins-summary]') as HTMLElement;
-    expect(summary.textContent).toContain('2 shipped');
-    expect(summary.textContent).toContain('1 decided');
-    expect(summary.textContent).toContain('0 epics finished');
-    expect(summary.textContent).toContain('and 1 approval');
+    expect(within(summary).getByText('Changes shipped').parentElement?.textContent).toContain('2');
+    expect(within(summary).getByText('Decisions answered').parentElement?.textContent).toContain('1');
+    expect(within(summary).getByText('Epics finished').parentElement?.textContent).toContain('0');
+    expect(within(summary).getByText('Approvals').parentElement?.textContent).toContain('1');
+    expect(document.title).toBe('Productivity — Ntasks');
     // The fixture's merges are its first, so the page says from when they are recorded.
     expect(document.querySelector('[data-wins-note]')?.textContent).toMatch(
       /^Merges are recorded from \w{3}, \w{3} \d+\./,
     );
 
+    fireEvent.click(screen.getByRole('link', { name: 'Open recent activity' }));
+    await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
+    expect(screen.queryByRole('region', { name: 'Open tasks' })).toBeNull();
     const kinds = [...document.querySelectorAll('[data-wins-row]')].map((row) => row.getAttribute('data-wins-row'));
     expect(kinds).toEqual(['decided', 'shipped', 'shipped']);
     const decided = document.querySelector('[data-wins-row="decided"]') as HTMLElement;
@@ -110,8 +113,8 @@ describe('recent activity', () => {
     expect(screen.queryByText('Remove the old landing page')).toBeNull();
 
     expect(document.title).toBe('Recent activity — Ntasks');
-    const nav = screen.getByRole('link', { name: 'Recent' });
-    expect(nav.getAttribute('href')).toBe('/tasks/activity/recent');
+    const nav = screen.getByRole('link', { name: 'Recent activity' });
+    expect(nav.getAttribute('aria-current')).toBe('page');
   });
 
   it('draws a finished epic apart, folds a busy day after eight wins, and reads the days before', async () => {
@@ -139,7 +142,7 @@ describe('recent activity', () => {
       resolution: 'done',
       closedAt: at,
     });
-    renderApp('/tasks/productivity', createFixtureTasksApi({ seed }), undefined, 'UTC');
+    renderApp('/tasks/activity/recent', createFixtureTasksApi({ seed }), undefined, 'UTC');
 
     const today = new Date(Date.now() - 2 * 3_600_000).toISOString().slice(0, 10);
     const group = await screen.findByRole('region', { name: dayLabel(today) });
@@ -159,8 +162,8 @@ describe('recent activity', () => {
 
   it('reads one project when one is chosen, and reaches back eight weeks', async () => {
     const api = createFixtureTasksApi();
-    renderApp('/tasks/productivity?project=docs', api, undefined, 'UTC');
-    await screen.findByRole('button', { name: 'Show work trends' });
+    renderApp('/tasks/activity/recent?project=docs', api, undefined, 'UTC');
+    await screen.findByText('Fix the broken links in the README', { exact: true });
     expect(screen.getByRole('button', { name: /Example docs/ })).not.toBeNull();
     await waitFor(() => expect(document.title).toBe('Recent activity · Example docs — Ntasks'));
     expect([...document.querySelectorAll('[data-wins-row]')].map((row) => row.textContent)).toEqual([
@@ -192,15 +195,16 @@ describe("the viewer's time zone", () => {
 
   it('puts a 6 pm win in Los Angeles under that day, today there', async () => {
     renderApp('/tasks/productivity', answered(), undefined, 'America/Los_Angeles');
-    fireEvent.click(await screen.findByRole('button', { name: 'Show work trends' }));
-    const strip = await screen.findByRole('list', { name: 'Wins by day' });
+    const strip = await screen.findByRole('list', { name: 'Recorded outcomes by day' });
     expect(within(strip).getAllByRole('listitem').at(-1)?.getAttribute('data-wins-day')).toBe('2026-11-09');
+    fireEvent.click(screen.getByRole('link', { name: 'Open recent activity' }));
+    await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
     expect(groupOf(document.querySelector('[data-wins-row="decided"]'))).toBe('Mon, Nov 9');
   });
 
   it('regroups the feed in another time zone', async () => {
-    renderApp('/tasks/productivity', answered(), undefined, 'UTC');
-    await screen.findByRole('button', { name: 'Show work trends' });
+    renderApp('/tasks/activity/recent', answered(), undefined, 'UTC');
+    await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
     expect(groupOf(document.querySelector('[data-wins-row="decided"]'))).toBe('Tue, Nov 10');
   });
 
@@ -214,8 +218,7 @@ describe("the viewer's time zone", () => {
       await waitFor(async () => expect((await api.account()).timeZone).toBe(zone));
     };
     const decidedDay = async () => {
-      fireEvent.click(screen.getByRole('link', { name: 'Activity' }));
-      fireEvent.click(await screen.findByRole('link', { name: 'Recent' }));
+      fireEvent.click(await screen.findByRole('link', { name: 'Recent activity' }));
       await waitFor(() => expect(document.querySelector('[data-wins-row="decided"]')).not.toBeNull());
       return groupOf(document.querySelector('[data-wins-row="decided"]'));
     };

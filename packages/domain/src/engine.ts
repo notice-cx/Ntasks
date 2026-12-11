@@ -35,6 +35,7 @@ import type {
   ProjectQuery,
   ProjectsPage,
   ProjectSummary,
+  TaskPlanningContext,
 } from './projects.ts';
 import type {
   Area,
@@ -800,6 +801,8 @@ export interface TaskEngine extends LegacyAreaMethods {
    * so a cached read of it stays true until that time. */
   nextDeferralAfter(time: string): Promise<string | null>;
   listComments(projectId: string, taskId: string): Promise<readonly TaskComment[]>;
+  /** The task's full record and the authoritative planning links carried by its root. */
+  taskDetail(areaId: AreaId, taskId: string): Promise<{ task: Task; planning: TaskPlanningContext | null } | null>;
   /** What the task's parent holds for it (ParentContext), cut to
    * PARENT_CONTEXT_LIMITS; null when the task has no parent or the project
    * holds no such task. Its cost follows the parent's pinned comments and

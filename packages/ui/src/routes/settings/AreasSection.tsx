@@ -15,7 +15,7 @@ import { Row, RowMeta, RowSpacer, RowTitle } from '../../components/ui/row';
 import { SettingsGroup, SettingsSection } from '../../components/ui/settings';
 import { useShortcut } from '../../hooks/useShortcut';
 import { useRetryKey, useTaskAreas } from '../../hooks/useTasks';
-import { useCreateArea, useIsOwner, useUpdateArea } from '../../hooks/useWorkspace';
+import { useCreateArea, useUpdateArea } from '../../hooks/useWorkspace';
 import { newAreaRequested } from '../../lib/page-state';
 import { usePaths } from '../../lib/paths';
 
@@ -25,8 +25,7 @@ import { usePaths } from '../../lib/paths';
  * renames one, sets its website, whose icon then stands for it, says whether
  * its changes go live by a deploy, and enables or disables it.
  */
-export function AreasSection() {
-  const owner = useIsOwner();
+export function AreasSection({ owner }: { owner: boolean }) {
   const catalog = useTaskAreas();
   const { state } = useLocation();
   const [composing, setComposing] = useState(() => owner && newAreaRequested(state));
@@ -73,7 +72,7 @@ export function AreasSection() {
   return (
     <SettingsSection
       title="Areas"
-      description="Set each Area's name, website and deployment settings."
+      description="Areas organize related tasks, Projects and Goals."
       action={
         owner ? (
           <Button
@@ -83,10 +82,9 @@ export function AreasSection() {
             onClick={() => setComposing(true)}
             aria-label="New Area"
             aria-keyshortcuts="N"
-            className="max-sm:w-9 max-sm:px-0"
           >
             <Plus aria-hidden strokeWidth={2} />
-            <span className="max-sm:hidden">New Area</span>
+            New Area
             <Kbd className="max-sm:hidden">N</Kbd>
           </Button>
         ) : undefined

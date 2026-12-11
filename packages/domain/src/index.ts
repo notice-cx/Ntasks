@@ -247,6 +247,7 @@ export {
   type ProjectQuery,
   type ProjectsPage,
   type ProjectSummary,
+  type TaskPlanningContext,
 } from './projects.ts';
 
 export type {
