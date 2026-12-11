@@ -474,7 +474,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         area: { type: 'string', description: 'The Area ID, key or prefix. A task ID identifies its Area.' },
         after: { ...TASK, description: 'The next cursor from the preceding page.' },
         limit: { type: 'integer', minimum: 1, maximum: TASK_LIMITS.page },
-        answered: { type: 'boolean', description: 'Read current readiness for a closed decision.' },
+        answered: { type: 'boolean', description: 'Read current readiness, including after a relayed answer.' },
       },
       ['task'],
     ),
@@ -486,7 +486,19 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const after = args.after === undefined ? undefined : taskArg(args, 'after');
       const answered = booleanArg(args, 'answered') ?? false;
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, DECISION_IMPACT_PAGE_SIZE);
-      const area = named === undefined ? await projectOfTask(context, task) : await areaOf(context, named, 'name');
+      const sentTask = context.sent?.task;
+      // The dispatcher follows the task ID only when the caller may read its destination.
+      const namedFormerArea =
+        named !== undefined &&
+        typeof sentTask === 'string' &&
+        sentTask !== task &&
+        (await context.engine.listAreas()).some(
+          ({ prefix, id, key }) => prefix === sentTask.split('-', 1)[0] && [id, key, prefix].includes(named),
+        );
+      const area =
+        named === undefined || namedFormerArea
+          ? await projectOfTask(context, task)
+          : await areaOf(context, named, 'name');
       return readDecisionImpact(context.engine, area.id, task, {
         limit,
         answered,

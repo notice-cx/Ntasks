@@ -4,7 +4,7 @@
 // version added. This file sends every recorded route through the Worker as
 // deployed, as the owner of the test workspace signed in to the web app, and
 // compares the answers with the record.
-import type { HomePage } from '@ntasks/domain';
+import { BACKUP_FORMAT, type HomePage } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { hex } from '../../src/access/crypto.ts';
@@ -522,7 +522,8 @@ async function drive(): Promise<readonly Sample[]> {
   await as('GET /api/tasks/burndown', `/api/tasks/burndown?project=${projectId}&timeZone=America/Los_Angeles`);
   let next: unknown = null;
   do {
-    next = (await as('GET /api/backup', next === null ? '/api/backup' : `/api/backup?page=${String(next)}`)).next;
+    const backup = `/api/backup?format=${BACKUP_FORMAT}`;
+    next = (await as('GET /api/backup', next === null ? backup : `${backup}&page=${String(next)}`)).next;
   } while (next !== null);
 
   const { workspace } = (await as('POST /api/workspaces', '/api/workspaces', { name: 'Second' })) as {
@@ -591,26 +592,32 @@ async function drive(): Promise<readonly Sample[]> {
     [WORKSPACE_HEADER]: TEST_WORKSPACE.id,
   };
   const outcomeTask = await create({ title: 'Summarize the pilot evidence', parent: epic });
-  const reported = await call('/api/mcp', {
-    method: 'POST',
-    headers: agentHeaders,
-    body: JSON.stringify({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'tools/call',
-      params: {
-        name: 'close_task',
-        arguments: {
-          workspace: TEST_WORKSPACE.id,
-          task: outcomeTask,
-          reason: 'Recorded the pilot results.',
-          link: proof,
-          model: 'claude-sonnet-5-5',
+  const closeAsAgent = async (fields: Body) => {
+    const reported = await call('/api/mcp', {
+      method: 'POST',
+      headers: agentHeaders,
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'close_task',
+          arguments: { ...fields, workspace: TEST_WORKSPACE.id, model: 'claude-sonnet-5-5' },
         },
-      },
-    }),
+      }),
+    });
+    const reply = await reported.json<{ result?: { isError?: boolean; content?: unknown[] } }>();
+    expect(reply).toMatchObject({ result: { content: expect.any(Array) } });
+    expect(reply.result?.isError).not.toBe(true);
+  };
+  await closeAsAgent({ task: outcomeTask, reason: 'Recorded the pilot results.', link: proof });
+  const retired = await create({ title: 'Schedule a separate pilot review', parent: epic });
+  const retireReason = 'The weekly review already covers the pilot.';
+  await closeAsAgent({
+    task: retired,
+    reason: retireReason,
+    resolution: 'no-longer-needed',
   });
-  expect(await reported.json()).toMatchObject({ result: { content: expect.any(Array) } });
   const home = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
   expect(home.asks[0]).toMatchObject({
     taskId: pending,
@@ -627,12 +634,26 @@ async function drive(): Promise<readonly Sample[]> {
     project: { id: epic },
   });
   expect(home.areas.find(({ id }) => id === area.areaId)?.standalone).toMatchObject({ id: standalone.id });
-  expect(home.outcomes[0]).toMatchObject({
+  expect(home.outcomes.find(({ taskId }) => taskId === outcomeTask)).toMatchObject({
     taskId: outcomeTask,
     kind: 'closed',
     actor: expect.stringMatching(/^agent:/u),
     proof: { url: proof },
   });
+  expect(home.outcomes.find(({ taskId }) => taskId === retired)).toMatchObject({
+    kind: 'closed',
+    actor: expect.stringMatching(/^agent:/u),
+    resolution: 'no-longer-needed',
+    summary: retireReason,
+    proof: null,
+  });
+  const scoped = await keep(
+    samples,
+    'GET /api/tasks/capabilities',
+    '/api/tasks/capabilities',
+    await call('/api/tasks/capabilities', { headers: agentHeaders }),
+  );
+  expect(scoped.writableAreas).toEqual(['contract.example.com']);
   const agentHome = (await keep(
     samples,
     'GET /api/home',
@@ -645,8 +666,14 @@ async function drive(): Promise<readonly Sample[]> {
   expect(agentHome).toMatchObject({ canDecide: false, canManageAreas: false });
 
   await as('POST /api/tasks/:id/choose', task(pending, '/choose'), inProject({ option: 'a' }));
+  await as(
+    'PATCH /api/tasks/:id',
+    task(retired),
+    inProject({ next: { queued: true, reopen: true, note: 'Recheck the regular review agenda.' } }),
+  );
   const answeredHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
   expect(answeredHome.asks.map(({ taskId }) => taskId)).not.toContain(pending);
+  expect(answeredHome.outcomes.map(({ taskId }) => taskId)).not.toContain(retired);
   const { tasks: afterAnswer } = await as(
     'GET /api/tasks/:id/decision-impact',
     task(pending, `/decision-impact?project=${projectId}&answered=true`),

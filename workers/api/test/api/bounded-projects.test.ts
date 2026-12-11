@@ -47,12 +47,29 @@ describe('bounded Projects', () => {
     );
     expect((await get(target, listing(area))).body).toEqual({ projects: [], nextCursor: null });
     expect((await send(target, 'POST', listing(area), { epicId: build.id })).status).toBe(400);
+    expect((await get(target, '/api/home')).body).toMatchObject({
+      areas: [
+        expect.objectContaining({
+          id: area.id,
+          project: null,
+          standalone: expect.objectContaining({ id: launch.id, status: 'open' }),
+        }),
+      ],
+    });
 
     const promotion = await write<{ project: ProjectSummary }>(target, 'create_bounded_project', {
       area: area.key,
       epic: launch.id,
     });
     expect(promotion.project).toMatchObject({ id: launch.id, progress: { done: 1, total: 2, retired: 0 } });
+    const epics = (await get(target, '/api/tasks?project=' + area.id)).body.epics as { id: string }[];
+    expect(epics.find(({ id }) => id === launch.id)).toMatchObject({
+      total: 2,
+      closed: 1,
+      projectProgress: promotion.project.progress,
+    });
+    expect(epics.find(({ id }) => id === pilot.id)).toBeDefined();
+    expect(epics.find(({ id }) => id === pilot.id)).not.toHaveProperty('projectProgress');
     const projectPath = listing(area) + '/' + launch.id;
     const first = await get(target, projectPath + '?limit=1');
     expect(first.status).toBe(200);
@@ -192,6 +209,10 @@ describe('bounded Projects', () => {
       body: { tasks: [{ id: moved.moved[notes.id], title: notes.title, ready: true }], next: null },
     });
     expect(await read(toReader, 'get_decision_impact', { task: decision.id })).toEqual({
+      ...impact.body,
+      formerIds: { [decision.id]: moved.moved[decision.id] },
+    });
+    expect(await read(toReader, 'get_decision_impact', { task: decision.id, area: from.id })).toEqual({
       ...impact.body,
       formerIds: { [decision.id]: moved.moved[decision.id] },
     });

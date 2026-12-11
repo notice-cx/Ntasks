@@ -17,7 +17,7 @@ import {
   type TaskEvent,
   type TaskStatus,
 } from '@ntasks/domain';
-import { mayReach, reachable, SCOPES, type Principal } from '../auth.ts';
+import { mayReach, mayReachArea, reachable, SCOPES, type Principal } from '../auth.ts';
 import { burndown } from '../burndown.ts';
 import { areaOf, formerIdsOf, linksSeenBy } from '../lookup.ts';
 import {
@@ -62,6 +62,7 @@ function epicView(epic: EpicProgress) {
     total: epic.children,
     closed: epic.closedChildren,
     eligibleForClose: epic.eligibleForClose,
+    ...(epic.projectProgress === undefined ? {} : { projectProgress: epic.projectProgress }),
   };
 }
 
@@ -102,15 +103,21 @@ export async function listAreasRoute({ engine, principal }: ReadContext, url: UR
 /** GET /api/tasks/capabilities: what the web app may offer this sender. It
  * may write when it holds the write scope and may change some project, and
  * decide as well when it is a person signed in to the web app. */
-export function capabilities({ principal }: ReadContext, url: URL): Response {
+export async function capabilities({ principal, engine }: ReadContext, url: URL): Promise<Response> {
   queryOf(url, []);
   const writable =
     principal.scopes.includes(SCOPES.write) &&
     (principal.projects === 'all' || [...principal.projects.values()].includes('write'));
   const decides = writable && principal.scopes.includes(SCOPES.decide);
+  const writableAreas =
+    writable && principal.projects !== 'all'
+      ? (await engine.listAreas()).filter((area) => mayReachArea(principal, area.id, 'write')).map((area) => area.key)
+      : undefined;
   return json({
     live: true,
     writable,
+    writableAreas,
+    areaSearch: true,
     areas: true,
     projectSelection: true,
     decisionImpact: true,
@@ -283,7 +290,7 @@ const SEARCH_PAGE = 100;
 const SEARCH_TEXT = 512;
 
 /**
- * GET /api/tasks/search?q=…&limit=…: the tasks of every project the sender
+ * GET /api/tasks/search?q=…&limit=…&area=…: tasks in one Area or every Area the sender
  * reaches whose id, title, description, acceptance or labels hold every word
  * of `q`, ignoring case, among the open ones and those closed in the last 7
  * days, most urgent first: the search `list_tasks` makes with `query`. When
@@ -293,18 +300,26 @@ const SEARCH_TEXT = 512;
  */
 export async function searchRoute(context: ReadContext, url: URL): Promise<Response> {
   const { engine, principal, now } = context;
-  const query = queryOf(url, ['q', 'limit']);
+  const query = queryOf(url, ['q', 'limit', 'area']);
   const text = (query.q ?? '').trim().toLowerCase();
   if (text === '' || text.length > SEARCH_TEXT)
     invalidRequest(`q must hold 1 to ${SEARCH_TEXT} characters besides spaces`);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, SEARCH_PAGE);
-  const projects = reachable(principal, await engine.listAreas());
+  const scope = query.area === undefined ? null : await projectOf(context, query.area);
+  const projects = scope === null ? reachable(principal, await engine.listAreas()) : [scope];
   const keys = new Map<string, string>(projects.map((project) => [project.id, project.key]));
   const named = isTaskId(text)
     ? projects.find((project) => project.prefix === text.slice(0, text.indexOf('-')))
     : undefined;
   const [found, task, links] = await Promise.all([
-    board(engine, null, TASK_STATUSES, CLOSED_DAYS, { words: text.split(/\s+/u), withoutExternalLinks: true }, now),
+    board(
+      engine,
+      scope?.id ?? null,
+      TASK_STATUSES,
+      CLOSED_DAYS,
+      { words: text.split(/\s+/u), withoutExternalLinks: true },
+      now,
+    ),
     named === undefined ? null : engine.getTask(named.id, text),
     linksSeenBy(context),
   ]);

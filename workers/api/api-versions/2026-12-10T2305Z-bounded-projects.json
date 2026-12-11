@@ -1,5 +1,5 @@
 {
-  "added": "List, read, create or promote bounded Projects under an Area at `/api/areas/:areaId/projects`. Capabilities reports `boundedProjects`. The Project detail route includes the `project`, `decisions`, `decisionCount` and `changes` fields on the first page without `parent` or `cursor`.",
+  "added": "List, read, create or promote bounded Projects under an Area at `/api/areas/:areaId/projects`. The task board includes projectProgress for designated roots. Capabilities reports `boundedProjects`. The Project detail route includes the `project`, `decisions`, `decisionCount` and `changes` fields on the first page without `parent` or `cursor`.",
   "shapes": {
     "projectProgress": {
       "done": "number",
@@ -15,6 +15,9 @@
     }
   },
   "routes": {
+    "GET /api/tasks": {
+      "epics[].projectProgress": "absent|@projectProgress"
+    },
     "GET /api/tasks/capabilities": {
       "boundedProjects": "boolean"
     },

@@ -81,6 +81,11 @@ Settings, Builds.
 
 #### Area storage upgrade and rollback
 
+Update scheduled backup jobs to the current backup tool before updating the
+Worker. The tool can back up the earlier Worker and will request the complete
+backup format from the new Worker. An earlier backup client gets an upgrade
+message before any export pages are sent.
+
 The release containing workspace migration `0015_areas` keeps the IDs,
 keys, prefixes, settings, tasks and history of the containers it now
 calls Areas. D1 migration `0005_area_grants.sql` keeps the same access

@@ -11,6 +11,12 @@ const NO_ASKS: readonly HomeAsk[] = [];
 // Home is a workspace summary. Keep its visible refresh slower than the task feed.
 export const HOME_POLL_MS = 3 * 60_000;
 
+// Goal revisions and measurements have their own history outside the task feed.
+// React Query pauses these reads in hidden tabs.
+export function planningRefresh({ state }: { state: { error: unknown } }) {
+  return state.error === null || retryRead(0, state.error) ? HOME_POLL_MS : false;
+}
+
 /** The sidebar keeps the shared Home response current across routes. */
 export function useOperatorHome({
   enabled = true,
@@ -24,8 +30,7 @@ export function useOperatorHome({
     enabled: enabled && api.home !== undefined,
     retry: retryRead,
     staleTime: 10_000,
-    refetchInterval: ({ state }) =>
-      keepFresh && state.data !== null && (state.error === null || retryRead(0, state.error)) ? HOME_POLL_MS : false,
+    refetchInterval: (query) => keepFresh && query.state.data !== null && planningRefresh(query),
     refetchIntervalInBackground: false,
   });
   return { ...read, supported: api.home !== undefined && read.data !== null };

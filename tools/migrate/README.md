@@ -293,17 +293,21 @@ Two commands back up a deployed task store and check the backup:
    node tools/migrate/src/cli.ts restore --from backup.json --store restored.sqlite
    ```
 
-   The backup manifest identifies the schema used to read each row. The
-   current format, `ntasks-backup-v2`, uses `areas` and `area_id`. A
-   `ntasks-backup-v1` file uses `projects` and `project_id` for its Areas.
-   For an older v1 backup, the command restores the file into its original
-   schema in memory and applies the workspace migrations before making the
-   local copy. It prints `0 differences.` when the copy holds the upgraded
-   rows.
+   The backup manifest identifies the schema used to read each row.
+   `ntasks-backup-v1` uses `projects` and `project_id` for Areas.
+   `ntasks-backup-v2` uses `areas` and `area_id`.
+   `ntasks-backup-v3` also includes planning records, with `projects`
+   naming bounded Projects. The tool restores older files into their
+   original schema in memory and applies the workspace migrations before
+   making the local copy. It prints `0 differences.` when the copy holds
+   the upgraded rows.
+
+Update scheduled jobs to the current backup tool before updating the
+Worker. The tool also downloads backups from earlier Workers.
 
 
 `verify --from backup.json --store restored.sqlite` compares a store copy
-with a backup again. The backup file holds every task: keep it private.
+with a backup again. To verify an existing SQLite copy from an older release, run the CLI from the version that created the copy. To compare a new copy under the current schema, restore the backup or import the export into a new file. The backup file holds every task: keep it private.
 
 ## Load into the deployed store
 

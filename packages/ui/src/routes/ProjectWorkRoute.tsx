@@ -12,6 +12,7 @@ import { Button } from '../components/ui/button';
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { operationAvailable, useCapabilities, useTaskAreas } from '../hooks/useTasks';
+import { useChangeFeed } from '../hooks/useChangeFeed';
 import { useNow } from '../hooks/useNow';
 import { useShortcut } from '../hooks/useShortcut';
 import { ageMs, formatAge } from '../lib/format';
@@ -170,7 +171,7 @@ function WorkRow({
 export default function ProjectWorkRoute() {
   const { area = '', projectId = '' } = useParams();
   const api = useTasksApi();
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(area);
   const paths = usePaths();
   const location = useLocation();
   const now = useNow();
@@ -181,6 +182,7 @@ export default function ProjectWorkRoute() {
   const result = useProjectPage(scope);
   const first = result.data?.pages[0];
   const project = first?.project;
+  useChangeFeed([{ project: area, lastSeq: first?.lastSeq }], areas.data);
   usePageTitle(project?.title ?? 'Project');
   const canCreate = !!project && !!selectedArea && !selectedArea.disabled && operationAvailable(capabilities, 'create');
   const compose = () => setComposing(true);

@@ -72,7 +72,7 @@ export function BoardsProvider({
  * Every project's board, read and combined, with the filters applied. Inside
  * a `BoardsProvider`. A filter by custom field is the server's: the board of
  * the one project in view is read again with it, and that read takes the
- * project's place. The search is the server's too, of every project, so it
+ * project's place. The server also searches task descriptions and acceptance so it
  * finds what no board read holds; the boards' own rows match it meanwhile.
  */
 export function useBoard(filters: BoardFilters) {
@@ -82,7 +82,7 @@ export function useBoard(filters: BoardFilters) {
   const fieldFilters = fieldProject === null ? {} : filters.fields;
   const filtering = fieldProject !== null && Object.keys(fieldFilters).length > 0;
   const narrowed = useFilteredBoard(filtering ? fieldProject : null, fieldFilters);
-  const search = useTaskSearch(filters.q);
+  const search = useTaskSearch(filters.q, filters.project === 'all' ? null : filters.project);
   // A page passes a new filters object on every draw; the same filters are the same read.
   const filterKey = JSON.stringify(filters);
   const narrowedVersion = `${narrowed.status}:${narrowed.fetchStatus}:${narrowed.dataUpdatedAt}:${narrowed.errorUpdatedAt}`;
@@ -98,6 +98,7 @@ export function useBoard(filters: BoardFilters) {
     let read = readBoard(active, reads, boardFilters, search.found);
     if (filtering && fieldProject !== null) {
       const whole = read;
+      const included = new Set(narrowed.data?.tasks.map((task) => task.id));
       read = readBoard(
         active,
         new Map(reads).set(fieldProject, {
@@ -106,7 +107,9 @@ export function useBoard(filters: BoardFilters) {
           fetchedAt: narrowed.dataUpdatedAt || null,
         }),
         boardFilters,
-        search.found,
+        // A text match can come from a description. Keep those matches
+        // without bringing rows excluded by the field query back in.
+        search.found.filter((hit) => included.has(hit.id)),
       );
       // The Filter menu's counts are the whole project's, as no other filter narrows them either.
       read = {

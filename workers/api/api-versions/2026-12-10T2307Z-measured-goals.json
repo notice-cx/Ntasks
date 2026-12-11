@@ -1,5 +1,5 @@
 {
-  "added": "Area Goal discovery, writes and paged criterion and observation history, advertised by the Goals capability.",
+  "added": "Area Goal discovery, writes and paged criterion and observation history, advertised by the Goals capability. The `ntasks-backup-v3` format for `GET /api/backup` exports Area and planning data. Requests without this format receive `backup_format_upgrade_required`.",
   "shapes": {
     "goal_criterion": {
       "measure": "string",

@@ -233,6 +233,34 @@ it('offers read-only viewers the exact task and lets an empty workspace stay on 
   expect(within(areas).getByRole('link', { name: 'Example Support' })).toBeTruthy();
 });
 
+it('opens an active Area outside the Home preview through the full Area list', async () => {
+  const example = fixtureSeed(Date.now()).projects[0]!;
+  const seed = {
+    ...emptySeed(),
+    home: {},
+    projects: Array.from({ length: 13 }, (_, index) => ({
+      ...example,
+      projectId: `area-${index + 1}`,
+      logicalKey: `area-${index + 1}`,
+      displayName: `Example Area ${index + 1}`,
+      prefix: `a${index + 1}`,
+    })),
+  };
+  const api = createFixtureTasksApi({ seed });
+  renderApp('/tasks', {
+    ...api,
+    home: async () => {
+      const page = (await api.home!())!;
+      return { ...page, areas: page.areas.slice(0, 12) };
+    },
+  });
+  const preview = await screen.findByRole('region', { name: 'Across your areas' });
+  expect(within(preview).queryByRole('link', { name: 'Example Area 13' })).toBeNull();
+  fireEvent.click(await within(preview).findByRole('link', { name: 'View all Areas' }));
+  const all = await screen.findByRole('list', { name: 'Areas' });
+  expect(within(all).getByRole('link', { name: 'Example Area 13' }).getAttribute('href')).toBe('/areas/area-13');
+});
+
 it('requests Home in the selected workspace and distinguishes an older server from a refusal', async () => {
   const fetch = vi.fn(async (_path: string, _init?: RequestInit) =>
     Response.json({ error: 'not_found' }, { status: 404 }),

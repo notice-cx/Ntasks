@@ -58,7 +58,17 @@ function groupRule(state: EpicState, day: string | null): string {
 }
 
 /** An epic's tasks as its bar draws them: the done count is all-time, the rest are open now. */
-export function progressParts(summary: Pick<EpicSummary, 'open' | 'progress'>): ProgressParts {
+export function progressParts(summary: Pick<EpicSummary, 'open' | 'progress' | 'project'>): ProgressParts {
+  const project = summary.project?.progress;
+  if (project !== undefined)
+    return {
+      done: project.done,
+      open: project.total - project.done,
+      inProgress: 0,
+      waiting: 0,
+      blocked: 0,
+      parked: 0,
+    };
   return {
     done: summary.progress?.done ?? 0,
     inProgress: summary.open.inProgress,
@@ -105,11 +115,13 @@ function MarkedCount({
 export function EpicFacts({
   open,
   progress,
+  project,
   doneThisWeek,
   className,
 }: {
   open: OpenTally;
   progress: EpicSummary['progress'] | 'none';
+  project?: EpicSummary['project'];
   doneThisWeek: number;
   className?: string;
 }) {
@@ -128,7 +140,7 @@ export function EpicFacts({
       />
       <MarkedCount count={open.blocked} words="blocked" mark={<StatusMark status="blocked" label={null} />} />
       {bar ? (
-        <ProgressBar parts={progressParts({ open, progress: counted })} className="max-sm:w-14" />
+        <ProgressBar parts={progressParts({ open, progress: counted, project })} className="max-sm:w-14" />
       ) : (
         <span aria-hidden className="w-20 shrink-0 max-sm:hidden" />
       )}
@@ -144,7 +156,9 @@ export function EpicFacts({
           : `${formatInt(openCount(open))} open`}
       </span>
       <span className="nums w-22 shrink-0 whitespace-nowrap text-meta text-ink-3 max-sm:w-auto" data-epic-week="">
-        {doneThisWeek > 0 ? `+${formatInt(doneThisWeek)} this week` : ''}
+        {project === undefined
+          ? doneThisWeek > 0 && `+${formatInt(doneThisWeek)} this week`
+          : project.progress.retired > 0 && `${formatInt(project.progress.retired)} retired`}
       </span>
     </span>
   );
@@ -210,7 +224,10 @@ function EpicRow({
         <PriorityMark priority={summary.priority} className="max-sm:hidden" />
         <RowId>{summary.id}</RowId>
         <EpicMark state={summary.state} />
-        <RowTitle to={paths.task(summary.id)} className="max-sm:flex-1">
+        <RowTitle
+          to={summary.project ? paths.boundedProject(summary.project.area, summary.id) : paths.task(summary.id)}
+          className="max-sm:flex-1"
+        >
           {summary.title}
         </RowTitle>
         {subs > 0 ? (
@@ -219,7 +236,12 @@ function EpicRow({
           </RowMeta>
         ) : null}
         <RowSpacer className="max-sm:hidden" />
-        <EpicFacts open={summary.open} progress={summary.progress} doneThisWeek={summary.doneThisWeek} />
+        <EpicFacts
+          open={summary.open}
+          progress={summary.progress}
+          project={summary.project}
+          doneThisWeek={summary.doneThisWeek}
+        />
         <RowAge>{age === null ? '' : formatAge(age)}</RowAge>
       </Row>
       {open

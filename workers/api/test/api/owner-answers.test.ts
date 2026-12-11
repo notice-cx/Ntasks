@@ -231,6 +231,14 @@ describe('an owner answer an agent relays', () => {
   it('leaves a decision open for its implementation evidence and keeps unrelated blockers', async () => {
     const project = await newProject(engine);
     const { task: decision } = await make(project, 'Pick the layout', { type: 'decision', labels: ['human'], choices });
+    const { task: scheduling } = await make(project, 'Schedule the pilot', {
+      links: [{ direction: 'depends-on', taskId: decision.id, type: 'blocks' }],
+    });
+    const impact = `/api/tasks/${decision.id}/decision-impact?project=${project.id}`;
+    expect((await get(person, impact)).body).toEqual({
+      tasks: [{ id: scheduling.id, title: scheduling.title, ready: true }],
+      next: null,
+    });
     const { task: blocker } = await make(project, 'Prepare the data');
     const { task: work } = await make(project, 'Build the layout', {
       labels: ['human'],
@@ -240,6 +248,10 @@ describe('an owner answer an agent relays', () => {
 
     const decided = await answered(project, decision.id, { ...RELAY, option: 'a', quote: 'A' });
     expect(decided).toMatchObject({ status: 'open', awaitingHuman: false });
+    expect((await get(person, `${impact}&answered=true`)).body).toEqual({
+      tasks: [{ id: scheduling.id, title: scheduling.title, ready: false }],
+      next: null,
+    });
     const built = await answered(project, work.id, { ...RELAY, option: 'a', quote: 'A' });
     expect(built).toMatchObject({ awaitingHuman: false, ready: false });
     expect((await current(project, work.id)).dependencies.map((link) => link.taskId)).toEqual([blocker.id]);
