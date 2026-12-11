@@ -85,7 +85,7 @@ import type { Bindable, Database, Statement } from './database.ts';
 import { instant } from './validate.ts';
 import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
-import { currentFollowUp } from './maintenance.ts';
+import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
 
 /** A project's row with the times its light and dark icons were read, as `AreaRow` holds it. */
@@ -520,7 +520,13 @@ export class Reads {
     const tasks = results
       .slice(0, query.limit)
       .flatMap((row) => (row.id === null ? [] : [{ id: row.id, title: row.title, ready: row.ready === 1 }]));
-    return { tasks, next: results.length > query.limit ? (tasks.at(-1)?.id ?? null) : null };
+    const review =
+      query.answered && query.after === undefined ? await decisionReview(this.#db, projectId, taskId) : undefined;
+    return {
+      tasks,
+      next: results.length > query.limit ? (tasks.at(-1)?.id ?? null) : null,
+      ...(review === undefined ? {} : { review }),
+    };
   }
 
   /** The work agent statistics count, with where its change is: in progress

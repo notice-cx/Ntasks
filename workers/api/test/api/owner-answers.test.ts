@@ -249,6 +249,7 @@ describe('an owner answer an agent relays', () => {
     const decided = await answered(project, decision.id, { ...RELAY, option: 'a', quote: 'A' });
     expect(decided).toMatchObject({ status: 'open', awaitingHuman: false });
     expect((await get(person, `${impact}&answered=true`)).body).toEqual({
+      review: null,
       tasks: [{ id: scheduling.id, title: scheduling.title, ready: false }],
       next: null,
     });

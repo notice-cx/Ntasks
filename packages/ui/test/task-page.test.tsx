@@ -1058,6 +1058,7 @@ describe("a task's links", () => {
     const groups = linkGroups(
       {
         id: 'web-a1',
+        status: 'open',
         dependencies: [
           { id: 'web-a0', type: 'parent-child', title: 'The epic', status: 'open' },
           { id: 'web-r1', type: 'related', title: 'Related one', status: 'open' },
@@ -1146,6 +1147,7 @@ describe("a task's links", () => {
     const later = linkGroups(
       {
         id: 'web-m2',
+        status: 'open',
         dependencies: [{ id: 'web-m1', type: 'merges-after', title: 'First change', status: 'in_progress' }],
         externalLinks: [],
       },
@@ -1157,7 +1159,7 @@ describe("a task's links", () => {
         rows: [{ kind: 'task', id: 'web-m1', title: 'First change', status: 'in_progress', type: 'merges-after' }],
       },
     ]);
-    const first = linkGroups({ id: 'web-m1', dependencies: [], externalLinks: [] }, [
+    const first = linkGroups({ id: 'web-m1', status: 'open', dependencies: [], externalLinks: [] }, [
       other('web-m2', [{ id: 'web-m1', type: 'merges-after', title: null, status: null }]),
     ]);
     expect(first).toEqual([
@@ -1167,6 +1169,7 @@ describe("a task's links", () => {
     const across = linkGroups(
       {
         id: 'web-m1',
+        status: 'open',
         dependencies: [],
         externalLinks: [],
         dependents: [{ id: 'docs-m3', type: 'merges-after', title: 'Document the header', status: 'open' }],

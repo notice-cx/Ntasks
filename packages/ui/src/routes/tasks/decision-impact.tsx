@@ -4,7 +4,7 @@ import { Button } from '../../components/ui/button';
 import { StatusMark } from '../../components/ui/symbols';
 import type { useDecisionImpact } from '../../hooks/useTasks';
 import { usePaths } from '../../lib/paths';
-import type { BoardTask } from '../../lib/task-model';
+import { actorLabel, type BoardTask } from '../../lib/task-model';
 import { cn } from '../../lib/utils';
 
 /** Directly affected work, as reported by the server before or after an answer is saved. */
@@ -18,6 +18,7 @@ export function DecisionImpact({
   task?: BoardTask;
 }) {
   const paths = usePaths();
+  const review = answered ? impact.data?.pages[0]?.review : undefined;
   const rows = impact.data?.pages.flatMap((page) => page.tasks) ?? [];
   if (!answered && rows.length === 0 && !impact.isLoading && !impact.isError) return null;
 
@@ -75,6 +76,21 @@ export function DecisionImpact({
           </div>
         );
       })}
+      {review === null ? (
+        <p className="m-0 text-ink-2">Waiting for an agent to review your answer.</p>
+      ) : review ? (
+        <div className="min-w-0 [overflow-wrap:anywhere]">
+          <h2 className="m-0 font-semibold text-ink">
+            {review.outcome === 'follow_up' ? 'Follow-up filed by' : 'Reviewed by'} {actorLabel(review.by)}
+          </h2>
+          <p className="m-0 text-ink-2">{review.reason}</p>
+          {review.taskId ? (
+            <Link to={paths.task(review.taskId)} className="text-accent-text hover:underline">
+              View follow-up
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
       {impact.isError ? (
         <div className="flex flex-wrap items-center gap-2">
           <p className="m-0 text-ink-3">Couldn’t load affected tasks.</p>

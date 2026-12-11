@@ -1,0 +1,14 @@
+{
+  "added": "The first page of decision impact after an answer includes its current review when present. A pending review is null.",
+  "routes": {
+    "GET /api/tasks/:id/decision-impact": {
+      "review": "absent|null|object",
+      "review.id": "number",
+      "review.outcome": "string",
+      "review.by": "string",
+      "review.at": "string",
+      "review.reason": "string",
+      "review.taskId": "null|string"
+    }
+  }
+}

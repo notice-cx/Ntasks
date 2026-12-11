@@ -459,6 +459,7 @@ describe('POST /api/tasks/:id/choose', () => {
       body: { tasks: expected, next: null },
     });
     expect(await read(scoped, 'get_decision_impact', { task: decision.id, answered: true })).toEqual({
+      review: null,
       tasks: expected,
       next: null,
     });

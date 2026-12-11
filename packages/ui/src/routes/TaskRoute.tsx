@@ -703,7 +703,10 @@ function TaskPage({
           ) : null}
         </header>
         <div
-          className="border-border bg-canvas px-4 py-5 max-lg:border-y lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-s"
+          className={cn(
+            'border-border bg-canvas px-4 py-5 max-lg:border-y lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-s',
+            (task.issueType === 'decision' || ask !== null) && 'max-lg:order-last',
+          )}
           data-task-side=""
         >
           <TaskFacts
@@ -1203,15 +1206,18 @@ type LinkRow =
 
 /** The task's links in groups, each named once: what it waits on, what it holds back, the rest, then pages outside. */
 export function linkGroups(
-  task: Pick<LiveTask, 'id' | 'dependencies' | 'externalLinks' | 'dependents'>,
+  task: Pick<LiveTask, 'id' | 'status' | 'dependencies' | 'externalLinks' | 'dependents'>,
   siblings: readonly Pick<LiveTask, 'id' | 'title' | 'status' | 'dependencies'>[],
 ): { label: string; rows: LinkRow[] }[] {
   const groups = new Map<string, LinkRow[]>();
+  const closed = task.status === 'closed';
   const add = (label: string, row: LinkRow) => groups.set(label, [...(groups.get(label) ?? []), row]);
   for (const edge of task.dependencies) {
     if (edge.type === 'parent-child') continue;
     const label = isBlockingLink(edge.type)
-      ? 'Waits on'
+      ? closed || edge.status === 'closed'
+        ? 'Depends on'
+        : 'Waits on'
       : (LINK_WORDS[edge.type] ?? edge.type.charAt(0).toUpperCase() + edge.type.slice(1).replace(/-/g, ' '));
     add(label, { kind: 'task', id: edge.id, title: edge.title, status: edge.status, type: edge.type });
   }
@@ -1226,7 +1232,7 @@ export function linkGroups(
     );
   for (const edge of theirs) {
     const row: LinkRow = { kind: 'task', id: edge.id, title: edge.title, status: edge.status };
-    if (isBlockingLink(edge.type)) add('Holds back', row);
+    if (isBlockingLink(edge.type)) add(closed || edge.status === 'closed' ? 'Required by' : 'Holds back', row);
     // That task's pull request lands after this one's.
     if (edge.type === 'merges-after') add('Merges before', row);
   }
@@ -1238,7 +1244,7 @@ export function linkGroups(
       linkKind: link.kind,
     });
   }
-  const order = ['Waits on', 'Holds back'];
+  const order = ['Waits on', 'Holds back', 'Depends on', 'Required by'];
   return [...groups.entries()]
     .sort(([a], [b]) => (order.indexOf(a) + 1 || order.length + 1) - (order.indexOf(b) + 1 || order.length + 1))
     .map(([label, rows]) => ({ label, rows }));
