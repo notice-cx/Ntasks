@@ -503,31 +503,20 @@ describe("the board's search", () => {
 });
 
 describe('the sidebar', () => {
-  it('counts what waits for you and each project, and names who holds open work', async () => {
-    renderApp('/tasks');
+  it('keeps inventory, Activity and Area destinations in navigation', async () => {
+    renderApp('/tasks?project=web');
     await group('Waiting for you');
-    const sidebar = screen.getByRole('navigation', { name: 'Ntasks' });
-    const waiting = within(sidebar).getByRole('link', { name: /Waiting for you/ });
-    expect(waiting.getAttribute('href')).toBe('/tasks?view=waiting');
-    expect(within(waiting).getByText('4')).toBeTruthy();
-    expect(
-      within(sidebar)
-        .getByRole('link', { name: /Example web app/ })
-        .getAttribute('href'),
-    ).toBe('/areas/web');
-    // The agents by the names the read gives them, and the person by theirs.
-    expect(within(sidebar).getByRole('link', { name: 'Codex' }).getAttribute('href')).toBe(
-      '/tasks?assignee=agent%3ACodex',
-    );
-    expect(within(sidebar).getByRole('link', { name: FIXTURE_ACTOR })).toBeTruthy();
-    expect(sidebar.querySelector('[data-brand-mark="codex"]')).not.toBeNull();
-  });
-
-  it("marks an agent's row while the board is filtered to it, under any of its names", async () => {
-    renderApp('/tasks?assignee=codex');
-    await screen.findByRole('link', { name: 'Codex' });
-    const sidebar = screen.getByRole('navigation', { name: 'Ntasks' });
-    expect(within(sidebar).getByRole('link', { name: 'Codex' }).getAttribute('aria-current')).toBe('page');
+    const sidebar = within(screen.getByRole('navigation', { name: 'Ntasks' }));
+    expect(sidebar.getByRole('link', { name: /Waiting for you/ }).getAttribute('href')).toBe('/tasks?view=waiting');
+    expect(sidebar.getByRole('link', { name: 'All tasks' }).getAttribute('href')).toBe('/tasks?view=all');
+    const activity = within(sidebar.getByRole('region', { name: 'Activity' }));
+    expect(activity.getByRole('link', { name: 'Live' }).getAttribute('href')).toBe('/tasks/live');
+    expect(activity.getByRole('link', { name: 'Recent activity' }).getAttribute('href')).toBe('/tasks/activity/recent');
+    expect(activity.getByRole('link', { name: 'Productivity' }).getAttribute('href')).toBe('/tasks/productivity');
+    const area = sidebar.getByRole('link', { name: 'Example web app' });
+    expect(area.getAttribute('href')).toBe('/areas/web');
+    expect(area.getAttribute('aria-current')).toBe('page');
+    expect(sidebar.queryByRole('link', { name: 'Codex' })).toBeNull();
   });
 
   it('opens the waiting view, which shows only what waits for you', async () => {
@@ -536,7 +525,12 @@ describe('the sidebar', () => {
     const sidebar = screen.getByRole('navigation', { name: 'Ntasks' });
     fireEvent.click(within(sidebar).getByRole('link', { name: /Waiting for you/ }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Open' })).toBeNull());
-    expect(rowIds(await group('Waiting for you'))).toHaveLength(4);
+    const queue = await group('Waiting for you');
+    expect(rowIds(queue)).toHaveLength(4);
+    expect(within(queue).getByText(/Recommended.*Email link only/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: /Review one at a time/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Active' })).toBeNull();
     expect(
       within(sidebar)
         .getByRole('link', { name: /Waiting for you/ })

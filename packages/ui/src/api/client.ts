@@ -15,7 +15,14 @@
  * selected when it starts, so a call still running after a switch finishes
  * in the workspace it began in.
  */
-import type { AreaOverview, ProjectsPage, ProjectPage, DecisionImpactPage, TaskResolution } from '@ntasks/domain';
+import type {
+  AreaOverview,
+  ProjectsPage,
+  ProjectPage,
+  DecisionImpactPage,
+  HomePage,
+  TaskResolution,
+} from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
 import type { GoalDetail, PlanningCalls } from './planning';
 import {
@@ -103,6 +110,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** Saves the time zone dates are shown in for the person signed in, an IANA name; null uses the browser's. */
   setTimeZone(timeZone: string | null): Promise<Account>;
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
+  /** One workspace read for Home. Null means this server does not offer it. */
+  home?(signal?: AbortSignal): Promise<HomePage | null>;
   projects(signal?: AbortSignal): Promise<readonly TaskProject[]>;
   /** One project's board: unfinished tasks and the last week's closes; with
    * `fields`, only the tasks holding each value. */
@@ -110,6 +119,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** One project's closed tasks whose change is built or merged, whenever they closed. */
   delivery(project: string, signal?: AbortSignal): Promise<LiveTasksPayload>;
   task(id: string, project: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
+  /** A task link whose original Area is absent from the caller's catalog. */
+  formerTask?(id: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
   listProjects?(area: string, cursor?: string, signal?: AbortSignal): Promise<ProjectsPage>;
   getProject?(
     area: string,
@@ -126,7 +137,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** The tasks of every project this sign-in reaches whose id, title, description, acceptance or labels hold
    * every word of `text`, among unfinished tasks and the last week's closes; a task id names its task first,
    * closed at any time. */
-  search(text: string, signal?: AbortSignal): Promise<TaskSearch>;
+  search(text: string, signal?: AbortSignal, area?: string): Promise<TaskSearch>;
   /** The project's custom fields, retired ones included. */
   fields(project: string, signal?: AbortSignal): Promise<ProjectFields>;
   /** Every change after sequence number `after`, in every project this sign-in reaches, oldest first. */
@@ -231,13 +242,16 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   setRepository(repository: string, mergesLive: boolean): Promise<{ repository: TaskRepository; moved: string[] }>;
 }
 
+type WorkspaceOptionalReads = Required<Pick<TasksApi, 'home' | 'formerTask'>>;
+
 /** The calls made in one workspace. */
 type WorkspaceCalls = Omit<
   TasksApi,
   'selectWorkspace' | 'workspaces' | 'account' | 'createWorkspace' | 'renameWorkspace' | 'setTimeZone'
 > &
   AreaCalls &
-  PlanningCalls & { declineGate: NonNullable<TasksApi['declineGate']> };
+  PlanningCalls &
+  WorkspaceOptionalReads & { declineGate: NonNullable<TasksApi['declineGate']> };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -431,6 +445,7 @@ function readCapabilities(payload: unknown): TasksCapabilities {
   const strings = (value: unknown) =>
     Array.isArray(value) && value.every((entry) => typeof entry === 'string') ? (value as string[]) : undefined;
   const operations = strings(record.operations);
+  const writableAreas = strings(record.writableAreas);
   const editableFields = strings(record.editableFields);
   return {
     live: record.live === true,
@@ -440,6 +455,8 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     ...(typeof record.decisionImpact === 'boolean' ? { decisionImpact: record.decisionImpact } : {}),
     ...(typeof record.areas === 'boolean' ? { areas: record.areas } : {}),
     ...(operations ? { operations } : {}),
+    ...(writableAreas ? { writableAreas } : {}),
+    ...(record.areaSearch === true ? { areaSearch: true } : {}),
     ...(editableFields ? { editableFields } : {}),
     reason: typeof record.reason === 'string' ? record.reason : null,
   };
@@ -464,8 +481,17 @@ function readWorkspaces(payload: unknown): readonly Workspace[] {
 
 function readAccount(payload: unknown): Account {
   if (!isRecord(payload)) throw new UnreadableAnswer('The sign-in could not be read.');
+  const session =
+    typeof payload.kind !== 'string'
+      ? undefined
+      : payload.kind === 'person'
+        ? payload.app === undefined
+          ? 'browser'
+          : 'connected'
+        : 'credential';
   return {
     name: typeof payload.name === 'string' ? payload.name : '',
+    ...(session === undefined ? {} : { session }),
     deploymentAdmin: payload.deploymentAdmin === true,
     // An Ntasks older than API version 11 names none.
     timeZone: typeof payload.timeZone === 'string' ? payload.timeZone : null,
@@ -650,7 +676,7 @@ async function writeJson(
 }
 
 /** The Tasks API over HTTP, on the page's own origin. */
-export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls {
+export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls & WorkspaceOptionalReads {
   let selected: string | null = null;
   /** Each workspace's calls, made once, so each keeps its own project list. */
   const scopes = new Map<string | null, WorkspaceCalls>();
@@ -693,6 +719,7 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
       return readAccount(await answerJson(response, 'The time zone was saved, but the answer could not be read.'));
     },
     capabilities: (signal) => scope().capabilities(signal),
+    home: (signal) => scope().home(signal),
     areaOverview: (area, page, signal) => scope().areaOverview(area, page, signal),
     goalDetail: (area, goalId, before, signal) => scope().goalDetail(area, goalId, before, signal),
     areas: (signal) => scope().areas(signal),
@@ -705,10 +732,11 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
     board: (project, signal, fields) => scope().board(project, signal, fields),
     delivery: (project, signal) => scope().delivery(project, signal),
     task: (id, project, signal) => scope().task(id, project, signal),
+    formerTask: (id, signal) => scope().formerTask(id, signal),
     listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
     getProject: (area, id, page, signal) => scope().getProject!(area, id, page, signal),
     decisionImpact: (id, project, options, signal) => scope().decisionImpact!(id, project, options, signal),
-    search: (text, signal) => scope().search(text, signal),
+    search: (text, signal, area) => scope().search(text, signal, area),
     fields: (project, signal) => scope().fields(project, signal),
     changes: (after, signal) => scope().changes(after, signal),
     wins: (options, signal) => scope().wins(options, signal),
@@ -820,6 +848,17 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     return found.areaId;
   }
 
+  async function formerTask(id: string, signal?: AbortSignal) {
+    try {
+      return await read<LiveTaskDetail>(taskPath(id), `Task ${id}`, signal);
+    } catch (error) {
+      // Older Workers require an Area on every task detail read.
+      if (error instanceof ApiError && error.status === 400)
+        throw new ApiError(`No task with id ${id}.`, 404, 'not_found');
+      throw error;
+    }
+  }
+
   async function queryScope(area: string, signal?: AbortSignal): Promise<Record<string, string>> {
     const [canonical, id] = await Promise.all([usesAreas(signal), areaId(area, signal)]);
     return { [canonical ? 'area' : 'project']: id };
@@ -918,6 +957,25 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
 
   return {
     capabilities,
+    async home(signal) {
+      try {
+        const answer = await read<unknown>('/api/home', 'Home', signal);
+        if (
+          !isRecord(answer) ||
+          !Array.isArray(answer.asks) ||
+          !Array.isArray(answer.areas) ||
+          !Array.isArray(answer.outcomes) ||
+          typeof answer.canDecide !== 'boolean' ||
+          typeof answer.canManageAreas !== 'boolean' ||
+          typeof answer.moreAsks !== 'boolean'
+        )
+          throw new UnreadableAnswer('Home could not be read.');
+        return answer as unknown as HomePage;
+      } catch (error) {
+        if (error instanceof ApiError && [404, 405, 501].includes(error.status)) return null;
+        throw error;
+      }
+    },
     async areaOverview(area, page, signal) {
       const id = encodeURIComponent(await areaId(area, signal));
       const query = new URLSearchParams();
@@ -968,13 +1026,25 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const params = new URLSearchParams(await queryScope(project, signal));
       return read<LiveTaskDetail>(`${taskPath(id)}?${params}`, `Task ${id}`, signal);
     },
+    formerTask,
     async listProjects(area, cursor, signal) {
       const id = await areaId(area, signal);
       const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`;
       return read<ProjectsPage>(`/api/areas/${encodeURIComponent(id)}/projects${query}`, 'Projects', signal);
     },
     async getProject(area, id, { parent, cursor }, signal) {
-      const owner = await areaId(area, signal);
+      let owner: string;
+      try {
+        owner = await areaId(area, signal);
+      } catch (error) {
+        // A moved Project can outlive access to its original Area. Only a
+        // server-confirmed alias for the Project root may change this URL.
+        if (!(error instanceof ApiError && error.code === 'unknown_project')) throw error;
+        const detail = await formerTask(id, signal);
+        if (detail.task.id === id || detail.planning?.project?.id !== detail.task.id) throw error;
+        owner = await areaId(detail.project, signal);
+        id = detail.task.id;
+      }
       const params = new URLSearchParams();
       if (parent !== undefined) params.set('parent', parent);
       if (cursor !== undefined) params.set('cursor', cursor);
@@ -1011,8 +1081,10 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
         throw new UnreadableAnswer('The open tasks by day could not be read.');
       return page as unknown as BurndownPage;
     },
-    async search(text, signal) {
-      const found = await read<unknown>(`/api/tasks/search?${new URLSearchParams({ q: text })}`, 'The search', signal);
+    async search(text, signal, area) {
+      const query = new URLSearchParams({ q: text });
+      if (area !== undefined) query.set('area', await areaId(area, signal));
+      const found = await read<unknown>(`/api/tasks/search?${query}`, 'The search', signal);
       if (!isRecord(found) || !Array.isArray(found.tasks) || typeof found.total !== 'number') {
         throw new UnreadableAnswer('The search could not be read.');
       }

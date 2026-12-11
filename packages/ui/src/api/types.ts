@@ -5,7 +5,7 @@
  * Statuses, types and link types stay strings here: a value this build has
  * never seen is drawn as itself instead of breaking the page.
  */
-import type { ProjectProgress, TaskResolution, TaskStep, TaskWork } from '@ntasks/domain';
+import type { ProjectProgress, TaskPlanningContext, TaskResolution, TaskStep, TaskWork } from '@ntasks/domain';
 
 export type { StepMark, StepMarking, TaskStep } from '@ntasks/domain';
 
@@ -464,6 +464,8 @@ export interface LiveTaskDetail {
   proposalVersion?: string | null;
   /** What its parent holds for it; null when it has none, and left out by a server before API version 7. */
   parent?: ParentContext | null;
+  /** The current Project and Goal, when the Worker supplies planning context. */
+  planning?: TaskPlanningContext | null;
 }
 
 /** What creating a task answers with. */
@@ -483,6 +485,9 @@ export interface TasksCapabilities {
   boundedProjects?: boolean;
   /** The server accepts canonical Area routes and task scope. */
   areas?: boolean;
+  areaSearch?: boolean;
+  /** Area keys where this scoped credential can write. */
+  writableAreas?: readonly string[];
   /** The write operations offered; absent means all of them. */
   operations?: readonly string[];
   /** The fields an update may change; absent means all of them. */
@@ -647,6 +652,8 @@ export interface Workspace {
 /** Who is signed in, as `GET /api/access/me` answers. */
 export interface Account {
   name: string;
+  /** Only a person's browser session manages access and workspace settings. */
+  session?: 'browser' | 'connected' | 'credential';
   /** One of the deployment's admins, who alone create workspaces. */
   deploymentAdmin: boolean;
   /** The time zone the person chose in Settings, an IANA name; null uses the browser's. */

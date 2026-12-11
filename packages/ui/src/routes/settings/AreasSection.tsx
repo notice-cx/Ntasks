@@ -1,5 +1,5 @@
 import { Folder, Plus } from 'lucide-react';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { refusedField } from '../../api/client';
@@ -15,7 +15,7 @@ import { Row, RowMeta, RowSpacer, RowTitle } from '../../components/ui/row';
 import { SettingsGroup, SettingsSection } from '../../components/ui/settings';
 import { useShortcut } from '../../hooks/useShortcut';
 import { useRetryKey, useTaskAreas } from '../../hooks/useTasks';
-import { useCreateArea, useIsOwner, useUpdateArea } from '../../hooks/useWorkspace';
+import { useCreateArea, useUpdateArea } from '../../hooks/useWorkspace';
 import { newAreaRequested } from '../../lib/page-state';
 import { usePaths } from '../../lib/paths';
 
@@ -25,12 +25,17 @@ import { usePaths } from '../../lib/paths';
  * renames one, sets its website, whose icon then stands for it, says whether
  * its changes go live by a deploy, and enables or disables it.
  */
-export function AreasSection() {
-  const owner = useIsOwner();
+export function AreasSection({ owner }: { owner: boolean }) {
   const catalog = useTaskAreas();
   const { state } = useLocation();
   const [composing, setComposing] = useState(() => owner && newAreaRequested(state));
   const [editing, setEditing] = useState<string | null>(null);
+  const newAreaButton = useRef<HTMLButtonElement>(null);
+  const wasComposing = useRef(false);
+  useEffect(() => {
+    if (wasComposing.current && !composing) newAreaButton.current?.focus();
+    wasComposing.current = composing;
+  }, [composing]);
   useShortcut('n', () => setComposing(true), owner && !composing);
 
   let body: ReactNode;
@@ -46,19 +51,7 @@ export function AreasSection() {
   } else if (catalog.isPending) {
     body = <PageSkeleton shape="list" />;
   } else if (catalog.data.length === 0) {
-    body = composing ? null : (
-      <EmptyState
-        icon={<Folder aria-hidden />}
-        title="No Areas"
-        action={
-          owner ? (
-            <Button size="sm" onClick={() => setComposing(true)}>
-              New Area
-            </Button>
-          ) : undefined
-        }
-      />
-    );
+    body = composing ? null : <EmptyState icon={<Folder aria-hidden />} title="No Areas" />;
   } else {
     body = (
       <SettingsGroup>
@@ -79,19 +72,19 @@ export function AreasSection() {
   return (
     <SettingsSection
       title="Areas"
-      description="Set each Area's name, website and deployment settings."
+      description="Areas organize related tasks, Projects and Goals."
       action={
         owner ? (
           <Button
+            ref={newAreaButton}
             variant="primary"
             disabled={composing}
             onClick={() => setComposing(true)}
             aria-label="New Area"
             aria-keyshortcuts="N"
-            className="max-sm:w-9 max-sm:px-0"
           >
             <Plus aria-hidden strokeWidth={2} />
-            <span className="max-sm:hidden">New Area</span>
+            New Area
             <Kbd className="max-sm:hidden">N</Kbd>
           </Button>
         ) : undefined

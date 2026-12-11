@@ -10,6 +10,7 @@
 export const PAGE_COLOURS = {
   background: ['#ffffff', '#111216'],
   canvas: ['#f6f6f8', '#0b0c0f'],
+  surface: ['#fafafb', '#17181d'],
   hover: ['#f1f1f4', '#1d1e24'],
   border: ['#e8e8ed', '#25262d'],
   ink: ['#17171c', '#ededf1'],
@@ -65,7 +66,7 @@ export const PAGE_STYLE = `
 @font-face { font-family: "Inter Variable"; font-style: normal; font-display: swap; font-weight: 100 900; src: url(${PAGE_FONT_FILES[0]}) format("woff2-variations"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 * { box-sizing: border-box; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 16px; background: var(--canvas); color: var(--ink); font-family: "Inter Variable", ui-sans-serif, system-ui, -apple-system, sans-serif; font-size: 14px; line-height: 20px; font-feature-settings: "cv05" 1, "cv08" 1; font-optical-sizing: auto; -webkit-font-smoothing: antialiased; }
-main { width: 100%; max-width: 400px; padding: 28px; border-radius: 12px; background: var(--background); box-shadow: var(--shadow-pop); }
+main { width: 100%; max-width: 400px; padding: 28px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
 .logo { display: block; }
 h1 { margin: 14px 0 0; font-size: 20px; line-height: 28px; font-weight: 600; letter-spacing: -0.012em; }
 .sub { margin: 4px 0 0; color: var(--ink-2); }
@@ -78,13 +79,13 @@ dd { margin: 0; min-width: 0; font-size: 13.5px; line-height: 20px; font-weight:
 fieldset { margin: 20px 0 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 .options { border-radius: 8px; box-shadow: inset 0 0 0 1px var(--border); }
-.options label { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.options label { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 12px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .options label + label { border-top: 1px solid var(--border); }
 .options label:hover { background: var(--hover); }
 .options label:first-child { border-radius: 8px 8px 0 0; }
 .options label:last-child { border-radius: 0 0 8px 8px; }
 .options .key { margin-left: auto; font-size: 12.5px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; font-feature-settings: "calt" 0, "cv05" 1, "cv08" 1; }
-input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+input[type="checkbox"] { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 20px 0 0; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 .field input { height: 36px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--background); color: var(--ink); font: inherit; font-size: 14px; font-weight: 400; box-shadow: inset 0 0 0 1px var(--border); }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin: 24px 0 0; }
@@ -96,8 +97,16 @@ input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var
 .secondary:hover { background: var(--hover); }
 .wide { width: 100%; height: 36px; margin-top: 16px; font-size: 14px; }
 .wide svg { flex: none; }
-footer a { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; line-height: 16px; color: var(--ink-3); text-decoration: none; }
+footer a { display: inline-flex; align-items: center; min-height: 44px; gap: 6px; font-size: 12.5px; line-height: 16px; color: var(--ink-3); text-decoration: none; }
 footer a:hover { color: var(--ink); }
 @media (prefers-reduced-motion: reduce) { .button { transition: none; } }
-@media (pointer: coarse) { .button { height: 36px; } .wide { height: 40px; } }
+@media (max-width: 420px) {
+  main { padding: 24px; }
+  .options label { flex-wrap: wrap; }
+  .options .key { margin-left: 25px; flex-basis: 100%; }
+}
+@media (pointer: coarse) {
+  .button, .options label, .field input { min-height: 44px; }
+  .field input { font-size: 16px; }
+}
 `;

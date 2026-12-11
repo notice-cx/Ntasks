@@ -10,6 +10,7 @@ import { AREAS_PATH } from './area-view.ts';
 import { SCOPES, type Principal } from './auth.ts';
 import { backupRoute } from './http/backup.ts';
 import { areaOverviewRoute, goalPlacementRoute } from './http/area-overview.ts';
+import { homeRoute } from './http/home.ts';
 import { createGoalRoute, getGoalRoute, listGoalsRoute, observeGoalRoute, updateGoalRoute } from './http/goals.ts';
 import {
   deliveryRoute,
@@ -109,6 +110,7 @@ type Routes = Readonly<{ GET?: Route; POST?: Route; PATCH?: Route; scope?: strin
 
 /** The routes by path, other than a task's own. */
 const PATHS: Readonly<Record<string, Routes>> = Object.freeze({
+  '/api/home': { GET: homeRoute },
   '/api/tasks': { GET: boardRoute, POST: createRoute },
   [AREAS_PATH]: {
     GET: listAreasRoute,
@@ -347,9 +349,13 @@ function withoutFormerHeaders(request: Request): Request {
 export async function serveApi(given: Request, principal: Principal, context: ApiContext): Promise<Response> {
   const sent = withoutFormerHeaders(given);
   const url = new URL(sent.url);
-  const id = Object.hasOwn(PATHS, url.pathname)
-    ? undefined
-    : (taskPath(url.pathname)?.taskId ?? gatePath(url.pathname)?.gateId);
+  const task = taskPath(url.pathname);
+  // The task detail read without an Area already looked up the former ID.
+  const resolvedByRoute = task?.part === null && url.search === '' && (sent.method === 'GET' || sent.method === 'HEAD');
+  const id =
+    Object.hasOwn(PATHS, url.pathname) || resolvedByRoute
+      ? undefined
+      : (task?.taskId ?? gatePath(url.pathname)?.gateId);
   const spare = id !== undefined && sent.body !== null ? sent.clone() : null;
   const first = await answer(sent, url, principal, context);
   const followed =

@@ -20,19 +20,21 @@ import { navigate, until } from './devtools.ts';
 /** The smallest phone screen still in use, and the width of most phones. */
 const WIDTHS = [320, 390] as const;
 
-const SETTINGS_TABS = ['workspace', 'projects', 'members', 'github', 'apps', 'you'];
+const SETTINGS_TABS = ['workspace', 'areas', 'members', 'github', 'apps', 'services', 'you'];
 
 /** The pages with fixed addresses; each task's page is added from the board's links. */
 const PAGES = [
-  '/tasks',
+  '/',
+  '/tasks?view=all',
   '/tasks?view=waiting',
   '/tasks?view=active',
   '/tasks?view=done',
   '/tasks/live',
   '/tasks/focus',
+  '/tasks/activity/recent',
   '/tasks/productivity',
-  '/projects/web',
-  '/projects/web/tasks',
+  '/areas/web',
+  '/areas/web/tasks',
   ...SETTINGS_TABS.map((tab) => `/tasks/settings/${tab}`),
 ];
 
@@ -105,7 +107,7 @@ async function open(tab: Tab, address: string): Promise<void> {
 
 /** Each task's page the board links to. */
 async function taskPages(tab: Tab): Promise<string[]> {
-  await open(tab, '/tasks');
+  await open(tab, '/tasks?view=all');
   const links = await evaluate<string[]>(
     tab,
     `[...new Set([...document.querySelectorAll('[data-task-row] a[href]')].map((link) => new URL(link.href).pathname))]`,

@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
-import { retryRead, type TasksApi } from '../api/client';
+import type { TasksApi } from '../api/client';
 import type {
   CloseOptions,
   FieldFilters,
@@ -40,11 +40,6 @@ import { newRequestId } from '../lib/request-id';
  * appears and then cannot work is a write the person believes happened. */
 const UNANSWERED: TasksCapabilities = { live: false, writable: false, reason: null };
 
-// Goal measurements have their own history outside the task feed. Hidden tabs pause these reads.
-export function planningRefresh({ state }: { state: { error: unknown } }) {
-  return state.error === null || retryRead(0, state.error) ? 3 * 60_000 : false;
-}
-
 export function useCapabilitiesRead() {
   const api = useTasksApi();
   return useQuery({
@@ -55,8 +50,14 @@ export function useCapabilitiesRead() {
   });
 }
 
-export function useCapabilities(): TasksCapabilities {
-  return useCapabilitiesRead().data ?? UNANSWERED;
+export function useCapabilities(area?: string): TasksCapabilities {
+  return areaCapabilities(useCapabilitiesRead().data ?? UNANSWERED, area);
+}
+
+export function areaCapabilities(capabilities: TasksCapabilities, area?: string): TasksCapabilities {
+  if (area === undefined || capabilities.writableAreas === undefined || capabilities.writableAreas.includes(area))
+    return capabilities;
+  return { ...capabilities, writable: false, operations: [], editableFields: [] };
 }
 
 export function writesAvailable(capabilities: TasksCapabilities): boolean {
@@ -92,6 +93,7 @@ export function fieldAvailable(capabilities: TasksCapabilities, field: string): 
 }
 
 export const AREAS_KEY = ['task-areas'] as const;
+export const OPERATOR_HOME_KEY = ['tasks', { view: 'home' }] as const;
 
 export function useTaskAreas() {
   const api = useAreaApi();
@@ -186,17 +188,18 @@ export function useFilteredBoard(project: string | null, fields: FieldFilters) {
 }
 
 /** How long the typed text holds still before the server is asked, and the shortest text it is asked for:
- * each search reads the row of every unfinished task in the workspace. */
+ * each search reads unfinished tasks in its scope. */
 export const SEARCH_DELAY_MS = 250;
 export const SEARCH_MIN_LENGTH = 2;
 
 /**
- * The server's search of every project this sign-in reaches for `text`,
+ * The server's search of the selected Area or the workspace for `text`,
  * asked once the text has held still for `SEARCH_DELAY_MS`. Its key is under
  * the boards', so whatever reads every board again reads it again too.
  * `searching` holds while the answer for the text typed has not arrived.
  */
-export function useTaskSearch(text: string) {
+export function useTaskSearch(text: string, scope: string | null = null) {
+  const area = useCapabilities().areaSearch && scope !== null ? scope : undefined;
   const api = useTasksApi();
   const typed = text.trim();
   const wanted = typed.length >= SEARCH_MIN_LENGTH ? typed : '';
@@ -207,8 +210,8 @@ export function useTaskSearch(text: string) {
   }, [wanted]);
   const search = useQuery<TaskSearch>({
     // An object, so no project's key, which is text, can name the same query.
-    queryKey: ['tasks', { search: asked }],
-    queryFn: ({ signal }) => api.search(asked, signal),
+    queryKey: ['tasks', { search: asked, area }],
+    queryFn: ({ signal }) => api.search(asked, signal, area),
     enabled: asked !== '',
     staleTime: 15_000,
     refetchOnWindowFocus: false,
@@ -234,14 +237,23 @@ export function useAreaFields(project: string | null) {
   });
 }
 
-export function useTask(id: string, project: string | null) {
+export function useTask(id: string, project: string | null, followFormer = false) {
   const api = useTasksApi();
-  return useQuery<LiveTaskDetail>({
+  const client = useQueryClient();
+  const supported = project !== null || (followFormer && api.formerTask !== undefined);
+  const read = useQuery<LiveTaskDetail>({
     queryKey: ['task', project, id],
-    queryFn: ({ signal }) => api.task(id, project as string, signal),
-    enabled: project !== null && id !== '',
+    queryFn: async ({ signal }) => {
+      if (project !== null) return api.task(id, project, signal);
+      const detail = await api.formerTask!(id, signal);
+      if (!signal.aborted && detail.task.id !== id)
+        client.setQueryData<LiveTaskDetail>(['task', detail.project, detail.task.id], (found) => found ?? detail);
+      return detail;
+    },
+    enabled: supported && id !== '',
     staleTime: 15_000,
   });
+  return { ...read, supported };
 }
 
 /** A page at a time of work directly waiting on a decision, when the server offers it. */

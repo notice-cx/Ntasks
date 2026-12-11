@@ -319,8 +319,13 @@ describe('POST /api/tasks/move', () => {
     const reader = api({ principal: granted({ [to.id]: 'read' }), engine });
 
     const page = await get(reader, `/api/tasks/${moving.id}?project=${from.id}`);
+    const savedLink = await get(reader, `/api/tasks/${moving.id}`);
 
-    expect(page).toMatchObject({ status: 200, body: { task: { id: newId } } });
+    expect(page).toMatchObject({ status: 200, body: { project: to.key, task: { id: newId } } });
+    expect(savedLink).toMatchObject({ status: 200, body: { project: to.key, task: { id: newId } } });
+    const unauthorisedWrite = await send(reader, 'PATCH', `/api/tasks/${newId}`, { projectId: to.id, priority: 0 });
+    expect(unauthorisedWrite.status).toBe(403);
+    expect((await stored(to, [newId]))[0]?.priority).toBe(moving.priority);
   });
 
   it('answers a keyed change repeated by its old id after the task moved, without changing it again', async () => {
@@ -360,6 +365,10 @@ describe('POST /api/tasks/move', () => {
 
     const seen = await get(reader, `/api/changes?after=${after}&project=${from.id}`);
     const everything = await get(target, `/api/changes?after=${after}&project=${from.id}`);
+    const savedLink = await get(reader, `/api/tasks/${moving.id}`);
+    expect(savedLink).toMatchObject({ status: 404, body: { error: 'not_found' } });
+    expect(JSON.stringify(savedLink.body)).not.toContain(newId);
+    expect(JSON.stringify(savedLink.body)).not.toContain(to.key);
 
     expect(
       (seen.body.events as { taskId: string; changes: unknown }[]).map((event) => [event.taskId, event.changes]),

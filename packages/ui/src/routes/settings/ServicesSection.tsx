@@ -40,17 +40,16 @@ export function ServicesSection() {
   return (
     <SettingsSection
       title="Services"
-      description="A service such as NoticeOS signs in with a credential's token. It reaches only the Areas you choose, unless it backs up or loads the whole workspace."
+      description="Issue tokens for Area task access, workspace backups or restores."
       action={
         <Button
           variant="primary"
           disabled={making || made !== null}
           onClick={() => setMaking(true)}
           aria-label="New credential"
-          className="max-sm:w-9 max-sm:px-0"
         >
           <Plus aria-hidden strokeWidth={2} />
-          <span className="max-sm:hidden">New credential</span>
+          New credential
         </Button>
       }
     >

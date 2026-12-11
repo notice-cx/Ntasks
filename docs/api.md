@@ -1470,16 +1470,17 @@ misspelt filter fails instead of being ignored.
 
 | Route | Parameters | Answer |
 |---|---|---|
+| `GET /api/home` | none | A workspace summary of the requests, Areas and recent agent work the caller can see ([Home](#home)). |
 | `GET /api/tasks/projects` | none | `{ projects }`: each `projectId`, `logicalKey`, `displayName`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `icon`: the address of the light icon read from its website, such as `/api/tasks/projects/<projectId>/icon?v=20261110120000000`, or null when it has none, and `darkIcon`: the address of the icon it declares for a dark colour scheme, such as `/api/tasks/projects/<projectId>/icon?scheme=dark&v=20261110120000000`, or null |
 | `GET /api/tasks/repositories` | none | `{ repositories }`: each repository whose changes moved a task, by name, as `{ repository, mergesLive }`, with `repository` as owner/name in lowercase ([delivery](#delivery)). It needs `workspace:manage`. |
 | `GET /api/tasks/projects/:projectId/icon` | optionally `scheme`, `light` (the default) or `dark`, and `v`, as `icon` and `darkIcon` give them | The icon's bytes, with the image type the bytes show (`image/svg+xml`, `image/png`, `image/x-icon`, `image/jpeg`, `image/gif` or `image/webp`). An answer to the address `icon` or `darkIcon` gives may be kept for a year, since a new icon has a new address; any other `v` answers with `no-cache`. `404` when the project has no icon for that scheme. |
 | `GET /api/areas` | none | `{ areas }` lists the Areas the sender can reach. Each has `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `iconUrl` and `darkIconUrl`. An Area owns its prefix and grants. Existing task reads accept its ID as `area` wherever they take `project`. |
-| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. What the web app may offer: for a sender who holds `tasks:write` and may change some project, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept` and `release`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
+| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. `areaSearch: true` enables an Area filter on search. For a scoped writer, `writableAreas` lists the Area keys where the caller can write. What the web app may offer: for a sender who holds `tasks:write` and may change some project, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept` and `release`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
 | `GET /api/tasks` | `project`, optionally `status` (comma-separated), `closedDays`, `field.<key>` and `externalLinks=none` | A board: the project's tasks in those statuses and those closed in the last 7 days, the open epics with how many of their children are closed, `closedSince`, and `lastSeq`, the latest change the board reflects. `closedDays` (1 to 56) reaches further back and is taken only with `status=closed`. Each `field.<key>` parameter, such as `field.severity=high`, keeps only the tasks holding that value of the custom field, as `fields` in `list_tasks` does; a number field reads the parameter as a number, and a yes-no field reads `true` or `false`. `externalLinks=none` leaves the tasks' external links unread: each task's `externalLinks` is empty, and `GET /api/tasks/:id` reads them; the web app's board sends it, with `stage` and `activity` too. Each task carries `proposalVersion` while it waits on a person, and null otherwise. |
 | `GET /api/tasks` with `label` | `project` and `label` (one label), optionally `limit` (1 to 200, default 100) and `after` | Every task of the project carrying the label, in every status and closed at any time, ordered by id, with `label` and `next`. `next` is the last task's id when more remain, and null on the last page; ask again with `after` set to it. `status`, `closedDays`, `field.<key>` and `externalLinks` are refused with `label`, and `limit` and `after` without it. |
 | `GET /api/tasks` with `stage` | `project` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the project's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
 | `GET /api/tasks` with `activity` | `project` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the project's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
-| `GET /api/tasks/search` | `q`, 1 to 512 characters, and optionally `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks of every project the sender reaches whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names a project the sender reaches, that task comes first, closed at any time. Each task carries `project`, its project's key; `total` counts every match, and `tasks` holds the first `limit`. |
+| `GET /api/tasks/search` | `q`, 1 to 512 characters. Give `area` an Area ID to narrow matches before paging. Optionally give `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks of every project the sender reaches whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names a project the sender reaches, that task comes first, closed at any time. Each task carries `project`, its project's key; `total` counts every match, and `tasks` holds the first `limit`. |
 | `GET /api/tasks/:id` | `project` | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)) |
 | `GET /api/tasks/:id/decision-impact` | `project`, optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness, including when a relayed answer leaves the decision open. `next` is the id to send as `after` on the next page, or null on the last page. |
 | `GET /api/tasks/:id/history` | `project`, optionally `limit` (1 to 200, default 100) | `{ changes }`, newest first |
@@ -1586,6 +1587,21 @@ A task answers its holder's work in hand as `for`, `work`,
 A task answers who filed it as `filedBy` and the model they named as
 `filedModel`; each is null on a task imported without them.
 
+### Home
+
+`GET /api/home` reads the enabled Areas the caller can access. It returns
+up to three requests in `asks`, up to twelve Area summaries in `areas` and
+up to three recent agent actions in `outcomes`. `moreAsks` means the queue
+contains another request. Each ask names its Area, its Project when known
+and whether this caller can answer it. `canManageAreas` indicates whether the caller can create the first Area. A decision can include its recorded
+recommendation and a preview of the tasks its answer would release.
+
+An Area summary can carry a Goal and its latest measurement, a Project and
+its task and phase counts, or work in progress outside a Project. Each
+outcome identifies the agent, action and underlying task. When the event
+records a pull request, commit URL or proof link, the response includes it.
+The summary uses the same task, Goal and delivery records as the detail pages.
+
 ### Area overview
 
 `GET /api/areas/:areaId/overview` returns `areaId`, `goals`, `nextCursor`,
@@ -1613,6 +1629,9 @@ and `limit`. `set_goal_placement` takes `area`, `task` and `goal`. Set
 `goal` to null to clear the placement.
 
 ### Bounded Projects
+
+The first Project page includes `lastSeq`, the task feed position just
+before the read. Pass it to the changes route to refresh an open Project.
 
 For a designated Project, the board includes `epics[].projectProgress`
 with the same recursive counts as the Project page. The epic's `closed` and

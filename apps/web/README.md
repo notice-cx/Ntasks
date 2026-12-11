@@ -10,11 +10,11 @@ returns `index.html`, and the page shows the app.
 
 | Address | Shows |
 |---|---|
-| `/tasks` and everything under it | The workspace's task views, individual task pages, and Settings |
-| `/projects/<project>` and `/projects/<project>/tasks` | The project's Overview and Tasks views |
-| `/design` | The design system's gallery: every token, symbol and component, in light or dark. It reads no tasks and needs no sign-in. |
-| `/live`, `/projects`, `/members`, `/settings` | The same page under `/tasks`, with the query and the fragment kept |
-| Any other address | The board, at `/tasks` |
+| `/` | Home, with the work waiting on the operator, Area progress and recent agent actions |
+| `/tasks` and its task views | The task inventory, decision queue, individual tasks, Live, Recent activity, Productivity and Settings |
+| `/areas/<key>` and `/areas/<key>/tasks` | The Area overview and its task list. Goals and bounded Projects open under `/areas/<key>/goals/<id>` and `/areas/<key>/projects/<id>`. |
+| `/design` | The design system’s gallery, available without workspace access. |
+| `/live`, `/projects`, `/areas`, `/members`, `/settings` | Saved shortcuts open the corresponding page under `/tasks` with the query and fragment. Older `/projects/<key>` links still open the Area. |
 
 The Worker's own pages (sign-in, agent approval) load Inter from `/fonts/`,
 where the build copies the files they name from the pinned

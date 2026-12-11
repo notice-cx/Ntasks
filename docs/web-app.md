@@ -7,7 +7,13 @@ from the web app's invented example data. Regenerate the pictures with
 
 ## Pages
 
-**Tasks board.** Waiting for you, answered on each row, then Next and the
+**Home.** Review the decisions and approvals waiting for you, see work across
+your Areas, and open the records behind recent agent actions. A question shows
+the agent’s recommendation when one was recorded and the work your answer can
+release. An Area can contain a Goal, a Project or standalone work. A Goal
+shows its measured result and target. A Project shows completed work by phase.
+
+**All tasks.** Waiting for you, answered on each row, then Next and the
 rest of the tasks by status. A subtle background tint matches the status of each row.
 The Sort menu orders each group by priority, creation, last change,
 close or title, either way, and the address keeps the order.
@@ -27,13 +33,13 @@ or the task closes. Agents see ready Next tasks first when they choose work.
 Projects and standalone work by Goal and shows each Project's progress.
 **Waiting for you** appears when the Area has work that needs your response.
 The Area's **Tasks** tab opens its queue, where you can also see blocked work
-and open the **Epics** view. The workspace's **Tasks** shortcut opens all Areas.
+and open the **Epics** view. The workspace's **All tasks** shortcut opens all Areas.
 
 **Epics.** An Epic label appears before an epic's title in the task list and
 above its title on its own page. The epic's **Tasks** section shows its direct
 children with their statuses and counts older closes in the progress bar.
 Open a child epic to see its own tasks. An epic closes itself when its last
-task closes ([Epics](concepts.md#epics)). Links to the Epics tab on a
+task closes ([Epics](concepts.md#epics)). Links to the Epics tab on an
 Area-filtered Tasks board still open that grouped list.
 
 **Task page.** Markdown text, Done when, activity and the task's facts.
@@ -42,7 +48,7 @@ and Facts names the status. Done is green and other closures use a neutral tint.
 The breadcrumb ends with the task ID, copy button and task name. A closed
 task's delivery stage, pull request and short commit SHA also appear in the
 bar, with their own line on narrow screens.
-**From the epic** shows any comments pinned on the epic for its tasks.
+**From the parent task** shows comments pinned on the parent for its subtasks.
 A pinned comment is marked Pinned among its own task's comments.
 Detailed comments show their TL;DR or a short preview. Select **Show full
 comment** to read the full text.
@@ -53,24 +59,26 @@ page, which this relies on, closed as no longer needed", with the dropped
 task linked; its board row shows "Relies on dropped" and the dropped task's
 id. Any change to the task clears both.
 
-**Move to…**, in a task page's More menu, picks an Area and one of its open
-epics, or No epic, and moves the task there with every task under it. A task
+**Add subtask** in a task’s More menu opens the composer with its parent and Area filled in.
+**Move to…** picks an Area and an open parent task, or **No parent task**, and moves the task there with its descendants. A task
 moved to another Area takes a new id that starts with that Area's
 prefix, and the address with its old id opens its page under the new id.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/task-dark.webp">
-  <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, Area, epic and labels.">
+  <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, Area, parent task and labels.">
 </picture>
 
-**Focus.** The decisions waiting for you, one at a time.
+**Waiting for you.** Open a request to review it in Focus. A decision shows
+the recommendation and the tasks that can start after an answer. Choosing an
+option records the answer. The confirmation links to work that is now ready.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.webp">
   <img src="images/focus-light.webp" width="800" alt="Focus on the decision web-d4x1: three options keyed A, B and C, a Note field, Not now and Answer.">
 </picture>
 
-**Live.** The board shows In progress, Waiting to ship and Live. A task
+**Live.** Open it under Activity to see In progress, Waiting to ship and Live. A task
 moves to Waiting to ship when its holder records a pull request. The column
 also shows closed work waiting for a merge or a deploy. When a task
 moves to the next column, its card travels there, and for a moment it shows
@@ -92,19 +100,21 @@ hands it back for another agent to claim, keeping that record as a comment.
   <img src="images/live-light.webp" width="800" alt="The Live board shows a quiet and a stalled task in In progress, two tasks waiting for a merge in Waiting to ship, and two in Live. The Live column has 24 hours and 7 days buttons.">
 </picture>
 
-**Productivity.** What you and your agents got done that matters, day by
-day: changes merged or live, decisions you answered and epics finished, with
-a strip of the last seven days at the top. The wins never count tasks
-closed, and reach back eight weeks. Under the strip, a chart of the last
-eight weeks shows the tasks open at the end of each day, with the tasks
-created and closed that day, so you can see whether the open work is
-shrinking; its closes are context for the open work, not a score.
+**Recent activity.** Open the task or pull request behind a decision,
+delivery or completed epic. Activity is grouped by day. **Show the 7 days
+before** reads an earlier week, up to eight weeks.
+
+**Productivity.** See changes shipped, decisions answered, epics finished and
+approvals recorded over the last seven days. The eight-week chart shows how
+many tasks were open, created, or closed each day. Filter either historical
+view by Area. **Open recent activity** keeps that Area selected and opens the
+outcomes behind the totals.
 
 **Phone.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/phone-dark.webp">
-  <img src="images/phone-light.webp" width="320" alt="The Tasks board at phone width with a Sidebar button in the header and answer controls below each waiting task's title.">
+  <img src="images/phone-light.webp" width="320" alt="Home on a phone with requests for the operator and a link to review each one.">
 </picture>
 
 **Sign-in and agent approval.** Pages the Worker serves itself.
@@ -151,8 +161,8 @@ branch, its pull request, its next step and when it last moved.
 ### Know what shipped
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-shipped-dark.webp">
-  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Waiting for you lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
+  <source media="(prefers-color-scheme: dark)" srcset="images/live-dark.webp">
+  <img src="images/live-light.webp" width="800" alt="Work in progress, work waiting to ship and live changes in three columns.">
 </picture>
 
 Work closed with a commit or a pull request shows whether its change is

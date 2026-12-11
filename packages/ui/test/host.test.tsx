@@ -3,13 +3,14 @@
  * its public entry points only: the board under the host's `/tasks` route,
  * and every read sent to the Ntasks the host names, with the person's token.
  */
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { createFixtureTasksApi } from '../src/fixture';
 import { NtasksApp, sessionCookie, type TokenSource } from '../src/index';
 import { originOf } from '../src/api/connection';
 import { appPaths } from '../src/lib/paths';
+import type { HomePage } from '@ntasks/domain';
 
 const NTASKS = 'https://tasks.example.com';
 const TOKEN = 'person-token-1';
@@ -21,7 +22,7 @@ interface Sent {
 }
 
 /** An Ntasks at `NTASKS` that answers the board's reads from the fixture's invented tasks. */
-function ntasks(status = 200) {
+function ntasks(status = 200, home: HomePage | null = null) {
   const fixture = createFixtureTasksApi();
   const sent: Sent[] = [];
   const keyOf = async (projectId: string | null) =>
@@ -30,6 +31,8 @@ function ntasks(status = 200) {
     fixture.selectWorkspace(headers.get('x-ntasks-workspace'));
     const project = url.searchParams.get('project');
     switch (url.pathname) {
+      case '/api/home':
+        return home;
       case '/api/workspaces':
         return { workspaces: await fixture.workspaces() };
       case '/api/access/me':
@@ -71,7 +74,7 @@ describe('a host page', () => {
   it("renders the board in its own router's /tasks route, links a task at /tasks/<id> and reads the Ntasks it names as the person", async () => {
     const sent = ntasks();
     render(
-      <MemoryRouter initialEntries={['/tasks']}>
+      <MemoryRouter initialEntries={['/tasks?view=all']}>
         <Routes>
           <Route path="/tasks/*" element={<NtasksApp apiOrigin={NTASKS} tokenSource={person()} basePath="/tasks" />} />
         </Routes>
@@ -86,6 +89,48 @@ describe('a host page', () => {
     );
     expect(reads.every((url) => url.origin === NTASKS)).toBe(true);
     expect(sent.every((request) => request.authorization === `Bearer ${TOKEN}`)).toBe(true);
+  });
+
+  it('opens Home at the host entry and reads no Area boards until All tasks opens', async () => {
+    const home: HomePage = {
+      asks: ['web-q8n5', 'web-d4x1', 'docs-r4s9'].map((taskId) => ({
+        taskId,
+        areaKey: 'web',
+        areaName: 'Example web app',
+        title: `Request ${taskId}`,
+        kind: 'answer',
+        canDecide: true,
+        question: `Question about ${taskId}`,
+        context: null,
+        recommendation: null,
+        impact: [],
+        createdAt: '2026-11-09T12:00:00Z',
+        project: null,
+      })),
+      moreAsks: true,
+      areas: [],
+      outcomes: [],
+      canDecide: true,
+      canManageAreas: false,
+    };
+    const sent = ntasks(200, home);
+    render(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <Routes>
+          <Route path="/tasks/*" element={<NtasksApp apiOrigin={NTASKS} tokenSource={person()} />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeTruthy();
+    const nav = within(screen.getByRole('navigation', { name: 'Ntasks' }));
+    expect(await nav.findByRole('link', { name: /Waiting for you.*3\+/ })).toBeTruthy();
+    const paths = () => sent.map((request) => new URL(request.url).pathname);
+    expect(paths()).toContain('/api/home');
+    expect(paths()).not.toContain('/api/tasks');
+    expect(paths()).not.toContain('/api/changes');
+    fireEvent.click(nav.getByRole('link', { name: 'All tasks' }));
+    expect(await screen.findByRole('link', { name: TASK })).toBeTruthy();
+    await waitFor(() => expect(paths()).toContain('/api/tasks'));
   });
 
   it("opens a task on its own page with no router of the host's, on the page's history", async () => {
@@ -134,7 +179,7 @@ describe('a host page', () => {
     expect(nav.hasAttribute('data-open')).toBe(true);
     const source = within(nav).getByRole('link', { name: 'Source code' });
     expect(source.getAttribute('href')).toBe('https://github.com/notice-cx/Ntasks');
-    fireEvent.click(within(nav).getByRole('link', { name: 'Focus' }));
+    fireEvent.click(within(nav).getByRole('link', { name: /Waiting for you/ }));
     expect(nav.hasAttribute('data-open')).toBe(false);
   });
 
@@ -168,14 +213,22 @@ describe('a host page', () => {
     },
   );
 
-  it.each([undefined, sessionCookie()])('loads the board with a session cookie (%#)', async (tokenSource) => {
-    const sent = ntasks();
-    window.history.replaceState(null, '', '/tasks');
-    render(<NtasksApp tokenSource={tokenSource} />);
+  it.each([undefined, sessionCookie()])(
+    'opens inventory on an older server with a session cookie (%#)',
+    async (tokenSource) => {
+      const sent = ntasks();
+      window.history.replaceState(null, '', '/tasks');
+      render(<NtasksApp tokenSource={tokenSource} />);
 
-    expect(await screen.findByRole('link', { name: TASK })).toBeTruthy();
-    expect(sent).toContainEqual({ url: '/api/workspaces', authorization: null });
-  });
+      expect(await screen.findByRole('link', { name: TASK })).toBeTruthy();
+      const sidebar = within(screen.getByRole('navigation', { name: 'Ntasks' }));
+      expect(sidebar.queryByRole('link', { name: 'Home' })).toBeNull();
+      expect(sidebar.getByRole('link', { name: 'All tasks' }).getAttribute('aria-current')).toBe('page');
+      expect(window.location.search).toBe('?view=all');
+      expect(sent).toContainEqual({ url: '/api/home', authorization: null });
+      expect(sent).toContainEqual({ url: '/api/workspaces', authorization: null });
+    },
+  );
 });
 
 describe("the app's addresses", () => {

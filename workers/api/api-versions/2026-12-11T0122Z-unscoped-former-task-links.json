@@ -1,0 +1,3 @@
+{
+  "added": "GET /api/tasks/:id without an Area selector follows a former task ID only when the caller can read the task in its current Area. It returns the usual task detail with the current task ID and Area key."
+}

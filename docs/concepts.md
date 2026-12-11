@@ -391,13 +391,14 @@ that went live where no signal reaches Ntasks, such as a deploy by hand, is
 moved by the person who knows: **Mark as live** on the closed task, or
 `report_delivery` naming the task.
 
-The web app's **Waiting for you** list shows built work, which waits for a
-merge, and merged work of an Area that deploys, which waits for a deploy.
+In the web app, **Activity → Now → Waiting to ship** shows work waiting
+for a merge or deploy. An explicit request for someone to approve a merge
+also appears in **Waiting for you** until they answer.
 [API](api.md#delivery) gives the rules.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-shipped-dark.webp">
-  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Waiting for you lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
+  <source media="(prefers-color-scheme: dark)" srcset="images/live-dark.webp">
+  <img src="images/live-light.webp" width="800" alt="Work in progress, work waiting to ship and live changes in three columns.">
 </picture>
 
 ## Decisions, approvals and steps to do

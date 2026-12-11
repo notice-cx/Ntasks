@@ -3,6 +3,7 @@
  * task the pages draw, with times relative to `nowMs` so ages read the same
  * on any day. Nothing here describes a real project, person or task.
  */
+import type { HomeArea, HomeOutcome } from '@ntasks/domain';
 import type {
   ConnectedApp,
   DetectedDeploy,
@@ -33,6 +34,11 @@ export interface FixtureSeed {
   aliases?: Map<string, string>;
   /** The repositories whose merges go live; none when left out. */
   mergesLive?: Set<string>;
+  /** Planning and recorded outcomes supplied for a workspace's Home fixture. */
+  home?: {
+    readonly planning?: Readonly<Record<string, Pick<HomeArea, 'goal' | 'project'>>>;
+    readonly outcomes?: readonly HomeOutcome[];
+  };
 }
 
 /** A workspace with what it holds: its projects and tasks, its members and its pending invitations. */

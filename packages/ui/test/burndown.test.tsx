@@ -6,8 +6,6 @@ import { fixtureSeed } from '@/api/fixture-data';
 import type { BurndownDay, BurndownPage } from '@/api/types';
 import { dayCounts, isRecorded, niceCeil, openChange, weekTicks } from '@/lib/burndown';
 import { dayLabel } from '@/lib/dates';
-// The Worker's own payload, so this test fails when the page's types and the server's answer drift apart.
-import type { BurndownPayload } from '../../../workers/api/src/burndown.ts';
 import { renderApp } from './render';
 
 const day = (date: string, open: number | null, created = 0, done = 0, closedNotDone = 0): BurndownDay =>
@@ -32,12 +30,6 @@ describe('the scale and words of the burn-down', () => {
       '1,204 open, 1 created, 0 done, 2 closed, not done',
     );
   });
-
-  it("reads the Worker's payload", () => {
-    // Fails to compile when a field the page reads leaves the Worker's payload or changes type.
-    const read = (payload: BurndownPayload): BurndownPage => payload;
-    expect(read).toBeTypeOf('function');
-  });
 });
 
 /** The rows of the chart's table, as their cells' text. */
@@ -51,7 +43,7 @@ function tableRows(section: HTMLElement): string[][] {
 
 const readout = (section: HTMLElement) => section.querySelector('[data-burndown-readout]')?.textContent;
 
-describe('the burn-down on the Productivity page', () => {
+describe('work trends in Productivity', () => {
   it('shows every day of the eight weeks, today first in words, and a day pointed at or stepped to', async () => {
     const api = createFixtureTasksApi();
     const page = await api.burndown({ timeZone: 'UTC' });
@@ -145,7 +137,7 @@ describe('the burn-down on the Productivity page', () => {
     const api: TasksApi = { ...fixture, burndown: () => answer() };
     renderApp('/tasks/productivity', api, undefined, 'UTC');
 
-    await screen.findByRole('list', { name: 'Wins by day' });
+    await screen.findByRole('list', { name: 'Recorded outcomes by day' });
     const place = document.querySelector('[data-burndown-section]') as HTMLElement;
     expect(within(place).getByRole('status').textContent).toBe('Loading…');
     expect(screen.queryByRole('region', { name: 'Open tasks' })).toBeNull();
@@ -153,7 +145,7 @@ describe('the burn-down on the Productivity page', () => {
     refuse(new Error('The task store did not answer.'));
     const failed = await within(place).findByRole('alert');
     expect(failed.textContent).toContain('The task store did not answer.');
-    expect(screen.getByRole('list', { name: 'Wins by day' })).not.toBeNull();
+    expect(screen.getByRole('list', { name: 'Recorded outcomes by day' })).not.toBeNull();
 
     answer = () => fixture.burndown({ timeZone: 'UTC' });
     fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }));

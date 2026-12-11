@@ -1,3 +1,4 @@
+import { MarkdownText } from './tasks/task-markdown';
 import type { ProjectChild, ProjectPage, ProjectProgress } from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowRight, ChevronDown, ChevronRight, Plus } from 'lucide-react';
@@ -12,6 +13,7 @@ import { Button } from '../components/ui/button';
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { operationAvailable, useCapabilities, useCapabilitiesRead, useTaskAreas } from '../hooks/useTasks';
+import { useChangeFeed } from '../hooks/useChangeFeed';
 import { useNow } from '../hooks/useNow';
 import { useShortcut } from '../hooks/useShortcut';
 import { ageMs, formatAge } from '../lib/format';
@@ -171,7 +173,7 @@ function WorkRow({
 export default function ProjectWorkRoute() {
   const { area = '', projectId = '' } = useParams();
   const api = useTasksApi();
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(area);
   const paths = usePaths();
   const location = useLocation();
   const now = useNow();
@@ -183,8 +185,9 @@ export default function ProjectWorkRoute() {
   const result = useProjectPage(scope, undefined, capabilities.boundedProjects === true);
   const first = result.data?.pages[0];
   const project = first?.project;
+  useChangeFeed([{ project: area, lastSeq: first?.lastSeq }], areas.data);
   usePageTitle(project?.title ?? 'Project');
-  const canCreate = !!project && !!selectedArea && operationAvailable(capabilities, 'create');
+  const canCreate = !!project && !!selectedArea && !selectedArea.disabled && operationAvailable(capabilities, 'create');
   const compose = () => setComposing(true);
   useShortcut('c', compose, canCreate && !composing);
   const decisions = first?.decisions ?? [];
@@ -255,18 +258,29 @@ export default function ProjectWorkRoute() {
               <h1 className="m-0 text-[28px]/tight font-semibold tracking-[-0.035em] text-ink sm:text-[36px]/tight [overflow-wrap:anywhere]">
                 {project.title}
               </h1>
-              {project.goal && (
-                <Link
-                  to={paths.areaGoal(currentArea?.key ?? area, project.goal.id)}
-                  className="mt-2 inline-block text-label font-medium text-accent-text hover:underline"
-                >
-                  {project.goal.title}
+              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-label font-medium">
+                {project.goal && (
+                  <Link
+                    to={paths.areaGoal(currentArea?.key ?? area, project.goal.id)}
+                    className="min-w-0 text-accent-text hover:underline [overflow-wrap:anywhere]"
+                  >
+                    {project.goal.title}
+                  </Link>
+                )}
+                <Link to={paths.task(project.id)} className="text-ink-2 hover:text-ink hover:underline">
+                  Open Project task
                 </Link>
-              )}
+              </div>
               {project.description && (
                 <p className="mt-2 mb-0 max-w-prose whitespace-pre-line text-sm text-ink-2 [overflow-wrap:anywhere]">
                   {project.description}
                 </p>
+              )}
+              {project.acceptance?.trim() && (
+                <section aria-label="Done when" className="mt-4 max-w-prose">
+                  <h2 className="mb-1 text-label font-semibold text-ink">Done when</h2>
+                  <MarkdownText source={project.acceptance} className="text-sm text-ink-2" />
+                </section>
               )}
             </header>
             <div className="mt-6 grid min-w-0 items-start gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-x-8">
@@ -293,7 +307,7 @@ export default function ProjectWorkRoute() {
                       to={`${paths.focus}?${new URLSearchParams({ area })}`}
                       state={{ returnTo: location.pathname }}
                     >
-                      Open Area Focus
+                      Review Area requests
                     </Link>
                   )}
                 </aside>
@@ -325,16 +339,11 @@ export default function ProjectWorkRoute() {
                           to={paths.task(change.taskId)}
                           className="min-w-0 flex-1 text-label text-ink-2 hover:underline [overflow-wrap:anywhere]"
                         >
-                          <strong className="font-medium text-ink">
-                            {actorLabel(change.choice?.by ?? change.actor)}
-                          </strong>{' '}
-                          {change.choice ? (
-                            <>chose “{change.choice.label}”</>
-                          ) : (
-                            <>
-                              {change.action === 'commented' ? 'commented on' : change.action} {change.title}
-                            </>
-                          )}
+                          <strong className="block font-medium text-ink">{change.title}</strong>
+                          <span className="text-meta text-ink-3">
+                            {actorLabel(change.choice?.by ?? change.actor)}{' '}
+                            {change.choice ? <>chose “{change.choice.label}”</> : change.action}
+                          </span>
                         </Link>
                         <time dateTime={change.at} className="nums shrink-0 text-meta text-ink-3">
                           {formatAge(ageMs(now, change.at))}

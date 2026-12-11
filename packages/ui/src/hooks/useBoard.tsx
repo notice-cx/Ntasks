@@ -19,22 +19,37 @@ interface BoardsRead {
 const BoardsContext = createContext<BoardsRead | null>(null);
 
 /**
- * Reads every project's board once for everything inside it, the sidebar's
- * counts and the page alike, and keeps them current with the one change feed.
- * A disabled project's board is not read: it leaves the sidebar, the board
+ * Shares board reads across the routes that use them and keeps them current
+ * with one change feed. A disabled Area leaves the sidebar, the board
  * and its menus, and its tasks still open on their own pages.
  */
 export function BoardsProvider({
   children,
   pollMs,
+  readBoards = true,
+  taskId,
+  areaScope = null,
 }: {
   children: ReactNode;
+  readBoards?: boolean;
+  /** A direct task page only needs its Area's position to watch for changes. */
+  taskId?: string;
+  areaScope?: string | null;
   /** How often to ask the change feed. */
   pollMs?: number;
 }) {
   const catalog = useTaskAreas();
   const active = useMemo(() => (catalog.data ?? []).filter((project) => project.disabled !== true), [catalog.data]);
-  const keys = useMemo(() => active.map((project) => project.key), [active]);
+  const keys = useMemo(() => {
+    if (!readBoards) return [];
+    if (taskId !== undefined) {
+      return (catalog.data ?? []).filter((area) => taskId.startsWith(`${area.prefix}-`)).map((area) => area.key);
+    }
+    if (areaScope !== null && areaScope !== 'all') {
+      return active.filter((area) => area.key === areaScope || area.areaId === areaScope).map((area) => area.key);
+    }
+    return active.map((area) => area.key);
+  }, [active, areaScope, catalog.data, readBoards, taskId]);
   const boards = useBoards(keys);
   const recent = useChangeFeed(
     keys.map((project, index) => ({ project, lastSeq: boards[index]?.data?.lastSeq })),
@@ -44,7 +59,7 @@ export function BoardsProvider({
   );
   // The query results are new objects on every draw, and the frame draws on
   // every navigation; the shared read changes only when a read's state does,
-  // so the pages and the sidebar do not combine every board again for nothing.
+  // so pages only combine the boards again when they change.
   // `version` stands for the query results in the dependencies.
   const version = [catalog, ...boards]
     .map((query) => `${query.status}:${query.fetchStatus}:${query.dataUpdatedAt}:${query.errorUpdatedAt}`)
@@ -57,7 +72,7 @@ export function BoardsProvider({
  * Every project's board, read and combined, with the filters applied. Inside
  * a `BoardsProvider`. A filter by custom field is the server's: the board of
  * the one project in view is read again with it, and that read takes the
- * project's place. The search is the server's too, of every project, so it
+ * project's place. The server also searches task descriptions and acceptance so it
  * finds what no board read holds; the boards' own rows match it meanwhile.
  */
 export function useBoard(filters: BoardFilters) {
@@ -67,7 +82,7 @@ export function useBoard(filters: BoardFilters) {
   const fieldFilters = fieldProject === null ? {} : filters.fields;
   const filtering = fieldProject !== null && Object.keys(fieldFilters).length > 0;
   const narrowed = useFilteredBoard(filtering ? fieldProject : null, fieldFilters);
-  const search = useTaskSearch(filters.q);
+  const search = useTaskSearch(filters.q, filters.project === 'all' ? null : filters.project);
   // A page passes a new filters object on every draw; the same filters are the same read.
   const filterKey = JSON.stringify(filters);
   const narrowedVersion = `${narrowed.status}:${narrowed.fetchStatus}:${narrowed.dataUpdatedAt}:${narrowed.errorUpdatedAt}`;
@@ -83,6 +98,7 @@ export function useBoard(filters: BoardFilters) {
     let read = readBoard(active, reads, boardFilters, search.found);
     if (filtering && fieldProject !== null) {
       const whole = read;
+      const included = new Set(narrowed.data?.tasks.map((task) => task.id));
       read = readBoard(
         active,
         new Map(reads).set(fieldProject, {
@@ -91,7 +107,9 @@ export function useBoard(filters: BoardFilters) {
           fetchedAt: narrowed.dataUpdatedAt || null,
         }),
         boardFilters,
-        search.found,
+        // A text match can come from a description. Keep those matches
+        // without bringing rows excluded by the field query back in.
+        search.found.filter((hit) => included.has(hit.id)),
       );
       // The Filter menu's counts are the whole project's, as no other filter narrows them either.
       read = {

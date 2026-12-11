@@ -3,7 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Target } from 'lucide-react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, retryRead } from '../api/client';
-import { planningRefresh } from '../hooks/useTasks';
+import { planningRefresh } from '../hooks/useOperatorHome';
 import { useTasksApi } from '../api/context';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
@@ -154,7 +154,8 @@ function Evidence({ observation }: { observation: GoalObservation }) {
           href={url}
           className="inline-flex w-fit items-center gap-1 text-label text-accent-text underline-offset-3 hover:underline"
         >
-          View evidence source <ArrowUpRight aria-hidden size={14} />
+          {new URL(url).hostname} <span className="sr-only">evidence source</span>{' '}
+          <ArrowUpRight aria-hidden size={14} />
         </a>
       )}
     </div>

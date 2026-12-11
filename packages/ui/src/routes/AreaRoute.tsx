@@ -13,7 +13,7 @@ import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useBoard } from '../hooks/useBoard';
 import { useNow } from '../hooks/useNow';
-import { useAnswerHides, useCapabilities, writesAvailable } from '../hooks/useTasks';
+import { operationAvailable, useAnswerHides, useCapabilities } from '../hooks/useTasks';
 import { isWork, NO_FILTERS, type BoardArea } from '../lib/board-read';
 import { EPIC_STATE_LABELS, readEpics, type EpicSummary, type EpicsRead } from '../lib/epics';
 import { ageMs, formatAge, formatInt } from '../lib/format';
@@ -41,7 +41,7 @@ export default function AreaRoute() {
   const area = board.available.find((item) => item.key === key);
   const tasks = useOutlet(area);
   const onTasks = tasks !== null;
-  const writable = writesAvailable(useCapabilities());
+  const canCreate = operationAvailable(useCapabilities(key), 'create');
 
   const showingTasks = onTasks && area !== undefined && board.readFailure === null;
   let content: ReactNode;
@@ -63,7 +63,7 @@ export default function AreaRoute() {
         title="Area not found"
         action={
           <Button asChild size="sm">
-            <Link to={paths.board}>Go to Tasks</Link>
+            <Link to={paths.allTasks}>Open all tasks</Link>
           </Button>
         }
       />
@@ -99,7 +99,7 @@ export default function AreaRoute() {
           }
         >
           <BarSpacer />
-          {!onTasks && area && writable ? (
+          {!onTasks && area && canCreate ? (
             <Button
               asChild
               variant="primary"

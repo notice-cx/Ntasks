@@ -14,6 +14,7 @@ import {
   type AreaId,
   type AreaRootsPage,
   type CreateTaskInput,
+  type HomePage,
   type Task,
   type TaskResolution,
 } from '@ntasks/domain';
@@ -21,7 +22,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { cachedReads } from '../../src/store/cache.ts';
 import { newMeter, type Meter } from '../../src/store/sqlite.ts';
 import { storeDatabase } from '../store.ts';
-import { api, get, read, send, WRITER, type TestApi } from './helpers.ts';
+import { api, get, grantedOnly, read, send, WRITER, type TestApi } from './helpers.ts';
 
 const NOW = '2026-11-06T12:00:00.000Z';
 /** Each project's task count and how many of those are not closed. */
@@ -359,12 +360,57 @@ describe('the cost of each read', () => {
 
   // After the cases that measure the store as seeded, since this one adds to its history.
   it('reads the same rows with ten times the closed history: the board and the lists follow open work and the closed window', async () => {
+    const homeAreas = seeded.slice(0, 3);
+    for (const { id, prefix } of homeAreas) {
+      const actor = { name: 'seed' };
+      const epicId = `${prefix}-t1`;
+      await target.engine.createBoundedProject(id, { epicId }, actor);
+      const { task: phase } = await target.engine.createTask(
+        id,
+        { title: 'First phase', type: 'epic', parentId: epicId },
+        actor,
+      );
+      await target.engine.createTask(id, { title: 'Work in the phase', parentId: phase.id }, actor);
+    }
+    const { id: quiet, prefix } = seeded.at(-1)!;
+    await db.batch([
+      db
+        .prepare(
+          `WITH pending(suffix, type, priority) AS (
+          VALUES ('approval', 'gate', 1), ('standalone-gate', 'gate', 1), ('shadowed', 'gate', 0),
+            ('answer', 'task', 2), ('fourth', 'task', 3)
+        )
+        INSERT INTO tasks (id, area_id, type, status, priority, title, created_at, updated_at)
+        SELECT ?2 || '-' || suffix, ?1, type, 'open', priority, suffix, ?3, ?3 FROM pending`,
+        )
+        .bind(quiet, prefix, NOW),
+      db
+        .prepare("INSERT INTO task_labels (task_id, label) VALUES (?1, 'human'), (?2, 'human')")
+        .bind(`${prefix}-answer`, `${prefix}-fourth`),
+      db
+        .prepare("INSERT INTO task_edges (task_id, depends_on_id, type, created_at) VALUES (?1, ?2, 'blocks', ?3)")
+        .bind(`${prefix}-shadowed`, `${prefix}-approval`, NOW),
+    ]);
+    const readHome = async () => {
+      const { status, body } = await get(target, '/api/home');
+      expect(status).toBe(200);
+      const { asks, areas, moreAsks, outcomes } = body as unknown as HomePage;
+      expect(asks.map(({ taskId }) => taskId)).toEqual(
+        ['approval', 'standalone-gate', 'answer'].map((suffix) => `${prefix}-${suffix}`),
+      );
+      expect(moreAsks).toBe(true);
+      expect(areas).toHaveLength(SIZES.length);
+      expect(areas.filter(({ project }) => project?.phases[0]?.progress.total === 1)).toHaveLength(homeAreas.length);
+      expect(outcomes).toEqual([]);
+      return body;
+    };
     const reads: Record<string, () => Promise<unknown>> = {
       // The board's position in the change feed moves with the history added.
       'HTTP board, largest project': async () => {
         const { lastSeq: _, ...board } = (await get(target, `/api/tasks?project=${big.id}`)).body;
         return board;
       },
+      'HTTP Home, enabled Areas': readHome,
       'HTTP Area overview, loose first page': async () => {
         const { status, body } = await get(target, `/api/areas/${big.id}/overview`);
         expect(status).toBe(200);
@@ -397,6 +443,9 @@ describe('the cost of each read', () => {
       (await db.prepare("SELECT count(*) AS n FROM tasks WHERE status = 'closed'").first<{ n: number }>())!.n;
 
     const base = await measure();
+    const homeCost = base['HTTP Home, enabled Areas']!.cost;
+    expect(homeCost.statements).toBeLessThanOrEqual(6);
+    expect(homeCost.rowsRead).toBeLessThan(2_000);
     const history = await closed();
     for (const [index, [total, active]] of SIZES.entries()) {
       const { id, prefix } = seeded[index]!;
@@ -404,7 +453,12 @@ describe('the cost of each read', () => {
     }
     expect(await closed()).toBe(10 * history);
     const older = await measure();
-    console.log(JSON.stringify(Object.fromEntries(Object.entries(older).map(([name, { cost }]) => [name, cost]))));
+    console.log(
+      JSON.stringify({
+        homeBefore: homeCost,
+        ...Object.fromEntries(Object.entries(older).map(([name, { cost }]) => [name, cost])),
+      }),
+    );
 
     for (const [name, { cost, answer }] of Object.entries(older)) {
       expect(answer, name).toEqual(base[name]!.answer);
@@ -623,5 +677,45 @@ describe('the cost of each read', () => {
     );
     expect(fullAfter.rowsRead - fullBefore.rowsRead).toBeGreaterThanOrEqual(106);
     expect(withHistory.phase.rowsRead).toBeLessThanOrEqual(after.phase.rowsRead + 4);
+  });
+  // Use the same populated store last so the added open work does not affect other budgets.
+  it('skips ordinary open work and human labels outside the Home grant', async () => {
+    const { id: quiet, prefix } = seeded.at(-1)!;
+    const scoped = api({ now: () => NOW, meter, principal: grantedOnly(big.id) });
+    const home = async (caller: TestApi) => {
+      let answer: Awaited<ReturnType<typeof get>> | undefined;
+      const cost = await costOf(async () => {
+        answer = await get(caller, '/api/home');
+        expect(answer.status).toBe(200);
+      });
+      return { answer, cost };
+    };
+    const before = await home(target);
+    const scopedBefore = await home(scoped);
+    await db
+      .prepare(
+        `WITH RECURSIVE added(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM added WHERE n < 4000)
+         INSERT INTO tasks (id, area_id, type, status, priority, title, created_at, updated_at)
+         SELECT ?2 || '-home-ordinary-' || n, ?1, 'task', 'open', 0, 'Ordinary open work', ?3, ?3 FROM added`,
+      )
+      .bind(quiet, prefix, NOW)
+      .run();
+    const moreOpen = await home(target);
+    expect(moreOpen).toEqual(before);
+    await db
+      .prepare(
+        `INSERT INTO task_labels (task_id, label)
+        SELECT id, 'human' FROM tasks WHERE area_id = ?1 AND id GLOB ?2`,
+      )
+      .bind(quiet, `${prefix}-home-ordinary-*`)
+      .run();
+    const morePrivate = await home(scoped);
+    expect(morePrivate).toEqual(scopedBefore);
+    console.log(
+      JSON.stringify({
+        homeWithMoreOpen: { before: before.cost, after: moreOpen.cost },
+        scopedHomeWithMorePrivate: { before: scopedBefore.cost, after: morePrivate.cost },
+      }),
+    );
   });
 });

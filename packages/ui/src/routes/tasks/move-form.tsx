@@ -1,33 +1,37 @@
-/**
- * Move to…, from a task page's More menu: a project and one of its open
- * epics, or none. The task moves with every task under it; a move to another
- * project gives each of them a new id, and the page then opens the task's.
- */
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import type { LiveTask, TaskArea } from '../../api/types';
 import { Button } from '../../components/ui/button';
 import { Field, Select } from '../../components/ui/field';
-import { useBoards, useMoveTasks, useRetryKey, useTaskAreas } from '../../hooks/useTasks';
+import {
+  areaCapabilities,
+  useCapabilities,
+  writesAvailable,
+  useBoards,
+  useMoveTasks,
+  useRetryKey,
+  useTaskAreas,
+} from '../../hooks/useTasks';
 import { usePaths } from '../../lib/paths';
 
-type EpicRow = Pick<LiveTask, 'id' | 'title' | 'issueType' | 'status' | 'parent'>;
+type ParentRow = Pick<LiveTask, 'id' | 'title' | 'status' | 'parent'>;
 
-/** The open epics a task can move under, by title: neither the task itself nor a task under it. */
-export function moveEpics(tasks: readonly EpicRow[], id: string): EpicRow[] {
-  const parents = new Map(tasks.map((row) => [row.id, row.parent]));
-  const underTask = (epic: string) => {
-    // A parent chain that loops would otherwise never end.
-    const seen = new Set<string>();
-    for (let at: string | null | undefined = epic; typeof at === 'string' && !seen.has(at); at = parents.get(at)) {
-      if (at === id) return true;
-      seen.add(at);
-    }
-    return false;
-  };
+/** Moving a subtree excludes every descendant, even if its IDs predate a move. */
+function possibleParents(tasks: readonly ParentRow[], id: string): ParentRow[] {
+  const children = new Map<string, string[]>();
+  for (const task of tasks) {
+    if (!task.parent) continue;
+    const group = children.get(task.parent);
+    if (group) group.push(task.id);
+    else children.set(task.parent, [task.id]);
+  }
+  const subtree = new Set([id]);
+  for (const parent of subtree) {
+    for (const child of children.get(parent) ?? []) subtree.add(child);
+  }
   return tasks
-    .filter((row) => row.issueType === 'epic' && row.status !== 'closed' && !underTask(row.id))
+    .filter((task) => task.status !== 'closed' && !subtree.has(task.id))
     .toSorted((a, b) => a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 }
 
@@ -38,7 +42,7 @@ export function MoveForm({
   onDone,
 }: {
   task: Pick<LiveTask, 'id' | 'parent'>;
-  /** The task's own project. */
+  /** The Area that currently holds the task. */
   project: TaskArea;
   parentTitle: string | null;
   onDone: () => void;
@@ -46,34 +50,37 @@ export function MoveForm({
   const own = project.key;
   const here = task.parent ?? '';
   const catalog = useTaskAreas();
+  const capabilities = useCapabilities();
   const navigate = useNavigate();
   const paths = usePaths();
   const move = useMoveTasks();
   const retryKey = useRetryKey();
   const [destination, setDestination] = useState(own);
-  const [epic, setEpic] = useState(here);
+  const [parent, setParent] = useState(here);
   const [board] = useBoards([destination]);
 
-  // A disabled project takes no tasks; the task's own stays listed so the form can show where it is.
-  const projects = (catalog.data ?? [project]).filter((row) => row.key === own || row.disabled !== true);
+  // A disabled Area takes no tasks; the task's own stays listed so the form can show where it is.
+  const projects = (catalog.data ?? [project]).filter(
+    (row) => row.key === own || (row.disabled !== true && writesAvailable(areaCapabilities(capabilities, row.key))),
+  );
   const chosen = projects.find((row) => row.key === destination) ?? project;
-  const epics = moveEpics(board?.data?.tasks ?? [], task.id);
-  // The task's own parent, when the board's read does not list it among the open epics.
+  const parents = possibleParents(board?.data?.tasks ?? [], task.id);
+  // The task's own parent, when the board's read does not list it among the open tasks.
   const offered =
-    destination === own && here !== '' && !epics.some((row) => row.id === here)
-      ? [{ id: here, title: parentTitle ?? here }, ...epics]
-      : epics;
-  const unchanged = destination === own && epic === here;
+    destination === own && here !== '' && !parents.some((row) => row.id === here)
+      ? [{ id: here, title: parentTitle ?? here }, ...parents]
+      : parents;
+  const unchanged = destination === own && parent === here;
 
-  function pickProject(key: string) {
+  function pickArea(key: string) {
     setDestination(key);
-    setEpic(key === own ? here : '');
+    setParent(key === own ? here : '');
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (unchanged || move.isPending) return;
-    const input = { ids: [task.id], project: destination, parent: epic === '' ? null : epic, withChildren: true };
+    const input = { ids: [task.id], project: destination, parent: parent === '' ? null : parent, withChildren: true };
     let moved: Readonly<Record<string, string>>;
     try {
       ({ moved } = await move.mutateAsync({ ...input, idempotencyKey: retryKey.keyFor(JSON.stringify(input)) }));
@@ -82,7 +89,7 @@ export function MoveForm({
       return;
     }
     retryKey.done();
-    const under = offered.find((row) => row.id === epic);
+    const under = offered.find((row) => row.id === parent);
     toast.success(`Moved ${task.id} to ${under ? under.title : chosen.name}`);
     const next = moved[task.id];
     // Replaced, not pushed: Back from the new page goes where the person was before, not to the old id.
@@ -106,7 +113,7 @@ export function MoveForm({
           autoFocus
           value={destination}
           disabled={move.isPending}
-          onChange={(event) => pickProject(event.target.value)}
+          onChange={(event) => pickArea(event.target.value)}
         >
           {projects.map((row) => (
             <option key={row.key} value={row.key}>
@@ -115,9 +122,9 @@ export function MoveForm({
           ))}
         </Select>
       </Field>
-      <Field label="Epic" className="min-w-0 flex-1 basis-64">
-        <Select value={epic} disabled={move.isPending} onChange={(event) => setEpic(event.target.value)}>
-          <option value="">No epic</option>
+      <Field label="Parent task" className="min-w-0 flex-1 basis-64">
+        <Select value={parent} disabled={move.isPending} onChange={(event) => setParent(event.target.value)}>
+          <option value="">No parent task</option>
           {offered.map((row) => (
             <option key={row.id} value={row.id}>
               {`${row.id} · ${row.title}`}

@@ -543,10 +543,8 @@ disabled and each carries the reason as its description (`aria-describedby`;
 
 `GroupHeader` heads a group: its status mark, its name and its count on
 Surface, 36 px. The Waiting for you group is Waiting text on Waiting soft.
-The Waiting for you view ends with two groups of closed tasks headed in Text
-with a 14 px icon in Text 3: Waiting for merge (`git-pull-request`), the
-built ones, and Waiting for deploy (`git-merge`), the merged ones of an Area
-whose changes go live by a deploy. A
+Only requests for a person appear in the Waiting for you view. Activity’s
+Waiting to ship column shows automatic delivery waits. A
 group that folds starts with a chevron and is a button with `aria-expanded`.
 
 ### Badges and counts (`badge.tsx`)
@@ -564,12 +562,22 @@ group that folds starts with a chevron and is a button with `aria-expanded`.
   apart. Its name says each part ("222 of 263 done, 5 waiting for you, 14
   blocked"). An epic with no tasks is an empty ring.
 
+### Home
+
+Home uses three sections in reading order. Waiting for you leads with the
+question, a recorded recommendation and work the answer releases. Across
+your areas gives Goal measurements their units and targets, and shows
+Project phases with counts of completed tasks. Handled by agents names the
+actor and action and links to the task or recorded proof. The sections use
+the same order on a phone.
+
 ### The frame (`shell.tsx`)
 
 `AppShell` puts a 236 px `Sidebar` on Canvas beside the page on Background.
 The sidebar holds `SidebarHeader` (the workspace's icon and name, and the
 search button), `NavItem`s (a 16 px icon, a name and a count; the current
-one on Hover), `NavSection`s with their headings (Areas, People),
+one on Hover). Home, Waiting for you and All tasks appear together. The Activity group has direct links to Live, Recent activity and Productivity.
+Only Waiting for you carries a count. A `NavSection` lists Areas using
 `ProjectBadge` (the icon read from an Area's website, or its prefix's
 first letter in a ringed square) and `SidebarSpacer`, which pushes Settings
 and Source code to the foot. `NavItem asChild` makes a router link the item. For a person in
@@ -583,7 +591,7 @@ workspace, which shows the first step's New workspace form in place of the page.
 search and actions. Below 768 px the board's views leave the top bar for a
 row of their own under it. On a task or epic detail page, the bar takes the
 status tint and the path ends with the task ID, its copy button and the task
-name. Phones show the Area and epic in Facts. The path can truncate long
+name. Phones show the Area and parent task in Facts. The path can truncate long
 names, and Close or Close as shows its icon alone when another button is the
 main action. For a closed task with delivery details, the stage, pull request
 and short commit SHA sit before the header actions, or on a second line in
@@ -616,10 +624,10 @@ you"), and the action that fills it, when there is one.
 
 ### A task's page
 
-The top bar holds the task's path: its Area's badge and name, its epic's
+The top bar holds the task's path: its Area's badge and name, its parent task's
 id, then its id. Its end holds Copy link, the More menu (claim the task, add or edit the
 description, Done when, design and notes, add a link, move the task to
-another Area or epic, copy the id or the link) and the task's verbs. When the task
+another Area or parent task, copy the id or the link) and the task's verbs. When the task
 can be added to Next and the server supports it, Add to Next is the primary button
 after Close; it opens a popover with Note for the agent and Add to Next. A task
 already in Next shows Remove from Next as a secondary button. A closed task
@@ -729,11 +737,11 @@ Stalled, with the holder's last activity, in place of Active.
 
 ### Live
 
-`/tasks/live` has two views under a `TopBar` titled Live: Board, which the
-page opens on, and List, at `?view=list`. `Tabs` at the bar's end switch them.
-The bar also holds each activity group's count after its activity mark
-(`6 active`, `3 quiet`, `50 stalled`, from 640 px wide); on the board each
-count is a link to the List view, which groups the tasks it counts, keeping
+Live under Activity at `/tasks/live` also opens at `/tasks/activity`.
+Board opens first and List uses `?view=list`. `Tabs` at the end of the top bar
+switch them. The row below the bar shows each activity group's count on
+desktop and phone (`6 active`, `3 quiet`, `50 stalled`). On the board each
+count opens the List view, which groups the tasks it counts, keeping
 the rest of the address. While the page is
 open the change feed is asked every 5 seconds instead of every 30, so a card
 moves within seconds of the change.
@@ -900,28 +908,24 @@ epics match this search with Clear search.
 
 ### Productivity
 
-`/tasks/productivity` shows what people and agents got done that matters,
-day by day, from `GET /api/tasks/wins` ([Wins](api.md#wins)). A win is a
-change that merged or went live (a pull request counts once, however many
-tasks it closed), an answer a person gave to a task's choices, or an epic
-closed as done. No win is a task closed, and nobody is ranked; the chart of
-open tasks below shows closes only as context for the open work. The
-`TopBar` titled Productivity says Last 7 days (from 640 px wide) and ends
-with the Area menu: All Areas, then each Area, the one in view
-ticked; an Area chosen is kept in the address as `?area=`.
+Productivity at `/tasks/productivity` shows recorded outcomes for seven days
+from `GET /api/tasks/wins` ([Wins](api.md#wins)) and the eight-week chart of
+open tasks. Live, Recent activity and Productivity share the Activity
+group in the sidebar. The Area menu selects All Areas or an Area and keeps
+the choice in the address as `?area=`. **Open recent activity** carries the
+same Area into its dated outcomes.
 
-Under the bar, the seven days, today and the six before it in the person's
-time zone ([Dates](#dates)), form a strip
-of cells (`ol`, named Wins by day). Each cell names its day (`Tue 10`) and its
-count of wins, then one bar: shipped in green (Done) under decided in Text
-2, each part as tall as its count against the busiest day, and above it a
-green ring for each epic finished. A day with no wins says Nothing in Text 3;
-it is never red. Today's cell is ringed in Accent. Under the strip, the
-week's counts beside their colour keys (shipped, decided, epics finished),
-the approvals closed as done in Text 3, and in Text 3 the first day merges
-were recorded on when none shipped before.
+The seven days, today and the six before it in the person's time zone
+([Dates](#dates)), open with four totals: changes shipped, decisions answered,
+epics finished and approvals. A pull request counts once however many tasks
+it closed. The strip below (`ol`, named Recorded outcomes by day) names each
+day and its count of changes shipped, decisions answered and epics finished.
+Its bar shows shipped in Done under decided in Text 2, each against the
+busiest day, with green rings for finished epics. A day with no outcomes
+shows a dash. Today's cell is ringed in Accent. When no merges are known
+before the week, the earliest recorded merge date appears beneath the strip.
 
-Between the counts and the feed, between two Border lines, Open tasks
+Below the weekly counts, Open tasks
 (`BurndownChart.tsx`, from `GET /api/tasks/burndown`,
 [Burn-down](api.md#burn-down)) shows the open workload of the last eight
 weeks for the Area in view: context for the wins, not a score. Its
@@ -949,10 +953,14 @@ An Area with no tasks in the eight weeks shows No tasks in the last 8 weeks
 in Text 3 instead of the chart. A visually hidden table, Open tasks by day,
 last 8 weeks, holds every day's counts for a screen reader. While it loads, a
 skeleton the chart's height holds its place; a failed read shows
-`ReadFailed` there, with Retry, and the wins stay; another Area's chart
-keeps the last one dimmed until it arrives.
+`ReadFailed` there, with Retry. The weekly outcomes and the chart load
+independently.
 
-Then each day with wins, newest first, under a `GroupHeader` naming the day
+### Recent activity
+
+Recent activity at `/tasks/activity/recent` reads decisions, deliveries and
+completed epics by day. Its Area menu sets the same filter as Productivity.
+Each day with recorded outcomes appears newest first under a `GroupHeader` naming the day
 (`Tue, Nov 10`), its count and, from 640 px wide, its wins in words (`42
 shipped, 10 decided`). A day shows eight wins, then Show more, a `ghost`
 button with the count it adds. Each win is a `Row` ending in `RowAge`:
@@ -965,9 +973,7 @@ button with the count it adds. Each win is a `Row` ending in `RowAge`:
 
 At the foot, Show the 7 days before, a `ghost` button, reads the seven days
 before the oldest shown, back to eight weeks; there the foot says The feed
-reaches back 8 weeks. Seven days with no wins show `EmptyState`'s No wins in
-the last 7 days, and an earlier seven days with none a line in Text 3, No wins
-from Oct 28 to Nov 3.
+reaches back 8 weeks. An empty first week says No recent decisions, deliveries or completed epics. An empty earlier week names its dates.
 
 ### Settings and the first workspace
 
@@ -1054,9 +1060,9 @@ Each action's key:
 | `C` | New task |
 | `/` | Search |
 | `F` | Focus, the decisions one at a time |
-| `L` | Live, the tasks in progress by their holders' last activity |
+| `L` | Activity, showing work in progress and delivery |
 | `[` | Hide or show the sidebar; on a phone, open or close it |
-| `↵` | Open the task; answer a decision with the option selected; approve on the Focus page |
+| `↵` | Open the focused task or submit the selected choice. Approvals require activating the Approve button |
 | `⌘↵` | Send a comment; file a task from the composer |
 | `M` | Claim the task |
 | `A` | Assign the task to someone |
@@ -1093,8 +1099,8 @@ Each page sets the browser tab's title with `usePageTitle`
 (`src/lib/page-title.tsx`), the most specific part first and `— Ntasks`
 last: a task's id then its title (`web-b2r6 · Fix the broken reset link …`),
 a view then its count then the one Area in view (`Waiting for you (3) ·
-Example web app`), a search (`Search “sign-in”`), `Live (6)`, `Focus (2)`,
-`Productivity · Example docs`, `Settings`. What follows the first part is cut with an ellipsis so the title
+Example web app`), a search (`Search “sign-in”`), `Home`, `Activity`,
+`Recent activity · Example docs`, `Settings`. What follows the first part is cut with an ellipsis so the title
 before `— Ntasks` stays within 60 characters; the first part is never cut.
 `NtasksApp`'s `onTitle` receives the titles in place of the document, so a
 host keeps its own tab title.

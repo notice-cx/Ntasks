@@ -4,10 +4,10 @@
  * when the task was created and last changed.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Layers, Moon, Plus } from 'lucide-react';
+import { FolderKanban, Layers, Moon, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { actorKey, NEXT_LABEL, TASK_LIMITS } from '@ntasks/domain';
+import { actorKey, NEXT_LABEL, TASK_LIMITS, type TaskPlanningContext } from '@ntasks/domain';
 import type { LiveEpic, LiveTask, TaskActor, TaskEdit, TaskField, TaskFieldValue, TaskArea } from '../../api/types';
 import {
   Fact,
@@ -182,6 +182,8 @@ export function TaskFacts({
   task,
   status,
   project,
+  planning,
+  projectRoot,
   parent,
   parentTitle,
   epics,
@@ -192,6 +194,8 @@ export function TaskFacts({
   task: LiveTask;
   status: TaskPageStatus;
   project: TaskArea;
+  planning: TaskPlanningContext | null;
+  projectRoot: boolean;
   parent: LiveEpic | null;
   parentTitle: string | null;
   epics: readonly LiveEpic[];
@@ -202,7 +206,7 @@ export function TaskFacts({
 }) {
   const paths = usePaths();
   const zone = useTimeZone();
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(project.key);
   const save = useFieldSave(task.id, project.key);
   const closed = task.status === 'closed';
   const can = (field: string) => !closed && fieldAvailable(capabilities, field);
@@ -219,7 +223,8 @@ export function TaskFacts({
   const parked = (task.deferUntil ?? '').slice(0, 10);
   const due = (task.dueAt ?? '').slice(0, 10);
   const estimate = task.estimateMinutes == null ? null : formatMinutes(task.estimateMinutes);
-  const parentName = parent?.title ?? parentTitle ?? task.parent;
+  const parentName = parentTitle ?? parent?.title ?? task.parent;
+  const type = projectRoot ? 'Project task' : typeLabel(task.issueType, task.awaitType, (task.steps ?? null) !== null);
   const definitions = useAreaFields(project.key).data?.fields ?? [];
   const values = task.fields ?? {};
   // The fields the task holds a value for, in the order the project defined
@@ -285,19 +290,33 @@ export function TaskFacts({
             )}
           </Fact>
           {task.assignee && !closed ? <WorkFacts task={task} nowMs={nowMs} /> : null}
-          <Fact label="Type" valueText={typeLabel(task.issueType, task.awaitType, (task.steps ?? null) !== null)}>
-            <TypeMark
-              type={typeMarkFor(task.issueType, task.awaitType, (task.steps ?? null) !== null)}
-              size={14}
-              label={null}
-            />
-            {typeLabel(task.issueType, task.awaitType, (task.steps ?? null) !== null)}
+          <Fact label="Type" valueText={type}>
+            {projectRoot ? (
+              <FolderKanban size={14} aria-hidden />
+            ) : (
+              <TypeMark
+                type={typeMarkFor(task.issueType, task.awaitType, (task.steps ?? null) !== null)}
+                size={14}
+                label={null}
+              />
+            )}
+            {type}
           </Fact>
           <Fact label="Area" valueText={project.name}>
             <FactLink to={project.disabled === true ? paths.areas : paths.area(project.key)}>{project.name}</FactLink>
           </Fact>
+          {planning?.project ? (
+            <Fact label="Project" valueText={planning.project.title}>
+              <FactLink to={paths.boundedProject(project.key, planning.project.id)}>{planning.project.title}</FactLink>
+            </Fact>
+          ) : null}
+          {planning?.goal ? (
+            <Fact label="Goal" valueText={planning.goal.title}>
+              <FactLink to={paths.areaGoal(project.key, planning.goal.id)}>{planning.goal.title}</FactLink>
+            </Fact>
+          ) : null}
           <LinkedFact
-            label="Epic"
+            label="Parent task"
             valueText={parentName ?? 'None'}
             muted={!task.parent}
             editor={
@@ -315,7 +334,9 @@ export function TaskFacts({
                   }
                 : null
             }
-            onSave={(next) => save({ label: 'the epic', edit: { parent: next }, undo: { parent: task.parent ?? '' } })}
+            onSave={(next) =>
+              save({ label: 'the parent task', edit: { parent: next }, undo: { parent: task.parent ?? '' } })
+            }
           >
             {task.parent ? <FactLink to={paths.task(task.parent)}>{parentName}</FactLink> : 'None'}
           </LinkedFact>

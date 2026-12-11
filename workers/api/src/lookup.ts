@@ -143,9 +143,9 @@ export async function formerIdsOf(
   const named = [...new Set(taskIds.filter(isTaskId))].slice(0, TASK_LIMITS.page);
   if (named.length === 0) return new Map();
   const found = await engine.formerIds(named);
-  if (found.length === 0) return new Map();
-  const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
-  return new Map(found.filter((former) => reached.has(former.projectId)).map((former) => [former.formerId, former]));
+  return new Map(
+    found.filter((former) => mayReach(principal, former.projectId)).map((former) => [former.formerId, former]),
+  );
 }
 
 /** What a sender may see of the links between tasks. */

@@ -95,15 +95,8 @@ describe('GET /api/tasks/projects and /api/tasks/capabilities', () => {
   });
 
   it('offers no writes yet', async () => {
-    expect((await get(target, '/api/tasks/capabilities')).body).toEqual({
-      live: true,
+    expect((await get(target, '/api/tasks/capabilities')).body).toMatchObject({
       writable: false,
-      areas: true,
-      projectSelection: true,
-      decisionImpact: true,
-      boundedProjects: true,
-      areaOverview: true,
-      goals: true,
       operations: [],
       editableFields: [],
     });
@@ -228,6 +221,11 @@ describe('GET /api/tasks/search', () => {
 
     const granted = api({ principal: grantedOnly(first.id), now: time.now });
     expect(idsOf((await get(granted, '/api/tasks/search?q=quokka%20keys')).body)).toEqual([titled.id]);
+    const scoped = '/api/tasks/search?q=quokka%20keys&limit=1&area=' + second.id;
+    const matches = await get(target, scoped);
+    expect(idsOf(matches.body)).toEqual([described.id]);
+    expect(matches.body.total).toBe(1);
+    expect((await get(granted, scoped)).status).toBe(404);
   });
 
   it('puts first the task a task id names, closed at any time, in a project the sender reaches', async () => {

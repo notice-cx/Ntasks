@@ -75,8 +75,8 @@ your repository sends ([Delivery](api.md#delivery)). A task closed as done
 with no proof says "No proof".
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-shipped-dark.webp">
-  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Waiting for you lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
+  <source media="(prefers-color-scheme: dark)" srcset="images/live-dark.webp">
+  <img src="images/live-light.webp" width="800" alt="Work in progress, work waiting to ship and live changes in three columns.">
 </picture>
 
 <details>
@@ -153,8 +153,8 @@ limit of running agents in parallel, and large discussion threads report
 validation, not generation, as the limit.
 
 **What Ntasks does.** Waiting for you lists the decisions and approvals
-waiting for you, the work built and waiting to merge, and the work merged and
-waiting to deploy.
+you can act on. Activity shows which changes still need a merge or a
+deploy, with links to the work behind each change.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/board-dark.webp">

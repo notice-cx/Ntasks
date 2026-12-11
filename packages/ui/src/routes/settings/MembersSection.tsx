@@ -32,7 +32,7 @@ export function MembersSection() {
   return (
     <SettingsSection
       title="Members"
-      description="The people who use this workspace, and the GitHub accounts invited to it."
+      description="Invite people by their GitHub username."
       action={
         <Button
           variant="primary"
@@ -40,10 +40,9 @@ export function MembersSection() {
           onClick={() => setInviting(true)}
           aria-label="Invite"
           aria-keyshortcuts="I"
-          className="max-sm:w-9 max-sm:px-0"
         >
           <UserPlus aria-hidden />
-          <span className="max-sm:hidden">Invite</span>
+          Invite
           <Kbd className="max-sm:hidden">I</Kbd>
         </Button>
       }

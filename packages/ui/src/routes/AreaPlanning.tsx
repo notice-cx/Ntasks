@@ -4,11 +4,12 @@ import { ArrowUpRight, ChevronRight, FolderKanban } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, retryRead } from '../api/client';
-import { planningRefresh } from '../hooks/useTasks';
+import { planningRefresh } from '../hooks/useOperatorHome';
 import { useTasksApi } from '../api/context';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
 import { StatusMark } from '../components/ui/symbols';
+import { httpUrl } from '../lib/custom-fields';
 import { formatInt } from '../lib/format';
 import { usePaths } from '../lib/paths';
 import { statusMarkOfStored, statusTint } from '../lib/symbols';
@@ -86,6 +87,7 @@ export function AreaPlanning({ area, fallback }: { area: string; fallback: React
 
 function GoalHeading({ goal, href }: { goal: Goal; href: string }) {
   const observation = goal.latestObservation;
+  const source = observation && httpUrl(observation.source);
   return (
     <div className="grid min-w-0 gap-2 border-b border-border pb-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
       <div className="grid min-w-0 gap-1.5">
@@ -99,11 +101,21 @@ function GoalHeading({ goal, href }: { goal: Goal; href: string }) {
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:items-end sm:justify-end sm:self-start">
         <GoalAssessment goal={goal} />
-        {observation !== null ? (
-          <span className="nums text-label font-semibold text-ink">
-            {measurement(observation.value, observation.unit)}
-          </span>
-        ) : null}
+        {observation &&
+          (source ? (
+            <a
+              href={source}
+              className={`${LINK} nums inline-flex items-center gap-1 text-label font-semibold hover:underline`}
+            >
+              {measurement(observation.value, observation.unit)}
+              <span className="sr-only"> · Evidence from {new URL(source).hostname}</span>
+              <ArrowUpRight size={13} aria-hidden />
+            </a>
+          ) : (
+            <span className="nums text-label font-semibold text-ink">
+              {measurement(observation.value, observation.unit)}
+            </span>
+          ))}
       </div>
     </div>
   );
@@ -171,7 +183,7 @@ function RootRow({ area, root }: { area: string; root: AreaRoot }) {
     return (
       <li className="py-1.5">
         <Link
-          to={`${paths.area(area)}/projects/${encodeURIComponent(project.id)}`}
+          to={paths.boundedProject(area, project.id)}
           className={`${LINK} flex min-h-14 items-center gap-2.5 rounded-lg border border-border bg-surface px-2.5 py-2 hover:border-border-strong hover:bg-hover sm:px-3`}
         >
           <span className="grid size-8 shrink-0 place-items-center rounded-md bg-hover text-ink-2">

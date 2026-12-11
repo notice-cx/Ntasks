@@ -53,7 +53,7 @@ const VIEWS: readonly { value: LiveView; label: string }[] = [
 ];
 
 /**
- * Live, `<base>/live`. The board shows work in progress, work waiting on a
+ * Live shows work in progress, work waiting on a
  * pull request or a deploy, and work that went live. It moves a card
  * to its new column as it ships. The list shows the tasks in progress grouped by how
  * recently their holder changed or commented on them: Active within the hour,
@@ -108,7 +108,7 @@ export function LiveRoute() {
   const epicOf = (task: BoardTask): EpicSummary | null =>
     task.parent === null ? null : (epics.get(task.project)?.byId.get(task.parent) ?? null);
   const total = ACTIVITIES.reduce((sum, activity) => sum + groups[activity].length, 0);
-  usePageTitle(board.loading ? 'Live' : `Live (${formatInt(total)})`);
+  usePageTitle('Live');
   const shown = board.readFailure === null && !board.loading && total > 0;
   const views = (
     <Tabs
@@ -207,36 +207,41 @@ export function LiveRoute() {
   return (
     <>
       <TopBar title="Live">
-        {shown ? (
-          <span className="flex items-center gap-4 max-sm:hidden" data-live-summary="">
-            {ACTIVITIES.map((activity) => {
-              const count = (
-                <>
-                  <ActivityMark activity={activity} label={null} />
-                  {formatInt(groups[activity].length)} {ACTIVITY_LABELS[activity].toLowerCase()}
-                </>
-              );
-              const look = 'nums inline-flex items-center gap-1.5 text-label font-medium text-ink-2';
-              // On the board each count opens the List view, which groups the tasks it counts.
-              return view === 'list' ? (
-                <span key={activity} className={look}>
-                  {count}
-                </span>
-              ) : (
-                <Link
-                  key={activity}
-                  to={{ search: `?${listSearch}` }}
-                  className={cn(look, 'no-underline outline-none hover:text-ink focus-visible:underline')}
-                >
-                  {count}
-                </Link>
-              );
-            })}
-          </span>
-        ) : null}
         <BarSpacer />
         {views}
       </TopBar>
+      {shown ? (
+        <div
+          className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2 sm:px-6"
+          aria-label="Work in progress by activity"
+          role="group"
+          data-live-summary=""
+        >
+          {ACTIVITIES.map((activity) => {
+            const count = (
+              <>
+                <ActivityMark activity={activity} label={null} />
+                {formatInt(groups[activity].length)} {ACTIVITY_LABELS[activity].toLowerCase()}
+              </>
+            );
+            const look = 'nums inline-flex items-center gap-1.5 text-label font-medium text-ink-2';
+            // On the board each count opens the List view, which groups the tasks it counts.
+            return view === 'list' ? (
+              <span key={activity} className={look}>
+                {count}
+              </span>
+            ) : (
+              <Link
+                key={activity}
+                to={{ search: `?${listSearch}` }}
+                className={cn(look, 'no-underline outline-none hover:text-ink focus-visible:underline')}
+              >
+                {count}
+              </Link>
+            );
+          })}
+        </div>
+      ) : null}
       {view === 'board' && board.readFailure === null && waits.unread.length > 0 ? (
         <ReadBanner
           title="Couldn't read the work waiting for a merge or a deploy in:"
@@ -261,7 +266,10 @@ function EpicLine({ epic }: { epic: EpicSummary }) {
     <Row tint={epic.mark} data-live-epic={epic.id}>
       <Layers aria-hidden size={14} className="shrink-0 text-ink-3" />
       <RowId>{epic.id}</RowId>
-      <RowTitle to={paths.task(epic.id)} className="text-ink-2 max-sm:flex-1">
+      <RowTitle
+        to={epic.project ? paths.boundedProject(epic.project.area, epic.id) : paths.task(epic.id)}
+        className="text-ink-2 max-sm:flex-1"
+      >
         {epic.title}
       </RowTitle>
       <RowSpacer className="max-sm:hidden" />

@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
 import { useAreaApi, useTasksApi } from '../api/context';
-import { AREAS_KEY } from './useTasks';
+import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
   AreaEdit,
   AreaServiceCredential,
@@ -117,22 +117,32 @@ export function useRenameWorkspace() {
 /** Refreshes the Area list after creation so the new Area appears in the sidebar. */
 export function useCreateArea() {
   const api = useAreaApi();
-  const client = useQueryClient();
+  const refresh = useAreaCatalogRefresh();
   return useMutation({
     mutationFn: ({ input, idempotencyKey }: { input: NewArea; idempotencyKey: string }) =>
       api.createArea(input, { idempotencyKey }),
-    onSuccess: () => client.invalidateQueries({ queryKey: AREAS_KEY }),
+    onSuccess: refresh,
   });
 }
 
 /** The list refreshes so the sidebar and boards use the updated Area. */
 export function useUpdateArea() {
   const api = useAreaApi();
-  const client = useQueryClient();
+  const refresh = useAreaCatalogRefresh();
   return useMutation({
     mutationFn: ({ area, edit }: { area: string; edit: AreaEdit }) => api.updateArea(area, edit),
-    onSettled: () => client.invalidateQueries({ queryKey: AREAS_KEY }),
+    onSettled: refresh,
   });
+}
+
+function useAreaCatalogRefresh() {
+  const client = useQueryClient();
+  return async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: AREAS_KEY }),
+      client.invalidateQueries({ queryKey: OPERATOR_HOME_KEY }),
+    ]);
+  };
 }
 
 /** The members and pending invitations, for an owner: nobody else may read them. */

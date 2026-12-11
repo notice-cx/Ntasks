@@ -28,7 +28,14 @@ export interface ProjectSummary {
 
 export interface ProjectDetail extends ProjectSummary {
   readonly description: string;
+  readonly acceptance?: string;
   readonly goal: Pick<Goal, 'id' | 'title'> | null;
+}
+
+/** The registered Project and the Goal placement inherited from a task's actual root. */
+export interface TaskPlanningContext {
+  readonly project: Pick<ProjectSummary, 'id' | 'title'> | null;
+  readonly goal: ProjectDetail['goal'];
 }
 
 export interface ProjectActivity {
@@ -69,6 +76,8 @@ export interface ProjectsPage {
 }
 
 export interface ProjectPage {
+  /** Task feed position before reading the first page. */
+  readonly lastSeq?: number;
   /** The Project header is present on the first page without a parent or cursor. */
   readonly project?: ProjectDetail;
   readonly children: readonly ProjectChild[];

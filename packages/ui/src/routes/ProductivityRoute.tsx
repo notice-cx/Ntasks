@@ -1,4 +1,4 @@
-import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ChartNoAxesColumn, ChevronDown, GitCommitHorizontal, GitMerge, GitPullRequest, Split } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -30,43 +30,14 @@ const BAR_MAX = 44;
 /** The fewest wins the tallest bar stands for, so one win on a quiet week is a short bar, not a full one. */
 const BAR_SCALE_LEAST = 4;
 
-/**
- * Productivity, `<base>/productivity`: what you and your agents got done that
- * matters, day by day. A strip of the last seven days, then the open tasks of
- * the last eight weeks, then every win under its day, newest first: changes
- * shipped, answers you gave and epics finished. No win is a task closed, and
- * nobody is ranked; the chart shows closes only as context for the open
- * tasks. Show the 7 days before reads further back, to eight weeks.
- */
-export function ProductivityRoute() {
-  const api = useTasksApi();
-  const now = useNow();
-  const zone = useTimeZone();
+/** Activity history and throughput share the same Area filter, but read independently. */
+export function ProductivityRoute({ recent = false }: { recent?: boolean }) {
   const [params, setParams] = useSearchParams();
   const project = areaFilter(params) ?? undefined;
   const projects = useTaskAreas();
-  const named = projects.data?.find((row) => row.key === project) ?? null;
-  const wins = useInfiniteQuery({
-    // An object, so no project's key, which is text, can name the same query;
-    // under the boards', so whatever reads every board again reads it again too.
-    queryKey: ['tasks', { wins: project ?? null, zone }],
-    queryFn: ({ pageParam, signal }) => api.wins({ project, before: pageParam ?? undefined, timeZone: zone }, signal),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last: WinsPage) => last.earlier,
-    staleTime: 15_000,
-    refetchOnWindowFocus: false,
-  });
-  const burndown = useQuery({
-    queryKey: ['tasks', { burndown: project ?? null, zone }],
-    queryFn: ({ signal }) => api.burndown({ project, timeZone: zone }, signal),
-    // Another project's chart keeps the last one in place, dimmed, until it arrives.
-    placeholderData: keepPreviousData,
-    staleTime: 15_000,
-    refetchOnWindowFocus: false,
-  });
-  const pages = wins.data?.pages ?? [];
-  const first = pages[0];
-  usePageTitle('Productivity', named?.name);
+  const named = projects.data?.find((row) => row.key === project || row.areaId === project) ?? null;
+  const title = recent ? 'Recent activity' : 'Productivity';
+  usePageTitle(title, named?.name);
 
   function choose(key: string | null) {
     const next = new URLSearchParams(params);
@@ -74,99 +45,16 @@ export function ProductivityRoute() {
     setParams(next, { replace: true });
   }
 
-  let body;
-  if (wins.isError && first === undefined) {
-    body = (
-      <ReadFailed
-        title="Couldn't load the wins"
-        error={wins.error}
-        retrying={wins.isFetching}
-        onRetry={() => void wins.refetch()}
-      />
-    );
-  } else if (first === undefined) {
-    body = <PageSkeleton shape="list" />;
-  } else {
-    const shippedFrom = firstShipped(pages);
-    body = (
-      <>
-        <DayStrip days={first.days} today={dayIn(now, zone)} />
-        <div
-          className="flex flex-wrap items-center gap-x-4.5 gap-y-1 px-6 pb-3.5 text-sm font-normal text-ink-2 max-sm:px-4"
-          data-wins-summary=""
-        >
-          <Legend tone="shipped" count={first.totals.shipped} label="shipped" />
-          <Legend tone="decided" count={first.totals.decided} label="decided" />
-          <Legend
-            tone="finished"
-            count={first.totals.finished}
-            label={first.totals.finished === 1 ? 'epic finished' : 'epics finished'}
-          />
-          <span className="nums text-ink-3">
-            and {formatInt(first.totals.approved)} {first.totals.approved === 1 ? 'approval' : 'approvals'}
-          </span>
-          {shippedFrom !== null || (!first.shippedBefore && first.totals.shipped === 0) ? (
-            <span className="text-meta text-ink-3" data-wins-note="">
-              {shippedFrom !== null ? `Merges are recorded from ${dayLabel(shippedFrom)}.` : 'No merges recorded yet.'}
-            </span>
-          ) : null}
-        </div>
-        <div className="border-y border-border" data-burndown-section="">
-          {burndown.data !== undefined ? (
-            <div className={cn(burndown.isPlaceholderData && 'opacity-60')}>
-              <BurndownChart page={burndown.data} nowMs={now} zone={zone} />
-            </div>
-          ) : burndown.isError ? (
-            <div className="px-6 py-4 max-sm:px-4">
-              <ReadFailed
-                title="Couldn't load the open tasks"
-                error={burndown.error}
-                retrying={burndown.isFetching}
-                onRetry={() => void burndown.refetch()}
-              />
-            </div>
-          ) : (
-            <div className="px-6 py-4 max-sm:px-4" role="status">
-              <span className="sr-only">Loading…</span>
-              <div aria-hidden className="skeleton h-[313px] rounded-md" />
-            </div>
-          )}
-        </div>
-        {pages.map((page, index) => (
-          <WinsFeed key={page.from} page={page} nowMs={now} first={index === 0} />
-        ))}
-        <div className="flex h-12 items-center gap-3 px-6 max-sm:px-4">
-          {wins.hasNextPage ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              disabled={wins.isFetchingNextPage}
-              onClick={() => void wins.fetchNextPage()}
-              data-wins-earlier=""
-            >
-              {wins.isFetchingNextPage ? 'Loading…' : 'Show the 7 days before'}
-            </Button>
-          ) : (
-            <span className="text-meta text-ink-3">The feed reaches back 8 weeks.</span>
-          )}
-          {wins.isFetchNextPageError ? (
-            <span className="text-meta text-ink">Couldn't load the days before.</span>
-          ) : null}
-        </div>
-      </>
-    );
-  }
-
   return (
     <>
-      <TopBar title="Productivity">
-        <span className="text-meta text-ink-3 max-sm:hidden">Last 7 days</span>
+      <TopBar title={title}>
         <BarSpacer />
         <Menu>
           <MenuTrigger asChild>
-            <Button data-wins-project={project ?? ''}>
-              {named?.name ?? 'All Areas'}
+            <Button data-wins-project={project ?? ''} className="min-w-0 max-w-[42%] justify-start">
+              <span className="min-w-0 truncate">
+                {named?.name ?? (project === undefined ? 'All Areas' : 'Selected Area')}
+              </span>
               <ChevronDown aria-hidden />
             </Button>
           </MenuTrigger>
@@ -176,33 +64,186 @@ export function ProductivityRoute() {
             </MenuItem>
             {(projects.data ?? []).length > 0 ? <MenuSeparator /> : null}
             {(projects.data ?? []).map((row) => (
-              <MenuItem key={row.key} checked={row.key === project} onSelect={() => choose(row.key)}>
+              <MenuItem
+                key={row.key}
+                checked={row.key === project || row.areaId === project}
+                onSelect={() => choose(row.key)}
+              >
                 {row.name}
               </MenuItem>
             ))}
           </MenuContent>
         </Menu>
       </TopBar>
-      <div data-wins-page="">{body}</div>
+      {recent ? <RecentActivity project={project} /> : <WorkTrends project={project} />}
     </>
   );
 }
 
-/** The colour key beside each count under the strip. */
-function Legend({ tone, count, label }: { tone: 'shipped' | 'decided' | 'finished'; count: number; label: string }) {
-  return (
-    <span className="nums inline-flex items-center gap-1.5">
-      <span
-        aria-hidden
-        className={cn(
-          'size-2.25 shrink-0',
-          tone === 'shipped' && 'rounded-xs bg-done',
-          tone === 'decided' && 'rounded-xs bg-ink-2',
-          tone === 'finished' && 'rounded-full inset-ring-2 inset-ring-done',
-        )}
+function RecentActivity({ project }: { project: string | undefined }) {
+  const api = useTasksApi();
+  const now = useNow();
+  const zone = useTimeZone();
+  const wins = useInfiniteQuery({
+    // Use a separate key from the weekly summary, so it only ever reloads one week.
+    queryKey: ['tasks', { wins: project ?? null, zone }],
+    queryFn: ({ pageParam, signal }) => api.wins({ project, before: pageParam ?? undefined, timeZone: zone }, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last: WinsPage) => last.earlier,
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  });
+
+  if (wins.isError && wins.data === undefined) {
+    return (
+      <ReadFailed
+        title="Couldn't load recent activity"
+        error={wins.error}
+        retrying={wins.isFetching}
+        onRetry={() => void wins.refetch()}
       />
-      <b className="font-semibold text-ink">{formatInt(count)}</b> {label}
-    </span>
+    );
+  }
+  if (wins.data === undefined) return <PageSkeleton shape="list" />;
+  return (
+    <div data-wins-page="">
+      {wins.data.pages.map((page, index) => (
+        <WinsFeed key={page.from} page={page} nowMs={now} first={index === 0} />
+      ))}
+      <div className="flex min-h-12 flex-wrap items-center gap-3 px-4 sm:px-6">
+        {wins.hasNextPage ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            type="button"
+            disabled={wins.isFetchingNextPage}
+            onClick={() => void wins.fetchNextPage()}
+            data-wins-earlier=""
+          >
+            {wins.isFetchingNextPage ? 'Loading…' : 'Show the 7 days before'}
+          </Button>
+        ) : (
+          <span className="text-meta text-ink-3">The feed reaches back 8 weeks.</span>
+        )}
+        {wins.isFetchNextPageError ? (
+          <span className="text-meta text-ink" role="status">
+            Couldn't load the days before.
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function WorkTrends({ project }: { project: string | undefined }) {
+  const api = useTasksApi();
+  const paths = usePaths();
+  const now = useNow();
+  const zone = useTimeZone();
+  const week = useQuery({
+    queryKey: ['tasks', { weeklyActivity: project ?? null, zone }],
+    queryFn: ({ signal }) => api.wins({ project, timeZone: zone }, signal),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  });
+  const burndown = useQuery({
+    queryKey: ['tasks', { burndown: project ?? null, zone }],
+    queryFn: ({ signal }) => api.burndown({ project, timeZone: zone }, signal),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  });
+
+  const outcomes = week.data;
+  const shippedFrom = outcomes ? firstShipped([outcomes]) : null;
+  const recent = project ? `${paths.activityRecent}?${new URLSearchParams({ area: project })}` : paths.activityRecent;
+  return (
+    <div
+      className="mx-auto grid w-full max-w-[1184px] min-w-0 gap-4 px-3 py-4 sm:gap-5 sm:px-6 sm:py-6"
+      data-productivity=""
+    >
+      <section aria-labelledby="weekly-activity-heading" className="min-w-0 rounded-xl border border-border bg-surface">
+        <header className="flex flex-wrap items-baseline justify-between gap-2 px-3.5 pt-3.5 sm:px-5 sm:pt-4.5">
+          <h2 id="weekly-activity-heading" className="m-0 text-base font-semibold text-ink">
+            Recorded outcomes
+          </h2>
+          <span className="text-meta text-ink-3">Last 7 days</span>
+        </header>
+        {outcomes !== undefined ? (
+          <>
+            <dl className="grid grid-cols-2 gap-2 px-3.5 pt-3.5 sm:grid-cols-4 sm:px-5" data-wins-summary="">
+              <Total count={outcomes.totals.shipped} label="Changes shipped" tone="shipped" />
+              <Total count={outcomes.totals.decided} label="Decisions answered" tone="decided" />
+              <Total count={outcomes.totals.finished} label="Epics finished" tone="finished" />
+              <Total count={outcomes.totals.approved} label="Approvals" />
+            </dl>
+            <DayStrip days={outcomes.days} today={dayIn(now, zone)} />
+            <div className="flex flex-wrap items-center justify-between gap-x-3 px-3.5 pb-2 sm:px-5">
+              {shippedFrom !== null || (!outcomes.shippedBefore && outcomes.totals.shipped === 0) ? (
+                <p className="m-0 text-meta text-ink-3" data-wins-note="">
+                  {shippedFrom !== null
+                    ? `Merges are recorded from ${dayLabel(shippedFrom)}.`
+                    : 'No merges recorded yet.'}
+                </p>
+              ) : null}
+              <Link
+                className="ms-auto inline-flex min-h-10 items-center rounded-sm text-label font-medium text-accent-text no-underline hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                to={recent}
+              >
+                Open recent activity
+              </Link>
+            </div>
+          </>
+        ) : week.isError ? (
+          <ReadFailed
+            title="Couldn't load recorded outcomes"
+            error={week.error}
+            retrying={week.isFetching}
+            onRetry={() => void week.refetch()}
+          />
+        ) : (
+          <PageSkeleton shape="list" />
+        )}
+      </section>
+      <div className="min-w-0 rounded-xl border border-border bg-surface" data-burndown-section="">
+        {burndown.data !== undefined ? (
+          <BurndownChart page={burndown.data} nowMs={now} zone={zone} />
+        ) : burndown.isError ? (
+          <ReadFailed
+            title="Couldn't load the open tasks"
+            error={burndown.error}
+            retrying={burndown.isFetching}
+            onRetry={() => void burndown.refetch()}
+          />
+        ) : (
+          <div className="px-6 py-4 max-sm:px-3.5" role="status">
+            <span className="sr-only">Loading…</span>
+            <div aria-hidden className="skeleton h-[313px] rounded-md" />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Total({ count, label, tone }: { count: number; label: string; tone?: 'shipped' | 'decided' | 'finished' }) {
+  return (
+    <div className="flex min-w-0 flex-col-reverse justify-end gap-1 rounded-lg bg-canvas px-2.5 py-2 sm:px-3">
+      <dt className="flex items-start gap-1.5 text-meta text-ink-2">
+        {tone ? (
+          <span
+            aria-hidden
+            className={cn(
+              'mt-[0.2em] size-2.25 shrink-0',
+              tone === 'shipped' && 'rounded-xs bg-done',
+              tone === 'decided' && 'rounded-xs bg-ink-2',
+              tone === 'finished' && 'rounded-full inset-ring-2 inset-ring-done',
+            )}
+          />
+        ) : null}
+        <span className="min-w-0">{label}</span>
+      </dt>
+      <dd className="nums m-0 text-xl leading-tight font-semibold text-ink">{formatInt(count)}</dd>
+    </div>
   );
 }
 
@@ -216,8 +257,8 @@ function DayStrip({ days, today }: { days: readonly WinsDay[]; today: string }) 
   const height = (count: number) => (count === 0 ? 0 : Math.max(2, Math.round((count / most) * BAR_MAX)));
   return (
     <ol
-      className="grid grid-cols-7 gap-2 px-6 pt-4.5 pb-3 max-sm:gap-1 max-sm:px-3"
-      aria-label="Wins by day"
+      className="m-0 grid list-none grid-cols-7 gap-2 px-5 pt-4.5 pb-3 max-sm:gap-1 max-sm:px-3.5"
+      aria-label="Recorded outcomes by day"
       data-wins-strip=""
     >
       {days.map((day) => {
@@ -240,7 +281,7 @@ function DayStrip({ days, today }: { days: readonly WinsDay[]; today: string }) 
             </span>
             <span aria-hidden className="flex h-16 flex-col justify-end gap-0.75 max-sm:items-center">
               {total === 0 ? (
-                <span className="text-meta text-ink-3 max-sm:text-[11px]">Nothing</span>
+                <span className="text-meta text-ink-3">—</span>
               ) : (
                 <>
                   {day.finished > 0 ? (
@@ -277,10 +318,17 @@ function WinsFeed({ page, nowMs, first }: { page: WinsPage; nowMs: number; first
   // The server cut these days in the zone it names; an older server names none and cut them in UTC.
   const days = winsByDay(page.wins, page.timeZone ?? 'UTC');
   if (days.length === 0) {
-    if (first) return <EmptyState icon={<ChartNoAxesColumn />} title="No wins in the last 7 days" className="py-12" />;
+    if (first)
+      return (
+        <EmptyState
+          icon={<ChartNoAxesColumn />}
+          title="No recent decisions, deliveries or completed epics"
+          className="py-12"
+        />
+      );
     return (
       <div className="flex h-9 items-center border-b border-border px-6 text-meta text-ink-3 max-sm:px-4">
-        No wins from {dayLabel(page.days[0]?.day ?? '')} to {dayLabel(page.days.at(-1)?.day ?? '')}
+        No activity from {dayLabel(page.days[0]?.day ?? '')} to {dayLabel(page.days.at(-1)?.day ?? '')}
       </div>
     );
   }
@@ -358,8 +406,6 @@ function ShippedRow({ win, nowMs }: { win: ShippedWin; nowMs: number }) {
   const [task] = win.tasks;
   const others = win.tasks.length - 1;
   const stage = win.stage === 'live' ? 'Live' : 'Merged';
-  const change =
-    win.pullRequest !== null ? pullRequestLabel(win.pullRequest) : win.commit !== null ? win.commit.slice(0, 7) : null;
   return (
     <Row tint="done" data-wins-row="shipped" className="max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-2.5">
       <GitMerge aria-label="Shipped" size={15} className="shrink-0 text-ink-3" />
@@ -388,9 +434,16 @@ function ShippedRow({ win, nowMs }: { win: ShippedWin; nowMs: number }) {
       <RowMeta className="w-12">{stage}</RowMeta>
       <RowAge>{formatAge(ageMs(nowMs, win.at))}</RowAge>
       <PhoneLine>
-        {[change, others > 0 ? `and ${formatInt(others)} more` : null, stage]
-          .filter((part) => part !== null)
-          .join(' · ')}
+        {win.pullRequest !== null ? (
+          <a className="text-accent-text hover:underline" href={win.pullRequest} target="_blank" rel="noreferrer">
+            {pullRequestLabel(win.pullRequest)}
+          </a>
+        ) : (
+          win.commit?.slice(0, 7)
+        )}
+        {win.pullRequest || win.commit ? ' · ' : ''}
+        {others > 0 ? `and ${formatInt(others)} more · ` : ''}
+        {stage}
       </PhoneLine>
     </Row>
   );

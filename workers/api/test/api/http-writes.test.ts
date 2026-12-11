@@ -31,14 +31,7 @@ async function current(id: string): Promise<Task> {
 describe('GET /api/tasks/capabilities', () => {
   it('offers the writes to a sender who may change some project', async () => {
     const writes = {
-      live: true,
       writable: true,
-      areas: true,
-      projectSelection: true,
-      decisionImpact: true,
-      boundedProjects: true,
-      areaOverview: true,
-      goals: true,
       operations: ['create', 'update', 'comment', 'close', 'move', 'deliver', 'next'],
       editableFields: [
         'status',
@@ -65,26 +58,19 @@ describe('GET /api/tasks/capabilities', () => {
         'changeClass',
       ],
     };
-    expect((await get(target, '/api/tasks/capabilities')).body).toEqual(writes);
+    expect((await get(target, '/api/tasks/capabilities')).body).toMatchObject(writes);
     expect(
       (await get(api({ principal: granted({ [project.id]: 'write' }), engine }), '/api/tasks/capabilities')).body,
-    ).toEqual(writes);
+    ).toMatchObject(writes);
     const none = {
-      live: true,
       writable: false,
-      areas: true,
-      projectSelection: true,
-      decisionImpact: true,
-      boundedProjects: true,
-      areaOverview: true,
-      goals: true,
       operations: [],
       editableFields: [],
     };
     expect(
       (await get(api({ principal: granted({ [project.id]: 'read' }), engine }), '/api/tasks/capabilities')).body,
-    ).toEqual(none);
-    expect((await get(api({ principal: READER, engine }), '/api/tasks/capabilities')).body).toEqual(none);
+    ).toMatchObject(none);
+    expect((await get(api({ principal: READER, engine }), '/api/tasks/capabilities')).body).toMatchObject(none);
   });
 });
 

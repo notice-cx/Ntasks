@@ -99,6 +99,7 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
   return Object.freeze({
     ...engine,
     listAreas,
+    home: (areaIds) => cached(JSON.stringify(['home', areaIds]), () => engine.home(areaIds)),
     areaOverview: (areaId, query) =>
       cached(JSON.stringify(['area-overview', areaId, query]), () => engine.areaOverview(areaId, query)),
     setGoalPlacement: writes(engine.setGoalPlacement),

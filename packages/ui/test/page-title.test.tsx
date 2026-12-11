@@ -61,10 +61,16 @@ describe('the pages’ titles', () => {
     expect(document.title).toBe(`Waiting for you (${shown}) · Example web app — Ntasks`);
   });
 
-  it('name Live with the tasks in progress, and Settings', async () => {
+  it('names the request in Focus', async () => {
+    const api = createFixtureTasksApi();
+    api.state.tasks.find((task) => task.id === 'web-d4x1')!.title = 'Choose a pilot group';
+    renderApp('/tasks/focus?task=web-d4x1', api);
+    await titled('Choose a pilot group · Waiting for you — Ntasks');
+  });
+
+  it('names Live and Settings, including the Activity entry address', async () => {
     const view = renderApp('/tasks/live');
-    // web-k3m9.2, docs-n6j1 and web-w6n2 are in progress.
-    await titled('Live (3) — Ntasks');
+    await titled('Live — Ntasks');
     view.unmount();
     renderApp('/tasks/settings');
     await titled('Settings — Ntasks');

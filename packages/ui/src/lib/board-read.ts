@@ -31,6 +31,18 @@ export interface BoardFilters {
   fields: FieldFilters;
 }
 
+export function boardFiltersOf(params: URLSearchParams, area: string | null): BoardFilters {
+  return {
+    q: params.get('q') ?? '',
+    project: area ?? 'all',
+    status: params.get('status') ?? 'all',
+    priority: params.get('priority') ?? 'all',
+    label: params.get('label') ?? '',
+    assignee: params.get('assignee') ?? 'all',
+    fields: fieldFiltersOf(params),
+  };
+}
+
 export const NO_FILTERS: BoardFilters = {
   q: '',
   project: 'all',

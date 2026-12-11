@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import type { LiveTask } from '@/api/types';
-import { peopleOf } from '@/components/AppSidebar';
 import { groupRows, NO_FILTERS, readBoard } from '@/lib/board-read';
 import { isShortcut, statusMarkFor, statusMarkOfStored } from '@/lib/symbols';
 import { actorKey } from '@ntasks/domain';
@@ -124,34 +123,6 @@ describe('the board groups', () => {
   });
 });
 
-describe('the people in the sidebar', () => {
-  it('are whoever holds open work, those who worked on a task in progress within the hour first, each once', () => {
-    const now = Date.parse('2026-11-09T12:00:00Z');
-    const people = peopleOf(
-      [
-        task({ id: 'web-1', assignee: 'Example Owner' }),
-        task({
-          id: 'web-2',
-          assignee: 'agent:codex',
-          status: 'in_progress',
-          assigneeModel: 'codex-example',
-          lastActivityAt: '2026-11-09T11:50:00Z',
-        }),
-        task({ id: 'web-3', assignee: 'agent:codex' }),
-        task({ id: 'web-4', assignee: 'agent:claude', status: 'closed' }),
-        // In progress, but its holder last wrote to it two days ago.
-        task({ id: 'web-5', assignee: 'agent:gemini', status: 'in_progress', lastActivityAt: '2026-11-07T12:00:00Z' }),
-      ],
-      now,
-    );
-    expect(people.map((person) => [person.name, person.live, person.model])).toEqual([
-      ['Codex', true, 'codex-example'],
-      ['Example Owner', false, null],
-      ['gemini', false, null],
-    ]);
-  });
-});
-
 describe('a page key', () => {
   const event = { key: 'c', altKey: false, ctrlKey: false, metaKey: false, defaultPrevented: false };
 
@@ -201,17 +172,6 @@ describe('one agent recorded under several names', () => {
       },
     ],
   ]);
-
-  it('is listed once in the sidebar, by its product, with its model by name', () => {
-    const people = peopleOf(
-      [...held, task({ id: 'web-9', assignee: 'Example Owner' })],
-      Date.parse('2026-11-10T12:00:00Z'),
-    );
-    expect(people.map((person) => [person.name, person.model])).toEqual([
-      ['Claude Code', 'Claude Opus 5.5'],
-      ['Example Owner', null],
-    ]);
-  });
 
   it('is counted once in the assignee filter, and a filter by any of its names keeps all its tasks', () => {
     expect([...readBoard([project], reads, NO_FILTERS).assigneeCounts]).toEqual([['agent:Claude Code', 4]]);

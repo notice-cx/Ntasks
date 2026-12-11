@@ -47,6 +47,15 @@ describe('bounded Projects', () => {
     );
     expect((await get(target, listing(area))).body).toEqual({ projects: [], nextCursor: null });
     expect((await send(target, 'POST', listing(area), { epicId: build.id })).status).toBe(400);
+    expect((await get(target, '/api/home')).body).toMatchObject({
+      areas: [
+        expect.objectContaining({
+          id: area.id,
+          project: null,
+          standalone: expect.objectContaining({ id: launch.id, status: 'open' }),
+        }),
+      ],
+    });
 
     const promotion = await write<{ project: ProjectSummary }>(target, 'create_bounded_project', {
       area: area.key,

@@ -24,10 +24,12 @@ export interface NtasksAppProps {
    */
   tokenSource?: TokenSource;
   /**
-   * The address of the board, below the site's root. `/tasks` (the default)
-   * puts the board at `/tasks` and a task at `/tasks/<id>`.
+   * The workspace's base path, below the site's root. `/tasks` (the default)
+   * gives the app `/tasks?view=all` for inventory and `/tasks/<id>` for tasks.
    */
   basePath?: string;
+  /** Whether the app owns the site's root and opens Home there. */
+  homeAtRoot?: boolean;
   /**
    * A separate base for Area pages, such as `/areas`. Render the app at the
    * router's root when using it. By default Areas are under the board.
@@ -76,6 +78,7 @@ function Placed({
   apiOrigin: given,
   tokenSource,
   basePath = '/tasks',
+  homeAtRoot = false,
   areaBasePath,
   projectBasePath,
   theme = 'system',
@@ -88,7 +91,7 @@ function Placed({
     () => appPaths(basePath, customAreaBase, projectBasePath),
     [basePath, customAreaBase, projectBasePath],
   );
-  const atSiteRoot = customAreaBase !== undefined;
+  const atSiteRoot = homeAtRoot || customAreaBase !== undefined;
   const apiOrigin = given === undefined ? undefined : originOf(given);
   const current = tokenSource ?? sessionCookie(apiOrigin);
   // The source is read when each request is sent, so a host may pass a new
@@ -111,6 +114,7 @@ function Placed({
         api={calls}
         paths={paths}
         atSiteRoot={atSiteRoot}
+        homeAtRoot={homeAtRoot}
         signIn={current.signIn}
         onTitle={onTitle}
         sidebar={sidebar}

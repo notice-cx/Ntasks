@@ -515,13 +515,12 @@ describe('the Live page', () => {
     expect(await screen.findByText('No tasks in progress')).toBeTruthy();
   });
 
-  it('is in the sidebar with the count of active tasks, and L opens it', async () => {
+  it('opens Activity from the sidebar and its keyboard shortcut', async () => {
     renderApp('/tasks');
-    const link = await screen.findByRole('link', { name: /^Live/ });
-    // web-k3m9.2 is the one task in progress written to within the hour.
-    expect(await within(link).findByText('1')).toBeTruthy();
+    const link = await screen.findByRole('link', { name: 'Live' });
+    expect(link.getAttribute('href')).toBe('/tasks/live');
     fireEvent.keyDown(window, { key: 'l' });
-    expect(await screen.findByRole('heading', { name: 'Live' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /^Live/ }).getAttribute('aria-current')).toBe('page');
+    expect(await screen.findByRole('heading', { name: 'Live', level: 1 })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Live' }).getAttribute('aria-current')).toBe('page');
   });
 });

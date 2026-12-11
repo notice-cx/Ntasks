@@ -50,7 +50,7 @@ function cleanCriterion(input: GoalCriterion): GoalCriterion {
   };
 }
 
-const GOAL_SQL = `SELECT g.id, g.title, g.version, g.criterion_version, g.created_at, g.updated_at,
+const GOAL_SQL = `SELECT g.id, g.area_id, g.title, g.version, g.criterion_version, g.created_at, g.updated_at,
   c.measure, c.population, c.unit, c.comparison, c.target,
   (SELECT json_object('version', o.version, 'criterionVersion', o.criterion_version,
     'value', o.value, 'population', c.population, 'unit', c.unit, 'source', o.source,
@@ -62,6 +62,7 @@ const GOAL_SQL = `SELECT g.id, g.title, g.version, g.criterion_version, g.create
 
 interface GoalRow extends GoalCriterion {
   readonly id: GoalId;
+  readonly area_id: AreaId;
   readonly title: string;
   readonly version: number;
   readonly criterion_version: number;
@@ -70,7 +71,7 @@ interface GoalRow extends GoalCriterion {
   readonly observation: string | null;
 }
 
-function goalOf(areaId: AreaId, row: GoalRow): Goal {
+function goalOf(row: GoalRow): Goal {
   const criterion = {
     measure: row.measure,
     population: row.population,
@@ -81,7 +82,7 @@ function goalOf(areaId: AreaId, row: GoalRow): Goal {
   const latestObservation = row.observation === null ? null : (JSON.parse(row.observation) as GoalObservation);
   return {
     id: row.id,
-    areaId,
+    areaId: row.area_id,
     title: row.title,
     version: row.version,
     criterionVersion: row.criterion_version,
@@ -107,13 +108,23 @@ export class Goals {
       .prepare(`${GOAL_SQL} WHERE g.area_id = ?1 AND g.id > ?2 ORDER BY g.id LIMIT ?3`)
       .bind(areaId, after ?? '', limit + 1)
       .all<GoalRow>();
-    const goals = results.slice(0, limit).map((row) => goalOf(areaId, row));
+    const goals = results.slice(0, limit).map(goalOf);
     return { goals, next: results.length > limit ? goals.at(-1)!.id : null };
   }
 
   async get(areaId: AreaId, id: GoalId): Promise<Goal | null> {
     const row = await this.db.prepare(`${GOAL_SQL} WHERE g.area_id = ? AND g.id = ?`).bind(areaId, id).first<GoalRow>();
-    return row === null ? null : goalOf(areaId, row);
+    return row === null ? null : goalOf(row);
+  }
+
+  /** Loads the Goal IDs picked by the caller from its scoped Area query. */
+  async selected(ids: readonly GoalId[]): Promise<ReadonlyMap<GoalId, Goal>> {
+    if (ids.length === 0) return new Map();
+    const { results } = await this.db
+      .prepare(`${GOAL_SQL} WHERE g.id IN (SELECT value FROM json_each(?1))`)
+      .bind(JSON.stringify(ids))
+      .all<GoalRow>();
+    return new Map(results.map((row) => [row.id, goalOf(row)]));
   }
 
   async history(

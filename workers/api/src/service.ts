@@ -1,18 +1,42 @@
 /**
  * The reads the MCP tools and the HTTP routes share: a board, its tasks in
- * progress by activity, and a task's whole history.
+ * progress by activity, decision impact, and a task's whole history.
  */
 import {
   activityOf,
   isActivity,
   TASK_LIMITS,
   type Activity,
+  type AreaId,
   type BoardQuery,
+  type DecisionImpactPage,
+  type DecisionImpactQuery,
   type Task,
   type TaskEngine,
   type TaskEvent,
   type TaskStatus,
 } from '@ntasks/domain';
+
+import { Refused } from './refused.ts';
+
+export const DECISION_IMPACT_PAGE_SIZE = 6;
+
+/** Both clients read the same preview or recorded readiness in an Area they may read. */
+export async function readDecisionImpact(
+  engine: TaskEngine,
+  areaId: AreaId,
+  taskId: string,
+  query: DecisionImpactQuery,
+): Promise<DecisionImpactPage> {
+  const page = await engine.decisionImpact(areaId, taskId, query);
+  if (page === null)
+    throw new Refused(
+      'not_found',
+      `refused: no decision ${taskId} in this Area.`,
+      `no decision ${taskId} in project ${areaId}`,
+    );
+  return page;
+}
 
 /** How many days of closed tasks a board shows, and the most a reader may ask for. */
 export const CLOSED_DAYS = 7;

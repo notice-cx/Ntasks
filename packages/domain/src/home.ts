@@ -1,0 +1,74 @@
+import type { DecisionImpactPage } from './engine.ts';
+import type { Goal } from './goals.ts';
+import type { ProjectId } from './projects.ts';
+import type { AreaId, ProjectProgress, TaskStatus } from './task.ts';
+
+export interface HomeAsk {
+  readonly taskId: string;
+  readonly areaKey: string;
+  readonly areaName: string;
+  readonly title: string;
+  readonly kind: 'approve' | 'answer' | 'choose' | 'do' | 'done';
+  readonly canDecide: boolean;
+  readonly question: string;
+  readonly context: string | null;
+  readonly recommendation: { readonly key: string; readonly label: string; readonly detail: string | null } | null;
+  readonly impact: DecisionImpactPage['tasks'];
+  readonly createdAt: string;
+  readonly project: { readonly id: ProjectId; readonly title: string } | null;
+}
+
+export interface HomeTask {
+  readonly id: string;
+  readonly title: string;
+  readonly status: TaskStatus;
+  readonly assignee: string | null;
+}
+
+type HomePhase = Pick<HomeTask, 'id' | 'title' | 'status'> & { readonly progress: ProjectProgress };
+
+export interface HomeProject extends Omit<HomePhase, 'id'> {
+  readonly id: ProjectId;
+  readonly phases: readonly HomePhase[];
+}
+
+export interface HomeArea {
+  readonly id: AreaId;
+  readonly key: string;
+  readonly name: string;
+  readonly prefix: string;
+  readonly iconUrl: string | null;
+  readonly darkIconUrl: string | null;
+  readonly goal: Goal | null;
+  readonly project: HomeProject | null;
+  readonly standalone: HomeTask | null;
+}
+
+export interface HomeOutcome {
+  readonly seq: number;
+  readonly taskId: string;
+  readonly areaKey: string;
+  readonly areaName: string;
+  readonly title: string;
+  readonly actor: string;
+  readonly model: string | null;
+  readonly at: string;
+  readonly kind: 'closed' | 'updated' | 'commented';
+  readonly summary: string | null;
+  readonly proof: { readonly url: string; readonly label: string } | null;
+}
+
+export interface HomePage {
+  readonly asks: readonly HomeAsk[];
+  readonly moreAsks: boolean;
+  readonly areas: readonly HomeArea[];
+  readonly outcomes: readonly HomeOutcome[];
+  readonly canDecide: boolean;
+  readonly canManageAreas: boolean;
+}
+
+/** The engine returns scoped data; HTTP supplies icon URLs and permissions. */
+export interface HomeRead extends Omit<HomePage, 'canDecide' | 'canManageAreas' | 'areas' | 'asks'> {
+  readonly asks: readonly Omit<HomeAsk, 'canDecide'>[];
+  readonly areas: readonly Omit<HomeArea, 'iconUrl' | 'darkIconUrl'>[];
+}

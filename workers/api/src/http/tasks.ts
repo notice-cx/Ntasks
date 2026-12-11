@@ -17,16 +17,18 @@ import {
   type TaskEvent,
   type TaskStatus,
 } from '@ntasks/domain';
-import { mayReach, reachable, SCOPES, type Principal } from '../auth.ts';
+import { mayReach, mayReachArea, reachable, SCOPES, type Principal } from '../auth.ts';
 import { burndown } from '../burndown.ts';
-import { linksSeenBy } from '../lookup.ts';
+import { areaOf, formerIdsOf, linksSeenBy } from '../lookup.ts';
 import {
   allEvents,
   board,
   byActivity,
   CLOSED_DAYS,
   CLOSED_HISTORY_DAYS,
+  DECISION_IMPACT_PAGE_SIZE,
   isActivityList,
+  readDecisionImpact,
   withExternalLinks,
 } from '../service.ts';
 import { fieldFiltersOf } from '../task-writes.ts';
@@ -101,21 +103,28 @@ export async function listAreasRoute({ engine, principal }: ReadContext, url: UR
 /** GET /api/tasks/capabilities: what the web app may offer this sender. It
  * may write when it holds the write scope and may change some project, and
  * decide as well when it is a person signed in to the web app. */
-export function capabilities({ principal }: ReadContext, url: URL): Response {
+export async function capabilities({ principal, engine }: ReadContext, url: URL): Promise<Response> {
   queryOf(url, []);
   const writable =
     principal.scopes.includes(SCOPES.write) &&
     (principal.projects === 'all' || [...principal.projects.values()].includes('write'));
   const decides = writable && principal.scopes.includes(SCOPES.decide);
+  const writableAreas =
+    writable && principal.projects !== 'all'
+      ? (await engine.listAreas()).filter((area) => mayReachArea(principal, area.id, 'write')).map((area) => area.key)
+      : undefined;
   return json({
     live: true,
     writable,
+    writableAreas,
+    areaSearch: true,
     areas: true,
     projectSelection: true,
     decisionImpact: true,
     boundedProjects: true,
     areaOverview: true,
     goals: true,
+    home: true,
     operations: writable ? [...WRITE_OPERATIONS, ...(decides ? DECISION_OPERATIONS : [])] : [],
     editableFields: writable ? EDITABLE_FIELDS : [],
   });
@@ -281,7 +290,7 @@ const SEARCH_PAGE = 100;
 const SEARCH_TEXT = 512;
 
 /**
- * GET /api/tasks/search?q=…&limit=…: the tasks of every project the sender
+ * GET /api/tasks/search?q=…&limit=…&area=…: tasks in one Area or every Area the sender
  * reaches whose id, title, description, acceptance or labels hold every word
  * of `q`, ignoring case, among the open ones and those closed in the last 7
  * days, most urgent first: the search `list_tasks` makes with `query`. When
@@ -291,18 +300,26 @@ const SEARCH_TEXT = 512;
  */
 export async function searchRoute(context: ReadContext, url: URL): Promise<Response> {
   const { engine, principal, now } = context;
-  const query = queryOf(url, ['q', 'limit']);
+  const query = queryOf(url, ['q', 'limit', 'area']);
   const text = (query.q ?? '').trim().toLowerCase();
   if (text === '' || text.length > SEARCH_TEXT)
     invalidRequest(`q must hold 1 to ${SEARCH_TEXT} characters besides spaces`);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, SEARCH_PAGE);
-  const projects = reachable(principal, await engine.listAreas());
+  const scope = query.area === undefined ? null : await projectOf(context, query.area);
+  const projects = scope === null ? reachable(principal, await engine.listAreas()) : [scope];
   const keys = new Map<string, string>(projects.map((project) => [project.id, project.key]));
   const named = isTaskId(text)
     ? projects.find((project) => project.prefix === text.slice(0, text.indexOf('-')))
     : undefined;
   const [found, task, links] = await Promise.all([
-    board(engine, null, TASK_STATUSES, CLOSED_DAYS, { words: text.split(/\s+/u), withoutExternalLinks: true }, now),
+    board(
+      engine,
+      scope?.id ?? null,
+      TASK_STATUSES,
+      CLOSED_DAYS,
+      { words: text.split(/\s+/u), withoutExternalLinks: true },
+      now,
+    ),
     named === undefined ? null : engine.getTask(named.id, text),
     linksSeenBy(context),
   ]);
@@ -357,18 +374,24 @@ async function taskIn(engine: TaskEngine, project: Area, taskId: string) {
   return (await engine.getTask(project.id, taskId)) ?? notFound(`no task ${taskId} in project ${project.id}`);
 }
 
-/** GET /api/tasks/:id?project=…: the task with its comments and, when it
- * has a parent, what the parent holds for it (`parent`, null otherwise). */
+/** Without an Area, this read follows only a readable former ID. */
 export async function taskRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
-  const { engine, now } = context;
   const query = queryOf(url, ['project']);
-  const project = await projectOf(context, query.project);
-  const [task, comments, links, parent] = await Promise.all([
-    taskIn(engine, project, taskId),
+  if (query.project !== undefined) return taskDetail(context, await projectOf(context, query.project), taskId);
+  const former = (await formerIdsOf(context, [taskId])).get(taskId);
+  if (former === undefined) return notFound(`no task ${taskId}`);
+  return taskDetail(context, await areaOf(context, former.projectId, 'id'), former.taskId);
+}
+
+async function taskDetail(context: ReadContext, project: Area, taskId: string): Promise<Response> {
+  const { engine, now } = context;
+  const [detail, comments, links, parent] = await Promise.all([
+    engine.taskDetail(project.id, taskId),
     engine.listComments(project.id, taskId),
     linksSeenBy(context),
     engine.parentContext(project.id, taskId),
   ]);
+  const { task, planning } = detail ?? notFound(`no task ${taskId} in project ${project.id}`);
   const readAt = now();
   const [[view], proposalVersion] = await Promise.all([webTasks([links.task(task)], readAt), proposalVersionOf(task)]);
   return json({
@@ -379,6 +402,7 @@ export async function taskRoute(context: ReadContext, url: URL, taskId: string):
     task: view,
     comments: comments.map(commentView),
     parent: parent === null ? null : parentView(parent),
+    planning,
     actors: [],
     proposal: proposalOf(task),
     proposalVersion,
@@ -388,16 +412,17 @@ export async function taskRoute(context: ReadContext, url: URL, taskId: string):
 /** GET /api/tasks/:id/decision-impact: the work directly waiting on a decision. */
 export async function decisionImpactRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
   const query = queryOf(url, ['project', 'after', 'limit', 'answered']);
-  const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, 6);
+  const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, DECISION_IMPACT_PAGE_SIZE);
   if (query.after !== undefined && !isTaskId(query.after)) invalidRequest('after must be a task id');
   if (query.answered !== undefined && query.answered !== 'true') invalidRequest('answered must be true or left out');
   const project = await projectOf(context, query.project);
-  const impact = await context.engine.decisionImpact(project.id, taskId, {
-    limit,
-    answered: query.answered === 'true',
-    ...(query.after === undefined ? {} : { after: query.after }),
-  });
-  return impact === null ? notFound(`no decision ${taskId} in project ${project.id}`) : json(impact);
+  return json(
+    await readDecisionImpact(context.engine, project.id, taskId, {
+      limit,
+      answered: query.answered === 'true',
+      ...(query.after === undefined ? {} : { after: query.after }),
+    }),
+  );
 }
 
 /** GET /api/tasks/:id/history?project=…&limit=…: the task's changes, newest first. */

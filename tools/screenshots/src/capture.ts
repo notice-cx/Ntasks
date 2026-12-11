@@ -58,9 +58,17 @@ interface Shot {
 // The desktop shots are 1100 pixels wide, so the README's 800-pixel pictures keep their text readable.
 const SHOTS: readonly Shot[] = [
   // The README's one picture: the top of the board, Waiting for you to the end of Open.
-  { name: 'hero', address: '/tasks', width: 1100, height: 590, scale: 1.5, ready: '[data-task-row]', framed: true },
+  {
+    name: 'hero',
+    address: '/tasks?view=all',
+    width: 1100,
+    height: 590,
+    scale: 1.5,
+    ready: '[data-task-row]',
+    framed: true,
+  },
   // Tall enough to show every group, Waiting for you to Done.
-  { name: 'board', address: '/tasks', width: 1100, height: 960, scale: 1.5, ready: '[data-task-row]' },
+  { name: 'board', address: '/tasks?view=all', width: 1100, height: 960, scale: 1.5, ready: '[data-task-row]' },
   {
     name: 'task',
     address: '/tasks/web-b2r6',
@@ -79,8 +87,8 @@ const SHOTS: readonly Shot[] = [
     ready: '[data-focus-decision] [role="radio"]',
   },
   // The board: the example data's tasks in progress, then one each built, merged and live.
-  { name: 'live', address: '/tasks/live', width: 1100, height: 520, scale: 1.5, ready: '[data-board-card]' },
-  { name: 'phone', address: '/tasks', width: 390, height: 844, scale: 2, ready: '[data-task-row]' },
+  { name: 'live', address: '/tasks/activity', width: 1100, height: 520, scale: 1.5, ready: '[data-board-card]' },
+  { name: 'phone', address: '/tasks?view=all', width: 390, height: 844, scale: 2, ready: '[data-task-row]' },
   {
     name: 'sign-in',
     address: '/',
