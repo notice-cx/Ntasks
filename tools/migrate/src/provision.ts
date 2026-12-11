@@ -230,7 +230,7 @@ export function planProvision(
     });
     for (const grant of (entry.grants ?? []) as { projectId: string; access: string }[])
       statements.push({
-        sql: 'INSERT INTO access_service_grants (credential_id, project_id, access) VALUES (?, ?, ?)',
+        sql: 'INSERT INTO access_service_area_grants (credential_id, area_id, access) VALUES (?, ?, ?)',
         values: [credentialId, grant.projectId, grant.access],
       });
   }

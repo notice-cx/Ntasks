@@ -169,9 +169,9 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
 export const GET_AGENT_STATS: TaskTool = Object.freeze({
   name: 'get_agent_stats',
   description:
-    'Agent work statistics grouped by model, in name order: current and blocked counts, closes in 7 days and the 7 before, changes merged or live in 7 days and the 7 before, and eight weeks of velocity. No ranking or awards: race and trophies are always empty. Unknown models share Other. Returns aggregates without task details. Omit project for the whole workspace; failed projects are named in broken.',
+    'Agent work statistics grouped by model, in name order: current and blocked counts, closes in 7 days and the 7 before, changes merged or live in 7 days and the 7 before, and eight weeks of velocity. No ranking or awards: race and trophies are always empty. Unknown models share Other. Returns aggregates without task details. Omit area for the whole workspace. The broken field identifies Areas that could not be read.',
   inputSchema: schema({
-    project: { ...PROJECT, description: 'The projectId, key or prefix from list_projects; omit for workspace totals.' },
+    project: { ...PROJECT, description: 'Legacy name for area. Omit both for workspace totals.' },
   }),
   annotations: READ,
   scope: SCOPES.read,

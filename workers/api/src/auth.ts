@@ -5,6 +5,7 @@
  * gives reaches some workspaces (workspaces.ts); a workspace's store sees the
  * sender as a Principal scoped to that workspace.
  */
+import type { AreaId, Area } from '@ntasks/domain';
 import type { Sender } from './workspaces.ts';
 
 /** What a signed-in sender may do. */
@@ -48,18 +49,21 @@ export interface Principal {
   readonly app?: string;
 }
 
-/** Whether the sender may read the project's tasks, or with `write`, change them. */
-export function mayReach(principal: Principal, projectId: string, needed: ProjectAccess = 'read'): boolean {
+/** Whether the sender may read the Area's tasks, or with `write`, change them. */
+export function mayReachArea(principal: Principal, areaId: AreaId, needed: AreaAccess = 'read'): boolean {
   if (principal.projects === 'all') return true;
-  const access = principal.projects.get(projectId);
+  const access = principal.projects.get(areaId);
   return access === 'write' || (access === 'read' && needed === 'read');
 }
 
-/** The projects of `projects` that the sender may read, in the same order. A
- * project it may not reach is answered as if it did not exist, so a sender
- * learns nothing of another's projects. */
-export function reachable<T extends { readonly id: string }>(principal: Principal, projects: readonly T[]): T[] {
-  return projects.filter((project) => mayReach(principal, project.id));
+/** Legacy calls pass the Area scope as a project ID. */
+export function mayReach(principal: Principal, projectId: string, needed: ProjectAccess = 'read'): boolean {
+  return mayReachArea(principal, projectId as AreaId, needed);
+}
+
+/** The Areas this sender can read, in the order supplied by the catalog. */
+export function reachable<T extends Pick<Area, 'id'>>(principal: Principal, areas: readonly T[]): T[] {
+  return areas.filter((area) => mayReachArea(principal, area.id));
 }
 
 export interface Authenticator {

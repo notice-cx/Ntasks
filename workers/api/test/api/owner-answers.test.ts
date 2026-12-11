@@ -2,7 +2,7 @@
 // it does with evidence: what counts as the owner's authority. An answer is
 // recorded as the option the agent names on the proposal version the owner
 // saw, with the owner's words as a quote; nothing reads the quote.
-import { TASK_LIMITS, type Project, type Task, type TaskComment, type TaskEngine } from '@ntasks/domain';
+import { TASK_LIMITS, type Area, type Task, type TaskComment, type TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { disputeWrite, MAINTENANCE } from '../../src/owner-answers.ts';
@@ -64,25 +64,25 @@ interface McpTask {
   readonly metadata: { noticeos_maintenance?: Record<string, unknown> & { events?: Record<string, unknown>[] } };
 }
 
-async function make(project: Project, title: string, input: Partial<Parameters<TaskEngine['createTask']>[1]> = {}) {
+async function make(project: Area, title: string, input: Partial<Parameters<TaskEngine['createTask']>[1]> = {}) {
   const { task, created } = await engine.createTask(project.id, { title, ...input }, ENGINE_OWNER);
   return { task, gate: created[0] };
 }
 
-async function current(project: Project, id: string): Promise<Task> {
+async function current(project: Area, id: string): Promise<Task> {
   return (await engine.getTask(project.id, id))!;
 }
 
-async function comments(project: Project, id: string): Promise<readonly TaskComment[]> {
+async function comments(project: Area, id: string): Promise<readonly TaskComment[]> {
   return engine.listComments(project.id, id);
 }
 
-async function versionOf(project: Project, task: string, as = agent): Promise<string> {
+async function versionOf(project: Area, task: string, as = agent): Promise<string> {
   return (await read<{ proposalVersion: string }>(as, 'get_task', { project: project.id, task })).proposalVersion;
 }
 
 /** reconcile_task on the task's proposal as get_task shows it now; `fields` adds to or replaces the arguments. */
-async function reconcile(project: Project, task: string, fields: Record<string, unknown>, as = agent) {
+async function reconcile(project: Area, task: string, fields: Record<string, unknown>, as = agent) {
   return callTool<{ task: McpTask; replayed: boolean }>(as, 'reconcile_task', {
     workspace: WORKSPACE.id,
     project: project.id,
@@ -94,13 +94,13 @@ async function reconcile(project: Project, task: string, fields: Record<string, 
   });
 }
 
-async function answered(project: Project, task: string, fields: Record<string, unknown>, as = agent): Promise<McpTask> {
+async function answered(project: Area, task: string, fields: Record<string, unknown>, as = agent): Promise<McpTask> {
   const result = await reconcile(project, task, fields, as);
   if (result.refused !== null) throw new Error(`refused: ${result.refused}`);
   return result.value.task;
 }
 
-async function refusedWith(project: Project, task: string, fields: Record<string, unknown>): Promise<string> {
+async function refusedWith(project: Area, task: string, fields: Record<string, unknown>): Promise<string> {
   const result = await reconcile(project, task, fields);
   if (result.refused === null) throw new Error(`answered: ${JSON.stringify(result.value)}`);
   return result.refused;

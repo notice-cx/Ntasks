@@ -15,7 +15,7 @@ export const REPORT_DELIVERY: TaskTool = Object.freeze({
   name: 'report_delivery',
   description:
     'Say that pull requests or commits merged or went live. Each closed task whose pull request, commit or merge commit matches moves to that stage, ' +
-    'in the projects you may change; a project that does not deploy stops at merged. A task never moves back, so sending it again changes nothing. ' +
+    'in the Areas you may change. An Area that does not deploy stops at merged. A task never moves back, so sending it again changes nothing. ' +
     'For a change that went live where no signal reaches Ntasks, such as a deploy by hand, name its tasks instead.',
   inputSchema: schema(
     {

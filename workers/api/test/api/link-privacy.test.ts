@@ -1,7 +1,7 @@
 // A sender granted some projects sees no link, of any type, to a task in a
 // project it cannot reach: neither a task's links, as every read and write
 // answer shows them, nor the links its history and the change feed record.
-import type { Project, Task, TaskEngine } from '@ntasks/domain';
+import type { Area, Task, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { linksSeenBy } from '../../src/lookup.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -11,8 +11,8 @@ const time = clock('2026-11-06T12:00:00.000Z');
 let engine: TaskEngine;
 let owner: TestApi;
 let sender: TestApi;
-let a: Project;
-let b: Project;
+let a: Area;
+let b: Area;
 let near: Task;
 let nearOld: Task;
 let far: Task;

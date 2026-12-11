@@ -90,7 +90,7 @@ export const READ = Object.freeze({ readOnlyHint: true, idempotentHint: true, op
 export const PROJECT = Object.freeze({
   type: 'string',
   description:
-    "The projectId, key or prefix from list_projects. A call that names a task may leave it out: the task id's prefix names its project.",
+    'Legacy name for the Area ID, key or prefix. Use area with a value from list_areas. A task ID identifies its Area.',
 });
 export const TASK = Object.freeze({ type: 'string', description: 'The task id, such as abc-1x2.' });
 /** The answer for a task of a batched get_task whose read failed for a reason no refusal names. */
@@ -127,7 +127,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     annotations: READ,
     scope: 'tasks:read',
     async run({ engine, principal }) {
-      return { areas: reachable(principal, await engine.listProjects()).map(areaSummary) };
+      return { areas: reachable(principal, await engine.listAreas()).map(areaSummary) };
     },
   },
   {
@@ -138,7 +138,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     scope: 'tasks:read',
     async run({ engine, principal }) {
       return {
-        projects: reachable(principal, await engine.listProjects()).map((area) => {
+        projects: reachable(principal, await engine.listAreas()).map((area) => {
           const { areaId: projectId, ...fields } = areaSummary(area);
           return { projectId, ...fields };
         }),
@@ -148,15 +148,15 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'list_tasks',
     description:
-      'List tasks, most urgent first: every open one and those closed in the last 7 days, in one project or, ' +
-      'with no project, in every project of the workspace, each then naming its project. ' +
+      'List tasks, most urgent first: every open one and those closed in the last 7 days, in one Area or, ' +
+      'with no area, across accessible Areas. Each result then identifies its Area with the legacy project fields. ' +
       'Each is a summary, leaving out fields with no value; get_task reads one in full. Filters narrow it live, so search here ' +
       'rather than keeping a copy. Answers a page at a time: pass nextOffset as offset for the next. ' +
       'sort reads them in another order.',
     inputSchema: schema({
       project: {
         ...PROJECT,
-        description: 'The projectId, key or prefix from list_projects; leave it out to list every project.',
+        description: 'Legacy name for area. Leave both out to list work across accessible Areas.',
       },
       query: {
         type: 'string',
@@ -253,8 +253,8 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         maxProperties: TASK_LIMITS.fields,
         additionalProperties: { type: ['string', 'number', 'boolean'] },
         description:
-          "Only tasks whose custom fields hold these values, by key, as list_fields lists the project's fields; " +
-          'for a multiple-choice field, an option the task has. Needs project.',
+          "Only tasks whose custom fields hold these values, by key, as list_fields lists the Area's fields; " +
+          'for a multiple-choice field, an option the task has. Requires an Area.',
       },
     }),
     annotations: READ,
@@ -388,16 +388,15 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
           nextOffset: nextOf(page.length, found.tasks.length),
         };
       }
-      if (args.fields !== undefined)
-        refuse('invalid arguments: fields (name a project: each project defines its own fields)');
+      if (args.fields !== undefined) refuse('invalid arguments: fields (name an Area to filter by its custom fields)');
       // Every project in one read, each task then naming its project.
       const [projects, everything] = await Promise.all([
-        engine.listProjects(),
+        engine.listAreas(),
         board(engine, null, statuses as TaskStatus[], closedDays, filters, () => readAt),
       ]);
-      const reached = new Set(reachable(principal, projects).map((project) => project.id));
-      const found = { ...everything, ...kept(everything.tasks.filter((task) => reached.has(task.projectId))) };
-      const where = new Map(
+      const reached = new Set<string>(reachable(principal, projects).map((project) => project.id));
+      const found = { ...everything, ...kept(everything.tasks.filter((task) => reached.has(task.areaId))) };
+      const where = new Map<string, { project: string; projectId: string; projectName: string }>(
         projects.map((project) => [
           project.id,
           { project: project.key, projectId: project.id, projectName: project.name },
@@ -410,7 +409,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         total: found.tasks.length,
         ...stageCounts(found.tasks),
         ...(found.activities === undefined ? {} : { activities: found.activities }),
-        tasks: page.map((task) => ({ id: task.id, ...where.get(task.projectId), ...summary(task) })),
+        tasks: page.map((task) => ({ id: task.id, ...where.get(task.areaId), ...summary(task) })),
         nextOffset: nextOf(page.length, found.tasks.length),
       };
     },

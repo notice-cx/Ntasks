@@ -33,9 +33,9 @@ async function read(tasks: TaskEngine, projectId: string, taskId: string): Promi
 }
 
 async function close(tasks: TaskEngine, task: Task, extra: { pullRequest?: string; duplicateOf?: string } = {}) {
-  const current = await read(tasks, task.projectId, task.id);
+  const current = await read(tasks, task.areaId, task.id);
   return tasks.writeTask(
-    task.projectId,
+    task.areaId,
     task.id,
     {
       expectedVersion: current.version,
@@ -47,7 +47,7 @@ async function close(tasks: TaskEngine, task: Task, extra: { pullRequest?: strin
 
 /** A placement of `task` as it stands now, under `parentId`. */
 async function placing(tasks: TaskEngine, task: Task, parentId: string | null): Promise<TaskPlacement> {
-  return { taskId: task.id, expectedVersion: (await read(tasks, task.projectId, task.id)).version, parentId };
+  return { taskId: task.id, expectedVersion: (await read(tasks, task.areaId, task.id)).version, parentId };
 }
 
 /** Every row the store holds for these ids, to show a refused move changed nothing. */
@@ -84,7 +84,7 @@ describe('a move to another project', () => {
     expect(result.moved).toEqual([{ from: task.id, to: newId }]);
     expect(await tasks.getTask(from.id, task.id)).toBeNull();
     expect(await read(tasks, to.id, newId)).toMatchObject({
-      projectId: to.id,
+      areaId: to.id,
       parentId: null,
       title: 'Write the runbook',
       labels: ['docs'],
@@ -247,7 +247,7 @@ describe('a move and the records around it', () => {
 
     const again = await tasks.createTask(from.id, { title: 'Write the runbook' }, AGENT, retry);
 
-    expect(again).toMatchObject({ replayed: true, task: { id: moved!.id, projectId: to.id } });
+    expect(again).toMatchObject({ replayed: true, task: { id: moved!.id, areaId: to.id } });
     expect(await tasks.recordedWrite(to.id, retry)).toMatchObject({ task: { id: moved!.id } });
   });
 

@@ -30,7 +30,7 @@ import {
   type JsonObject,
   type MoveResult,
   type NewTaskLink,
-  type Project,
+  type Area,
   type Retry,
   type Task,
   type TaskComment,
@@ -211,10 +211,10 @@ function openBlockers(task: Task): string[] {
 
 /** The open gates among the tasks this one waits on, each read in the project its id names, which a move can leave
  * other than the task's: a close must find every approval it waits on. */
-async function openGates({ engine }: Reader, project: Project, task: Task): Promise<Task[]> {
+async function openGates({ engine }: Reader, project: Area, task: Task): Promise<Task[]> {
   const ids = openBlockers(task);
   if (ids.length === 0) return [];
-  const projects = await engine.listProjects();
+  const projects = await engine.listAreas();
   const owner = (id: string) =>
     projects.find((candidate) => candidate.prefix === id.slice(0, id.indexOf('-')))?.id ?? project.id;
   const blockers = await Promise.all(ids.map((id) => engine.getTask(owner(id), id)));
@@ -222,11 +222,7 @@ async function openGates({ engine }: Reader, project: Project, task: Task): Prom
 }
 
 /** The answer an earlier write with this retry identity gave, or null. */
-export async function recorded(
-  reader: Reader,
-  project: Project,
-  retry: Retry | undefined,
-): Promise<WriteResult | null> {
+export async function recorded(reader: Reader, project: Area, retry: Retry | undefined): Promise<WriteResult | null> {
   const { engine, principal } = reader;
   if (retry === undefined) return null;
   let replay: WriteResult | null;
@@ -236,7 +232,7 @@ export async function recorded(
     throw fromEngine(error);
   }
   // The task it wrote may have moved since to a project the sender cannot reach, which answers as no task.
-  if (replay !== null && !mayReach(principal, replay.task.projectId, 'read'))
+  if (replay !== null && !mayReach(principal, replay.task.areaId, 'read'))
     throw new Refused(
       'not_found',
       'refused: the task this idempotency_key wrote is in no project you can reach; choose a new key for a new change.',
@@ -249,7 +245,7 @@ export async function recorded(
  * (the request runs again), or does not exist. */
 export async function retryStanding(
   context: Reader,
-  project: Project,
+  project: Area,
   request: RetryRequest,
 ): Promise<'answers' | 'stale' | 'none'> {
   const retry = (await retryOf(context.principal, request))!;
@@ -297,7 +293,7 @@ export async function bindRetry(
  */
 export async function changing(
   context: WriteContext,
-  project: Project,
+  project: Area,
   first: Task,
   actor: Actor,
   retry: Retry | undefined,
@@ -333,7 +329,7 @@ const ACROSS_PROJECTS: readonly DependencyType[] = Object.freeze([
 /** The task ids a new task or a change links to, each in its project. */
 async function linkTargets(
   context: WriteContext,
-  project: Project,
+  project: Area,
   links: readonly { readonly taskId: string; readonly type: DependencyType }[],
 ): Promise<void> {
   const local: string[] = [];
@@ -396,7 +392,7 @@ export interface NewTask {
 }
 
 export interface Written {
-  readonly project: Project;
+  readonly project: Area;
   readonly result: WriteResult;
 }
 
@@ -791,7 +787,7 @@ export interface MovedTasks {
 }
 
 /** The project a move goes to, which must take new tasks; a name no project here has is refused as another workspace's. */
-async function destinationOf(context: WriteContext, move: TaskMove): Promise<Project> {
+async function destinationOf(context: WriteContext, move: TaskMove): Promise<Area> {
   const parent = move.parent ?? null;
   const parentProject = parent === null ? null : await projectOfTask(context, parent);
   if (move.project === undefined && parentProject === null)
@@ -800,7 +796,7 @@ async function destinationOf(context: WriteContext, move: TaskMove): Promise<Pro
       'invalid arguments: project (required unless parent names the task they go under)',
       'Name the project the tasks go to, or the task they go under.',
     );
-  let project: Project;
+  let project: Area;
   try {
     project = await projectOf(context, move.project ?? parentProject!.id, 'write');
   } catch (error) {
@@ -833,8 +829,8 @@ async function destinationOf(context: WriteContext, move: TaskMove): Promise<Pro
  * project, under its own parent. A task leaving its project with tasks under
  * it, without `withChildren`, is refused.
  */
-async function placementsOf(context: WriteContext, project: Project, move: TaskMove): Promise<TaskPlacement[]> {
-  const owners = new Map<string, { readonly project: Project; readonly ids: string[] }>();
+async function placementsOf(context: WriteContext, project: Area, move: TaskMove): Promise<TaskPlacement[]> {
+  const owners = new Map<string, { readonly project: Area; readonly ids: string[] }>();
   for (const id of move.tasks) {
     const owner = await projectOf(context, (await projectOfTask(context, id)).id, 'write');
     const group = owners.get(owner.id) ?? { project: owner, ids: [] };
@@ -856,9 +852,9 @@ async function placementsOf(context: WriteContext, project: Project, move: TaskM
   const leaving: Task[] = [];
   for (const id of move.tasks) {
     const task = found.get(id)!;
-    if (task.projectId === project.id) continue;
+    if (task.areaId === project.id) continue;
     leaving.push(task);
-    const under = await context.engine.listUnder(task.projectId, [task.id], TASK_LIMITS.move + 1);
+    const under = await context.engine.listUnder(task.areaId, [task.id], TASK_LIMITS.move + 1);
     if (under.length > 0 && move.withChildren !== true) {
       const named = listed(under.slice(0, 3).map((child) => child.id));
       throw new Refused(
@@ -880,7 +876,7 @@ async function placementsOf(context: WriteContext, project: Project, move: TaskM
     const blockers = task.dependencies.filter((link) => link.type === 'blocks' && link.status !== 'closed');
     const gates = (
       await context.engine.getTasks(
-        task.projectId,
+        task.areaId,
         blockers.map((link) => link.taskId),
       )
     ).filter((gate) => gate.type === 'gate' && !placed.has(gate.id));
@@ -913,8 +909,8 @@ async function fieldsKeptOf(context: WriteContext, result: MoveResult): Promise<
   const defined = new Map<string, readonly CustomField[]>();
   for (const task of result.tasks) {
     if (!arrived.has(task.id)) continue;
-    if (!defined.has(task.projectId)) defined.set(task.projectId, await context.engine.listFields(task.projectId));
-    const fields = defined.get(task.projectId)!;
+    if (!defined.has(task.areaId)) defined.set(task.areaId, await context.engine.listFields(task.areaId));
+    const fields = defined.get(task.areaId)!;
     const keys = Object.entries(task.fields).flatMap(([key, value]) => {
       try {
         fieldValues(fields, { [key]: value }, false);
@@ -943,7 +939,7 @@ export async function moveTasks(
   const retry = await retryOf(context.principal, retryRequest);
   const finished = async (found: MoveResult): Promise<MovedTasks> => {
     // A replay reads the tasks where they are now, which may be a project the sender cannot reach.
-    const reached = new Set(reachable(context.principal, await context.engine.listProjects()).map((one) => one.prefix));
+    const reached = new Set(reachable(context.principal, await context.engine.listAreas()).map((one) => one.prefix));
     const seen = (id: string) => reached.has(id.slice(0, id.indexOf('-')));
     const result: MoveResult = {
       ...found,
@@ -1113,7 +1109,7 @@ export function neverClosedByMerge(task: Pick<Task, 'type' | 'labels'>): string 
 /** Why a merge of `pullRequest` leaves this task as it is, or null when it closes it. */
 async function keptByMerge(
   context: WriteContext,
-  project: Project,
+  project: Area,
   task: Task,
   pullRequest: string,
 ): Promise<string | null> {
@@ -1161,8 +1157,8 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
   const merged = new Set(signal.pullRequests);
   // As a delivery records it, only a signal that names one commit names the merge commit.
   const mergeCommit = signal.commits.length === 1 ? signal.commits[0] : undefined;
-  const projects = new Map(
-    (await context.engine.listProjects())
+  const projects = new Map<string, Area>(
+    (await context.engine.listAreas())
       .filter((project) => mayReach(context.principal, project.id, 'write'))
       .map((project) => [project.id, project]),
   );
@@ -1172,7 +1168,7 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
   const closed: { id: string }[] = [];
   const kept: { id: string; why: string }[] = [];
   for (const task of inProgress) {
-    const project = projects.get(task.projectId);
+    const project = projects.get(task.areaId);
     const pullRequest = task.work.pr === undefined ? null : pullRequestUrl(task.work.pr);
     if (project === undefined || pullRequest === null || !merged.has(pullRequest)) continue;
     if (mergeCommit === undefined) {
@@ -1223,9 +1219,9 @@ export async function unblockedBy(
   for (const task of closed) {
     for (const link of task.dependents) {
       if (link.type !== 'blocks' || link.status === 'closed' || done.has(link.taskId)) continue;
-      const ids = waiting.get(task.projectId) ?? new Set<string>();
+      const ids = waiting.get(task.areaId) ?? new Set<string>();
       ids.add(link.taskId);
-      waiting.set(task.projectId, ids);
+      waiting.set(task.areaId, ids);
     }
   }
   // One read holds at most a page of ids.
@@ -1277,7 +1273,7 @@ export async function commentOnTask(
   model?: string,
   pins?: CommentPins,
   test?: TaskTestResult,
-): Promise<{ readonly project: Project; readonly comment: TaskComment; readonly replayed: boolean }> {
+): Promise<{ readonly project: Area; readonly comment: TaskComment; readonly replayed: boolean }> {
   const project = await projectOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
@@ -1516,7 +1512,7 @@ export async function fieldsOf(
   context: Reader,
   projectId: string,
 ): Promise<{
-  readonly project: Project;
+  readonly project: Area;
   readonly fields: readonly CustomField[];
 }> {
   const project = await projectOf(context, projectId);
@@ -1527,7 +1523,7 @@ export async function fieldsOf(
  * read unless the caller has read them: `at` names the argument in a refusal. */
 export async function fieldFiltersOf(
   context: Reader,
-  project: Project,
+  project: Area,
   values: unknown,
   at: string,
   fields?: readonly CustomField[],
@@ -1542,7 +1538,7 @@ export async function defineField(
   input: DefineFieldInput,
   retryRequest?: RetryRequest,
   model?: string,
-): Promise<{ readonly project: Project; readonly field: CustomField; readonly replayed: boolean }> {
+): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
   const project = await projectOf(context, projectId, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   const { field, replayed } = await engineChecked(() =>
@@ -1558,7 +1554,7 @@ export async function retireField(
   key: string,
   retryRequest?: RetryRequest,
   model?: string,
-): Promise<{ readonly project: Project; readonly field: CustomField; readonly replayed: boolean }> {
+): Promise<{ readonly project: Area; readonly field: CustomField; readonly replayed: boolean }> {
   const project = await projectOf(context, projectId, 'write');
   const retry = await retryOf(context.principal, retryRequest);
   try {

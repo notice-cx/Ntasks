@@ -6,7 +6,7 @@ import {
   requiredSections,
   TASK_TYPES,
   type HeldTask,
-  type Project,
+  type Area,
   type TaskEngine,
 } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
@@ -48,8 +48,8 @@ import {
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
-let other: Project;
+let project: Area;
+let other: Area;
 /** Task ids by role in the fixture. */
 const ids: Record<string, string> = {};
 
@@ -660,7 +660,7 @@ describe('list_tasks', () => {
       'invalid arguments: project (a projectId, key or prefix from list_projects)',
     );
     expect(await refused({ project: 'missing' })).toBe(
-      "refused: project missing names no project in this workspace; list_projects lists each one's projectId, key and prefix.",
+      'refused: no accessible Area matches missing. Use an Area ID, key or prefix from list_areas.',
     );
   });
 });
@@ -857,8 +857,8 @@ describe('get_task', () => {
     expect(
       await refusal(target, 'get_task', { workspace: WORKSPACE.id, project: project.id, task: ids.elsewhere }),
     ).toBe(
-      `refused: ${ids.elsewhere} is not in projectId ${project.id} (${project.name}), whose tasks start ${project.prefix}-; ` +
-        `tasks with prefix ${other.prefix} are in projectId ${other.id} (${other.name}).`,
+      `refused: ${ids.elsewhere} is not in Area ${project.name} (${project.key}, prefix ${project.prefix}), whose tasks start ${project.prefix}-; ` +
+        `tasks with prefix ${other.prefix} are in Area ${other.name} (${other.key}, prefix ${other.prefix}).`,
     );
     expect(
       await refusal(target, 'get_task', {
@@ -867,7 +867,7 @@ describe('get_task', () => {
         task: `${project.prefix}-none`,
       }),
     ).toBe(
-      `refused: ${project.prefix}-none is not a task in projectId ${project.id} (${project.name}); list_tasks lists its tasks.`,
+      `refused: ${project.prefix}-none is not a task in Area ${project.name} (${project.key}, prefix ${project.prefix}); list_tasks lists its tasks.`,
     );
     expect(await refusal(target, 'get_task', { workspace: WORKSPACE.id, project: project.id, task: 'Not An Id' })).toBe(
       'invalid arguments: task (a task id such as abc-1x2)',
@@ -1011,7 +1011,7 @@ describe('a sender granted some projects', () => {
     expect(every.tasks.map((task) => task.id)).toContain(ids.child);
     expect(every.total).toBe(every.tasks.length);
 
-    const missing = `refused: project ${other.id} names no project in this workspace; list_projects lists each one's projectId, key and prefix.`;
+    const missing = `refused: no accessible Area matches ${other.id}. Use an Area ID, key or prefix from list_areas.`;
     expect(await refusal(granted, 'list_tasks', { workspace: WORKSPACE.id, project: other.id })).toBe(missing);
     expect(await refusal(granted, 'list_tasks', { workspace: WORKSPACE.id, project: other.prefix })).toBe(
       missing.replace(other.id, other.prefix),
@@ -1030,7 +1030,7 @@ describe('a sender granted some projects', () => {
     expect(
       await refusal(granted, 'get_task', { workspace: WORKSPACE.id, project: project.id, task: ids.elsewhere }),
     ).toBe(
-      `refused: ${ids.elsewhere} is not a task in projectId ${project.id} (${project.name}); list_tasks lists its tasks.`,
+      `refused: ${ids.elsewhere} is not a task in Area ${project.name} (${project.key}, prefix ${project.prefix}); list_tasks lists its tasks.`,
     );
   });
 });
@@ -1058,7 +1058,7 @@ describe('the instructions an agent reads when it connects', () => {
     projects: 'all',
   });
   /** Files a task held by `name`, with its helper and work details, then moves the clock on. */
-  const held = async (where: Project, name: string, title: string, work: Record<string, string> = {}) => {
+  const held = async (where: Area, name: string, title: string, work: Record<string, string> = {}) => {
     const { task } = await engine.createTask(where.id, { title }, OWNER);
     await engine.writeTask(
       where.id,

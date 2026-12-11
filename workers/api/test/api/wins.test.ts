@@ -1,6 +1,6 @@
 // The wins feed: what GET /api/tasks/wins counts and lists, the days it
 // covers, and who may read it.
-import type { Project, TaskEngine, WinItem } from '@ntasks/domain';
+import type { Area, TaskEngine, WinItem } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { readWins, winsWindow, type WinsPayload } from '../../src/wins.ts';
@@ -228,8 +228,8 @@ describe('GET /api/tasks/wins', () => {
   const time = clock('2026-11-06T12:00:00.000Z');
   let target: TestApi;
   let engine: TaskEngine;
-  let project: Project;
-  let hidden: Project;
+  let project: Area;
+  let hidden: Area;
   const pr = 'https://github.com/example/app/pull/12';
 
   beforeAll(async () => {
@@ -237,9 +237,9 @@ describe('GET /api/tasks/wins', () => {
     engine = target.engine;
     project = await newProject(engine);
     hidden = await newProject(engine);
-    const make = async (where: Project, title: string, input: object = {}) =>
+    const make = async (where: Area, title: string, input: object = {}) =>
       (await engine.createTask(where.id, { title, ...input }, OWNER)).task;
-    const close = (where: Project, id: string, close: object) =>
+    const close = (where: Area, id: string, close: object) =>
       engine.writeTask(
         where.id,
         id,

@@ -13,6 +13,7 @@ export const D1_MIGRATIONS: readonly string[] = Object.freeze([
   '0002_github_webhooks.sql',
   '0003_github_apps.sql',
   '0004_user_time_zone.sql',
+  '0005_area_grants.sql',
 ]);
 
 /** Where docs/deploy.md describes the fix, on the Ntasks website. */

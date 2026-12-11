@@ -1,6 +1,6 @@
 // The HTTP reads the web app uses: their shapes, their parameters, and who
 // may call them.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { env, exports } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -9,8 +9,8 @@ import { api, get, grantedOnly, NOBODY, ORIGIN, worker, type TestApi } from './h
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
-let other: Project;
+let project: Area;
+let other: Area;
 const ids: Record<string, string> = {};
 const DRAFT = { url: 'https://example.com/pull/1', title: 'The draft', kind: 'pull-request' } as const;
 
@@ -174,7 +174,7 @@ describe('GET /api/tasks', () => {
     expect((await get(target, `/api/tasks?project=${project.id}&status=done`)).status).toBe(400);
     expect(await get(target, '/api/tasks?project=missing')).toEqual({
       status: 404,
-      body: { error: 'not_found', detail: 'no project missing; /api/tasks/projects lists them' },
+      body: { error: 'not_found', detail: 'no accessible Area matches missing; /api/areas lists them' },
     });
   });
 });
@@ -288,7 +288,7 @@ describe('a sender granted some projects', () => {
     ]) {
       expect(await get(granted, path), path).toEqual({
         status: 404,
-        body: { error: 'not_found', detail: `no project ${other.id}; /api/tasks/projects lists them` },
+        body: { error: 'not_found', detail: `no accessible Area matches ${other.id}; /api/areas lists them` },
       });
     }
     expect((await get(granted, `/api/tasks?project=${project.id}`)).status).toBe(200);

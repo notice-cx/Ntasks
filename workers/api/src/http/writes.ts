@@ -12,7 +12,7 @@ import {
   WORK_DETAILS,
   type DefineFieldInput,
   type JsonObject,
-  type Project,
+  type Area,
   type TaskStatus,
 } from '@ntasks/domain';
 import {
@@ -451,7 +451,7 @@ function oneLine(text: string): boolean {
  * keeps no retry record: sent again with an idempotency key, it answers the
  * project that already has exactly this name, prefix and key.
  */
-export async function createProjectRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
+export async function createAreaRoute(context: WriteContext, url: URL, request: Request): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'create_project', {});
   only(body, ['name', 'prefix', 'key']);
   const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -467,7 +467,7 @@ export async function createProjectRoute(context: WriteContext, url: URL, reques
   const noun = canonical ? 'area' : 'project';
   const taken = (which: 'prefix' | 'key') =>
     new HttpRefused(409, `${noun}_exists`, `another ${noun} in this workspace uses this ${which}`, which);
-  const answer = (made: Project, replayed: boolean) =>
+  const answer = (made: Area, replayed: boolean) =>
     writtenJson(
       {
         ...(canonical
@@ -478,22 +478,22 @@ export async function createProjectRoute(context: WriteContext, url: URL, reques
       replayed,
       201,
     );
-  const clash = (projects: readonly Project[]): Project | 'prefix' | 'key' | null => {
+  const clash = (projects: readonly Area[]): Area | 'prefix' | 'key' | null => {
     const same = projects.find((row) => row.prefix === prefix);
     if (same && retry({}) !== undefined && same.key === key && same.name === name) return same;
     if (same) return 'prefix';
     return projects.some((row) => row.key === key) ? 'key' : null;
   };
-  const found = clash(await context.engine.listProjects());
+  const found = clash(await context.engine.listAreas());
   if (typeof found === 'string') throw taken(found);
   if (found !== null) return answer(found, true);
-  let project: Project;
+  let project: Area;
   try {
-    project = await context.engine.createProject({ id: crypto.randomUUID(), key, name, prefix });
+    project = await context.engine.createArea({ id: crypto.randomUUID(), key, name, prefix });
   } catch (error) {
     if (!(error instanceof TaskRefused && error.refusal === 'invalid')) throw error;
     // Another request may have made a project with this prefix or key since the check above.
-    const since = clash(await context.engine.listProjects());
+    const since = clash(await context.engine.listAreas());
     if (since === null) throw error;
     if (typeof since === 'string') throw taken(since);
     return answer(since, true);

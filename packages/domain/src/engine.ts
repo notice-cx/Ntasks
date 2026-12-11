@@ -16,6 +16,8 @@
  */
 import type { BurndownRead } from './burndown.ts';
 import type {
+  Area,
+  AreaId,
   CustomField,
   DeliveryStage,
   DependencyType,
@@ -28,9 +30,9 @@ import type {
   Json,
   JsonObject,
   ParentContext,
-  Project,
   IconScheme,
   ProjectIcons,
+  StoredAreaIcon,
   StoredProjectIcon,
   Task,
   TaskAcceptance,
@@ -81,7 +83,7 @@ export interface Retry {
   readonly derived?: boolean;
 }
 
-export interface CreateProjectInput {
+export interface CreateAreaInput {
   readonly id: string;
   readonly key: string;
   readonly name: string;
@@ -89,7 +91,7 @@ export interface CreateProjectInput {
 }
 
 /** A change to a project: each field it names, and only those. */
-export interface ProjectChange {
+export interface AreaChange {
   readonly name?: string;
   /** Whether its changes go live by a deploy. */
   readonly deploys?: boolean;
@@ -98,6 +100,9 @@ export interface ProjectChange {
   /** Its website and the icons read from it, which replace the ones it had; null clears them all. */
   readonly website?: { readonly url: string; readonly icons: ProjectIcons } | null;
 }
+
+export type CreateProjectInput = CreateAreaInput;
+export type ProjectChange = AreaChange;
 
 /** A link a new task starts with. */
 export interface NewTaskLink {
@@ -576,13 +581,23 @@ export interface CommentResult {
   readonly replayed: boolean;
 }
 
-export interface TaskEngine {
-  listProjects(): Promise<readonly Project[]>;
-  createProject(input: CreateProjectInput): Promise<Project>;
+/** Container methods retained for consumers of the original engine interface. */
+export interface LegacyAreaMethods {
+  /** Legacy name for the Areas of this workspace. */
+  listProjects(): Promise<readonly Area[]>;
+  createProject(input: CreateProjectInput): Promise<Area>;
   /** Renames the project, says whether its changes go live by a deploy and whether it takes new tasks, and sets its website. */
-  updateProject(projectId: string, change: ProjectChange): Promise<Project>;
+  updateProject(projectId: string, change: ProjectChange): Promise<Area>;
   /** The project's icon for the colour scheme, or null when it has none. */
   projectIcon(projectId: string, scheme: IconScheme): Promise<StoredProjectIcon | null>;
+}
+
+export interface TaskEngine extends LegacyAreaMethods {
+  listAreas(): Promise<readonly Area[]>;
+  area(areaId: AreaId): Promise<Area | null>;
+  createArea(input: CreateAreaInput): Promise<Area>;
+  updateArea(areaId: AreaId, change: AreaChange): Promise<Area>;
+  areaIcon(areaId: AreaId, scheme: IconScheme): Promise<StoredAreaIcon | null>;
   /** The repositories whose changes moved a task, by name. */
   listRepositories(): Promise<readonly Repository[]>;
   /**

@@ -1,7 +1,7 @@
 // The HTTP writes the web app uses: filing, changing, commenting on and
 // closing a task, in the shapes NoticeOS's Tasks API took, with who may make
 // them, how a retry is answered and what each refusal answers.
-import { NEXT_LABEL, type Project, type Task, type TaskEngine } from '@ntasks/domain';
+import { NEXT_LABEL, type Area, type Task, type TaskEngine } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -10,7 +10,7 @@ import { api, get, granted, ORIGIN, read, READER, send, worker, WRITER, type Tes
 const time = clock('2026-11-06T12:00:00.000Z');
 let target: TestApi;
 let engine: TaskEngine;
-let project: Project;
+let project: Area;
 
 beforeAll(async () => {
   target = api({ principal: WRITER, now: time.now });
@@ -325,12 +325,12 @@ describe('POST /api/tasks', () => {
     );
     expect(await send(target, 'POST', '/api/tasks', { projectId: 'missing', title: 'T' })).toEqual({
       status: 404,
-      body: { error: 'not_found', detail: 'no project missing; /api/tasks/projects lists them' },
+      body: { error: 'not_found', detail: 'no accessible Area matches missing; /api/areas lists them' },
     });
     const sender = api({ principal: granted({ [project.id]: 'read' }), engine });
     expect(await send(sender, 'POST', '/api/tasks', { projectId: other.id, title: 'T' })).toEqual({
       status: 404,
-      body: { error: 'not_found', detail: `no project ${other.id}; /api/tasks/projects lists them` },
+      body: { error: 'not_found', detail: `no accessible Area matches ${other.id}; /api/areas lists them` },
     });
     expect(await send(sender, 'POST', '/api/tasks', { projectId: project.id, title: 'T' })).toEqual({
       status: 403,

@@ -60,7 +60,7 @@ export type Row = Record<string, unknown>;
 export type StoreReader = (table: BackupTable) => Promise<readonly Row[]> | readonly Row[];
 
 interface StoreContents {
-  readonly projects: readonly Row[];
+  readonly areas: readonly Row[];
   readonly tasks: readonly Row[];
   readonly labels: readonly Row[];
   readonly edges: readonly Row[];
@@ -71,7 +71,7 @@ interface StoreContents {
 
 async function readStore(read: StoreReader): Promise<StoreContents> {
   return {
-    projects: await read('projects'),
+    areas: await read('areas'),
     tasks: await read('tasks'),
     labels: await read('task_labels'),
     edges: await read('task_edges'),
@@ -95,7 +95,7 @@ function storedState(
   const closed = task.status === 'closed';
   return {
     id: task.id as string,
-    projectId: task.project_id as string,
+    projectId: task.area_id as string,
     parentId: (task.parent_id ?? null) as string | null,
     type: task.type as string,
     awaitType: (task.await_type ?? null) as string | null,
@@ -196,7 +196,7 @@ function againstExport(
 
   for (const project of data.projects) {
     const subject = `project ${project.key}`;
-    const stored = held.projects.find((row) => row.id === project.id);
+    const stored = held.areas.find((row) => row.id === project.id);
     if (stored === undefined) out.push({ subject, difference: `project ${project.id} is missing` });
     else if (stored.key !== project.key || stored.name !== project.name || stored.prefix !== project.prefix) {
       out.push({ subject, difference: 'its key, name or prefix differs' });
@@ -209,7 +209,7 @@ function againstExport(
     }
     const actual = new Map<string, number>();
     for (const task of held.tasks) {
-      if (task.project_id === project.id) actual.set(String(task.status), (actual.get(String(task.status)) ?? 0) + 1);
+      if (task.area_id === project.id) actual.set(String(task.status), (actual.get(String(task.status)) ?? 0) + 1);
     }
     for (const status of [...new Set([...expected.keys(), ...actual.keys()])].sort()) {
       const count = {
@@ -229,7 +229,7 @@ function againstExport(
       subject,
       'task',
       project.rows.issues.map((issue) => textOf(issue.id) ?? ''),
-      held.tasks.filter((task) => task.project_id === project.id).map((task) => String(task.id)),
+      held.tasks.filter((task) => task.area_id === project.id).map((task) => String(task.id)),
       out,
     );
 
@@ -398,9 +398,9 @@ function againstPlan(plan: ImportPlan, held: StoreContents, out: Difference[]) {
   ) => compareRows('the plan', table, expected, actual, keyOf, subjectOf, out);
   const task = (row: Record<string, unknown>) => String(row.task_id);
   compare(
-    'projects',
-    plan.projects,
-    held.projects,
+    'areas',
+    plan.areas,
+    held.areas,
     (row) => String(row.id),
     (row) => `project ${String(row.key)}`,
   );
@@ -508,7 +508,7 @@ export async function verify(data: BeadsExport, plan: ImportPlan, read: StoreRea
     differences: [...unique.values()],
     counts: fromExport.counts,
     totals: {
-      projects: held.projects.length,
+      projects: held.areas.length,
       tasks: held.tasks.length,
       labels: held.labels.length,
       links: held.edges.length,
@@ -568,17 +568,17 @@ export async function verifyBackup(file: BackupFile, read: StoreReader): Promise
           ? row.task_id
           : table === 'tasks'
             ? String(row.id)
-            : table === 'projects'
+            : table === 'areas'
               ? `project ${String(row.key)}`
               : `retry record of ${String(row.principal)}`,
       differences,
     );
   }
-  const keyOf = new Map(file.tables.projects.map((project) => [String(project.id), String(project.key)]));
+  const keyOf = new Map(file.tables.areas.map((project) => [String(project.id), String(project.key)]));
   const tally = (tasks: readonly Row[]) => {
     const counts = new Map<string, number>();
     for (const task of tasks) {
-      const at = `${keyOf.get(String(task.project_id)) ?? String(task.project_id)}\u0000${String(task.status)}`;
+      const at = `${keyOf.get(String(task.area_id)) ?? String(task.area_id)}\u0000${String(task.status)}`;
       counts.set(at, (counts.get(at) ?? 0) + 1);
     }
     return counts;

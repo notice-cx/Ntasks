@@ -6,7 +6,7 @@
  * its commit lands is aborted, so the store keeps no pages of it. The load
  * command in tools/migrate and the store's tests send loads with it.
  */
-import { BACKUP_TABLES, type BackupRow, type BackupTable } from './backup.ts';
+import { BACKUP_FORMAT, BACKUP_TABLES, type BackupRow, type BackupTable } from './backup.ts';
 
 /** The most a page holds: this many rows, or rows whose JSON takes about this many bytes, whichever comes first. */
 export const LOAD_PAGE = Object.freeze({ rows: 500, bytes: 768 * 1024 });
@@ -63,7 +63,7 @@ export async function sendLoad(
     }
     return answer.body;
   };
-  const load = field(await call('/api/restore', { migrations }), 'load');
+  const load = field(await call('/api/restore', { migrations, format: BACKUP_FORMAT }), 'load');
   if (typeof load !== 'string') throw new LoadRefused('/api/restore answered no load.');
   try {
     let pages = 0;

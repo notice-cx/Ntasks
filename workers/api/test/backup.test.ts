@@ -2,6 +2,7 @@
 // task store's route, loads into an empty store as the same rows; a page
 // refuses once the store has changed; only the backup scope reads it.
 import {
+  BACKUP_FORMAT,
   BACKUP_TABLES,
   backupKey,
   collectBackup,
@@ -89,7 +90,11 @@ async function getPage(
 
 /** The page a token names through the route, or the first when it is null. */
 async function routePage(stub: DurableObjectStub<TaskStore>, token: string | null, principal = OWNER) {
-  const { status, body } = await getPage(stub, principal, token === null ? '' : `?page=${encodeURIComponent(token)}`);
+  const { status, body } = await getPage(
+    stub,
+    principal,
+    token === null ? `?format=${BACKUP_FORMAT}` : `?format=${BACKUP_FORMAT}&page=${encodeURIComponent(token)}`,
+  );
   if (status !== 200) throw new Error(`page refused: ${status} ${JSON.stringify(body)}`);
   return body;
 }
@@ -127,8 +132,8 @@ function longKeyRows(): BackupRows {
   const project = `p-${'é'.repeat(3000)}`;
   const base = `https://example.com/${WIDE.repeat(1500)}`;
   return {
-    projects: [{ id: project, key: 'long.example.com', name: 'Long', prefix: 'long', created_at: AT }],
-    tasks: [{ ...task, id: 'long-a1', project_id: project, title: 'Long keys' }],
+    areas: [{ id: project, key: 'long.example.com', name: 'Long', prefix: 'long', created_at: AT }],
+    tasks: [{ ...task, id: 'long-a1', area_id: project, title: 'Long keys' }],
     task_labels: [{ task_id: 'long-a1', label: WIDE.repeat(255) }],
     task_edges: [],
     task_external_links: [`${base}a`, `${base}b`, `${base}c`, 'https://example.com/short'].map((url) => ({

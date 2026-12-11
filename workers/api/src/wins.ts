@@ -7,7 +7,7 @@
  * or no longer needed is never one. Nothing here counts tasks closed, which
  * an agent can raise by splitting work.
  */
-import { addDays, isDay, zoneDays, type Project, type WinItem } from '@ntasks/domain';
+import { addDays, isDay, zoneDays, type Area, type WinItem } from '@ntasks/domain';
 import { reachable } from './auth.ts';
 import { projectOf, type Reader } from './lookup.ts';
 
@@ -252,8 +252,8 @@ export async function wins(
   const window = winsWindow(Date.parse(readAt), before, timeZone);
   if (window === null) return null;
   const { engine, principal } = context;
-  const projects: readonly Project[] =
-    projectId === undefined ? reachable(principal, await engine.listProjects()) : [await projectOf(context, projectId)];
+  const projects: readonly Area[] =
+    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await projectOf(context, projectId)];
   const closedSince = iso(Date.parse(window.from) - WIN_MERGE_LAG_DAYS * DAY);
   const read = await engine.listWins(
     projects.map((project) => project.id),

@@ -2,7 +2,7 @@
 // define_field and retire_field, the fields argument of create_task,
 // create_tasks, update_task and list_tasks, who may define and retire, and
 // retries.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { clock, newProject } from '../engine/helpers.ts';
 import { api, granted, READER, read, refusal, write, WORKSPACE, WRITER, type TestApi } from './helpers.ts';
@@ -27,7 +27,7 @@ interface FieldView {
   retiredAt: string | null;
 }
 
-async function define(project: Project, field: Record<string, unknown>) {
+async function define(project: Area, field: Record<string, unknown>) {
   return write<{ field: FieldView; replayed: boolean }>(target, 'define_field', {
     project: project.id,
     ...field,
@@ -163,7 +163,7 @@ describe('values through the task tools', () => {
       await refusal(target, 'list_tasks', { workspace: WORKSPACE.id, project: project.id, fields: { points: 'x' } }),
     ).toBe('invalid arguments: fields.points must be a number: Points is a number field');
     expect(await refusal(target, 'list_tasks', { workspace: WORKSPACE.id, fields: { points: 3 } })).toBe(
-      'invalid arguments: fields (name a project: each project defines its own fields)',
+      'invalid arguments: fields (name an Area to filter by its custom fields)',
     );
     expect(await refusal(target, 'update_task', { ...base, task: id, fields: { points: { n: 3 } } })).toBe(
       'invalid arguments: fields (an object of at most 64 values by field key: text, a number, true or false, or a list of options, or null to take one off)',
@@ -241,7 +241,9 @@ describe('retire_field', () => {
         field: 'nothing',
         idempotency_key: key(),
       }),
-    ).toBe(`refused: projectId ${project.id} (${project.name}) has no field nothing; list_fields lists its fields.`);
+    ).toBe(
+      `refused: Area ${project.name} (${project.key}, prefix ${project.prefix}) has no field nothing; list_fields lists its fields.`,
+    );
   });
 });
 
@@ -250,7 +252,7 @@ describe('who may define and retire', () => {
     const project = await newProject(engine);
     await define(project, { key: 'size', name: 'Size', type: 'number' });
     const readOnly = api({ principal: granted({ [project.id]: 'read' }), engine });
-    const forbidden = `refused: this call needs tasks:write in projectId ${project.id} (${project.name}), where you have tasks:read.`;
+    const forbidden = `refused: this call needs tasks:write in Area ${project.name} (${project.key}, prefix ${project.prefix}), where you have tasks:read.`;
     expect(
       await refusal(readOnly, 'define_field', {
         workspace: WORKSPACE.id,

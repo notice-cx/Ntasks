@@ -22,7 +22,7 @@ export const FIELD_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'list_fields',
     description:
-      "List a project's custom fields: each one's key, name, type and options, and when it was retired. " +
+      "List an Area's custom fields: each one's key, name, type and options, and when it was retired. " +
       'Tasks carry their values as fields; set them with create_task or update_task, and filter list_tasks by them.',
     inputSchema: schema({ project: PROJECT }, ['project']),
     annotations: READ,
@@ -35,8 +35,7 @@ export const FIELD_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'define_field',
     description:
-      'Define a custom field in a project, which its tasks can then carry a value of. A key the project has used, ' +
-      'retired or not, is refused.',
+      'Define a custom field for tasks in an Area. A key the Area has used, ' + 'retired or not, is refused.',
     inputSchema: schema(
       {
         project: PROJECT,

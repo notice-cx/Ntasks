@@ -2,7 +2,7 @@
 // list_tasks finds the tasks a writer, a helper or a session changed, from
 // each change in their history, and a comment or a close carries the test run
 // that shows the work.
-import type { Project, TaskEngine } from '@ntasks/domain';
+import type { Area, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -19,7 +19,7 @@ const OTHER: Principal = Object.freeze({
 let coordinator: TestApi;
 let other: TestApi;
 let engine: TaskEngine;
-let project: Project;
+let project: Area;
 
 beforeAll(async () => {
   coordinator = api({ principal: WRITER, now: time.now });

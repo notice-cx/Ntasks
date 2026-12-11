@@ -219,7 +219,7 @@ export async function reportDelivery(
   options?: DeliveryOptions,
 ): Promise<readonly DeliveryMove[]> {
   const { engine, principal } = context;
-  const writable = (await engine.listProjects()).filter((project) => mayReach(principal, project.id, 'write'));
+  const writable = (await engine.listAreas()).filter((project) => mayReach(principal, project.id, 'write'));
   if (writable.length === 0) return [];
   try {
     return await engine.reportDelivery(

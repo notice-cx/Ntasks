@@ -36,14 +36,14 @@ function insert(table: string, row: Row): Statement {
 async function newProject(): Promise<{ id: string; prefix: string }> {
   const id = crypto.randomUUID();
   const prefix = `t${id.slice(0, 8)}`;
-  await insert('projects', { id, key: `${prefix}.example.com`, name: 'Test project', prefix, created_at: NOW }).run();
+  await insert('areas', { id, key: `${prefix}.example.com`, name: 'Test project', prefix, created_at: NOW }).run();
   return { id, prefix };
 }
 
 function taskRow(projectId: string, id: string, fields: Row = {}): Row {
   return {
     id,
-    project_id: projectId,
+    area_id: projectId,
     type: 'task',
     status: 'open',
     priority: 2,
@@ -73,7 +73,7 @@ async function newTask(fields: Row = {}): Promise<{ projectId: string; taskId: s
 function eventRow(projectId: string, taskId: string, fields: Row = {}): Row {
   return {
     task_id: taskId,
-    project_id: projectId,
+    area_id: projectId,
     version: 1,
     kind: 'updated',
     actor: 'tester',
@@ -262,9 +262,7 @@ describe('rules the database keeps whatever code writes to it', () => {
     const { taskId } = await newTask();
     const other = await newProject();
 
-    const move = db
-      .prepare('UPDATE tasks SET project_id = ?, version = version + 1 WHERE id = ?')
-      .bind(other.id, taskId);
+    const move = db.prepare('UPDATE tasks SET area_id = ?, version = version + 1 WHERE id = ?').bind(other.id, taskId);
     await expect(move.run()).rejects.toThrow(/keeps its id, project and creation time/u);
   });
 
@@ -413,7 +411,7 @@ describe('rules the database keeps whatever code writes to it', () => {
   it("keeps a field's key, type and options, and a retired field retired, and never deletes one", async () => {
     const project = await newProject();
     const field = (row: Row) =>
-      insert('custom_fields', { project_id: project.id, name: 'Field', created_at: NOW, ...row });
+      insert('custom_fields', { area_id: project.id, name: 'Field', created_at: NOW, ...row });
     await expect(field({ key: 'size', type: 'number' }).run()).resolves.toBeUndefined();
     await expect(field({ key: 'tier', type: 'single-choice', options: '["a","b"]' }).run()).resolves.toBeUndefined();
     await expect(field({ key: 'Size', type: 'number' }).run()).rejects.toThrow(/CHECK constraint failed/u);
@@ -422,12 +420,12 @@ describe('rules the database keeps whatever code writes to it', () => {
       /CHECK constraint failed/u,
     );
     const update = (set: string) =>
-      db.prepare(`UPDATE custom_fields SET ${set} WHERE project_id = ?1 AND key = 'tier'`).bind(project.id).run();
+      db.prepare(`UPDATE custom_fields SET ${set} WHERE area_id = ?1 AND key = 'tier'`).bind(project.id).run();
     await expect(update("type = 'multiple-choice'")).rejects.toThrow(/a field keeps its key, type and options/u);
     await expect(update(`options = '["a"]'`)).rejects.toThrow(/a field keeps its key, type and options/u);
     await expect(update(`name = 'Tier', retired_at = '${LATER}'`)).resolves.toBeUndefined();
     await expect(update('retired_at = NULL')).rejects.toThrow(/stays retired/u);
-    await expect(db.prepare('DELETE FROM custom_fields WHERE project_id = ?1').bind(project.id).run()).rejects.toThrow(
+    await expect(db.prepare('DELETE FROM custom_fields WHERE area_id = ?1').bind(project.id).run()).rejects.toThrow(
       /fields are never deleted/u,
     );
   });
@@ -476,7 +474,7 @@ describe('rules the database keeps whatever code writes to it', () => {
       prefix: 'web-app',
       created_at: NOW,
     };
-    await expect(insert('projects', row).run()).rejects.toThrow(/CHECK constraint failed/u);
+    await expect(insert('areas', row).run()).rejects.toThrow(/CHECK constraint failed/u);
   });
 
   it('refuses a task that depends on itself', async () => {
@@ -529,7 +527,7 @@ describe('a move to another project', () => {
     return db.batch([
       db.prepare('PRAGMA defer_foreign_keys = ON'),
       db
-        .prepare('UPDATE tasks SET id = ?1, project_id = ?2, version = version + 1 WHERE id = ?3')
+        .prepare('UPDATE tasks SET id = ?1, area_id = ?2, version = version + 1 WHERE id = ?3')
         .bind(newId, projectId, taskId),
     ]);
   }
@@ -568,8 +566,8 @@ describe('a move to another project', () => {
       ],
     });
     // Each history event keeps the project the task was in when it was recorded.
-    expect(await db.prepare('SELECT project_id FROM task_events WHERE task_id = ?').bind(newId).first()).toEqual({
-      project_id: from.id,
+    expect(await db.prepare('SELECT area_id FROM task_events WHERE task_id = ?').bind(newId).first()).toEqual({
+      area_id: from.id,
     });
   });
 
@@ -609,9 +607,9 @@ describe('a move to another project', () => {
     await expect(
       db.prepare('UPDATE tasks SET created_at = ?, version = version + 1 WHERE id = ?').bind(LATER, taskId).run(),
     ).rejects.toThrow(/keeps its id, project and creation time/u);
-    expect(await db.prepare('SELECT id, project_id FROM tasks WHERE id = ?').bind(taskId).first()).toEqual({
+    expect(await db.prepare('SELECT id, area_id FROM tasks WHERE id = ?').bind(taskId).first()).toEqual({
       id: taskId,
-      project_id: from.id,
+      area_id: from.id,
     });
     expect(await db.prepare('SELECT count(*) AS n FROM task_aliases WHERE alias = ?').bind(taskId).first()).toEqual({
       n: 0,

@@ -1,6 +1,7 @@
 // What a sender's project grants allow: the owner reaches every project, and
 // any other sender only the projects it was granted, where a read grant does
 // not allow changes.
+import type { AreaId } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { mayReach, reachable, SCOPES, type Principal } from '../src/auth.ts';
 
@@ -29,7 +30,7 @@ describe('mayReach', () => {
   });
 
   it('keeps the reachable projects in their order', () => {
-    const projects = [{ id: 'c' }, { id: 'a' }, { id: 'b' }];
+    const projects = ['c', 'a', 'b'].map((id) => ({ id: id as AreaId }));
     expect(
       reachable(
         sender(
@@ -40,7 +41,7 @@ describe('mayReach', () => {
         ),
         projects,
       ),
-    ).toEqual([{ id: 'c' }, { id: 'b' }]);
+    ).toEqual([projects[0], projects[2]]);
     expect(reachable(sender('all'), projects)).toEqual(projects);
   });
 });

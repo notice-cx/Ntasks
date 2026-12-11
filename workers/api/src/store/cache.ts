@@ -94,9 +94,12 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     };
   }
 
+  const createArea = writes(engine.createArea);
+  const listAreas = () => cached('areas', () => engine.listAreas());
   return Object.freeze({
     ...engine,
-    listProjects: () => cached('projects', () => engine.listProjects()),
+    listAreas,
+    listProjects: listAreas,
     formerIds: (taskIds) => cached(JSON.stringify(['former-ids', taskIds]), () => engine.formerIds(taskIds)),
     listUnder: (projectId, taskIds, limit) =>
       cached(JSON.stringify(['under', projectId, taskIds, limit]), () => engine.listUnder(projectId, taskIds, limit)),
@@ -117,7 +120,9 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     listBurndown: (projectIds, from) =>
       cached(JSON.stringify(['burndown', projectIds, from]), () => engine.listBurndown(projectIds, from)),
     latestChange: () => cached('latest-change', () => engine.latestChange()),
-    createProject: writes(engine.createProject),
+    createArea,
+    createProject: createArea,
+    updateArea: writes(engine.updateArea),
     updateProject: writes(engine.updateProject),
     reportDelivery: writes(engine.reportDelivery),
     setRepository: writes(engine.setRepository),

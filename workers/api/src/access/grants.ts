@@ -151,13 +151,13 @@ export async function setAgentGrants(
 ): Promise<void> {
   const now = new Date().toISOString();
   await db.batch([
-    db.prepare('DELETE FROM access_agent_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
+    db.prepare('DELETE FROM access_agent_area_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
     ...grants.map((grant) =>
       db
         // Only while the person is still a member: a removal between reading
         // the approval page and writing here leaves no grant behind.
         .prepare(
-          `INSERT INTO access_agent_grants (user_id, client_id, workspace_id, project_id, access, created_at)
+          `INSERT INTO access_agent_area_grants (user_id, client_id, workspace_id, area_id, access, created_at)
            SELECT ?1, ?2, ?3, ?4, ?5, ?6
            WHERE EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?3 AND user_id = ?1)`,
         )
@@ -180,8 +180,8 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
   const { results } = await db
     .prepare(
       `SELECT k.client_id, c.name, c.uri, k.scopes, max(k.updated_at) AS approved_at,
-         (SELECT json_group_array(json_object('workspaceId', g.workspace_id, 'projectId', g.project_id, 'access', g.access))
-           FROM access_agent_grants g WHERE g.user_id = k.user_id AND g.client_id = k.client_id) AS grants
+         (SELECT json_group_array(json_object('workspaceId', g.workspace_id, 'projectId', g.area_id, 'access', g.access))
+           FROM access_agent_area_grants g WHERE g.user_id = k.user_id AND g.client_id = k.client_id) AS grants
        FROM auth_oauth_consent k JOIN auth_oauth_client c ON c.client_id = k.client_id
        WHERE k.user_id = ? AND ${notAnApp('c.reference_id')}
        GROUP BY k.client_id ORDER BY approved_at DESC LIMIT 200`,
@@ -214,7 +214,7 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
 export async function revokeAgent(db: D1Database, userId: string, clientId: string): Promise<boolean> {
   const now = new Date().toISOString();
   const [, , , consents] = await db.batch([
-    db.prepare('DELETE FROM access_agent_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
+    db.prepare('DELETE FROM access_agent_area_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
     db
       .prepare('UPDATE auth_oauth_access_token SET revoked = ? WHERE user_id = ? AND client_id = ? AND revoked IS NULL')
       .bind(now, userId, clientId),
@@ -302,7 +302,7 @@ export async function createServiceCredential(
         ),
       ...grants.map((grant) =>
         db
-          .prepare('INSERT INTO access_service_grants (credential_id, project_id, access) VALUES (?, ?, ?)')
+          .prepare('INSERT INTO access_service_area_grants (credential_id, area_id, access) VALUES (?, ?, ?)')
           .bind(id, grant.projectId, grant.access),
       ),
     ]);
@@ -324,7 +324,7 @@ export async function listServiceCredentials(db: D1Database, workspaceId: string
   const { results } = await db
     .prepare(
       `SELECT c.id, c.name, c.created_at, c.revoked_at, c.backup, c.restore,
-         (SELECT json_group_array(json_object('projectId', g.project_id, 'access', g.access)) FROM access_service_grants g
+         (SELECT json_group_array(json_object('projectId', g.area_id, 'access', g.access)) FROM access_service_area_grants g
            WHERE g.credential_id = c.id) AS grants
        FROM access_service_credentials c WHERE c.workspace_id = ?
        ORDER BY c.revoked_at IS NOT NULL, c.created_at DESC LIMIT ${SERVICE_LIST_LIMIT}`,

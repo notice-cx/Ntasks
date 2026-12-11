@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { insertStatements, isStoreTable, selectAllSql, type StoreRows, type TaskRow } from '../src/index.ts';
 
 const EMPTY: StoreRows = {
-  projects: [],
+  areas: [],
   tasks: [],
   task_labels: [],
   task_edges: [],
@@ -15,13 +15,11 @@ describe('store rows', () => {
     const statements = insertStatements({
       ...EMPTY,
       task_labels: [{ task_id: 'web-a1', label: "it's" }],
-      projects: [
-        { id: 'p1', key: 'web.example.com', name: 'Web', prefix: 'web', created_at: '2026-01-01T00:00:00.000Z' },
-      ],
+      areas: [{ id: 'p1', key: 'web.example.com', name: 'Web', prefix: 'web', created_at: '2026-01-01T00:00:00.000Z' }],
     });
     expect(statements).toEqual([
       {
-        sql: 'INSERT INTO projects (id, key, name, prefix, created_at) VALUES (?, ?, ?, ?, ?)',
+        sql: 'INSERT INTO areas (id, key, name, prefix, created_at) VALUES (?, ?, ?, ?, ?)',
         values: ['p1', 'web.example.com', 'Web', 'web', '2026-01-01T00:00:00.000Z'],
       },
       { sql: 'INSERT INTO task_labels (task_id, label) VALUES (?, ?)', values: ['web-a1', "it's"] },
@@ -31,7 +29,7 @@ describe('store rows', () => {
   it("leaves a column the row leaves out out of its INSERT, so it takes the column's default", () => {
     const task: TaskRow = {
       id: 'web-a1',
-      project_id: 'p1',
+      area_id: 'p1',
       parent_id: null,
       type: 'task',
       await_type: null,
@@ -69,7 +67,7 @@ describe('store rows', () => {
 
   it('reads a table back in a fixed order, naming only its known tables', () => {
     expect(selectAllSql('task_events')).toBe(
-      'SELECT seq, task_id, project_id, version, kind, actor, model, at, changes, actor_for, session FROM task_events ORDER BY seq',
+      'SELECT seq, task_id, area_id, version, kind, actor, model, at, changes, actor_for, session FROM task_events ORDER BY seq',
     );
     expect(isStoreTable('task_edges')).toBe(true);
     expect(isStoreTable('write_receipts')).toBe(false);

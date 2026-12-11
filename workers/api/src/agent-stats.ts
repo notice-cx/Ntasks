@@ -10,7 +10,7 @@
  * name order. `race` and `trophies` answer empty, because the HTTP API keeps
  * every field it has answered (docs/api.md#versions).
  */
-import { modelIdentity, type Project, type WorkItem } from '@ntasks/domain';
+import { modelIdentity, type Area, type WorkItem } from '@ntasks/domain';
 import { reachable } from './auth.ts';
 import { projectOf, type Reader } from './lookup.ts';
 import { changeOf, shippedAt } from './wins.ts';
@@ -225,8 +225,8 @@ export async function agentStats(
   projectId: string | undefined,
 ): Promise<AgentStatsPayload> {
   const { engine, principal } = context;
-  const projects: readonly Project[] =
-    projectId === undefined ? reachable(principal, await engine.listProjects()) : [await projectOf(context, projectId)];
+  const projects: readonly Area[] =
+    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await projectOf(context, projectId)];
   const readAt = context.now();
   const since = new Date(Date.parse(readAt) - AGENT_HISTORY_DAYS * DAY).toISOString().slice(0, 10);
   const work = await engine.listWork(

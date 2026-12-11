@@ -105,7 +105,7 @@ function inWorkspace(tool: TaskTool): McpTool {
             ...properties,
             area: {
               type: 'string',
-              description: 'The Area to use for this tool. Accepts the same ID, key or prefix as project.',
+              description: 'The Area ID, key or prefix from list_areas.',
             },
           }
         : properties,
@@ -223,7 +223,7 @@ export const HELD_WAIT_MS = 1500;
 /** The open tasks a sender holds in the projects it reads, through one indexed read of the store. */
 export async function heldBy({ engine, principal }: Reader): Promise<readonly HeldTask[]> {
   if (!principal.scopes.includes(SCOPES.read)) return [];
-  const reached = new Set(reachable(principal, await engine.listProjects()).map((project) => project.id));
+  const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
   return (await engine.listHeld(principal.name)).filter((task) => reached.has(task.projectId));
 }
 

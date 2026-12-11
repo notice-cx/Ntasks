@@ -9,7 +9,7 @@ import {
   TASK_LIMITS,
   type FormerId,
   type Json,
-  type Project,
+  type Area,
   type Task,
   type TaskEngine,
   type TaskEvent,
@@ -22,7 +22,7 @@ export interface Reader {
   readonly principal: Principal;
 }
 
-export const projectNamed = (project: Project) => `projectId ${project.id} (${project.name})`;
+export const projectNamed = (project: Area) => `Area ${project.name} (${project.key}, prefix ${project.prefix})`;
 
 /** The project a call names by its projectId, key or prefix, in that order,
  * or a refusal that says how to find one. With `write`, a project the sender
@@ -31,8 +31,8 @@ export async function projectOf(
   { engine, principal }: Reader,
   projectId: string,
   access: ProjectAccess = 'read',
-): Promise<Project> {
-  const projects = reachable(principal, await engine.listProjects());
+): Promise<Area> {
+  const projects = reachable(principal, await engine.listAreas());
   const project =
     projects.find((candidate) => candidate.id === projectId) ??
     projects.find((candidate) => candidate.key === projectId) ??
@@ -40,8 +40,8 @@ export async function projectOf(
   if (!project) {
     throw new Refused(
       'not_found',
-      `refused: project ${projectId} names no project in this workspace; list_projects lists each one's projectId, key and prefix.`,
-      `no project ${projectId}; /api/tasks/projects lists them`,
+      `refused: no accessible Area matches ${projectId}. Use an Area ID, key or prefix from list_areas.`,
+      `no accessible Area matches ${projectId}; /api/areas lists them`,
     );
   }
   if (!mayReach(principal, project.id, access)) {
@@ -56,12 +56,12 @@ export async function projectOf(
 
 /** The refusal for a task id the project does not hold: it names the project
  * whose prefix the id starts with, when that is another one the sender reaches. */
-async function missing({ engine, principal }: Reader, project: Project, taskId: string): Promise<Refused> {
+async function missing({ engine, principal }: Reader, project: Area, taskId: string): Promise<Refused> {
   const prefix = taskId.slice(0, taskId.indexOf('-'));
   const owner =
     prefix === project.prefix
       ? undefined
-      : reachable(principal, await engine.listProjects()).find((candidate) => candidate.prefix === prefix);
+      : reachable(principal, await engine.listAreas()).find((candidate) => candidate.prefix === prefix);
   return owner
     ? new Refused(
         'not_found',
@@ -76,14 +76,14 @@ async function missing({ engine, principal }: Reader, project: Project, taskId: 
 }
 
 /** The task a call names, or a refusal that says where to look. */
-export async function taskOf(reader: Reader, project: Project, taskId: string): Promise<Task> {
+export async function taskOf(reader: Reader, project: Area, taskId: string): Promise<Task> {
   const task = await reader.engine.getTask(project.id, taskId);
   if (task) return task;
   throw await missing(reader, project, taskId);
 }
 
 /** Refuses the first of these task ids the project does not hold. */
-export async function tasksIn(reader: Reader, project: Project, taskIds: readonly string[]): Promise<void> {
+export async function tasksIn(reader: Reader, project: Area, taskIds: readonly string[]): Promise<void> {
   if (taskIds.length === 0) return;
   const found = new Set(await reader.engine.findTasks(project.id, taskIds));
   const absent = taskIds.find((id) => !found.has(id));
@@ -91,20 +91,20 @@ export async function tasksIn(reader: Reader, project: Project, taskIds: readonl
 }
 
 /** The project a task id's prefix names among those the sender reaches, or undefined. */
-export async function ownerOf({ engine, principal }: Reader, taskId: string): Promise<Project | undefined> {
+export async function ownerOf({ engine, principal }: Reader, taskId: string): Promise<Area | undefined> {
   const prefix = taskId.slice(0, taskId.indexOf('-'));
-  return reachable(principal, await engine.listProjects()).find((candidate) => candidate.prefix === prefix);
+  return reachable(principal, await engine.listAreas()).find((candidate) => candidate.prefix === prefix);
 }
 
 /** The project a task id's prefix names, or the refusal of a task the sender
  * cannot reach, which says no more than one that does not exist. */
-export async function projectOfTask(reader: Reader, taskId: string): Promise<Project> {
+export async function projectOfTask(reader: Reader, taskId: string): Promise<Area> {
   const owner = await ownerOf(reader, taskId);
   if (owner) return owner;
   const prefix = taskId.slice(0, taskId.indexOf('-'));
   throw new Refused(
     'not_found',
-    `refused: no project you can reach has prefix ${prefix}, so ${taskId} names no task; list_projects lists each one's prefix.`,
+    `refused: no accessible Area has prefix ${prefix}, so ${taskId} names no task. Use list_areas to see the prefixes.`,
     `no task ${taskId}`,
   );
 }
@@ -122,7 +122,7 @@ export async function formerIdsOf(
   if (named.length === 0) return new Map();
   const found = await engine.formerIds(named);
   if (found.length === 0) return new Map();
-  const reached = new Set(reachable(principal, await engine.listProjects()).map((project) => project.id));
+  const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
   return new Map(found.filter((former) => reached.has(former.projectId)).map((former) => [former.formerId, former]));
 }
 
@@ -144,7 +144,7 @@ const EVERY_LINK: LinkView = Object.freeze({ task: (task: Task) => task, event: 
  */
 export async function linksSeenBy({ engine, principal }: Reader): Promise<LinkView> {
   if (principal.projects === 'all') return EVERY_LINK;
-  const prefixes = new Set(reachable(principal, await engine.listProjects()).map((project) => project.prefix));
+  const prefixes = new Set(reachable(principal, await engine.listAreas()).map((project) => project.prefix));
   const seen = (taskId: unknown) => typeof taskId === 'string' && prefixes.has(taskId.slice(0, taskId.indexOf('-')));
   const links = <T extends { readonly taskId: string }>(list: readonly T[]) => list.filter((link) => seen(link.taskId));
   return {

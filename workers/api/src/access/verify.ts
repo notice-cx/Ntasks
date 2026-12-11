@@ -335,8 +335,8 @@ async function verifyOAuthToken(
     .prepare(
       `SELECT t.client_id, t.user_id, t.scopes, t.resources, c.name AS client_name, c.reference_id,
          u.name AS person_name, u.time_zone,
-         (SELECT json_group_array(json_array(g.workspace_id, w.name, g.project_id, g.access))
-           FROM access_agent_grants g
+         (SELECT json_group_array(json_array(g.workspace_id, w.name, g.area_id, g.access))
+           FROM access_agent_area_grants g
            JOIN workspace_members m ON m.workspace_id = g.workspace_id AND m.user_id = g.user_id
            JOIN workspaces w ON w.id = g.workspace_id
            WHERE g.user_id = t.user_id AND g.client_id = t.client_id) AS grants,
@@ -430,7 +430,7 @@ async function verifyServiceToken(db: D1Database, token: string): Promise<Servic
   const row = await db
     .prepare(
       `SELECT c.name, c.secret_hash, c.backup, c.restore, c.workspace_id, w.name AS workspace_name,
-         (SELECT json_group_array(json_array(g.project_id, g.access)) FROM access_service_grants g
+         (SELECT json_group_array(json_array(g.area_id, g.access)) FROM access_service_area_grants g
            WHERE g.credential_id = c.id) AS grants
        FROM access_service_credentials c JOIN workspaces w ON w.id = c.workspace_id
        WHERE c.id = ? AND c.revoked_at IS NULL`,

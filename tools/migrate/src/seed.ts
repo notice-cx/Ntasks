@@ -22,7 +22,7 @@ import {
   type Json,
   type JsonObject,
   type LabelRow,
-  type ProjectRow,
+  type AreaRow,
   type TaskResolution,
   type TaskRow,
   type TaskStatus,
@@ -118,7 +118,7 @@ export function planSeed(value: unknown): { readonly plan: ImportPlan | null; re
     refuse('seed', 'projects is a list of at least one project');
   if (!Array.isArray(value.tasks)) refuse('seed', 'tasks is a list');
 
-  const projects: ProjectRow[] = [];
+  const projects: AreaRow[] = [];
   const prefixOf = new Map<string, string>();
   const seen = { id: new Set<string>(), key: new Set<string>(), prefix: new Set<string>() };
   for (const [index, entry] of projectsIn.entries()) {
@@ -220,7 +220,7 @@ export function planSeed(value: unknown): { readonly plan: ImportPlan | null; re
   const events = sequence(perTask).map((event, index): EventRow => ({
     seq: index + 1,
     task_id: event.taskId,
-    project_id: event.projectId,
+    area_id: event.projectId,
     version: event.version,
     kind: event.kind,
     actor: event.actor,
@@ -230,7 +230,7 @@ export function planSeed(value: unknown): { readonly plan: ImportPlan | null; re
   }));
   return {
     plan: {
-      projects,
+      areas: projects,
       tasks,
       task_labels: labels,
       task_edges: edges,

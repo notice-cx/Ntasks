@@ -160,7 +160,7 @@ describe('an agent connecting over OAuth', () => {
     const back = locationOf(denied);
     expect(`${back.origin}${back.pathname}`).toBe(REDIRECT_URI);
     expect(back.searchParams.get('error')).toBe('access_denied');
-    const grants = await env.DB.prepare('SELECT count(*) AS n FROM access_agent_grants WHERE client_id = ?')
+    const grants = await env.DB.prepare('SELECT count(*) AS n FROM access_agent_area_grants WHERE client_id = ?')
       .bind(client.clientId)
       .first<{ n: number }>();
     expect(grants?.n).toBe(0);

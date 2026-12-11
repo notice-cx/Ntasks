@@ -80,7 +80,7 @@ describe('export, import and verify', () => {
 
   it('keeps ids, project identities, timestamps and the close details', async () => {
     const { db } = await imported();
-    const projects = await db.all('SELECT id, key, prefix, created_at FROM projects ORDER BY key');
+    const projects = await db.all('SELECT id, key, prefix, created_at FROM areas ORDER BY key');
     expect(projects).toEqual([
       {
         id: 'a1111111-0000-4000-8000-000000000001',

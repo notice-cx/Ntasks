@@ -6,13 +6,13 @@
  * no network trip per query, and serves repeated reads from memory (cache.ts).
  */
 import type {
+  Area,
   BackupRows,
   BackupTable,
   DeliveryMove,
   DeliveryOptions,
   DeliverySignal,
   HeldTask,
-  Project,
   Task,
   TaskEngine,
 } from '@ntasks/domain';
@@ -217,8 +217,8 @@ export class TaskStore extends DurableObject<Env> {
 
   /** Begins a load into this store, which must be empty (load.ts). Only
    * senders with the restore scope reach it. */
-  async loadBegin(migrations: unknown, by: string): Promise<LoadAnswer<{ readonly load: string }>> {
-    return beginLoad(this.ctx.storage, migrations, by, () => new Date().toISOString());
+  async loadBegin(migrations: unknown, by: string, format?: unknown): Promise<LoadAnswer<{ readonly load: string }>> {
+    return beginLoad(this.ctx.storage, migrations, by, () => new Date().toISOString(), format);
   }
 
   /** Adds a page of rows to the waiting load. */
@@ -243,8 +243,12 @@ export class TaskStore extends DurableObject<Env> {
 
   /** Every project, for parts of the Worker outside the API that name
    * projects, such as sign-in's page where a person grants an agent some. */
-  async projects(): Promise<readonly Project[]> {
-    return this.tasks.listProjects();
+  async projects(): Promise<readonly Area[]> {
+    return this.areas();
+  }
+
+  async areas(): Promise<readonly Area[]> {
+    return this.tasks.listAreas();
   }
 
   /** Runs one MCP task tool for `principal`, whom the Worker signed in and
@@ -288,7 +292,7 @@ export class TaskStore extends DurableObject<Env> {
   > {
     try {
       const deployed = async () =>
-        new Set((await this.tasks.listProjects()).filter((project) => project.deploys).map((project) => project.id));
+        new Set((await this.tasks.listAreas()).filter((project) => project.deploys).map((project) => project.id));
       const before = options?.turnOnDeploys === undefined ? null : await deployed();
       const context = { engine: this.tasks, principal, now: () => new Date().toISOString() };
       const closes = await closeMerged(context, signal);
@@ -311,7 +315,7 @@ export class TaskStore extends DurableObject<Env> {
       approvalAnswered: this.#approvalAnswered,
       backup: (token) => this.backupPage(token),
       load: {
-        begin: (migrations, by) => this.loadBegin(migrations, by),
+        begin: (migrations, by, format) => this.loadBegin(migrations, by, format),
         rows: (load, table, rows) => this.loadRows(load, table, rows),
         commit: (load, counts) => this.loadCommit(load, counts),
         abort: (load) => this.loadAbort(load),

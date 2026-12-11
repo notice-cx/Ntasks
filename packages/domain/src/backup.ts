@@ -16,14 +16,23 @@ import {
   type StoreValue,
 } from './store-rows.ts';
 
-export const BACKUP_FORMAT = 'ntasks-backup-v1';
+export const LEGACY_BACKUP_FORMAT = 'ntasks-backup-v1';
+export const BACKUP_FORMAT = 'ntasks-backup-v2';
+export type BackupFormat = typeof BACKUP_FORMAT | typeof LEGACY_BACKUP_FORMAT;
+
+/** The migration that separates the two names for the long-lived container. */
+export const AREA_STORAGE_MIGRATION = '0015_areas';
+
+export function isBackupFormat(value: unknown): value is BackupFormat {
+  return value === BACKUP_FORMAT || value === LEGACY_BACKUP_FORMAT;
+}
 
 /** A retry record: the answer a write with an idempotency key gave, which the store keeps seven days. */
 export interface ReceiptRow {
   readonly principal: string;
   readonly operation: string;
   readonly idempotency_key: string;
-  readonly project_id: string;
+  readonly area_id: string;
   readonly request_hash: string;
   /** JSON text. */
   readonly result: string;
@@ -34,7 +43,7 @@ const RECEIPT_COLUMNS: readonly (keyof ReceiptRow & string)[] = Object.freeze([
   'principal',
   'operation',
   'idempotency_key',
-  'project_id',
+  'area_id',
   'request_hash',
   'result',
   'created_at',
@@ -44,6 +53,19 @@ const RECEIPT_KEY: readonly string[] = Object.freeze(['principal', 'operation', 
 /** Every table a backup holds, in an order their foreign keys accept. */
 export const BACKUP_TABLES = Object.freeze([...STORE_TABLES, 'write_receipts'] as const);
 export type BackupTable = StoreTable | 'write_receipts';
+export type LegacyBackupTable = Exclude<BackupTable, 'areas'> | 'projects';
+
+export function legacyBackupTable(table: BackupTable): LegacyBackupTable {
+  return table === 'areas' ? 'projects' : table;
+}
+
+export function backupTableOf(value: unknown, format: BackupFormat): BackupTable | null {
+  if (format === LEGACY_BACKUP_FORMAT) {
+    if (value === 'projects') return 'areas';
+    if (value === 'areas') return null;
+  }
+  return isBackupTable(value) ? value : null;
+}
 
 /** The rows an import or a restore loads. An import from Beads has no retry records. */
 export interface BackupRows extends StoreRows {
@@ -75,13 +97,31 @@ export interface BackupFile {
   readonly tables: { readonly [T in BackupTable]: readonly BackupRow[] };
 }
 
+/** The original API page contract, serialized from the same store rows. */
+export function legacyBackupPage(page: BackupPage) {
+  return {
+    ...page,
+    format: LEGACY_BACKUP_FORMAT,
+    table: legacyBackupTable(page.table),
+    rows: page.rows.map(({ area_id, ...row }) => (area_id === undefined ? row : { ...row, project_id: area_id })),
+  };
+}
+
 export function isBackupTable(value: unknown): value is BackupTable {
   return typeof value === 'string' && (BACKUP_TABLES as readonly string[]).includes(value);
 }
 
 /** A table's columns, in the order a backup's statements name them. */
-export function backupColumns(table: BackupTable): readonly string[] {
-  return table === 'write_receipts' ? RECEIPT_COLUMNS : (STORE_COLUMNS[table] as readonly string[]);
+export function backupColumns(table: BackupTable, format: BackupFormat = BACKUP_FORMAT): readonly string[] {
+  const columns = table === 'write_receipts' ? RECEIPT_COLUMNS : (STORE_COLUMNS[table] as readonly string[]);
+  return format === LEGACY_BACKUP_FORMAT
+    ? columns.map((column) => (column === 'area_id' ? 'project_id' : column))
+    : columns;
+}
+
+/** Translates the original grant scope field. Call after validating the row's legacy columns. */
+export function fromLegacyBackupRow<T>({ project_id, ...row }: Readonly<Record<string, T>>): Record<string, T> {
+  return project_id === undefined ? row : { ...row, area_id: project_id };
 }
 
 /** A table's primary key columns, which a backup orders and pages the table by. */
@@ -147,12 +187,30 @@ export async function collectBackup(
     BackupTable,
     BackupRow[]
   >;
+  const { takenAt, migrations, pages } = await collectPages(page, BACKUP_FORMAT, tables);
+  return { file: { format: BACKUP_FORMAT, takenAt, migrations, tables }, pages };
+}
+
+/** Collects the tables the earlier schema actually sent, for a local upgrade. */
+export async function collectLegacyBackup(page: (token: string | null) => Promise<unknown>) {
+  const tables: Record<string, BackupRow[]> = {};
+  const { takenAt, migrations, pages } = await collectPages(page, LEGACY_BACKUP_FORMAT, tables);
+  return { file: { format: LEGACY_BACKUP_FORMAT, takenAt, migrations, tables }, pages };
+}
+
+async function collectPages(
+  page: (token: string | null) => Promise<unknown>,
+  format: BackupFormat,
+  tables: Record<string, BackupRow[]>,
+) {
   let pages = 0;
-  const read = async (token: string | null): Promise<BackupPage> => {
-    const answer = (await page(token)) as Partial<BackupPage> | null;
+  const read = async (token: string | null) => {
+    const answer = (await page(token)) as
+      | (Partial<Pick<BackupPage, 'takenAt' | 'migrations' | 'rows' | 'next'>> & { format?: unknown; table?: unknown })
+      | null;
     pages += 1;
     if (
-      answer?.format !== BACKUP_FORMAT ||
+      answer?.format !== format ||
       typeof answer.takenAt !== 'string' ||
       !Array.isArray(answer.migrations) ||
       !answer.migrations.every((name) => typeof name === 'string') ||
@@ -161,19 +219,18 @@ export async function collectBackup(
       !(answer.next === null || typeof answer.next === 'string')
     )
       throw new BackupRefused(`Page ${pages} is not a page of an Ntasks backup.`);
-    if (!isBackupTable(answer.table)) throw new BackupRefused(`Page ${pages} holds a table this tool does not know.`);
-    return answer as BackupPage;
+    const { takenAt, migrations, table, rows, next } = answer;
+    if (typeof table !== 'string' || backupTableOf(table, format) === null)
+      throw new BackupRefused(`Page ${pages} holds a table this tool does not know.`);
+    return { takenAt, migrations, table, rows, next };
   };
   const first = await read(null);
   for (let current = first; ; current = await read(current.next)) {
     if (current.takenAt !== first.takenAt || current.migrations.join() !== first.migrations.join())
       throw new BackupRefused(`Page ${pages} is from another export than the first.`);
-    const rows = tables[current.table];
+    const rows = (tables[current.table] ??= []);
     for (const row of current.rows) rows.push(row);
     if (current.next === null) break;
   }
-  return {
-    file: { format: BACKUP_FORMAT, takenAt: first.takenAt, migrations: [...first.migrations], tables },
-    pages,
-  };
+  return { takenAt: first.takenAt, migrations: [...first.migrations], pages };
 }

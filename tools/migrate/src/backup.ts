@@ -6,23 +6,32 @@
  * copy (local-store.ts), which the verifier then compares with the file.
  */
 import {
+  AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
   BACKUP_TABLES,
   BackupRefused,
+  LEGACY_BACKUP_FORMAT,
+  backupColumns,
+  backupSelectSql,
   collectBackup,
+  collectLegacyBackup,
+  fromLegacyBackupRow,
+  legacyBackupTable,
   type BackupFile,
   type BackupRow,
   type BackupRows,
   type BackupTable,
 } from '@ntasks/domain';
 import { isJsonObject } from './json.ts';
-import type { LocalStore } from './local-store.ts';
+import { migrateLocalStore, storeMigrations, type LocalStore } from './local-store.ts';
 
 /** How many times a backup starts again when the store is written to while the backup reads it. */
 export const BACKUP_ATTEMPTS = 3;
 
 /** The store answered that it changed after the export began. */
 class StoreChanged extends Error {}
+
+class LegacyBackupOnly extends Error {}
 
 export interface DownloadOptions {
   /** The Ntasks address, such as https://tasks.example.com. */
@@ -59,8 +68,10 @@ export function backupUrl(api: string): URL {
 export async function downloadBackup(options: DownloadOptions): Promise<Download> {
   const url = backupUrl(options.api);
   const attempts = options.attempts ?? BACKUP_ATTEMPTS;
+  let legacy = false;
   const page = async (token: string | null): Promise<unknown> => {
     const address = new URL(url);
+    if (!legacy) address.searchParams.set('format', BACKUP_FORMAT);
     if (token !== null) address.searchParams.set('page', token);
     const response = await options.fetch(address, {
       headers: { authorization: `Bearer ${options.token}`, accept: 'application/json' },
@@ -71,14 +82,36 @@ export async function downloadBackup(options: DownloadOptions): Promise<Download
     const error = isJsonObject(body) && typeof body.error === 'string' ? body.error : null;
     if (response.status === 409 && error === 'store_changed') throw new StoreChanged();
     if (!response.ok) {
-      const detail = isJsonObject(body) && typeof body.detail === 'string' ? `: ${body.detail}` : '';
-      throw new BackupRefused(`The backup route answered ${response.status}${error ? ` ${error}` : ''}${detail}.`);
+      const detail = isJsonObject(body) && typeof body.detail === 'string' ? body.detail : null;
+      if (
+        !legacy &&
+        token === null &&
+        response.status === 400 &&
+        error === 'invalid_request' &&
+        detail === 'unknown parameter format; this route takes page'
+      )
+        throw new LegacyBackupOnly();
+      throw new BackupRefused(
+        `The backup route answered ${response.status}${error ? ` ${error}` : ''}${detail ? `: ${detail}` : ''}.`,
+      );
     }
     return body;
   };
+  const collect = async () => {
+    if (!legacy) {
+      try {
+        return await collectBackup(page);
+      } catch (error) {
+        if (!(error instanceof LegacyBackupOnly)) throw error;
+        legacy = true;
+      }
+    }
+    const { file, pages } = await collectLegacyBackup(page);
+    return { file: await readBackupFile(file), pages };
+  };
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return { ...(await collectBackup(page)), attempts: attempt };
+      return { ...(await collect()), attempts: attempt };
     } catch (error) {
       if (!(error instanceof StoreChanged)) throw error;
       if (attempt >= attempts)
@@ -90,8 +123,8 @@ export async function downloadBackup(options: DownloadOptions): Promise<Download
   }
 }
 
-/** A backup file's contents, checked to be whole. */
-export function backupFrom(value: unknown): BackupFile {
+/** A current backup file's contents, checked to be whole. */
+function backupFrom(value: unknown): BackupFile {
   if (!isJsonObject(value) || value.format !== BACKUP_FORMAT)
     throw new BackupRefused(`The file is not a backup in the ${BACKUP_FORMAT} format.`);
   const { takenAt, migrations, tables } = value;
@@ -112,6 +145,85 @@ export function backupFrom(value: unknown): BackupFile {
     migrations: migrations as string[],
     tables: tables as unknown as Record<BackupTable, readonly BackupRow[]>,
   };
+}
+
+/**
+ * Reads the backup's schema before inspecting its rows. An old export is
+ * first restored into its original schema, then upgraded by the same SQL
+ * the workspace store applies. Both steps take place in a private memory
+ * database, before the caller creates an output file or sends any rows.
+ */
+export async function readBackupFile(value: unknown): Promise<BackupFile> {
+  if (!isJsonObject(value) || value.format !== LEGACY_BACKUP_FORMAT) return backupFrom(value);
+  const { takenAt, migrations, tables } = value;
+  if (typeof takenAt !== 'string') throw new BackupRefused('takenAt must be a time.');
+  if (!Array.isArray(migrations) || !migrations.every((name) => typeof name === 'string'))
+    throw new BackupRefused('migrations must be a list of names.');
+  const available = storeMigrations();
+  const original = available.slice(0, migrations.length);
+  if (
+    original.length !== migrations.length ||
+    !original.every((name, index) => name === migrations[index]) ||
+    original.length === 0
+  )
+    throw new BackupRefused(
+      'This backup names an unknown store schema. Restore it with the version of Ntasks it was taken from.',
+    );
+  if (!isJsonObject(tables)) throw new BackupRefused('tables must be an object.');
+
+  const { DatabaseSync } = await import('node:sqlite');
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec('PRAGMA foreign_keys = ON');
+    migrateLocalStore(db, original);
+    const legacyProjection = original.includes(AREA_STORAGE_MIGRATION);
+    const expected = new Set<string>();
+    db.exec('BEGIN');
+    db.exec('PRAGMA defer_foreign_keys = ON');
+    for (const table of BACKUP_TABLES) {
+      const legacy = legacyBackupTable(table);
+      const storedTable = legacyProjection ? table : legacy;
+      const columns = db
+        .prepare('SELECT name FROM pragma_table_info(?) ORDER BY cid')
+        .all(storedTable)
+        .map((row) => String(row.name));
+      if (columns.length === 0) continue;
+      expected.add(legacy);
+      const wireColumns = legacyProjection ? backupColumns(table, LEGACY_BACKUP_FORMAT) : columns;
+      const rows = tables[legacy];
+      if (!Array.isArray(rows)) throw new BackupRefused(`tables.${legacy} must be a list of rows.`);
+      const insert = db.prepare(
+        `INSERT INTO ${storedTable} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+      );
+      for (const row of rows) {
+        if (
+          !isJsonObject(row) ||
+          Object.keys(row).length !== wireColumns.length ||
+          !wireColumns.every(
+            (column) =>
+              Object.hasOwn(row, column) &&
+              (row[column] === null || typeof row[column] === 'string' || typeof row[column] === 'number'),
+          )
+        )
+          throw new BackupRefused(
+            `A row of ${legacy} must hold exactly these columns with text, numbers or null: ${wireColumns.join(', ')}.`,
+          );
+        const stored = legacyProjection ? fromLegacyBackupRow(row) : row;
+        insert.run(...columns.map((column) => stored[column] as BackupRow[string]));
+      }
+    }
+    for (const name of Object.keys(tables)) {
+      if (!expected.has(name)) throw new BackupRefused(`The backup schema does not contain a ${name} table.`);
+    }
+    db.exec('COMMIT');
+    migrateLocalStore(db);
+    const upgraded = Object.fromEntries(
+      BACKUP_TABLES.map((table) => [table, db.prepare(backupSelectSql(table)).all()]),
+    );
+    return backupFrom({ format: BACKUP_FORMAT, takenAt, migrations: available, tables: upgraded });
+  } finally {
+    db.close();
+  }
 }
 
 /**

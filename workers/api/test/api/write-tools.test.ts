@@ -1,7 +1,7 @@
 // The MCP tools that change tasks, as an agent calls them: their schemas,
 // what each one changes and answers, the sentences each refusal returns, and
 // retries. Names and arguments are NoticeOS's task tools'.
-import { TaskRefused, type Project, type Task, type TaskEngine } from '@ntasks/domain';
+import { TaskRefused, type Area, type Task, type TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { WORK_ARGS } from '../../src/args.ts';
 import { canonical, sha256 } from '../../src/task-writes.ts';
@@ -57,16 +57,16 @@ beforeAll(() => {
 /** A fresh key for one call. */
 const key = () => `key-${crypto.randomUUID()}`;
 
-async function task(project: Project, input: Parameters<TaskEngine['createTask']>[1] = { title: 'A task' }) {
+async function task(project: Area, input: Parameters<TaskEngine['createTask']>[1] = { title: 'A task' }) {
   return (await engine.createTask(project.id, input, OWNER)).task;
 }
 
-async function current(project: Project, id: string): Promise<Task> {
+async function current(project: Area, id: string): Promise<Task> {
   return (await engine.getTask(project.id, id))!;
 }
 
 const missingProject = (id: string) =>
-  `refused: project ${id} names no project in this workspace; list_projects lists each one's projectId, key and prefix.`;
+  `refused: no accessible Area matches ${id}. Use an Area ID, key or prefix from list_areas.`;
 
 type Schema = { readonly [key: string]: unknown };
 const isSchema = (value: unknown): value is Schema =>
@@ -259,7 +259,7 @@ describe('who may write', () => {
     const { id } = await task(project);
     const before = await current(project, id);
     const sender = api({ principal: granted({ [project.id]: 'read' }), engine });
-    const forbidden = `refused: this call needs tasks:write in projectId ${project.id} (${project.name}), where you have tasks:read.`;
+    const forbidden = `refused: this call needs tasks:write in Area ${project.name} (${project.key}, prefix ${project.prefix}), where you have tasks:read.`;
     for (const [name, args] of calls) {
       expect(await refusal(sender, name, { workspace: WORKSPACE.id, ...args(project.id, id) }), name).toBe(forbidden);
       expect(await refusal(sender, name, { workspace: WORKSPACE.id, ...args(other.id, id) }), name).toBe(
@@ -320,7 +320,7 @@ describe('a write that names only what it needs', () => {
     inProject((await write<{ id: string }>(writesOne, 'create_task', { title: 'Alone' })).id);
     const writesTwo = api({ principal: granted({ [project.id]: 'write', [other.id]: 'write' }), engine });
     const unnamed = await refusal(writesTwo, 'create_task', { workspace: WORKSPACE.id, title: 'Where?' });
-    expect(unnamed).toMatch(/^invalid arguments: project /u);
+    expect(unnamed).toMatch(/^invalid arguments: area /u);
     for (const prefix of [project.prefix, other.prefix]) expect(unnamed).toContain(`prefix ${prefix}`);
   });
 
@@ -893,10 +893,10 @@ describe('create_task', () => {
     );
     expect(await refused({ colour: 'red' })).toBe('invalid arguments: unknown argument colour');
     expect(await refused({ parent: `${project.prefix}-none` })).toBe(
-      `refused: ${project.prefix}-none is not a task in projectId ${project.id} (${project.name}); list_tasks lists its tasks.`,
+      `refused: ${project.prefix}-none is not a task in Area ${project.name} (${project.key}, prefix ${project.prefix}); list_tasks lists its tasks.`,
     );
     expect(await refused({ depends_on: [elsewhere.id] })).toBe(
-      `refused: ${elsewhere.id} is not in projectId ${project.id} (${project.name}), whose tasks start ${project.prefix}-; tasks with prefix ${other.prefix} are in projectId ${other.id} (${other.name}).`,
+      `refused: ${elsewhere.id} is not in Area ${project.name} (${project.key}, prefix ${project.prefix}), whose tasks start ${project.prefix}-; tasks with prefix ${other.prefix} are in Area ${other.name} (${other.key}, prefix ${other.prefix}).`,
     );
     expect(await refused({ project: 'missing' })).toBe(missingProject('missing'));
     expect(await everyTask(engine, project.id)).toEqual([]);
@@ -1084,7 +1084,7 @@ describe('create_tasks', () => {
     expect(child).toMatchObject({ index: 0, id: `${epic!.id}.1`, status: 'open' });
     expect(orphan).toEqual({
       index: 1,
-      error: `refused: ${missing} is not a task in projectId ${project.id} (${project.name}); list_tasks lists its tasks.`,
+      error: `refused: ${missing} is not a task in Area ${project.name} (${project.key}, prefix ${project.prefix}); list_tasks lists its tasks.`,
     });
     expect(waits).toEqual({ index: 3, error: expect.stringContaining('#1') });
     expect(empty).toEqual({ index: 4, error: 'invalid arguments: tasks[4].title (empty)' });
@@ -1198,7 +1198,7 @@ describe('claim_task', () => {
   it('lists the other work in progress that touches the same files, never refusing the claim', async () => {
     const project = await newProject(engine);
     const elsewhere = await newProject(engine);
-    const holding = async (where: Project, title: string, touches: string[], status: 'in_progress' | 'blocked') => {
+    const holding = async (where: Area, title: string, touches: string[], status: 'in_progress' | 'blocked') => {
       const held = await task(where, { title });
       await engine.writeTask(
         where.id,
@@ -1374,7 +1374,7 @@ describe('claim_task', () => {
 
 describe('the work a task shows', () => {
   type Shown = Record<string, unknown>;
-  const getTask = async (project: Project, id: string) =>
+  const getTask = async (project: Area, id: string) =>
     (await read<{ task: Shown }>(target, 'get_task', { project: project.id, task: id })).task;
 
   it('shows the helper and work details a claim names, and the holder’s last activity, in get_task and list_tasks', async () => {
@@ -1829,7 +1829,7 @@ describe('update_task', () => {
       'invalid arguments: card and change_class (a call either sets these or takes them off with null, not both; take them off in a call of their own)',
     );
     expect(await update({ parent: `${project.prefix}-none` })).toBe(
-      `refused: ${project.prefix}-none is not a task in projectId ${project.id} (${project.name}); list_tasks lists its tasks.`,
+      `refused: ${project.prefix}-none is not a task in Area ${project.name} (${project.key}, prefix ${project.prefix}); list_tasks lists its tasks.`,
     );
     expect(
       await refusal(target, 'update_task', {
@@ -1840,7 +1840,7 @@ describe('update_task', () => {
         idempotency_key: key(),
       }),
     ).toBe(
-      `refused: ${project.prefix}-none is not a task in projectId ${project.id} (${project.name}); list_tasks lists its tasks.`,
+      `refused: ${project.prefix}-none is not a task in Area ${project.name} (${project.key}, prefix ${project.prefix}); list_tasks lists its tasks.`,
     );
   });
 
@@ -2323,7 +2323,7 @@ describe('comment_on_task', () => {
 
 describe('link_tasks', () => {
   type Linked = Record<string, unknown>;
-  const links = async (project: Project, id: string) =>
+  const links = async (project: Area, id: string) =>
     (await current(project, id)).dependencies.map((link) => [link.taskId, link.type]);
 
   it('records which pull request merges first, on both tasks, holding neither out of ready work', async () => {
@@ -2403,7 +2403,7 @@ describe('link_tasks', () => {
     expect(
       await refusal(target, 'link_tasks', { workspace: WORKSPACE.id, task: c.id, to: kin.id, type: 'blocks' }),
     ).toBe(
-      `refused: ${kin.id} is not in projectId ${project.id} (${project.name}), whose tasks start ${project.prefix}-; tasks with prefix ${other.prefix} are in projectId ${other.id} (${other.name}).`,
+      `refused: ${kin.id} is not in Area ${project.name} (${project.key}, prefix ${project.prefix}), whose tasks start ${project.prefix}-; tasks with prefix ${other.prefix} are in Area ${other.name} (${other.key}, prefix ${other.prefix}).`,
     );
   });
 

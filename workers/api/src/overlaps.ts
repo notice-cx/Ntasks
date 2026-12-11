@@ -26,7 +26,7 @@ export interface Overlap {
 export async function overlapsOf({ engine }: Reader, task: Task): Promise<readonly Overlap[]> {
   const mine = task.work.touches ?? [];
   if (mine.length === 0) return [];
-  const held = await engine.listBoard(task.projectId, {
+  const held = await engine.listBoard(task.areaId, {
     statuses: ['in_progress', 'blocked'],
     withoutExternalLinks: true,
   });

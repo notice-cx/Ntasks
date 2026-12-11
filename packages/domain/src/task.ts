@@ -169,12 +169,17 @@ export const PARENT_CONTEXT_LIMITS = Object.freeze({ pinned: 10, closedSiblings:
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 export type JsonObject = { readonly [key: string]: Json };
 
-export interface Project {
-  readonly id: string;
-  /** The name people know the project by, such as a domain or a repository. */
+declare const areaIdBrand: unique symbol;
+
+/** The identity of an Area, the long-lived container that grants can name. */
+export type AreaId = string & { readonly [areaIdBrand]: true };
+
+export interface Area {
+  readonly id: AreaId;
+  /** The name people know the Area by, such as a domain or a repository. */
   readonly key: string;
   readonly name: string;
-  /** Starts every task id in the project. */
+  /** Starts every task id in the Area. */
   readonly prefix: string;
   /** Its changes go live by a deploy; when false, merged is the last stage of a task's delivery. */
   readonly deploys: boolean;
@@ -222,9 +227,11 @@ export interface ProjectIcons {
 }
 
 /** A project's icon as the store keeps it. */
-export interface StoredProjectIcon extends ProjectIcon {
+export interface StoredAreaIcon extends ProjectIcon {
   readonly readAt: string;
 }
+
+export type StoredProjectIcon = StoredAreaIcon;
 
 /** Another task this one links to, with enough of it to show the link. */
 export interface TaskLink {
@@ -377,7 +384,7 @@ export interface TaskDelivery {
 
 export interface Task {
   readonly id: string;
-  readonly projectId: string;
+  readonly areaId: AreaId;
   readonly parentId: string | null;
   readonly type: TaskType;
   /** For a gate: who answers it. */

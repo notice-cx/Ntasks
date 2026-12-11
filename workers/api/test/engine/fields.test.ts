@@ -261,9 +261,7 @@ function retiringBeforeBatch(projectId: string, key: string): Database {
       if (armed) {
         armed = false;
         await db
-          .prepare(
-            "UPDATE custom_fields SET retired_at = '2026-11-06T12:00:00.000Z' WHERE project_id = ?1 AND key = ?2",
-          )
+          .prepare("UPDATE custom_fields SET retired_at = '2026-11-06T12:00:00.000Z' WHERE area_id = ?1 AND key = ?2")
           .bind(projectId, key)
           .run();
       }

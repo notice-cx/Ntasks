@@ -1,0 +1,3 @@
+{
+  "added": "The `ntasks-backup-v2` value for the `format` parameter of `GET /api/backup` uses Area table and column names, and `POST /api/access/services` accepts `areaId` in a grant."
+}

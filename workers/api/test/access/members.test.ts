@@ -255,7 +255,7 @@ describe('removing a member', () => {
     expect(projectsOf(await as(person, 'GET', '/api/tasks/projects', { workspace: kept }))).toEqual([keptProject]);
     expect(projectsOf(await withToken(agent, '/api/tasks/projects', kept))).toEqual([keptProject]);
     const grants = await env.DB.prepare(
-      'SELECT workspace_id FROM access_agent_grants WHERE user_id = ? ORDER BY workspace_id',
+      'SELECT workspace_id FROM access_agent_area_grants WHERE user_id = ? ORDER BY workspace_id',
     )
       .bind(personId)
       .all<{ workspace_id: string }>();
@@ -364,7 +364,7 @@ describe('an agent grant', () => {
       { workspaceId: workspace, projectId: 'p-in', access: 'read' },
       { workspaceId: outside, projectId: 'p-out', access: 'read' },
     ]);
-    const rows = await env.DB.prepare('SELECT workspace_id FROM access_agent_grants WHERE client_id = ?')
+    const rows = await env.DB.prepare('SELECT workspace_id FROM access_agent_area_grants WHERE client_id = ?')
       .bind('grant-race')
       .all<{ workspace_id: string }>();
     expect(rows.results.map((row) => row.workspace_id)).toEqual([workspace]);

@@ -79,6 +79,28 @@ connected to a repository still deploys that repository on each push, so
 disconnect it in the Cloudflare dashboard under Workers & Pages, the Worker,
 Settings, Builds.
 
+#### Area storage upgrade and rollback
+
+The release containing workspace migration `0015_areas` keeps the IDs,
+keys, prefixes, settings, tasks and history of the containers it now
+calls Areas. D1 migration `0005_area_grants.sql` keeps the same access
+and revocations. Its compatibility views point to the same grant rows,
+so you can update directly from an earlier release while its Worker is
+still serving requests.
+
+Each workspace applies its storage migration the first time its new
+Durable Object starts. A restore that was still uploading pages must restart
+from its original backup file. Completed restores and backups keep their data.
+Once any workspace has applied `0015_areas`, use
+the release containing that migration or a later release that supports
+the workspace's current schema. A Cloudflare Worker rollback replaces
+code and leaves stored data at its current schema. If you need to recover
+task data, use a workspace backup and the local restore-and-upgrade
+procedure before loading it into an empty workspace. Workspace backups
+and D1 identity records are separate. [Cloudflare rollback
+behavior](https://developers.cloudflare.com/workers/versions-and-deployments/rollbacks/)
+· [Back up and restore](../tools/migrate/README.md#back-up-and-restore)
+
 ### Deploy with the button
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/notice-cx/Ntasks)
@@ -99,7 +121,11 @@ yourself.
 
 ### Deploy from a checkout
 
-To deploy a change of your own from a checkout of this repository, run these
+For an existing deployment, use the checkout configured for that Worker and
+its D1 database. Run `pnpm run build`, then `pnpm run deploy`, which applies
+D1 migrations before deploying the Worker.
+
+To set up a new deployment from a checkout of this repository, run these
 from its root after `pnpm install`:
 
 ```sh
@@ -199,17 +225,17 @@ A new deployment, or `pnpm dev`, needs `AUTH_SECRET` first
    that creates the app is the deployment's admin.
 2. **Create a workspace.** An admin who belongs to no workspace sees one
    step, New workspace, and owns the workspace it creates. A workspace keeps
-   its own projects, tasks and members apart from every other. Its owner
+   its own Areas, tasks and members apart from every other. Its owner
    renames it in Settings, Workspace.
-3. **Create a project.** Settings, Projects opens with New project: a name and
-   a prefix, the letters and digits that start every task id in the project
+3. **Create an Area.** Settings, Areas opens with New Area: a name and
+   a prefix, the letters and digits that start every task id in the Area
    (`web` gives `web-a1b2`). In Settings, Members, an owner invites people by
    GitHub username; each joins when they first sign in.
 4. **Connect an agent.** Run
    `curl -fsSL https://raw.githubusercontent.com/notice-cx/Ntasks/main/install.sh | bash`
    on the agent's machine, or add the MCP endpoint, `<address>/api/mcp`, to
    an MCP client by hand ([Connect an agent](agents.md)). The client signs in
-   with OAuth, and you allow it and choose its projects on the approval page
+   with OAuth, and you allow it and choose its Areas on the approval page
    ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects)).
 
 A person in two or more workspaces switches between them from the workspace
