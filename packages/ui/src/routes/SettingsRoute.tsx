@@ -37,14 +37,14 @@ import { browserTimeZone, timeZoneNames } from '../lib/dates';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { MembersSection } from './settings/MembersSection';
-import { ProjectsSection } from './settings/ProjectsSection';
+import { AreasSection } from './settings/AreasSection';
 import { ServicesSection } from './settings/ServicesSection';
 
 /** Settings's tabs, in order: the workspace's first, then the person's own. An owner alone sees Members, GitHub and
  * Services. */
 const TABS = [
   { key: 'workspace', label: 'Workspace', owner: false },
-  { key: 'projects', label: 'Projects', owner: false },
+  { key: 'areas', label: 'Areas', owner: false },
   { key: 'members', label: 'Members', owner: true },
   { key: 'github', label: 'GitHub', owner: true },
   { key: 'apps', label: 'Apps', owner: false },
@@ -116,8 +116,8 @@ function TabContent({ tab, workspace }: { tab: Tab; workspace: Workspace }) {
       return <YouSection />;
     case 'workspace':
       return <WorkspaceSection workspace={workspace} />;
-    case 'projects':
-      return <ProjectsSection />;
+    case 'areas':
+      return <AreasSection />;
     case 'members':
       return <MembersSection />;
     case 'github':

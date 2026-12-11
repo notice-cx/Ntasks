@@ -8,7 +8,7 @@ import { Layers, Moon, Plus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { actorKey, NEXT_LABEL, TASK_LIMITS } from '@ntasks/domain';
-import type { LiveEpic, LiveTask, TaskActor, TaskEdit, TaskField, TaskFieldValue, TaskProject } from '../../api/types';
+import type { LiveEpic, LiveTask, TaskActor, TaskEdit, TaskField, TaskFieldValue, TaskArea } from '../../api/types';
 import {
   Fact,
   factMenuFooter,
@@ -21,7 +21,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../components/ui/me
 import { Avatar } from '../../components/ui/avatar';
 import { Badge } from '../../components/ui/badge';
 import { PriorityMark, StatusMark, TypeMark } from '../../components/ui/symbols';
-import { fieldAvailable, useCapabilities, useProjectFields, useUpdateTask } from '../../hooks/useTasks';
+import { fieldAvailable, useCapabilities, useAreaFields, useUpdateTask } from '../../hooks/useTasks';
 import { fieldEditable, httpUrl, parseFieldInput, toggledOptions } from '../../lib/custom-fields';
 import { calendarDay, dayFrom, useTimeZone } from '../../lib/dates';
 import { ageMs, fieldKeyName, fieldValueText, formatAge, formatMinutes, parseMinutes } from '../../lib/format';
@@ -191,7 +191,7 @@ export function TaskFacts({
 }: {
   task: LiveTask;
   status: TaskPageStatus;
-  project: TaskProject;
+  project: TaskArea;
   parent: LiveEpic | null;
   parentTitle: string | null;
   epics: readonly LiveEpic[];
@@ -203,7 +203,7 @@ export function TaskFacts({
   const paths = usePaths();
   const zone = useTimeZone();
   const capabilities = useCapabilities();
-  const save = useFieldSave(task.id, project.logicalKey);
+  const save = useFieldSave(task.id, project.key);
   const closed = task.status === 'closed';
   const can = (field: string) => !closed && fieldAvailable(capabilities, field);
 
@@ -220,7 +220,7 @@ export function TaskFacts({
   const due = (task.dueAt ?? '').slice(0, 10);
   const estimate = task.estimateMinutes == null ? null : formatMinutes(task.estimateMinutes);
   const parentName = parent?.title ?? parentTitle ?? task.parent;
-  const definitions = useProjectFields(project.logicalKey).data?.fields ?? [];
+  const definitions = useAreaFields(project.key).data?.fields ?? [];
   const values = task.fields ?? {};
   // The fields the task holds a value for, in the order the project defined
   // them; a value whose field this page has not read is named from its key.
@@ -293,10 +293,8 @@ export function TaskFacts({
             />
             {typeLabel(task.issueType, task.awaitType, (task.steps ?? null) !== null)}
           </Fact>
-          <Fact label="Project" valueText={project.displayName}>
-            <FactLink to={project.disabled === true ? paths.projects : paths.project(project.logicalKey)}>
-              {project.displayName}
-            </FactLink>
+          <Fact label="Area" valueText={project.name}>
+            <FactLink to={project.disabled === true ? paths.areas : paths.area(project.key)}>{project.name}</FactLink>
           </Fact>
           <LinkedFact
             label="Epic"
@@ -670,7 +668,7 @@ function CustomFieldFact({
   onSave: (next: TaskFieldValue | null, before: TaskFieldValue | undefined) => Promise<boolean>;
 }) {
   const zone = useTimeZone();
-  const label = field?.name ?? fieldKeyName(fieldKey);
+  const label = field?.name ?? (fieldKey === 'area' ? 'Area (custom field)' : fieldKeyName(fieldKey));
   const type = field?.type ?? null;
   const text = type === 'date' && typeof value === 'string' ? calendarDay(value, nowMs, zone) : fieldValueText(value);
   const editor = editable && field ? customFieldEditor(field, value, nowMs, zone) : null;

@@ -6,7 +6,7 @@ import type { TaskAcceptance, TaskAnswer, TaskChoice, TaskChoiceKey, TaskChoices
 import { Avatar } from '../../components/ui/avatar';
 import { CopyButton } from '../../components/ui/copy-button';
 import { OptionList } from '../../components/ui/choice';
-import { ProjectIcon } from '../../components/ProjectIcon';
+import { AreaIcon } from '../../components/AreaIcon';
 import { ageMs, formatAge, pullRequestName } from '../../lib/format';
 import type { StatusMark as StatusMarkKey } from '../../lib/symbols';
 import { cn } from '../../lib/utils';
@@ -40,7 +40,7 @@ export function TaskPath({
 }: {
   id: string;
   title?: string | null;
-  project: { name: string; prefix: string; icon?: string | null; darkIcon?: string | null; to: string } | null;
+  project: { name: string; prefix: string; iconUrl?: string | null; darkIconUrl?: string | null; to: string } | null;
   parent: { id: string; title: string | null } | null;
 }) {
   const paths = usePaths();
@@ -51,7 +51,7 @@ export function TaskPath({
       {project ? (
         <>
           <Link to={project.to} aria-label={project.name} className={cn(crumb, 'max-sm:hidden')}>
-            <ProjectIcon project={project} />
+            <AreaIcon area={project} />
             <span className="truncate">{project.name}</span>
           </Link>
           <ChevronRight aria-hidden size={14} className="shrink-0 max-sm:hidden" />

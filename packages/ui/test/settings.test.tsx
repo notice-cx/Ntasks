@@ -41,16 +41,16 @@ async function editProject(name: string): Promise<HTMLElement> {
 describe('Settings', () => {
   it('shows one tab at a time, each at its own address, opening on Workspace', async () => {
     renderApp('/tasks/settings');
-    expect(await tabNames()).toEqual(['Workspace', 'Projects', 'Members', 'GitHub', 'Apps', 'Services', 'You']);
+    expect(await tabNames()).toEqual(['Workspace', 'Areas', 'Members', 'GitHub', 'Apps', 'Services', 'You']);
     const tabs = await settingsTabs();
     expect(within(tabs).getByRole('link', { name: 'Workspace' }).getAttribute('aria-current')).toBe('page');
     expect(await shownTab()).toBe('workspace');
 
-    const projects = within(tabs).getByRole('link', { name: 'Projects' });
-    expect(projects.getAttribute('href')).toBe('/tasks/settings/projects');
+    const projects = within(tabs).getByRole('link', { name: 'Areas' });
+    expect(projects.getAttribute('href')).toBe('/tasks/settings/areas');
     fireEvent.click(projects);
     await waitFor(() => expect(projects.getAttribute('aria-current')).toBe('page'));
-    expect(await shownTab()).toBe('projects');
+    expect(await shownTab()).toBe('areas');
     expect(document.querySelectorAll('[data-settings-section]')).toHaveLength(1);
   });
 
@@ -62,7 +62,7 @@ describe('Settings', () => {
     expect(within(nav).queryByRole('link', { name: 'Members' })).toBeNull();
     unmount();
     renderApp('/tasks/projects');
-    expect(await shownTab()).toBe('projects');
+    expect(await shownTab()).toBe('areas');
   });
 
   it('ties a refused workspace name to its field, so the refusal is read with it', async () => {
@@ -79,7 +79,7 @@ describe('Settings', () => {
   it('offers a member neither Members, GitHub nor Services', async () => {
     const [, labs] = fixtureWorkspaces(Date.now());
     renderApp('/tasks/settings', createFixtureTasksApi({ workspaces: labs ? [labs] : [] }));
-    expect(await tabNames()).toEqual(['Workspace', 'Projects', 'Apps', 'You']);
+    expect(await tabNames()).toEqual(['Workspace', 'Areas', 'Apps', 'You']);
   });
 });
 

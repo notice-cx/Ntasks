@@ -4,7 +4,7 @@
 import { runInDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { expect } from 'vitest';
-import { projectChoice } from '../../src/access/pages.ts';
+import { areaChoice } from '../../src/access/pages.ts';
 import entry from '../../src/index.ts';
 import type { TaskStore } from '../../src/store/index.ts';
 import { store, TEST_WORKSPACE } from '../store.ts';
@@ -314,13 +314,13 @@ export class McpClient {
 
 /** The approval page's value for a project: one of the test workspace's, unless it already names its workspace. */
 export function choiceOf(project: string): string {
-  return project.includes('/') ? project : projectChoice(TEST_WORKSPACE.id, project);
+  return project.includes('/') ? project : areaChoice(TEST_WORKSPACE.id, project);
 }
 
 /**
  * The whole connection: register, authorize through the person's signed-in
  * browser, allow the given projects, and exchange the code for tokens. A
- * project is the test workspace's unless it is named with `projectChoice`.
+ * project is the test workspace's unless it is named with `areaChoice`.
  */
 export async function connectAgent(
   browser: Browser,

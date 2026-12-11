@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { retryRead } from '../api/client';
 import { useTasksApi } from '../api/context';
-import type { LiveTasksPayload, TaskChange, TaskProject } from '../api/types';
+import type { LiveTasksPayload, TaskChange, TaskArea } from '../api/types';
 import type { TaskWork } from '@ntasks/domain';
 import { changeWords } from '../lib/change-words';
 import { actorLabel } from '../lib/task-model';
@@ -45,7 +45,7 @@ export interface BoardPosition {
  */
 export function useChangeFeed(
   boards: readonly BoardPosition[],
-  catalog: readonly TaskProject[] | undefined,
+  catalog: readonly TaskArea[] | undefined,
   intervalMs: number = CHANGE_POLL_MS,
 ): ReadonlyMap<string, RecentChange> {
   const api = useTasksApi();
@@ -55,7 +55,7 @@ export function useChangeFeed(
   );
   // Every board reflects every change up to the oldest of their positions, so the feed starts there.
   const start = reflected.size === 0 ? null : Math.min(...reflected.values());
-  const keys = new Map((catalog ?? []).map((project) => [project.projectId, project.logicalKey]));
+  const keys = new Map((catalog ?? []).map((project) => [project.areaId, project.key]));
   // The committed render's facts, for a poll that a timer starts. They are set
   // once React commits, since a render it discards must not move the feed, and
   // in a layout effect, which runs before the query's own effects start a poll.

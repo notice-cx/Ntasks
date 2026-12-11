@@ -23,19 +23,19 @@ the task's activity. **Reopen and add to Next** is in the same place for
 closed work. A queued task keeps its status and leaves Next when work starts
 or the task closes. Agents see ready Next tasks first when they choose work.
 
-**Projects.** Select a project in the sidebar to open its Overview. It shows
+**Areas.** Select an Area in the sidebar to open its Overview. It shows
 each open epic's progress, including work under its open sub-epics, and links
-to the project's tasks waiting for you or blocked. Work outside epics shows
+to the Area's tasks waiting for you or blocked. Work outside epics shows
 open and in-progress tasks that have no open epic. Expand **Closed this week**
-to see recently closed epics. The project's **Tasks** tab opens its
-status-grouped queue. The workspace's **Tasks** shortcut still opens all projects.
+to see recently closed epics. The Area's **Tasks** tab opens its
+status-grouped queue. The workspace's **Tasks** shortcut still opens all Areas.
 
 **Epics.** An Epic label appears before an epic's title in the task list and
 above its title on its own page. The epic's **Tasks** section shows its direct
 children with their statuses and counts older closes in the progress bar.
 Open a child epic to see its own tasks. An epic closes itself when its last
 task closes ([Epics](concepts.md#epics)). Links to the Epics tab on a
-project-filtered Tasks board still open that grouped list.
+Area-filtered Tasks board still open that grouped list.
 
 **Task page.** Markdown text, Done when, activity and the task's facts.
 On task and epic detail pages, the breadcrumb bar takes the status tint
@@ -54,14 +54,14 @@ page, which this relies on, closed as no longer needed", with the dropped
 task linked; its board row shows "Relies on dropped" and the dropped task's
 id. Any change to the task clears both.
 
-**Move to…**, in a task page's More menu, picks a project and one of its open
+**Move to…**, in a task page's More menu, picks an Area and one of its open
 epics, or No epic, and moves the task there with every task under it. A task
-moved to another project takes a new id that starts with that project's
+moved to another Area takes a new id that starts with that Area's
 prefix, and the address with its old id opens its page under the new id.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/task-dark.webp">
-  <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, project, epic and labels.">
+  <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, Area, epic and labels.">
 </picture>
 
 **Focus.** The decisions waiting for you, one at a time.
@@ -76,7 +76,7 @@ moves to Waiting to ship when its holder records a pull request. The column
 also shows closed work waiting for a merge or a deploy. When a task
 moves to the next column, its card travels there, and for a moment it shows
 who changed it and how, such as "Claude pushed a commit" or "GitHub merged
-#42". A card leads with its project's icon and ends with the icon of who
+#42". A card leads with its Area's icon and ends with the icon of who
 holds it, whose name and model show on hover. Cards use a subtle status tint.
 In progress cards have a stronger blue tint while Active, a softer one while
 Quiet, and a faint one with a dashed outline once Stalled. A column
@@ -116,7 +116,7 @@ shrinking; its closes are context for the open work, not a score.
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/agent-access-dark.webp">
-  <img src="images/agent-access-light.webp" width="380" alt="The agent approval page: the agent's name and address, the access it asks for, the account, where the answer returns to, a project checklist, Deny and Allow.">
+  <img src="images/agent-access-light.webp" width="380" alt="The agent approval page: the agent's name and address, the access it asks for, the account, where the answer returns to, an Area checklist, Deny and Allow.">
 </picture>
 
 ## Walkthroughs

@@ -12,7 +12,7 @@
  * the change may have been written.
  */
 import { isTaskId, type FormerId, type HeldTask } from '@ntasks/domain';
-import { listed, suggestion, unknownArguments, type Args } from '../args.ts';
+import { legacyAreaInput, listed, suggestion, unknownArguments, type Args } from '../args.ts';
 import { reachable, SCOPES } from '../auth.ts';
 import { formerIdsOf, type Reader } from '../lookup.ts';
 import { json } from '../http/respond.ts';
@@ -57,6 +57,7 @@ function refusalOf(message: string, unsure: boolean, task: unknown): string {
 interface ArgumentSchema {
   readonly properties?: Readonly<Record<string, ArgumentSchema>>;
   readonly items?: ArgumentSchema;
+  readonly required?: readonly string[];
 }
 
 /** The arguments `args` holds that `schemaOf` does not name, at the top and
@@ -82,14 +83,39 @@ function unknownOf(
   return found;
 }
 
+/** Older task tools use project for the Area and keep that spelling in stored retry identities. */
+function hasLegacyArea(schema: ArgumentSchema): boolean {
+  return schema.properties?.project !== undefined && schema.properties.area === undefined;
+}
+
 /** Workspace tools let a sender who reaches only one workspace omit it. */
 function inWorkspace(tool: TaskTool): McpTool {
-  const input = tool.inputSchema as { properties?: Record<string, unknown> };
+  const input = tool.inputSchema as ArgumentSchema;
+  const properties = { workspace: WORKSPACE, ...input.properties };
+  const legacyScope = hasLegacyArea(input);
+  const required = input.required ?? [];
   return Object.freeze({
     name: tool.name,
     description: tool.description,
     annotations: tool.annotations,
-    inputSchema: Object.freeze({ ...input, properties: { workspace: WORKSPACE, ...input.properties } }),
+    inputSchema: Object.freeze({
+      ...input,
+      properties: legacyScope
+        ? {
+            ...properties,
+            area: {
+              type: 'string',
+              description: 'The Area to use for this tool. Accepts the same ID, key or prefix as project.',
+            },
+          }
+        : properties,
+      ...(legacyScope && required.includes('project')
+        ? {
+            required: required.filter((name) => name !== 'project'),
+            anyOf: [{ required: ['area'] }, { required: ['project'] }],
+          }
+        : {}),
+    }),
   });
 }
 
@@ -389,14 +415,16 @@ async function runTool(tool: TaskTool, context: ToolContext, args: Record<string
   let reply: unknown;
   let formerIds: ReadonlyMap<string, FormerId> = new Map();
   try {
-    const unknown = unknownOf(tool.inputSchema as ArgumentSchema, read.args);
+    const schema = tool.inputSchema as ArgumentSchema;
+    const input = hasLegacyArea(schema) ? legacyAreaInput(read.args, 'project') : read.args;
+    const unknown = unknownOf(schema, input);
     if (unknown.length > 0) throw new McpToolError(unknownArguments(unknown));
     // A task moved to another project has a new id; a call naming its old id acts on it.
-    formerIds = await formerIdsOf(context, idsNamed(read.args));
+    formerIds = await formerIdsOf(context, idsNamed(input));
     reply =
       formerIds.size === 0
-        ? await tool.run(context, read.args)
-        : await tool.run({ ...context, sent: read.args }, withIdsNow(read.args, formerIds));
+        ? await tool.run(context, input)
+        : await tool.run({ ...context, sent: input }, withIdsNow(input, formerIds));
   } catch (error) {
     if (error instanceof Refused || error instanceof McpToolError) {
       const moved = [...formerIds.values()].map((former) => `${former.formerId} moved to ${former.taskId}.`);

@@ -25,8 +25,9 @@ export const SCOPES = Object.freeze({
   manage: 'workspace:manage',
 });
 
-/** How far a sender may go in one project. Write includes read. */
-export type ProjectAccess = 'read' | 'write';
+/** How far a sender may go in one Area. Write includes read. */
+export type AreaAccess = 'read' | 'write';
+export type ProjectAccess = AreaAccess;
 
 /** A signed-in sender, as one workspace's store sees it. */
 export interface Principal {

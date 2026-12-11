@@ -120,6 +120,11 @@ async function drive(): Promise<readonly Sample[]> {
   await as('GET /api/access/me', '/api/access/me');
   await as('PATCH /api/access/me', '/api/access/me', { timeZone: null });
 
+  const { area } = (await as('POST /api/areas', '/api/areas', { name: 'Archive', prefix: 'docs' })) as {
+    area: { areaId: string };
+  };
+  await as('PATCH /api/areas', '/api/areas', { areaId: area.areaId, name: 'Archive notes' });
+  await as('GET /api/areas', '/api/areas');
   const { project } = (await as('POST /api/tasks/projects', '/api/tasks/projects', {
     name: 'Contract',
     prefix: 'ct',
@@ -136,6 +141,8 @@ async function drive(): Promise<readonly Sample[]> {
   await withWebsite(() =>
     as('PATCH /api/tasks/projects', '/api/tasks/projects', inProject({ websiteUrl: 'https://contract.example.com' })),
   );
+  await as('GET /api/areas', '/api/areas');
+  await as('PATCH /api/areas', '/api/areas', { areaId: projectId, name: 'Contract' });
   const field = (body: Body) => as('POST /api/fields', '/api/fields', inProject(body));
   await field({ key: 'severity', name: 'Severity', type: 'single-choice', options: ['low', 'high'] });
   await field({ key: 'points', name: 'Points', type: 'number' });
@@ -375,7 +382,7 @@ async function drive(): Promise<readonly Sample[]> {
   await as('GET /api/tasks', `/api/tasks?project=${projectId}&stage=built,merged,live`);
   await as('GET /api/tasks', `/api/tasks?project=${projectId}&activity=active,quiet,stalled`);
   await as('GET /api/tasks', `/api/tasks?project=${projectId}&externalLinks=none`);
-  const page = await as('GET /api/tasks?label', `/api/tasks?project=${projectId}&label=copy&limit=1`);
+  const page = await as('GET /api/tasks?label', `/api/tasks?area=${projectId}&label=copy&limit=1`);
   await as('GET /api/tasks?label', `/api/tasks?project=${projectId}&label=copy&after=${String(page.next)}`);
   await as('GET /api/tasks/search', '/api/tasks/search?q=launch');
   for (const id of [

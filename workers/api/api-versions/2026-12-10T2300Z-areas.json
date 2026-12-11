@@ -1,0 +1,31 @@
+{
+  "added": "GET, POST and PATCH /api/areas, Area icons, the areas capability and the area query parameter on scoped task reads.",
+  "shapes": {
+    "area": {
+      "areaId": "string",
+      "key": "string",
+      "name": "string",
+      "prefix": "string",
+      "deploys": "boolean",
+      "disabled": "boolean",
+      "websiteUrl": "null|string",
+      "iconUrl": "null|string",
+      "darkIconUrl": "null|string"
+    }
+  },
+  "routes": {
+    "GET /api/tasks/capabilities": {
+      "areas": "boolean"
+    },
+    "GET /api/areas": {
+      "areas": "array",
+      "areas[]": "@area"
+    },
+    "POST /api/areas": {
+      "area": "@area"
+    },
+    "PATCH /api/areas": {
+      "area": "@area"
+    }
+  }
+}

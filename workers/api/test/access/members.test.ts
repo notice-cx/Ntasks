@@ -8,7 +8,7 @@ import { actorIdentity } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { setAgentGrants } from '../../src/access/grants.ts';
 import { INVITATION_DAYS } from '../../src/access/members.ts';
-import { projectChoice } from '../../src/access/pages.ts';
+import { areaChoice } from '../../src/access/pages.ts';
 import type { TaskStore } from '../../src/store/index.ts';
 import { WORKSPACE_HEADER } from '../../src/workspaces.ts';
 import { store } from '../store.ts';
@@ -241,7 +241,7 @@ describe('removing a member', () => {
     await invited(owner, kept, 'person-2106');
     const person = await admitted(2106);
     const personId = await idOf(2106);
-    const { tokens } = await connectAgent(person, [projectChoice(left, leftProject), projectChoice(kept, keptProject)]);
+    const { tokens } = await connectAgent(person, [areaChoice(left, leftProject), areaChoice(kept, keptProject)]);
     const agent = tokens.access_token;
     const projectsOf = (answer: Answer) => (answer.body.projects as { projectId: string }[]).map((p) => p.projectId);
     expect(projectsOf(await as(person, 'GET', '/api/tasks/projects', { workspace: left }))).toEqual([leftProject]);
@@ -309,7 +309,7 @@ describe('removing an owner', () => {
     await invited(owner, workspace, 'person-2114');
     const person = await admitted(2114);
     const personId = await idOf(2114);
-    await connectAgent(person, [projectChoice(workspace, projectId)]);
+    await connectAgent(person, [areaChoice(workspace, projectId)]);
     const consents = () =>
       env.DB.prepare('SELECT count(*) AS n FROM auth_oauth_consent WHERE user_id = ?')
         .bind(personId)

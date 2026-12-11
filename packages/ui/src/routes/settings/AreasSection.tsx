@@ -3,8 +3,8 @@ import { useId, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { toast } from 'sonner';
 import { refusedField } from '../../api/client';
-import type { ProjectEdit, TaskProject } from '../../api/types';
-import { ProjectIcon } from '../../components/ProjectIcon';
+import type { AreaEdit, TaskArea } from '../../api/types';
+import { AreaIcon } from '../../components/AreaIcon';
 import { PageSkeleton, ReadFailed } from '../../components/surface';
 import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
@@ -14,22 +14,22 @@ import { Kbd } from '../../components/ui/kbd';
 import { Row, RowMeta, RowSpacer, RowTitle } from '../../components/ui/row';
 import { SettingsGroup, SettingsSection } from '../../components/ui/settings';
 import { useShortcut } from '../../hooks/useShortcut';
-import { useRetryKey, useTaskProjects } from '../../hooks/useTasks';
-import { useCreateProject, useIsOwner, useUpdateProject } from '../../hooks/useWorkspace';
-import { newProjectRequested } from '../../lib/page-state';
+import { useRetryKey, useTaskAreas } from '../../hooks/useTasks';
+import { useCreateArea, useIsOwner, useUpdateArea } from '../../hooks/useWorkspace';
+import { newAreaRequested } from '../../lib/page-state';
 import { usePaths } from '../../lib/paths';
 
 /**
- * Settings's Projects tab: the workspace's projects, each its icon, name and
- * prefix. An owner creates one with New project (`N`) and, with Edit,
+ * Settings's Areas tab: the workspace's Areas, each its icon, name and
+ * prefix. An owner creates one with New Area (`N`) and, with Edit,
  * renames one, sets its website, whose icon then stands for it, says whether
  * its changes go live by a deploy, and enables or disables it.
  */
-export function ProjectsSection() {
+export function AreasSection() {
   const owner = useIsOwner();
-  const catalog = useTaskProjects();
+  const catalog = useTaskAreas();
   const { state } = useLocation();
-  const [composing, setComposing] = useState(() => owner && newProjectRequested(state));
+  const [composing, setComposing] = useState(() => owner && newAreaRequested(state));
   const [editing, setEditing] = useState<string | null>(null);
   useShortcut('n', () => setComposing(true), owner && !composing);
 
@@ -37,7 +37,7 @@ export function ProjectsSection() {
   if (catalog.isError) {
     body = (
       <ReadFailed
-        title="Couldn't load your projects"
+        title="Couldn't load your Areas"
         error={catalog.error}
         retrying={catalog.isFetching}
         onRetry={() => void catalog.refetch()}
@@ -49,11 +49,11 @@ export function ProjectsSection() {
     body = composing ? null : (
       <EmptyState
         icon={<Folder aria-hidden />}
-        title="No projects"
+        title="No Areas"
         action={
           owner ? (
             <Button size="sm" onClick={() => setComposing(true)}>
-              New project
+              New Area
             </Button>
           ) : undefined
         }
@@ -62,17 +62,12 @@ export function ProjectsSection() {
   } else {
     body = (
       <SettingsGroup>
-        <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Projects">
-          {catalog.data.map((project) => (
-            <li key={project.logicalKey}>
-              <ProjectRow
-                project={project}
-                owner={owner}
-                editing={editing === project.logicalKey}
-                onEdit={() => setEditing(project.logicalKey)}
-              />
-              {owner && editing === project.logicalKey ? (
-                <ProjectEditor key={project.logicalKey} project={project} onDone={() => setEditing(null)} />
+        <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Areas">
+          {catalog.data.map((area) => (
+            <li key={area.key}>
+              <AreaRow area={area} owner={owner} editing={editing === area.key} onEdit={() => setEditing(area.key)} />
+              {owner && editing === area.key ? (
+                <AreaEditor key={area.key} area={area} onDone={() => setEditing(null)} />
               ) : null}
             </li>
           ))}
@@ -83,66 +78,63 @@ export function ProjectsSection() {
 
   return (
     <SettingsSection
-      title="Projects"
-      description="Each project's name, website and deploys. A disabled project takes no new tasks."
+      title="Areas"
+      description="Set each Area's name, website and deployment settings."
       action={
         owner ? (
           <Button
             variant="primary"
             disabled={composing}
             onClick={() => setComposing(true)}
-            aria-label="New project"
+            aria-label="New Area"
             aria-keyshortcuts="N"
             className="max-sm:w-9 max-sm:px-0"
           >
             <Plus aria-hidden strokeWidth={2} />
-            <span className="max-sm:hidden">New project</span>
+            <span className="max-sm:hidden">New Area</span>
             <Kbd className="max-sm:hidden">N</Kbd>
           </Button>
         ) : undefined
       }
     >
-      {composing ? <NewProjectForm onDone={() => setComposing(false)} /> : null}
+      {composing ? <NewAreaForm onDone={() => setComposing(false)} /> : null}
       {body}
     </SettingsSection>
   );
 }
 
-/** A project's line: its icon, its name, a link to its board while it is enabled, its prefix and what is set. */
-function ProjectRow({
-  project,
+/** An Area's line: its icon, its name, a link to its board while it is enabled, its prefix and what is set. */
+function AreaRow({
+  area,
   owner,
   editing,
   onEdit,
 }: {
-  project: TaskProject;
+  area: TaskArea;
   owner: boolean;
   editing: boolean;
   onEdit: () => void;
 }) {
   const paths = usePaths();
-  const disabled = project.disabled === true;
+  const disabled = area.disabled === true;
   return (
-    <Row data-project-row={project.logicalKey} className="border-b-0 ps-4 pe-2">
-      <ProjectIcon project={project} size={20} />
+    <Row data-project-row={area.key} className="border-b-0 ps-4 pe-2">
+      <AreaIcon area={area} size={20} />
       <RowTitle className={disabled ? 'text-ink-3' : undefined}>
         {disabled ? (
-          project.displayName
+          area.name
         ) : (
-          <Link
-            to={paths.project(project.logicalKey)}
-            className="text-ink no-underline outline-none focus-visible:underline"
-          >
-            {project.displayName}
+          <Link to={paths.area(area.key)} className="text-ink no-underline outline-none focus-visible:underline">
+            {area.name}
           </Link>
         )}
       </RowTitle>
-      <RowMeta>{project.prefix}</RowMeta>
+      <RowMeta>{area.prefix}</RowMeta>
       <RowSpacer />
-      {project.deploys === true ? <Badge className="max-sm:hidden">Deploys</Badge> : null}
+      {area.deploys === true ? <Badge className="max-sm:hidden">Deploys</Badge> : null}
       {disabled ? <Badge>Disabled</Badge> : null}
       {owner && !editing ? (
-        <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Edit ${project.displayName}`}>
+        <Button size="sm" variant="ghost" onClick={onEdit} aria-label={`Edit ${area.name}`}>
           Edit
         </Button>
       ) : null}
@@ -151,29 +143,30 @@ function ProjectRow({
 }
 
 /**
- * An owner's settings of one project, saved together: Name, required;
+ * An owner's settings of one area, saved together: Name, required;
  * Website, whose icon the server reads when it changes; whether its changes
  * go live by a deploy; and whether it is enabled. Save sends only what
  * changed. A refusal shows under the field it is about.
  */
-function ProjectEditor({ project, onDone }: { project: TaskProject; onDone: () => void }) {
-  const update = useUpdateProject();
+function AreaEditor({ area, onDone }: { area: TaskArea; onDone: () => void }) {
+  const update = useUpdateArea();
   const errorId = useId();
-  const [name, setName] = useState(project.displayName);
-  const [website, setWebsite] = useState(project.websiteUrl ?? '');
-  const [deploys, setDeploys] = useState(project.deploys === true);
-  const [enabled, setEnabled] = useState(project.disabled !== true);
-  const edit: ProjectEdit = {
-    ...(name.trim() !== project.displayName ? { displayName: name.trim() } : {}),
-    ...(website.trim() !== (project.websiteUrl ?? '')
+  const [name, setName] = useState(area.name);
+  const [website, setWebsite] = useState(area.websiteUrl ?? '');
+  const [deploys, setDeploys] = useState(area.deploys === true);
+  const [enabled, setEnabled] = useState(area.disabled !== true);
+  const edit: AreaEdit = {
+    ...(name.trim() !== area.name ? { name: name.trim() } : {}),
+    ...(website.trim() !== (area.websiteUrl ?? '')
       ? { websiteUrl: website.trim() === '' ? null : website.trim() }
       : {}),
-    ...(deploys !== (project.deploys === true) ? { deploys } : {}),
-    ...(enabled !== (project.disabled !== true) ? { disabled: !enabled } : {}),
+    ...(deploys !== (area.deploys === true) ? { deploys } : {}),
+    ...(enabled !== (area.disabled !== true) ? { disabled: !enabled } : {}),
   };
   const changed = Object.keys(edit).length > 0;
   const ready = changed && name.trim() !== '' && !update.isPending;
-  const refused = refusedField(update.error, ['displayName', 'websiteUrl'] as const);
+  const field = refusedField(update.error, ['name', 'displayName', 'websiteUrl'] as const);
+  const refused = field === 'displayName' ? 'name' : field;
   const said = update.error?.message ?? null;
   const edited = () => {
     // The refusal was about what was sent; an edit makes it stale.
@@ -183,11 +176,12 @@ function ProjectEditor({ project, onDone }: { project: TaskProject; onDone: () =
   function save() {
     if (!ready) return;
     update.mutate(
-      { project: project.logicalKey, edit },
+      { area: area.key, edit },
       {
         onSuccess: (saved) => {
-          if (typeof edit.websiteUrl === 'string' && !saved.icon) toast(`No icon found at ${hostOf(saved.websiteUrl)}`);
-          else toast.success(`Saved ${saved.displayName}`);
+          if (typeof edit.websiteUrl === 'string' && !saved.iconUrl)
+            toast(`No icon found at ${hostOf(saved.websiteUrl)}`);
+          else toast.success(`Saved ${saved.name}`);
           onDone();
         },
       },
@@ -197,8 +191,8 @@ function ProjectEditor({ project, onDone }: { project: TaskProject; onDone: () =
   return (
     <form
       className="flex flex-col gap-3 border-t border-border bg-surface px-4 py-3.5"
-      aria-label={`Edit ${project.displayName}`}
-      data-project-editor={project.logicalKey}
+      aria-label={`Edit ${area.name}`}
+      data-project-editor={area.key}
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
@@ -211,7 +205,7 @@ function ProjectEditor({ project, onDone }: { project: TaskProject; onDone: () =
       }}
     >
       <div className="grid grid-cols-2 items-start gap-3 max-sm:grid-cols-1">
-        <Field label="Name" required error={refused === 'displayName' ? said : null}>
+        <Field label="Name" required error={refused === 'name' ? said : null}>
           <Input
             autoFocus
             autoComplete="off"
@@ -246,14 +240,14 @@ function ProjectEditor({ project, onDone }: { project: TaskProject; onDone: () =
           checked={deploys}
           disabled={update.isPending}
           onChange={setDeploys}
-          data-project-deploys={project.logicalKey}
+          data-project-deploys={area.key}
         />
         <Checkbox
           label="Enabled"
           checked={enabled}
           disabled={update.isPending}
           onChange={setEnabled}
-          data-project-enabled={project.logicalKey}
+          data-project-enabled={area.key}
         />
       </div>
       {said !== null && refused === null ? <FieldError id={errorId}>{said}</FieldError> : null}
@@ -279,15 +273,16 @@ function hostOf(website: string | null | undefined): string {
 }
 
 /** Name and prefix, both required. A refusal shows under the field it is about. */
-function NewProjectForm({ onDone }: { onDone: () => void }) {
-  const create = useCreateProject();
+function NewAreaForm({ onDone }: { onDone: () => void }) {
+  const create = useCreateArea();
   const retryKey = useRetryKey();
   const errorId = useId();
   const [name, setName] = useState('');
   const [prefix, setPrefix] = useState('');
-  const input = { name: name.trim(), prefix: prefix.trim() };
+  const input = { key: prefix.trim(), name: name.trim(), prefix: prefix.trim() };
   const ready = input.name !== '' && input.prefix !== '' && !create.isPending;
-  const refused = refusedField(create.error, ['name', 'prefix'] as const);
+  const field = refusedField(create.error, ['name', 'prefix', 'key'] as const);
+  const refused = field === 'key' ? 'prefix' : field;
   const said = create.error?.message ?? null;
 
   async function submit() {
@@ -305,7 +300,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
   return (
     <form
       className="flex flex-col gap-3 rounded-xl bg-surface px-4 py-3.5 inset-ring inset-ring-border"
-      aria-label="New project"
+      aria-label="New Area"
       data-new-project=""
       noValidate
       onSubmit={(event) => {
@@ -342,7 +337,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
       {said !== null && refused === null ? <FieldError id={errorId}>{said}</FieldError> : null}
       <div className="flex items-center gap-2">
         <Button variant="primary" type="submit" disabled={!ready}>
-          {create.isPending ? 'Creating…' : 'Create project'}
+          {create.isPending ? 'Creating…' : 'Create Area'}
         </Button>
         <Button type="button" variant="ghost" disabled={create.isPending} onClick={onDone}>
           Cancel

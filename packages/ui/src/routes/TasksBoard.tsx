@@ -27,7 +27,7 @@ import type { FieldFilters, LiveTask, TaskField } from '../api/types';
 import { useBoard, type Board } from '../hooks/useBoard';
 import { useMedia } from '../hooks/useMedia';
 import { useNow } from '../hooks/useNow';
-import { READ_ONLY, useAnswerHides, useCapabilities, useProjectFields, writesAvailable } from '../hooks/useTasks';
+import { READ_ONLY, useAnswerHides, useCapabilities, useAreaFields, writesAvailable } from '../hooks/useTasks';
 import {
   FIELD_FILTER_PREFIX,
   fieldFiltersOf,
@@ -40,6 +40,7 @@ import { readEpics } from '../lib/epics';
 import { fieldMatches, filterValueText, isKnownFieldType } from '../lib/custom-fields';
 import { ageMs, fieldKeyName, formatAge, formatInt } from '../lib/format';
 import { composeRequested, COMPOSE_STATE, searchRequested } from '../lib/page-state';
+import { areaFilter, setAreaFilter } from '../lib/paths';
 import { PRIORITY_LABELS, STATUS_MARK_LABELS, type StatusMark as StatusMarkKey } from '../lib/symbols';
 import { actorKey, byDefaultOrder } from '@ntasks/domain';
 import { actorLabel, PRIORITY_BANDS, TASK_STATUSES, type BoardTask } from '../lib/task-model';
@@ -130,7 +131,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const writable = writesAvailable(capabilities);
   const filters: BoardFilters = {
     q: params.get('q') ?? '',
-    project: project?.key ?? params.get('project') ?? 'all',
+    project: project?.key ?? areaFilter(params) ?? 'all',
     status: params.get('status') ?? 'all',
     priority: params.get('priority') ?? 'all',
     label: params.get('label') ?? '',
@@ -181,7 +182,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
     searched !== '' ? `Search “${searched}”` : board.loading ? viewName : `${viewName} (${formatInt(viewCount)})`,
     project?.name ?? epicsProject?.name,
   );
-  const fieldDefinitions = useProjectFields(board.fieldProject).data?.fields ?? [];
+  const fieldDefinitions = useAreaFields(board.fieldProject).data?.fields ?? [];
   // A filter by custom field holds only while its project is the one in view.
   const fieldFilters = board.fieldProject === null ? {} : filters.fields;
   const hides = useAnswerHides();
@@ -209,7 +210,8 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
     const next = new URLSearchParams(params);
     const field = name.startsWith(FIELD_FILTER_PREFIX);
     // A default never occupies the address: one view, one link. A field's value is never a default.
-    if ((name !== 'q' && !field && value === 'all') || value === '') next.delete(name);
+    if (name === 'project') setAreaFilter(next, value === 'all' || value === '' ? null : value);
+    else if ((name !== 'q' && !field && value === 'all') || value === '') next.delete(name);
     else next.set(name, value);
     // Each project defines its own fields, so another project drops the filters by them.
     if (name === 'project') {
@@ -326,7 +328,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
     body = (
       <div className="p-6 max-sm:p-4">
         <ReadFailed
-          title="Couldn't load your projects"
+          title="Couldn't load your Areas"
           error={board.readFailure}
           retrying={board.fetching}
           onRetry={() => void board.refetch()}
@@ -340,11 +342,11 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
       </div>
     );
   } else if (board.available.length === 0) {
-    body = <EmptyState icon={<Inbox />} title="No projects yet" />;
+    body = <EmptyState icon={<Inbox />} title="No Areas yet" />;
   } else if (epicsView) {
     body =
       epics === null ? (
-        <EmptyState icon={<CircleAlert />} title="This project's tasks could not be read" />
+        <EmptyState icon={<CircleAlert />} title="This Area's tasks could not be read" />
       ) : (
         <EpicsView read={epics} q={filters.q} sort={sort} nowMs={now} onClearSearch={() => setParam('q', '')} />
       );
@@ -396,8 +398,8 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
         <ReadBanner
           title={`${
             board.broken.length === 1
-              ? '1 project could not be read'
-              : `${formatInt(board.broken.length)} projects could not be read`
+              ? '1 Area could not be read'
+              : `${formatInt(board.broken.length)} Areas could not be read`
           }:`}
           onRetry={() => void board.refetch()}
           data-projects-unread=""
@@ -406,7 +408,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
         </ReadBanner>
       ) : null}
       {board.searchFailure !== null ? (
-        <ReadBanner title="Couldn't search every project" onRetry={() => void board.refetch()} data-search-failed="" />
+        <ReadBanner title="Couldn't search every Area" onRetry={() => void board.refetch()} data-search-failed="" />
       ) : null}
       {composing ? (
         <TaskComposer
@@ -710,9 +712,9 @@ function FilterMenu({
       </PopoverTrigger>
       <PopoverContent align="end" className="grid max-h-[min(80vh,640px)] w-64 gap-3 overflow-y-auto p-3">
         {!scoped && board.available.length > 1 ? (
-          <Field label="Project">
+          <Field label="Area">
             <Select value={filters.project} onChange={(event) => onPick('project', event.target.value)}>
-              <option value="all">Every project</option>
+              <option value="all">Every Area</option>
               {board.available.map((project) => (
                 <option key={project.key} value={project.key}>
                   {project.name} · {board.projectCounts.get(project.key) ?? 0}
@@ -895,7 +897,7 @@ function ActiveFilters({
       : (TASK_STATUSES.find((status) => status.key === filters.status)?.label ?? filters.status);
   const priority = PRIORITY_LABELS[PRIORITY_BANDS.findIndex((band) => band === filters.priority)] ?? filters.priority;
   const set = [
-    !scoped && filters.project !== 'all' ? { name: 'project', text: `Project: ${projectName}` } : null,
+    !scoped && filters.project !== 'all' ? { name: 'project', text: `Area: ${projectName}` } : null,
     filters.status !== 'all' ? { name: 'status', text: `Status: ${statusLabel}` } : null,
     filters.priority !== 'all' ? { name: 'priority', text: `Priority: ${priority}` } : null,
     assignee !== null ? { name: 'assignee', text: `Assignee: ${assignee}` } : null,

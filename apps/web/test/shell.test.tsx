@@ -44,7 +44,8 @@ describe('the web app', () => {
 
   it('opens a page at its old address outside /tasks, keeping the query and the fragment', () => {
     expect(open('/live?stalled=1d#top')).toBe('/tasks/live?stalled=1d#top');
-    for (const page of ['projects', 'members', 'settings']) expect(open(`/${page}`)).toBe(`/tasks/${page}`);
+    expect(open('/projects')).toBe('/tasks/settings/areas');
+    for (const page of ['members', 'settings']) expect(open(`/${page}`)).toBe(`/tasks/${page}`);
   });
 
   it('signs in with the Worker’s own sign-in page, on its own origin', async () => {
@@ -52,7 +53,11 @@ describe('the web app', () => {
     expect((await screen.findByRole('link', { name: 'Sign in' })).getAttribute('href')).toBe('/sign-in');
   });
 
-  it.each(['/projects/example.test', '/projects/example.test/tasks?view=waiting'])(
+  it('redirects an old Area link and carries its query and fragment', () => {
+    expect(open('/projects/example.test/tasks?view=waiting#top')).toBe('/areas/example.test/tasks?view=waiting#top');
+  });
+
+  it.each(['/areas/example.test', '/areas/example.test/tasks?view=waiting'])(
     'serves the app directly at %s',
     async (address) => {
       expect(open(address)).toBe(address);

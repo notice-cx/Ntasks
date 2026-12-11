@@ -9,7 +9,7 @@
 export const COMPOSE_STATE = 'newTask';
 
 /** Location state that opens the New project form. */
-export const NEW_PROJECT_STATE = 'newProject';
+export const NEW_AREA_STATE = 'newProject';
 
 /** Location state that opens the New workspace form in place of the page. */
 export const NEW_WORKSPACE_STATE = 'newWorkspace';
@@ -25,8 +25,8 @@ export function composeRequested(state: unknown): boolean {
   return field(state, COMPOSE_STATE) === true;
 }
 
-export function newProjectRequested(state: unknown): boolean {
-  return field(state, NEW_PROJECT_STATE) === true;
+export function newAreaRequested(state: unknown): boolean {
+  return field(state, NEW_AREA_STATE) === true;
 }
 
 export function newWorkspaceRequested(state: unknown): boolean {

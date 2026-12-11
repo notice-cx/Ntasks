@@ -10,11 +10,12 @@ shows which parts of it run today.
 <img src="images/what-ntasks-does.svg" width="100%"
   alt="Diagram of one task list shared by you, Claude, Codex and any other AI agent, with the columns Ready, In progress and Done, and a lane for tasks waiting for you. Claude and Codex each take a ready task while Choose sign-in waits for your decision and Build sign-in is blocked on it. When you decide, Build sign-in moves to Ready and Claude takes it. A history line records each change and who made it.">
 
-## Projects
+## Areas
 
-A **project** holds the tasks for one body of work, such as one repository or
-one product. Each project has a short **prefix** of lowercase letters and
-digits, such as `web`, and every task id in the project starts with it.
+An **Area** is a long-lived home for work, such as a product, a repository or operations.
+It owns access, settings and custom fields. Each Area has a short **prefix** of lowercase letters and
+digits, such as `web`, and every task id in the Area starts with it.
+Earlier releases called this container a project. Its ID, prefix and existing task links carry forward.
 
 ## Tasks
 
@@ -40,9 +41,9 @@ A **task** is one piece of work. It has:
   - `deferred`: set aside until a date recorded on the task;
   - `closed`: finished, with a record of how it ended.
 
-A task's **id** is its project's prefix, a hyphen and a short key of lowercase
-letters and digits, such as `web-a1b2`. A task **moved** to another project
-takes an id with that project's prefix, and keeps its comments, history and
+A task's **id** is its Area's prefix, a hyphen and a short key of lowercase
+letters and digits, such as `web-a1b2`. A task **moved** to another Area
+takes an id with that Area's prefix, and keeps its comments, history and
 links; its old id stays its **former id**, which still names it wherever a
 task id is read ([API](api.md#moving-tasks)).
 
@@ -113,10 +114,10 @@ Nothing is refused for it.
 
 ## Custom fields
 
-A project can define **custom fields**: the facts its own work tracks, such
+An Area can define **custom fields**: the facts its own work tracks, such
 as a severity or a number of points. Each field has a name and a type: text,
 a number, a date, one option from a list, several options from a list, a
-URL, or yes or no. Each task in the project can carry a value of each field,
+URL, or yes or no. Each task in the Area can carry a value of each field,
 and lists of tasks can be narrowed to those holding a value.
 
 A field that is no longer wanted is **retired**: it takes no new values, and
@@ -338,10 +339,9 @@ has none, and neither does a task closed with only a link.
 
 The workspace's [GitHub App](github.md), a GitHub webhook, the repository's
 automation, or the agent that merges or deploys, sends a signal naming the pull requests or commits that merged or
-went live, and the tasks that carry them move to that stage. A task only moves forward. A
-project whose changes do not go live by a deploy, such as a library, stops at
-merged; the project's owner says which kind it is, or a deploy that GitHub
-reports for one of its tasks says it the first time. In a project whose
+went live, and the tasks that carry them move to that stage. A task only moves forward. An Area whose changes do not go live by a deploy, such as a library, stops at
+merged; the Area's owner says which kind it is, or a deploy that GitHub
+reports for one of its tasks says it the first time. In an Area whose
 repositories differ, an owner says a repository with no deploy has its
 merges go live, and its tasks move from built straight to live. A change
 that went live where no signal reaches Ntasks, such as a deploy by hand, is
@@ -349,7 +349,7 @@ moved by the person who knows: **Mark as live** on the closed task, or
 `report_delivery` naming the task.
 
 The web app's **Waiting for you** list shows built work, which waits for a
-merge, and merged work of a project that deploys, which waits for a deploy.
+merge, and merged work of an Area that deploys, which waits for a deploy.
 [API](api.md#delivery) gives the rules.
 
 <picture>
@@ -407,7 +407,7 @@ An **answer** records:
 
 Only a person signed in to the web app answers a decision, approves an
 approval, ticks a step or accepts a task as done on their own call directly.
-An agent or a service cannot, whatever projects it was granted. Each tick
+An agent or a service cannot, whatever Areas it was granted. Each tick
 records the person and the time.
 
 An agent may record an answer a person gave it somewhere else, such as in a

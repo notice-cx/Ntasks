@@ -45,12 +45,19 @@ export function notFound(detail: string): never {
  * ignored.
  */
 export function queryOf(url: URL, allowed: readonly string[]): Readonly<Record<string, string>> {
+  const alias = allowed.includes('project') && !allowed.includes('area');
   const query: Record<string, string> = {};
   for (const [key, value] of url.searchParams) {
-    if (!allowed.includes(key))
+    if (!allowed.includes(key) && !(alias && key === 'area'))
       invalidRequest(`unknown parameter ${key}; this route takes ${allowed.join(', ') || 'none'}`);
     if (Object.hasOwn(query, key)) invalidRequest(`${key} is given twice`);
     query[key] = value;
+  }
+  if (alias && query.area !== undefined) {
+    if (query.project !== undefined && query.project !== query.area)
+      invalidRequest('area and project must name the same Area');
+    query.project = query.area;
+    delete query.area;
   }
   return query;
 }

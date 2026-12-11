@@ -6,7 +6,7 @@ does both:
 
 1. **Register the server** with the agent's MCP client. On first use the
    client signs in with OAuth: Ntasks opens in your browser, and you allow the
-   agent and choose the projects it may reach
+   agent and choose the Areas it may reach
    ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects)).
 2. **Install the Ntasks skill**,
    [`skills/ntasks/SKILL.md`](../skills/ntasks/SKILL.md). It gives the agent
@@ -15,7 +15,7 @@ does both:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/agent-access-dark.webp">
-  <img src="images/agent-access-light.webp" width="380" alt="The agent approval page: the agent's name and address, the access it asks for, the account, where the answer returns to, a project checklist, Deny and Allow.">
+  <img src="images/agent-access-light.webp" width="380" alt="The agent approval page: the agent's name and address, the access it asks for, the account, where the answer returns to, an Area checklist, Deny and Allow.">
 </picture>
 
 The MCP server sends a writing checklist when an agent connects. Any

@@ -110,7 +110,7 @@ describe('the workspace switcher', () => {
     const step = await screen.findByRole('form', { name: 'New workspace' });
     fireEvent.change(within(step).getByLabelText(/^Name/), { target: { value: 'Example Co' } });
     fireEvent.click(within(step).getByRole('button', { name: 'Create workspace' }));
-    await screen.findByRole('form', { name: 'New project' });
+    await screen.findByRole('form', { name: 'New Area' });
     expect(await workspaceName('Example Co')).toBeTruthy();
     expect((await api.workspaces()).map((row) => row.name)).toEqual(['Example', 'Example Co']);
     // The new workspace is the one every call is made in.
@@ -122,21 +122,21 @@ describe('an owner', () => {
   it('creates a project, and sees a refused prefix under its field', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks/projects', api);
-    fireEvent.click(await enabledButton('New project'));
-    const form = await screen.findByRole('form', { name: 'New project' });
+    fireEvent.click(await enabledButton('New Area'));
+    const form = await screen.findByRole('form', { name: 'New Area' });
     fireEvent.change(within(form).getByLabelText(/^Name/), { target: { value: 'Example shop' } });
     const prefix = within(form).getByLabelText(/^Prefix/);
     fireEvent.change(prefix, { target: { value: 'web' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Create project' }));
+    fireEvent.click(within(form).getByRole('button', { name: 'Create Area' }));
     await waitFor(() => expect(prefix.getAttribute('aria-invalid')).toBe('true'));
     const said = document.getElementById(prefix.getAttribute('aria-describedby') ?? '');
     expect(said?.textContent).toMatch(/web/);
 
     fireEvent.change(prefix, { target: { value: 'Shop' } });
-    fireEvent.click(within(form).getByRole('button', { name: 'Create project' }));
-    const list = screen.getByRole('list', { name: 'Projects' });
+    fireEvent.click(within(form).getByRole('button', { name: 'Create Area' }));
+    const list = screen.getByRole('list', { name: 'Areas' });
     const row = await within(list).findByRole('link', { name: 'Example shop' });
-    expect(row.getAttribute('href')).toBe('/projects/shop');
+    expect(row.getAttribute('href')).toBe('/areas/shop');
     expect(await sidebarLink(/^Example shop/)).toBeTruthy();
     expect((await api.projects()).find((project) => project.prefix === 'shop')).toMatchObject({
       displayName: 'Example shop',
@@ -191,8 +191,8 @@ describe('a member', () => {
     const { unmount } = renderApp('/tasks/projects', api);
     expect(await screen.findByRole('link', { name: 'Example research' })).toBeTruthy();
     fireEvent.keyDown(window, { key: 'n' });
-    expect(screen.queryByRole('form', { name: 'New project' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'New project' })).toBeNull();
+    expect(screen.queryByRole('form', { name: 'New Area' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New Area' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Members' })).toBeNull();
     unmount();
 
@@ -264,7 +264,7 @@ describe('a sign-in with no workspace', () => {
     const step = await screen.findByRole('form', { name: 'New workspace' });
     fireEvent.change(within(step).getByLabelText(/^Name/), { target: { value: 'Example Co' } });
     fireEvent.click(within(step).getByRole('button', { name: 'Create workspace' }));
-    const form = await screen.findByRole('form', { name: 'New project' });
+    const form = await screen.findByRole('form', { name: 'New Area' });
     expect(within(form).getByLabelText(/^Name/)).toBe(document.activeElement);
     expect(await api.workspaces()).toEqual([expect.objectContaining({ name: 'Example Co', role: 'owner' })]);
     // The new workspace is the one every call is made in.

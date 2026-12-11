@@ -6,10 +6,10 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { LiveTask, TaskProject } from '../../api/types';
+import type { LiveTask, TaskArea } from '../../api/types';
 import { Button } from '../../components/ui/button';
 import { Field, Select } from '../../components/ui/field';
-import { useBoards, useMoveTasks, useRetryKey, useTaskProjects } from '../../hooks/useTasks';
+import { useBoards, useMoveTasks, useRetryKey, useTaskAreas } from '../../hooks/useTasks';
 import { usePaths } from '../../lib/paths';
 
 type EpicRow = Pick<LiveTask, 'id' | 'title' | 'issueType' | 'status' | 'parent'>;
@@ -39,13 +39,13 @@ export function MoveForm({
 }: {
   task: Pick<LiveTask, 'id' | 'parent'>;
   /** The task's own project. */
-  project: TaskProject;
+  project: TaskArea;
   parentTitle: string | null;
   onDone: () => void;
 }) {
-  const own = project.logicalKey;
+  const own = project.key;
   const here = task.parent ?? '';
-  const catalog = useTaskProjects();
+  const catalog = useTaskAreas();
   const navigate = useNavigate();
   const paths = usePaths();
   const move = useMoveTasks();
@@ -55,8 +55,8 @@ export function MoveForm({
   const [board] = useBoards([destination]);
 
   // A disabled project takes no tasks; the task's own stays listed so the form can show where it is.
-  const projects = (catalog.data ?? [project]).filter((row) => row.logicalKey === own || row.disabled !== true);
-  const chosen = projects.find((row) => row.logicalKey === destination) ?? project;
+  const projects = (catalog.data ?? [project]).filter((row) => row.key === own || row.disabled !== true);
+  const chosen = projects.find((row) => row.key === destination) ?? project;
   const epics = moveEpics(board?.data?.tasks ?? [], task.id);
   // The task's own parent, when the board's read does not list it among the open epics.
   const offered =
@@ -83,7 +83,7 @@ export function MoveForm({
     }
     retryKey.done();
     const under = offered.find((row) => row.id === epic);
-    toast.success(`Moved ${task.id} to ${under ? under.title : chosen.displayName}`);
+    toast.success(`Moved ${task.id} to ${under ? under.title : chosen.name}`);
     const next = moved[task.id];
     // Replaced, not pushed: Back from the new page goes where the person was before, not to the old id.
     if (next !== undefined && next !== task.id) void navigate(paths.task(next), { replace: true });
@@ -101,7 +101,7 @@ export function MoveForm({
         onDone();
       }}
     >
-      <Field label="Project" className="min-w-0 flex-1 basis-48">
+      <Field label="Area" className="min-w-0 flex-1 basis-48">
         <Select
           autoFocus
           value={destination}
@@ -109,8 +109,8 @@ export function MoveForm({
           onChange={(event) => pickProject(event.target.value)}
         >
           {projects.map((row) => (
-            <option key={row.logicalKey} value={row.logicalKey}>
-              {row.displayName}
+            <option key={row.key} value={row.key}>
+              {row.name}
             </option>
           ))}
         </Select>

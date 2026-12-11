@@ -1,7 +1,7 @@
 # @notice-cx/ntasks-ui
 
 The Ntasks web app as a React component: the board, a task's page, Focus,
-Live and Settings, with its Projects and Members tabs. The Ntasks Worker serves it as its own
+Live and Settings, with its Areas and Members tabs. The Ntasks Worker serves it as its own
 web app ([`apps/web`](../../apps/web/README.md)), and another site renders it
 inside one of its own pages, where it reads and writes as the person signed
 in.
@@ -35,7 +35,7 @@ const person: TokenSource = {
 | `apiOrigin` | the page's own origin | The Ntasks the pages read and write, such as `https://tasks.example.com` |
 | `tokenSource` | `sessionCookie(apiOrigin)` | How each request says who is asking ([Signing in](#signing-in)) |
 | `basePath` | `/tasks` | The board's address, below the site's root ([Addresses](#addresses)) |
-| `projectBasePath` | `<basePath>/projects` | A separate base for project pages when the app is mounted at the router's root |
+| `areaBasePath` | `<basePath>/areas` | A separate base for Area pages when the app is mounted at the router's root |
 | `theme` | `system` | `light`, `dark`, or `system`, which follows the system's preference while the page is open |
 | `api` | none | Calls to read and write through in place of `apiOrigin` and `tokenSource`, such as `createFixtureTasksApi()` ([Invented tasks](#invented-tasks)) |
 | `onTitle` | none | Receives each page's title, such as `web-b2r6 · Fix the reset link — Ntasks`, in place of the app setting the document's title, so the host keeps its own tab title |
@@ -51,8 +51,8 @@ With `basePath="/tasks"`:
 | A task | `/tasks/<id>`, such as `/tasks/web-b2r6` |
 | Focus | `/tasks/focus` |
 | Live | `/tasks/live` |
-| Project Overview and Tasks | `/tasks/projects/<project>` and `/tasks/projects/<project>/tasks`; with `projectBasePath="/projects"`, both start at `/projects/<project>` |
-| Settings | `/tasks/settings/<tab>`: `workspace`, `projects`, `members`, `github`, `apps`, `services` or `you`; `/tasks/settings` opens `workspace`, and `/tasks/projects` and `/tasks/members` open their tabs |
+| Area Overview and Tasks | `/tasks/areas/<key>` and `/tasks/areas/<key>/tasks`; with `areaBasePath="/areas"`, both start at `/areas/<key>` |
+| Settings | `/tasks/settings/<tab>`: `workspace`, `areas`, `members`, `github`, `apps`, `services` or `you`. `/tasks/settings` opens `workspace`. |
 
 A task id always holds a hyphen, so it is never the name of another page.
 An address under `basePath` that is none of these shows No page.
@@ -65,8 +65,14 @@ host's router and history, and the router's `basename` applies to them as to
 the host's own links. Without a router, `NtasksApp` makes its own on the
 page's history and matches `basePath` itself.
 
-To give projects a separate base, such as `/projects`, set
-`projectBasePath="/projects"` and render `NtasksApp` at the router's root,
+The previous `projectBasePath` prop and saved `projects` URLs still open the
+same Areas. Hosts with a custom `TasksApi` can keep their existing project
+methods. The UI uses the optional Area methods when the host provides them.
+HTTP clients select the Area endpoints and scope fields when the server
+advertises them.
+
+To give Areas a separate base, such as `/areas`, set
+`areaBasePath="/areas"` and render `NtasksApp` at the router's root,
 such as in its top-level `*` route.
 
 ### Signing in
@@ -177,31 +183,31 @@ resolution, Vite's default.
 | `/tasks/focus` | Your decisions one at a time, each on a card: an option's letter selects it, Enter answers or approves, → skips. |
 | `/tasks/live` | Every task in progress, grouped by its holder's last activity: Active (changed or commented on within the hour), Quiet (until the Stalled after choice: 4 hours, 1 day, 3 days or 1 week, kept in this browser) and Stalled (after it, or with nothing recorded, the five most recent first and the rest under Show more). Each row shows the next step, the pull request or else the branch, the helper, the holder and how long since their last change. Stalled changes nothing on the task (`src/lib/live.ts`). |
 | `/tasks/settings/workspace` | The workspace's icon, name and ID, with Copy ID. An owner edits the name and saves it; anyone else reads it. |
-| `/tasks/settings/projects` | The workspace's projects, each with its icon, prefix, Deploys when its changes go live by a deploy, and Disabled when it takes no new tasks. An owner creates one with New project (`N`): Name and Prefix, both required. Edit sets a project's Name, its Website, whose icon then stands for the project, Changes go live by a deploy and Enabled. A disabled project leaves the sidebar, the board and the composer; its task pages still open. |
+| `/tasks/settings/areas` | The workspace's Areas and their icons and prefixes. An owner creates an Area with New Area (`N`) and sets its name, website, deployment settings and whether it takes new tasks. A disabled Area leaves the sidebar, board and composer. Its task pages still open. |
 | `/tasks/settings/members` | For an owner: the workspace's members and pending invitations. Invite (`I`) takes a GitHub username and a role; each invitation has Revoke and each member Remove. Anyone else has no such tab. |
 | `/tasks/settings/github` | For an owner: Connect GitHub, where it is installed, the deploys it saw, Disconnect, and the webhook set up by hand. |
 | `/tasks/settings/apps` | The workspace's connected apps. An owner registers an app, copies its client ID and removes it; anyone else revokes their own sign-in to an app. |
-| `/tasks/settings/services` | For an owner: the workspace's service credentials, each with the projects it reaches, Backup and Load. New credential takes a Name, required, each project's access (No access, Read, or Read and change), Back up every project and Load tasks into this workspace while it is empty; it needs a project or one of the two. The token shows once, with Copy token, until Done. Each credential has Revoke; a revoked one stays listed under Revoked, since it keeps its name. Anyone else has no such tab. |
+| `/tasks/settings/services` | For an owner: the workspace's service credentials, each with the Areas it reaches, Backup and Load. New credential takes a Name, required, each Area's access (No access, Read, or Read and change), Back up the workspace and Load tasks into this workspace while it is empty; it needs an Area grant, Backup or Load. The token shows once, with Copy token, until Done. Each credential has Revoke; a revoked one stays listed under Revoked, since it keeps its name. Anyone else has no such tab. |
 | `/tasks/settings/you` | The person's own name and the time zone every date shows in, in every workspace. |
 
 Every page opens in a workspace (`src/components/WorkspaceGate.tsx`): the
 one chosen last in this browser, kept in local storage, else the first
 `GET /api/workspaces` lists. A sign-in that reaches none sees one step
 instead: a deployment admin (`deploymentAdmin` in `GET /api/access/me`)
-creates a workspace and goes on to Settings's Projects tab; anyone else sees No
+creates a workspace and goes on to Settings's Areas tab; anyone else sees No
 workspace. Opening another workspace sends an answer still in its Undo window
 in the workspace it was given in, drops every read of the last workspace, and
 draws the pages again.
 
 Every page sits in one frame (`src/App.tsx`): the sidebar
 (`src/components/AppSidebar.tsx`) with the workspace's icon and name, Waiting
-for you, Tasks, Live with its count of active tasks, Focus, each project that is not
+for you, Tasks, Live with its count of active tasks, Focus, each Area that is not
 disabled, with the icon read from its website or else its letter, and each
 person or agent with open work, those active within the hour first and
 marked with a dot, then Settings and the source-code link. With two or more workspaces, the name is a menu that
 switches between them and opens Settings. For a deployment admin the name is
 always that menu, and it ends with New workspace. A rename shows in the sidebar and
-the menu at once. The frame reads every project's board once, for the
+the menu at once. The frame reads every Area's board once, for the
 sidebar's counts and the page alike, and runs the one change feed
 (`BoardsProvider` in `src/hooks/useBoard.tsx`). On any page, `C` opens the
 composer, `/` puts the cursor in the board's search, `F` opens Focus, `L`
@@ -262,8 +268,8 @@ form shows the server's words under the field it is about: the refusal's
 A refused read is shown at once, never retried. While a page is visible it
 asks the API's change feed every 30 seconds, and every 5 seconds on the Live
 page, what changed since the boards it shows (`src/hooks/useChangeFeed.ts`),
-and reads a project's board again only
-when a change landed in that project; a poll that finds nothing costs almost
+and reads an Area's board again only
+when a change landed in that Area. A poll that finds nothing costs almost
 no database reads. `test/worker-contract.test.ts` feeds the Worker's own task
 answers through the board, so the two cannot drift apart unnoticed.
 

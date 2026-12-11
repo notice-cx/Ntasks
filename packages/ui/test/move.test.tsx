@@ -75,7 +75,7 @@ async function openMove() {
   const form = document.querySelector('[data-task-form="move"]') as HTMLElement;
   return {
     form,
-    project: within(form).getByRole('combobox', { name: 'Project' }) as HTMLSelectElement,
+    project: within(form).getByRole('combobox', { name: 'Area' }) as HTMLSelectElement,
     epic: within(form).getByRole('combobox', { name: 'Epic' }) as HTMLSelectElement,
     move: within(form).getByRole('button', { name: 'Move' }) as HTMLButtonElement,
   };
@@ -100,7 +100,7 @@ describe('Move to…', () => {
     expect(sent).toEqual([{ ids: ['web-t5w3'], project: 'docs', parent: 'docs-e1', withChildren: true }]);
     expect(await screen.findByRole('heading', { level: 1, name: 'Rename the Settings tab to Account' })).toBeTruthy();
     expect(within(screen.getByRole('navigation', { name: 'Path' })).getByText('docs-e1.1')).toBeTruthy();
-    expect(within(fact('Project')).getByText('Example docs')).toBeTruthy();
+    expect(within(fact('Area')).getByText('Example docs')).toBeTruthy();
     expect(within(fact('Epic')).getByText('Example guides')).toBeTruthy();
     // The new page took the old one's place in the history.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
@@ -223,7 +223,7 @@ describe("a moved task's old id", () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' }),
     ).toBeTruthy();
-    expect(within(fact('Project')).getByText('Example docs')).toBeTruthy();
+    expect(within(fact('Area')).getByText('Example docs')).toBeTruthy();
     // The task that waited on it waits on its new id.
     const holds = (await screen.findByText('Holds back')).closest('section') as HTMLElement;
     expect(holds.querySelector(`[data-linked-task="${moved['web-k3m9.3']}"]`)).not.toBeNull();

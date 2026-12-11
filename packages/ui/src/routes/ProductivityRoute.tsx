@@ -14,10 +14,10 @@ import { GroupHeader, Row, RowAge, RowId, RowMeta, RowSpacer, RowTitle } from '.
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
-import { useTaskProjects } from '../hooks/useTasks';
+import { useTaskAreas } from '../hooks/useTasks';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { usePageTitle } from '../lib/page-title';
-import { usePaths } from '../lib/paths';
+import { areaFilter, setAreaFilter, usePaths } from '../lib/paths';
 import { isAgentActor } from '../lib/symbols';
 import { cn } from '../lib/utils';
 import { dayIn, dayLabel, useTimeZone, weekdayDay } from '../lib/dates';
@@ -43,9 +43,9 @@ export function ProductivityRoute() {
   const now = useNow();
   const zone = useTimeZone();
   const [params, setParams] = useSearchParams();
-  const project = params.get('project') ?? undefined;
-  const projects = useTaskProjects();
-  const named = projects.data?.find((row) => row.logicalKey === project) ?? null;
+  const project = areaFilter(params) ?? undefined;
+  const projects = useTaskAreas();
+  const named = projects.data?.find((row) => row.key === project) ?? null;
   const wins = useInfiniteQuery({
     // An object, so no project's key, which is text, can name the same query;
     // under the boards', so whatever reads every board again reads it again too.
@@ -66,12 +66,11 @@ export function ProductivityRoute() {
   });
   const pages = wins.data?.pages ?? [];
   const first = pages[0];
-  usePageTitle('Productivity', named?.displayName);
+  usePageTitle('Productivity', named?.name);
 
   function choose(key: string | null) {
     const next = new URLSearchParams(params);
-    if (key === null) next.delete('project');
-    else next.set('project', key);
+    setAreaFilter(next, key);
     setParams(next, { replace: true });
   }
 
@@ -167,22 +166,18 @@ export function ProductivityRoute() {
         <Menu>
           <MenuTrigger asChild>
             <Button data-wins-project={project ?? ''}>
-              {named?.displayName ?? 'All projects'}
+              {named?.name ?? 'All Areas'}
               <ChevronDown aria-hidden />
             </Button>
           </MenuTrigger>
-          <MenuContent label="Project" align="end">
+          <MenuContent label="Area" align="end">
             <MenuItem checked={project === undefined} onSelect={() => choose(null)}>
-              All projects
+              All Areas
             </MenuItem>
             {(projects.data ?? []).length > 0 ? <MenuSeparator /> : null}
             {(projects.data ?? []).map((row) => (
-              <MenuItem
-                key={row.logicalKey}
-                checked={row.logicalKey === project}
-                onSelect={() => choose(row.logicalKey)}
-              >
-                {row.displayName}
+              <MenuItem key={row.key} checked={row.key === project} onSelect={() => choose(row.key)}>
+                {row.name}
               </MenuItem>
             ))}
           </MenuContent>

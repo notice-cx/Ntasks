@@ -9,7 +9,7 @@
  * tools/screenshots can draw the pages in Node.
  */
 import { ALERT_SVG, githubSvg, LOGO_SVG, PAGE_STYLE } from './page-look.ts';
-import type { ProjectAccess } from './principal.ts';
+import type { AreaAccess } from '../auth.ts';
 
 /** The owner's sign-in page. It is also the OAuth login page. */
 export const SIGN_IN_PAGE = '/sign-in';
@@ -186,38 +186,38 @@ export function setupEndPage(input: {
 }
 
 /** The access an agent's scopes ask for, in words. */
-const ACCESS_WORDS: Readonly<Record<ProjectAccess, string>> = {
+const ACCESS_WORDS: Readonly<Record<AreaAccess, string>> = {
   write: 'Read and change tasks',
   read: 'Read tasks',
 };
 
-/** The form value that names one project of one workspace on the approval
- * page: the workspace's id, which holds no slash, a slash, then the project's id. */
-export function projectChoice(workspaceId: string, projectId: string): string {
-  return `${workspaceId}/${projectId}`;
+/** The form value that names one area of one workspace on the approval
+ * page: the workspace's id, which holds no slash, a slash, then the area's id. */
+export function areaChoice(workspaceId: string, areaId: string): string {
+  return `${workspaceId}/${areaId}`;
 }
 
 /**
- * The most workspaces whose projects one request of the approval page lists.
+ * The most workspaces whose areas one request of the approval page lists.
  * Each is one task store call, and a request on the free plan may make 50
  * subrequests; a person in more workspaces chooses which to list.
  */
 export const APPROVAL_WORKSPACES = 10;
 
-/** A workspace and its projects, as the approval page lists them. */
-export interface WorkspaceProjects {
+/** A workspace and its areas, as the approval page lists them. */
+export interface WorkspaceAreas {
   readonly id: string;
   readonly name: string;
-  readonly projects: readonly { readonly id: string; readonly key: string; readonly name: string }[];
+  readonly areas: readonly { readonly id: string; readonly key: string; readonly name: string }[];
 }
 
 /**
  * The page where a person allows or denies an agent and chooses its
- * projects, in each workspace they belong to: who asks, for what access, for
+ * areas, in each workspace they belong to: who asks, for what access, for
  * whom and where the answer goes. Allow is left out when the agent asked for
- * no access to tasks or there is no project to choose. A person in more than
+ * no access to tasks or there is no area to choose. A person in more than
  * APPROVAL_WORKSPACES workspaces gets `choosable`, every one of them, and
- * picks which to list with Show projects; `workspaces` holds the listed ones.
+ * picks which to list with Show areas; `workspaces` holds the listed ones.
  */
 export function agentAccessPage(input: {
   readonly personName: string;
@@ -229,14 +229,14 @@ export function agentAccessPage(input: {
    */
   readonly returnsTo: string;
   /** The most the agent's scopes let it do; null when it asked for no access to tasks. */
-  readonly access: ProjectAccess | null;
-  readonly workspaces: readonly WorkspaceProjects[];
+  readonly access: AreaAccess | null;
+  readonly workspaces: readonly WorkspaceAreas[];
   /** Every workspace of a person in more than APPROVAL_WORKSPACES, to choose which to list. */
   readonly choosable?: readonly { readonly id: string; readonly name: string }[];
   /**
-   * The projects the person had ticked, as `projectChoice` values: those in a
+   * The areas the person had ticked, as `areaChoice` values: those in a
    * listed workspace stay ticked. A tick in a workspace no longer listed is
-   * dropped, so Allow grants only projects the page shows.
+   * dropped, so Allow grants only areas the page shows.
    */
   readonly chosen?: readonly string[];
   readonly oauthQuery: string;
@@ -244,7 +244,7 @@ export function agentAccessPage(input: {
 }): Response {
   const from = input.client.uri ? ` <span class="quiet">${escape(input.client.uri)}</span>` : '';
   const access = input.access === null ? '<span class="quiet">None</span>' : ACCESS_WORDS[input.access];
-  const listed = input.workspaces.filter((workspace) => workspace.projects.length > 0);
+  const listed = input.workspaces.filter((workspace) => workspace.areas.length > 0);
   const choosing = input.access !== null && listed.length > 0;
   const chosen = new Set(input.chosen ?? []);
   const shown = new Set(input.workspaces.map((workspace) => workspace.id));
@@ -253,7 +253,7 @@ export function agentAccessPage(input: {
     input.access !== null && input.choosable !== undefined
       ? `<fieldset>
 <legend>Workspaces</legend>
-<p class="sub">Choose up to ${APPROVAL_WORKSPACES}, then Show projects.</p>
+<p class="sub">Choose up to ${APPROVAL_WORKSPACES}, then Show areas.</p>
 <div class="options">
 ${input.choosable
   .map(
@@ -262,18 +262,18 @@ ${input.choosable
   )
   .join('\n')}
 </div>
-<div class="actions"><button type="submit" name="decision" value="show" class="button secondary">Show projects</button></div>
+<div class="actions"><button type="submit" name="decision" value="show" class="button secondary">Show areas</button></div>
 </fieldset>`
       : '';
-  const projects = choosing
+  const areas = choosing
     ? listed
         .map((workspace) => {
-          const options = workspace.projects.map((project) => {
-            const value = projectChoice(workspace.id, project.id);
-            return `<label><input type="checkbox" name="project" value="${escape(value)}"${tick(chosen.has(value))}>${escape(project.name)}<span class="key">${escape(project.key)}</span></label>`;
+          const options = workspace.areas.map((area) => {
+            const value = areaChoice(workspace.id, area.id);
+            return `<label><input type="checkbox" name="area" value="${escape(value)}"${tick(chosen.has(value))}>${escape(area.name)}<span class="key">${escape(area.key)}</span></label>`;
           });
           return `<fieldset>
-<legend>${listed.length === 1 ? 'Projects' : `Projects in ${escape(workspace.name)}`}</legend>
+<legend>${listed.length === 1 ? 'Areas' : `Areas in ${escape(workspace.name)}`}</legend>
 <div class="options">
 ${options.join('\n')}
 </div>
@@ -288,14 +288,14 @@ ${alert(input.error)}
 <dl>
 <dt>Agent</dt><dd>${escape(input.client.name)}${from}</dd>
 <dt>Access</dt><dd>${access}</dd>
-${input.access !== null && listed.length === 0 ? '<dt>Projects</dt><dd><span class="quiet">None yet</span></dd>' : ''}
+${input.access !== null && listed.length === 0 ? '<dt>Areas</dt><dd><span class="quiet">None yet</span></dd>' : ''}
 <dt>Account</dt><dd>${escape(input.personName)}</dd>
 <dt>Returns to</dt><dd>${escape(input.returnsTo)}</dd>
 </dl>
 <form method="post" action="${AGENT_ACCESS_PAGE}">
 <input type="hidden" name="oauth_query" value="${escape(input.oauthQuery)}">
 ${chooser}
-${projects}
+${areas}
 <div class="actions">
 <button type="submit" name="decision" value="deny" class="button secondary">Deny</button>
 ${choosing ? '<button type="submit" name="decision" value="allow" class="button primary">Allow</button>' : ''}

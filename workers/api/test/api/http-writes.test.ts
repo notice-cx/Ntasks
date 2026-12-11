@@ -33,6 +33,7 @@ describe('GET /api/tasks/capabilities', () => {
     const writes = {
       live: true,
       writable: true,
+      areas: true,
       projectSelection: true,
       operations: ['create', 'update', 'comment', 'close', 'move', 'deliver', 'next'],
       editableFields: [
@@ -64,7 +65,14 @@ describe('GET /api/tasks/capabilities', () => {
     expect(
       (await get(api({ principal: granted({ [project.id]: 'write' }), engine }), '/api/tasks/capabilities')).body,
     ).toEqual(writes);
-    const none = { live: true, writable: false, projectSelection: true, operations: [], editableFields: [] };
+    const none = {
+      live: true,
+      writable: false,
+      areas: true,
+      projectSelection: true,
+      operations: [],
+      editableFields: [],
+    };
     expect(
       (await get(api({ principal: granted({ [project.id]: 'read' }), engine }), '/api/tasks/capabilities')).body,
     ).toEqual(none);
@@ -269,7 +277,11 @@ describe('POST /api/tasks', () => {
       metadata: { noticeos_panel_asset: 'example.com', noticeos_change_class: 'copy' },
     });
 
-    expect(await send(target, 'POST', '/api/tasks', body, headers)).toEqual(first);
+    const { projectId, ...fields } = body;
+    expect(await send(target, 'POST', '/api/tasks', { areaId: projectId, ...fields }, headers)).toEqual(first);
+    expect(await send(target, 'POST', '/api/tasks', { ...body, areaId: 'another' }, headers)).toMatchObject({
+      status: 400,
+    });
     expect(await send(target, 'POST', '/api/tasks', { ...body, title: 'Another' }, headers)).toEqual({
       status: 409,
       body: {

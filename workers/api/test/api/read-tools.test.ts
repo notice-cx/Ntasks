@@ -114,6 +114,7 @@ describe('tools/list', () => {
       'reconcile_task',
       'list_projects',
       'get_agent_stats',
+      'list_areas',
       'list_tasks',
       'get_task',
       'get_task_history',
@@ -147,6 +148,7 @@ describe('tools/list', () => {
       'get_task_template',
       'list_projects',
       'get_agent_stats',
+      'list_areas',
       'list_tasks',
       'get_task',
       'get_task_history',
@@ -1002,6 +1004,8 @@ describe('a sender granted some projects', () => {
 
     const { projects } = await read<{ projects: { projectId: string }[] }>(granted, 'list_projects');
     expect(projects.map((entry) => entry.projectId)).toEqual([project.id]);
+    const { areas } = await read<{ areas: { areaId: string }[] }>(granted, 'list_areas');
+    expect(areas.map((area) => area.areaId)).toEqual([project.id]);
     const every = await read<Listed>(granted, 'list_tasks', { query: 'guide', limit: 200 });
     expect(every.tasks.map((task) => task.projectId)).not.toContain(other.id);
     expect(every.tasks.map((task) => task.id)).toContain(ids.child);

@@ -21,13 +21,7 @@ export function renderApp(
   const view = render(
     <MemoryRouter initialEntries={[path]}>
       <div data-ntasks="">
-        <App
-          api={api}
-          paths={appPaths('/tasks', '/projects')}
-          atSiteRoot
-          queryClient={queryClient}
-          timeZone={timeZone}
-        />
+        <App api={api} paths={appPaths('/tasks', '/areas')} atSiteRoot queryClient={queryClient} timeZone={timeZone} />
       </div>
     </MemoryRouter>,
   );
