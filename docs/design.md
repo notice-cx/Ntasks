@@ -880,12 +880,13 @@ the epic, testing these in order (`epicState` in `src/lib/epics.ts`):
 | No tasks | Open | nothing is filed in it |
 | Every task done | Done | it has tasks and none is open: it is ready to close |
 | Waiting for you | Waiting for you | a task in it waits for a person |
-| Moving | Active | a task in it closed this week or is in progress |
+| Moving | Active | a task closed this week or a task in progress had a recent update |
 | Not moving | Stalled | none of the above |
 
-This week is the board's own window of closes, which starts seven days back;
-the Moving and Not moving headings name its first day ("A task done since
-Nov 2"). Each group's heading carries its mark, its name, its count and, from
+The board shows tasks closed since the start of the day seven days ago.
+An update counts for a task in progress when the task changed or its
+holder recorded activity in the seven days before the board read. The
+Moving and Not moving headings show the first day of the close window. Each group's heading carries its mark, its name, its count and, from
 640 px wide, that rule. In a group, unless the Sort menu names another order, the highest priority comes first, then
 the latest change.
 

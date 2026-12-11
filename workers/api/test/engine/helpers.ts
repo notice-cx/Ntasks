@@ -4,6 +4,7 @@ import {
   TaskRefused,
   type Actor,
   type Area,
+  type AreaId,
   type Task,
   type TaskEngine,
   type TaskFilters,
@@ -16,6 +17,7 @@ import { storeDatabase } from '../store.ts';
 export const AGENT: Actor = { name: 'agent-a', model: 'model-a' };
 export const OTHER: Actor = { name: 'agent-b', model: 'model-b' };
 export const OWNER: Actor = { name: 'owner' };
+export const MISSING_AREA_ID = '00000000-0000-4000-8000-000000000001' as AreaId;
 
 /** A clock that starts at a fixed time and moves only when a test moves it. */
 export function clock(start = '2026-11-06T12:00:00.000Z') {
@@ -35,7 +37,7 @@ export function engine(options: EngineOptions = {}): TaskEngine {
 /** A project with a prefix no other test uses, so tests never see each other's tasks. */
 export async function newProject(tasks: TaskEngine): Promise<Area> {
   const id = crypto.randomUUID();
-  return tasks.createProject({
+  return tasks.createArea({
     id,
     key: `${id.slice(0, 8)}.example.com`,
     name: 'Test project',
@@ -45,7 +47,7 @@ export async function newProject(tasks: TaskEngine): Promise<Area> {
 
 /** Every task of the project matching `filters`, closed ones of any age
  * included, most urgent first: a board that reaches back to 1970. */
-export function everyTask(tasks: TaskEngine, projectId: string, filters: TaskFilters = {}): Promise<readonly Task[]> {
+export function everyTask(tasks: TaskEngine, projectId: AreaId, filters: TaskFilters = {}): Promise<readonly Task[]> {
   return tasks.listBoard(projectId, {
     ...filters,
     statuses: ['open', 'in_progress', 'blocked', 'deferred'],

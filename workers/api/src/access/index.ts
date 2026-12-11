@@ -2,7 +2,7 @@
  * Sign-in and access, as the rest of the Worker uses them. The Worker signs
  * every API and MCP request in with `signInAuthenticator`, whose sender
  * names the workspaces it reaches (`reachesOf`); the API checks each project
- * of the request's workspace against it (`mayReach` in src/auth.ts). Whether
+ * of the request's workspace against it (`mayReachArea` in src/auth.ts). Whether
  * an answer is a person's own decision is `mayDecide`. `handleAccess` answers
  * the sign-in paths and the workspace routes themselves.
  */
@@ -23,7 +23,6 @@ export {
   type Membership,
   type PersonPrincipal,
   type Principal,
-  type ProjectAccess,
   type ServicePrincipal,
   type WorkspaceGrants,
 } from './principal.ts';

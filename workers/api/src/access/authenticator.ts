@@ -4,8 +4,8 @@
  * It reads only the request's headers, never its body, which the MCP
  * endpoint reads afterwards.
  */
-import { TASK_LIMITS } from '@ntasks/domain';
-import { SCOPES, type Authenticator, type ProjectAccess } from '../auth.ts';
+import { TASK_LIMITS, type AreaId } from '@ntasks/domain';
+import { SCOPES, type Authenticator, type AreaAccess } from '../auth.ts';
 import { json } from '../http/respond.ts';
 import { byName, type Sender, type WorkspaceReach, type WorkspaceRole } from '../workspaces.ts';
 import { actorOf, personOf, type Principal, type ServicePrincipal } from './principal.ts';
@@ -37,9 +37,9 @@ const ROLE_SCOPES: Readonly<Record<WorkspaceRole, readonly string[]>> = Object.f
 /**
  * A signed-in sender (src/workspaces.ts): its id is the retry principal, its
  * name the actor the engine records (`actorOf`), and its workspaces what it
- * may do in each, by scopes, and where, by projects: `all` for a person, or
- * each project an agent or a service was granted, with the most it may do
- * there. The API checks each project with `mayReach`.
+ * may do in each, by scopes, and where, by areas: `all` for a person, or
+ * each Area an agent or a service was granted, with the most it may do
+ * there. The API checks each Area with `mayReachArea`.
  */
 export interface SignedIn extends Sender {
   /** The full sender, for `mayDecide(principal)`: whether an answer is a person's own decision. */
@@ -61,9 +61,9 @@ function appScopes(role: WorkspaceRole, granted: readonly string[]): string[] {
   return [READ, WRITE, DECIDE].filter((scope) => carried.has(scope) && ROLE_SCOPES[role].includes(scope));
 }
 
-/** The scopes for the most a sender may do in any one of these projects: none when it was granted none. */
-function grantScopes(projects: ReadonlyMap<string, ProjectAccess>): string[] {
-  const access = new Set(projects.values());
+/** The scopes for the most a sender may do in any one of these areas: none when it was granted none. */
+function grantScopes(areas: ReadonlyMap<AreaId, AreaAccess>): string[] {
+  const access = new Set(areas.values());
   return access.has('write') ? [READ, WRITE] : access.has('read') ? [READ] : [];
 }
 
@@ -71,9 +71,9 @@ function grantScopes(projects: ReadonlyMap<string, ProjectAccess>): string[] {
  * Every workspace the principal reaches, with what it may do there: a person
  * the workspaces they belong to, by their role, and through a connected app
  * its one workspace, by their role bounded by the app's scopes; an agent the workspaces where
- * its person granted it projects; a service its credential's one workspace,
+ * its person granted it areas; a service its credential's one workspace,
  * with the backup and restore scopes when its owner made it with each; a
- * visitor the public workspace, to read every project there.
+ * visitor the public workspace, to read every Area there.
  */
 export function reachesOf(principal: Principal): WorkspaceReach[] {
   const reaches: WorkspaceReach[] =
@@ -82,14 +82,14 @@ export function reachesOf(principal: Principal): WorkspaceReach[] {
           workspace,
           role,
           scopes: principal.app === undefined ? ROLE_SCOPES[role] : appScopes(role, principal.app.scopes),
-          projects: 'all',
+          areas: 'all',
         }))
       : principal.kind === 'agent'
-        ? principal.workspaces.map(({ workspace, projects }) => ({
+        ? principal.workspaces.map(({ workspace, areas }) => ({
             workspace,
             role: null,
-            scopes: grantScopes(projects),
-            projects,
+            scopes: grantScopes(areas),
+            areas,
           }))
         : principal.kind === 'service'
           ? [
@@ -97,14 +97,14 @@ export function reachesOf(principal: Principal): WorkspaceReach[] {
                 workspace: principal.workspace,
                 role: null,
                 scopes: [
-                  ...grantScopes(principal.projects),
+                  ...grantScopes(principal.areas),
                   ...(principal.backup ? [BACKUP] : []),
                   ...(principal.restore ? [RESTORE] : []),
                 ],
-                projects: principal.projects,
+                areas: principal.areas,
               },
             ]
-          : [{ workspace: principal.workspace, role: null, scopes: [READ], projects: 'all' }];
+          : [{ workspace: principal.workspace, role: null, scopes: [READ], areas: 'all' }];
   return reaches.sort(byName);
 }
 

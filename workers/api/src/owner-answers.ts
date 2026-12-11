@@ -29,7 +29,7 @@ import {
 import { listed } from './args.ts';
 import { SCOPES } from './auth.ts';
 import { gatedPullRequest } from './delivery.ts';
-import { linksSeenBy, projectOf, taskOf, tasksIn } from './lookup.ts';
+import { linksSeenBy, namedAreaOf, taskOf, tasksIn } from './lookup.ts';
 import {
   askedOf,
   choiceName,
@@ -1352,7 +1352,6 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
  * replay or a retirement does, or the approval gates no pull request.
  */
 function landedAnswer(
-  projectId: string,
   result: WriteResult,
   write: TaskWrite | null,
   person: string,
@@ -1373,7 +1372,7 @@ function landedAnswer(
         : record.action === 'declined'
           ? 'declined'
           : null;
-  return answer === null ? null : { projectId, gate, pullRequest, answer, by: person, relayedBy };
+  return answer === null ? null : { gate, pullRequest, answer, by: person, relayedBy };
 }
 
 /** Hands a landed answer to the context's approvalAnswered, which posts it on GitHub. */
@@ -1438,7 +1437,7 @@ async function decide(
 ): Promise<Written> {
   const { principal } = context;
   if (!principal.scopes.includes(SCOPES.decide)) throw notAPerson();
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -1458,7 +1457,7 @@ async function decide(
     });
     return planned.write;
   });
-  await told(context, landedAnswer(project.id, result, planned.write, actor.name, null));
+  await told(context, landedAnswer(result, planned.write, actor.name, null));
   return { project, result };
 }
 
@@ -1518,7 +1517,7 @@ export async function dismiss(
 ): Promise<Written> {
   if (dismissal.duplicateOf !== undefined) {
     if (!context.principal.scopes.includes(SCOPES.decide)) throw notAPerson();
-    await tasksIn(context, await projectOf(context, projectId, 'write'), [dismissal.duplicateOf]);
+    await tasksIn(context, await namedAreaOf(context, projectId, 'write'), [dismissal.duplicateOf]);
   }
   return decide(context, projectId, taskId, (task) => dismissalWrite(task, dismissal), retry, shown);
 }
@@ -1653,7 +1652,7 @@ export async function reconcileTask(
   retryRequest: RetryRequest,
 ): Promise<Written> {
   checkMaintenance(operation);
-  const project = await projectOf(context, projectId, 'write');
+  const project = await namedAreaOf(context, projectId, 'write');
   const task = await taskOf(context, project, operation.taskId);
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
@@ -1680,7 +1679,7 @@ export async function reconcileTask(
     });
     return planned.write;
   });
-  await told(context, landedAnswer(project.id, result, planned.write, owner, actor.name));
+  await told(context, landedAnswer(result, planned.write, owner, actor.name));
   return { project, result };
 }
 

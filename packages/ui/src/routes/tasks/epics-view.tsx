@@ -51,8 +51,8 @@ export function sinceDay(since: string | null, nowMs: number, zone: string): str
 function groupRule(state: EpicState, day: string | null): string {
   const week = day === null ? 'this week' : `since ${day}`;
   if (state === 'waiting') return 'A task in it waits for you';
-  if (state === 'moving') return `A task done ${week}`;
-  if (state === 'still') return `Nothing done ${week}`;
+  if (state === 'moving') return `Tasks closed or progress recorded ${week}`;
+  if (state === 'still') return `No tasks closed or progress recorded ${week}`;
   if (state === 'finished') return 'Ready to close';
   return 'Nothing filed in it';
 }

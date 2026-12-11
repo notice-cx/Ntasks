@@ -261,6 +261,7 @@ export function mcpTask(task: Task, now: string) {
     cardShipped: web.cardShipped,
     changeClass: web.changeClass,
     deferUntil: task.deferUntil,
+    ...(task.dueAt === null ? {} : { dueAt: task.dueAt }),
     dependencies: web.dependencies,
     dependents: web.dependents,
     reliesOnDropped: web.reliesOnDropped,
@@ -313,6 +314,7 @@ export function mcpSummary(task: Task, now: string): Record<string, unknown> {
     externalLinks: full.externalLinks,
     fields: full.fields,
     deferUntil: full.deferUntil,
+    dueAt: full.dueAt ?? null,
     createdAt: full.createdAt,
     updatedAt: full.updatedAt,
     closedAt: full.closedAt,
@@ -368,6 +370,15 @@ export function fieldView(field: CustomField) {
     createdAt: field.createdAt,
     retiredAt: field.retiredAt,
   };
+}
+
+function taskChangesView({ areaId, ...changes }: JsonObject): JsonObject {
+  return areaId === undefined ? changes : { ...changes, projectId: areaId };
+}
+
+/** The event as the change stream has always published it. */
+export function taskEventView({ areaId, changes, ...event }: TaskEvent) {
+  return { ...event, projectId: areaId, changes: taskChangesView(changes) };
 }
 
 export function commentView(comment: TaskComment) {
@@ -482,7 +493,7 @@ export function historyView(events: readonly TaskEvent[], limit: number, snapsho
       if (event.changes.unpinned !== undefined) fields.unpinned = { old: null, new: event.changes.unpinned };
       if (event.changes.test !== undefined) fields.test = { old: null, new: event.changes.test };
     } else {
-      for (const [field, value] of Object.entries(event.changes)) {
+      for (const [field, value] of Object.entries(taskChangesView(event.changes))) {
         fields[field] = { old: state[field] ?? null, new: value };
         state[field] = value;
       }

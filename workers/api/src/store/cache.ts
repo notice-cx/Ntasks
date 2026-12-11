@@ -1,6 +1,6 @@
 /**
  * Reads the task store answers from memory. A board, the epics and the
- * project list stay true until a write changes a task or a deferred task's
+ * Area list stay true until a write changes a task or a deferred task's
  * time comes, so between those they are read from the database once and then
  * served from memory, at no rows read. Every write goes through this engine,
  * which is what lets it know when to forget.
@@ -107,16 +107,17 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     updateGoal: writes(engine.updateGoal),
     observeGoal: writes(engine.observeGoal),
     resolveMaintenance: writes(engine.resolveMaintenance),
-    listProjects: listAreas,
     formerIds: (taskIds) => cached(JSON.stringify(['former-ids', taskIds]), () => engine.formerIds(taskIds)),
-    listUnder: (projectId, taskIds, limit) =>
-      cached(JSON.stringify(['under', projectId, taskIds, limit]), () => engine.listUnder(projectId, taskIds, limit)),
-    listBoard: (projectId, query) =>
-      cached(JSON.stringify(['board', projectId, query]), () => engine.listBoard(projectId, query)),
-    listEpics: (projectId) => cached(JSON.stringify(['epics', projectId]), () => engine.listEpics(projectId)),
-    decisionImpact: (projectId, taskId, query) =>
-      cached(JSON.stringify(['decision-impact', projectId, taskId, query]), () =>
-        engine.decisionImpact(projectId, taskId, query),
+    listUnder: (areaId, taskIds, limit) =>
+      cached(JSON.stringify(['under', areaId, taskIds, limit]), () => engine.listUnder(areaId, taskIds, limit)),
+    listBoard: (areaId, query) =>
+      cached(JSON.stringify(['board', areaId, query]), () => engine.listBoard(areaId, query)),
+    readyTaskPage: (scope, query) =>
+      cached(JSON.stringify(['ready-task-page', scope, query]), () => engine.readyTaskPage(scope, query)),
+    listEpics: (areaId) => cached(JSON.stringify(['epics', areaId]), () => engine.listEpics(areaId)),
+    decisionImpact: (areaId, taskId, query) =>
+      cached(JSON.stringify(['decision-impact', areaId, taskId, query]), () =>
+        engine.decisionImpact(areaId, taskId, query),
       ),
     projectProgress: (areaId, epicId) =>
       cached(JSON.stringify(['project-progress', areaId, epicId]), () => engine.projectProgress(areaId, epicId)),
@@ -131,24 +132,22 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
         engine.boundedProjectSummary(areaId, projectId),
       ),
     createBoundedProject: writes(engine.createBoundedProject),
-    listLabelled: (projectId, query) =>
-      cached(JSON.stringify(['labelled', projectId, query]), () => engine.listLabelled(projectId, query)),
+    listLabelled: (areaId, query) =>
+      cached(JSON.stringify(['labelled', areaId, query]), () => engine.listLabelled(areaId, query)),
     listExternalLinks: (taskIds) =>
       cached(JSON.stringify(['external-links', taskIds]), () => engine.listExternalLinks(taskIds)),
-    listFields: (projectId) => cached(JSON.stringify(['fields', projectId]), () => engine.listFields(projectId)),
-    listWork: (projectIds, closedSince) =>
-      cached(JSON.stringify(['work', projectIds, closedSince]), () => engine.listWork(projectIds, closedSince)),
-    listWins: (projectIds, from, to, closedSince) =>
-      cached(JSON.stringify(['wins', projectIds, from, to, closedSince]), () =>
-        engine.listWins(projectIds, from, to, closedSince),
+    listFields: (areaId) => cached(JSON.stringify(['fields', areaId]), () => engine.listFields(areaId)),
+    listWork: (areaIds, closedSince) =>
+      cached(JSON.stringify(['work', areaIds, closedSince]), () => engine.listWork(areaIds, closedSince)),
+    listWins: (areaIds, from, to, closedSince) =>
+      cached(JSON.stringify(['wins', areaIds, from, to, closedSince]), () =>
+        engine.listWins(areaIds, from, to, closedSince),
       ),
-    listBurndown: (projectIds, from) =>
-      cached(JSON.stringify(['burndown', projectIds, from]), () => engine.listBurndown(projectIds, from)),
+    listBurndown: (areaIds, from) =>
+      cached(JSON.stringify(['burndown', areaIds, from]), () => engine.listBurndown(areaIds, from)),
     latestChange: () => cached('latest-change', () => engine.latestChange()),
     createArea,
-    createProject: createArea,
     updateArea: writes(engine.updateArea),
-    updateProject: writes(engine.updateProject),
     reportDelivery: writes(engine.reportDelivery),
     setRepository: writes(engine.setRepository),
     createTask: writes(engine.createTask),

@@ -9,7 +9,7 @@
  */
 import { addDays, isDay, zoneDays, type Area, type WinItem } from '@ntasks/domain';
 import { reachable } from './auth.ts';
-import { projectOf, type Reader } from './lookup.ts';
+import { namedAreaOf, type Reader } from './lookup.ts';
 
 const DAY = 86_400_000;
 /** The days one read covers. */
@@ -131,7 +131,7 @@ export function winsWindow(nowMs: number, before: string | undefined, timeZone =
 /** Where a task's change is, as the wins feed and agent statistics read it. */
 export type Delivered = Pick<
   WinItem,
-  'id' | 'projectId' | 'stage' | 'mergedAt' | 'liveAt' | 'pullRequest' | 'mergeCommit' | 'commit'
+  'id' | 'areaId' | 'stage' | 'mergedAt' | 'liveAt' | 'pullRequest' | 'mergeCommit' | 'commit'
 >;
 
 /** When a task's change shipped: when it merged, or went live where no merge was recorded. */
@@ -143,7 +143,7 @@ export function shippedAt(item: Delivered): string | null {
 /** The change a task shipped with: its pull request, which is one change
  * however many tasks closed with it, else its commit, else the task alone. */
 export function changeOf(item: Delivered): string {
-  return `${item.projectId} ${item.pullRequest ?? item.mergeCommit ?? item.commit ?? item.id}`;
+  return `${item.areaId} ${item.pullRequest ?? item.mergeCommit ?? item.commit ?? item.id}`;
 }
 
 /** A person's answer recorded on a task: the option, when and who. */
@@ -184,7 +184,7 @@ export function readWins(
       wins.push({
         kind: 'decided',
         at: answer.at,
-        projectId: item.projectId,
+        projectId: item.areaId,
         id: item.id,
         title: item.title,
         option: answer.option,
@@ -197,7 +197,7 @@ export function readWins(
         wins.push({
           kind: 'finished',
           at: item.closedAt,
-          projectId: item.projectId,
+          projectId: item.areaId,
           id: item.id,
           title: item.title,
           done: item.done,
@@ -214,7 +214,7 @@ export function readWins(
     wins.push({
       kind: 'shipped',
       at,
-      projectId: first.projectId,
+      projectId: first.areaId,
       stage: ordered.some((item) => item.stage === 'live') ? 'live' : 'merged',
       pullRequest: first.pullRequest,
       commit: first.pullRequest === null ? (first.mergeCommit ?? first.commit) : null,
@@ -256,7 +256,7 @@ export async function wins(
   if (window === null) return null;
   const { engine, principal } = context;
   const projects: readonly Area[] =
-    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await projectOf(context, projectId)];
+    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await namedAreaOf(context, projectId)];
   const closedSince = iso(Date.parse(window.from) - WIN_MERGE_LAG_DAYS * DAY);
   const read = await engine.listWins(
     projects.map((project) => project.id),

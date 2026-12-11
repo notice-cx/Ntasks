@@ -1,6 +1,6 @@
 // The wins feed: what GET /api/tasks/wins counts and lists, the days it
 // covers, and who may read it.
-import type { Area, TaskEngine, WinItem } from '@ntasks/domain';
+import type { Area, AreaId, TaskEngine, WinItem } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { readWins, winsWindow, type WinsPayload } from '../../src/wins.ts';
@@ -12,7 +12,7 @@ const DAY = 86_400_000;
 function item(id: string, over: Partial<WinItem> = {}): WinItem {
   return {
     id,
-    projectId: 'p',
+    areaId: 'p' as AreaId,
     type: 'task',
     title: `Task ${id}`,
     status: 'closed',
@@ -214,7 +214,7 @@ const PERSON: Principal = Object.freeze({
   id: 'person:owner',
   name: 'Person',
   scopes: [SCOPES.read, SCOPES.write, SCOPES.decide],
-  projects: 'all',
+  areas: 'all',
   person: 'Person',
 });
 

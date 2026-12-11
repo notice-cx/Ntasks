@@ -1,7 +1,7 @@
 // Agent statistics: the counts get_agent_stats and GET /api/tasks/agent-stats
 // give, in the shape NoticeOS's Agents page reads: work in hand, closes and
 // the changes that shipped, by model, with no ranking or award.
-import type { Area, TaskEngine, WorkItem } from '@ntasks/domain';
+import type { Area, AreaId, TaskEngine, WorkItem } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { canonicalAgentModel, readAgentStats } from '../../src/agent-stats.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
@@ -14,7 +14,7 @@ const at = (hours: number) => new Date(NOW - hours * HOUR).toISOString();
 function work(id: string, model: string | null, over: Partial<WorkItem> = {}): WorkItem {
   return {
     id,
-    projectId: 'p',
+    areaId: 'p' as AreaId,
     type: 'task',
     awaitType: null,
     status: 'closed',
@@ -67,7 +67,7 @@ describe('aggregate agent statistics', () => {
     const counted = stats([
       work('ex-a', 'Opus 5.5'),
       work('ex-b', 'GPT-6.1-Sol', { assignee: '/root' }),
-      work('ex-a', 'claude-opus-5-5', { projectId: 'q', assignee: 'claude/build-sponsor', priority: 0 }),
+      work('ex-a', 'claude-opus-5-5', { areaId: 'q' as AreaId, assignee: 'claude/build-sponsor', priority: 0 }),
     ]);
     expect(counted.workers.map((worker) => [worker.name, worker.week])).toEqual([
       ['Claude Opus 5.5', 2],

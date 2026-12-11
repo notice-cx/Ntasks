@@ -14,7 +14,7 @@ let near: Area;
 const ids: Record<string, string> = {};
 
 async function projectWith(prefix: string): Promise<Area> {
-  return engine.createProject({
+  return engine.createArea({
     id: crypto.randomUUID(),
     key: `${prefix}.example.com`,
     name: `Label ${prefix}`,

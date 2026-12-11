@@ -29,6 +29,7 @@ import {
   type DependencyType,
   type NewTaskStep,
   type Area,
+  type AreaId,
   type Task,
   type TaskStatus,
 } from '@ntasks/domain';
@@ -109,7 +110,7 @@ import {
   type TaskChange,
 } from '../task-writes.ts';
 import { reachable } from '../auth.ts';
-import { linksSeenBy, projectOf } from '../lookup.ts';
+import { linksSeenBy, namedAreaOf } from '../lookup.ts';
 import { commentView, mcpTask, parentView, writtenView, type McpTaskField } from '../views.ts';
 import { overlapsOf } from '../overlaps.ts';
 import { gatedPullRequest, githubPullOf, pullRequestUrl, shippedArgs, type ProofNames } from '../delivery.ts';
@@ -822,8 +823,8 @@ function lintIfAny(view: Record<string, readonly string[]> | null): { lint?: Rec
 }
 
 /** The project's open tasks, read once for a call that files tasks there, to find possible duplicates. */
-async function openTasksOf(context: ToolContext, projectId: string): Promise<readonly Task[]> {
-  return context.engine.listBoard(projectId, { statuses: OPEN_STATUSES, withoutExternalLinks: true });
+async function openTasksOf(context: ToolContext, areaId: AreaId): Promise<readonly Task[]> {
+  return context.engine.listBoard(areaId, { statuses: OPEN_STATUSES, withoutExternalLinks: true });
 }
 
 /** A new task's possible duplicates among `open`, when it has any. */
@@ -930,7 +931,7 @@ function filingOrder(planned: readonly (NewTask | null)[]): {
 async function taskOfPullRequest(context: ToolContext, args: Args, pr: string): Promise<string> {
   const { engine, principal } = context;
   const wanted = pullRequestUrl(pr) ?? pr;
-  const scope = args.project === undefined ? null : (await projectOf(context, projectArg(args))).id;
+  const scope = args.project === undefined ? null : (await namedAreaOf(context, projectArg(args))).id;
   const reached = new Set<string>(reachable(principal, await engine.listAreas()).map((project) => project.id));
   const names = (url: string | undefined) => url !== undefined && pullRequestUrl(url) === wanted;
   const matches = (await engine.listBoard(scope, { statuses: OPEN_STATUSES }))
@@ -960,7 +961,7 @@ async function taskOfPullRequest(context: ToolContext, args: Args, pr: string): 
  * tree costs no read per level.
  */
 async function openUnder(context: ToolContext, args: Args, taskId: string): Promise<string[]> {
-  const project = await projectOf(context, await projectFor(context, args, taskId), 'write');
+  const project = await namedAreaOf(context, await projectFor(context, args, taskId), 'write');
   const children = new Map<string, string[]>();
   for (const task of await openTasksOf(context, project.id)) {
     if (task.parentId === null) continue;
@@ -1137,8 +1138,8 @@ const UPDATE_TASK: TaskTool = Object.freeze({
     const model = modelArg(args);
     const detail = detailArg(args);
     const retry = await retryRequest(context, 'update_task', args);
-    const projectId = await projectFor(context, args, taskId);
-    const { project, result } = await updateTask(context, projectId, taskId, change, model, retry);
+    const namedArea = await projectFor(context, args, taskId);
+    const { project, result } = await updateTask(context, namedArea, taskId, change, model, retry);
     const shown = Object.keys(args).flatMap((name) =>
       Object.hasOwn(SHOWN_CHANGES, name) && SHOWN_CHANGES[name] !== null ? [SHOWN_CHANGES[name]!] : [],
     );
@@ -1211,17 +1212,22 @@ function newApprovalArg(args: Args): ApprovalRequest | undefined {
 const APPROVAL_FORM =
   'Pass title and description in place of reason: the title names the action, and the description holds the rest in Markdown.';
 
+const BEFORE_ASK =
+  'Check existing requests, who holds the work, prior answers and completion evidence first. Ask only for the remaining decision, permission or action. ';
+
 const REQUEST_HUMAN_APPROVAL: TaskTool = Object.freeze({
   name: 'request_human_approval',
   description:
-    'Ask a person to approve an action before a task proceeds. This opens a gate, a separate item ' +
+    'Ask a person to approve an action before a task proceeds. ' +
+    BEFORE_ASK +
+    'This opens a gate, a separate item ' +
     'that holds the task out of ready work until the owner approves its scope. Pass title and description; ' +
     'reason, one text whose first line becomes the title, still works. The description starts with the ask and where ' +
     'to answer it, such as "You: press Approve on this task to let the agent merge <the pull request\'s link>", in plain ' +
     'words without internal terms. An approval that gates a pull request names it as pr: Approve turns on its ' +
     'auto-merge, and every answer is posted on it as a comment. Record an existing answer with reconcile_task. ' +
-    'To ask without holding the task, comment on it instead. Asking again with the same title and description, ' +
-    'or the same reason, returns the open request.',
+    'A repeat on this task must match the request and pr. Across tasks in one Area, reuse the same explicit title, ' +
+    'description and pr for the same scope to share one open approval.',
   inputSchema: schema(
     {
       project: PROJECT,
@@ -1245,8 +1251,8 @@ const REQUEST_HUMAN_APPROVAL: TaskTool = Object.freeze({
     const taskId = taskArg(args);
     const request = approvalArgs(args);
     const model = modelArg(args);
-    const projectId = await projectFor(context, args, taskId);
-    const { gate, created } = await requestApproval(context, projectId, taskId, request, model);
+    const namedArea = await projectFor(context, args, taskId);
+    const { gate, created } = await requestApproval(context, namedArea, taskId, request, model);
     const found = adviceOn(gate);
     const advice = request.title === undefined && found.length > 0 ? [...found, APPROVAL_FORM] : found;
     return { task: taskId, ...approvalOf(taskId, gate), created, ...(advice.length === 0 ? {} : { lint: { advice } }) };
@@ -1284,11 +1290,12 @@ const REQUEST_HUMAN_ACTION: TaskTool = Object.freeze({
   name: 'request_human_action',
   description:
     'Ask a person to do steps that only they can do, such as running a command on their own machine or changing a setting in an admin console, before a task proceeds. ' +
+    BEFORE_ASK +
     'This creates a separate request when the waiting task has its own deliverable. Put only the actions the person needs to take in their steps. Ask for a specific result only when you need it and only they can access it. ' +
     'The person ticks each step in the web app as they do it, can leave a note on a step or say where they are stuck, ' +
     'and the final tick closes the request and removes it as a blocker. Verify within the approved scope and record the evidence on the waiting task before continuing. ' +
     'Read get_task_template with type human_action to draft the request. ' +
-    'Use request_human_approval instead when you will do the action and need permission. Asking again with the same title and steps returns the open request.',
+    'Use request_human_approval instead when you will do the action and need permission. The same title, context and steps return the open request on this task.',
   inputSchema: schema(
     {
       project: PROJECT,
@@ -1343,9 +1350,9 @@ const REQUEST_HUMAN_ACTION: TaskTool = Object.freeze({
     const about = textArg(args, 'context', TASK_LIMITS.description, true)!;
     const steps = stepsArg(args);
     const model = modelArg(args);
-    const projectId = await projectFor(context, args, taskId);
+    const namedArea = await projectFor(context, args, taskId);
     const request = { title, context: about, steps };
-    const { gate, created } = await requestAction(context, projectId, taskId, request, model);
+    const { gate, created } = await requestAction(context, namedArea, taskId, request, model);
     // A command belongs in its step's command, which the person copies as a block.
     const advice = [
       ...titleAdvice(gate.title),
@@ -1367,6 +1374,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'create_task',
     description:
       'Create a task in an Area. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
+      BEFORE_ASK +
       'claim: true files it claimed by you, and done files finished work closed. ' +
       "The answer's possibleDuplicates names open tasks whose titles share most words with it, and lint the sections it still lacks. " +
       'create_tasks files many in one call.',
@@ -1383,11 +1391,11 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const model = modelArg(args);
       const detail = detailArg(args);
       const retry = await retryRequest(context, 'create_task', args);
-      const named = await projectOf(context, await projectForNew(context, args, anchorsOf(args)), 'write');
+      const named = await namedAreaOf(context, await projectForNew(context, args, anchorsOf(args)), 'write');
       const open = await openTasksOf(context, named.id);
       const { project, result } = await createTask(context, named.id, task, model, retry);
       const id = result.task.id;
-      const gate = result.created[0];
+      const gate = result.reusedApproval ?? result.created[0];
       return {
         ...(await written(context, detail, result.task, filedShown(result.task), result.replayed)),
         ...(gate === undefined ? {} : approvalOf(id, gate)),
@@ -1450,7 +1458,11 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       );
       const { order, loops } = filingOrder(planned);
       const retry = await retryRequest(context, 'create_tasks', args);
-      const project = await projectOf(context, await projectForNew(context, args, entries.flatMap(anchorsOf)), 'write');
+      const project = await namedAreaOf(
+        context,
+        await projectForNew(context, args, entries.flatMap(anchorsOf)),
+        'write',
+      );
       const entry = async (generation: number, index: number): Promise<RetryRequest> => ({
         operation: 'create_tasks',
         key: await entryKey(retry.key, index, generation),
@@ -1486,7 +1498,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           filed.set(index, {
             task: result.task,
             replayed: result.replayed,
-            gate: result.created[0],
+            gate: result.reusedApproval ?? result.created[0],
             done: task.done !== undefined,
           });
         } catch (error) {
@@ -1541,7 +1553,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'claim_task',
     description:
-      'Assign an open task to yourself and start it. Fails if someone else holds it. ' +
+      'Assign an open task to yourself and start it. When workers share an account, name your helper (for) or session. A claim cannot replace a different holder, named helper or session. ' +
       'Without task, pr names it: the open task whose work details or pull-request link name that pull request. ' +
       "A task in an epic answers parent as get_task does: the epic's pinned comments and its most recently closed tasks. " +
       'With touches, overlaps lists the other tasks in progress that change the same files: agree with their holders which ' +
@@ -1565,8 +1577,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         refuse('invalid arguments: task (required, or pr naming the pull request of the open task to claim)');
       const taskId = args.task === undefined ? await taskOfPullRequest(context, args, pr!) : taskArg(args);
       const retry = await retryRequest(context, 'claim_task', args);
-      const projectId = await projectFor(context, args, taskId);
-      const { result } = await updateTask(context, projectId, taskId, { claim: true, ...work }, model, retry);
+      const namedArea = await projectFor(context, args, taskId);
+      const { result } = await updateTask(context, namedArea, taskId, { claim: true, ...work }, model, retry);
       const [answer, parent, overlaps] = await Promise.all([
         written(context, detail, result.task, ['status', 'assignee', ...workShown(work)], result.replayed),
         result.task.parentId === null ? null : context.engine.parentContext(result.task.areaId, result.task.id),
@@ -1626,10 +1638,10 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       if (!one && pins?.unpin !== undefined)
         refuse('invalid arguments: unpin (a comment id names a comment of one task: name it with task)');
       const comment = async (taskId: string, retry: RetryRequest) => {
-        const projectId = await projectFor(context, args, taskId);
+        const namedArea = await projectFor(context, args, taskId);
         const { project, comment, replayed } = await commentOnTask(
           context,
-          projectId,
+          namedArea,
           taskId,
           text,
           retry,
@@ -1696,8 +1708,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       if (remove === (type !== undefined))
         refuse('invalid arguments: type (the kind of link to set), or remove: true to remove it; one of the two');
       const model = modelArg(args);
-      const projectId = await projectFor(context, args, taskId);
-      const { replaced } = await linkTasks(context, projectId, taskId, to, type ?? null, model);
+      const namedArea = await projectFor(context, args, taskId);
+      const { replaced } = await linkTasks(context, namedArea, taskId, to, type ?? null, model);
       return type === undefined
         ? { task: taskId, to, removed: true }
         : { task: taskId, to, type, ...(replaced === null ? {} : { replaced }) };
@@ -1775,8 +1787,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const closed: Task[] = [];
       const epics = new Map<string, Task>();
       const close = async (taskId: string, retry: RetryRequest) => {
-        const projectId = await projectFor(context, args, taskId);
-        const { result } = await closeTask(context, projectId, taskId, closing, model, retry);
+        const namedArea = await projectFor(context, args, taskId);
+        const { result } = await closeTask(context, namedArea, taskId, closing, model, retry);
         closed.push(result.task);
         for (const epic of result.epics ?? []) if (epic.status === 'closed') epics.set(epic.id, epic);
         return written(context, detail, result.task, closeShown(result.task), result.replayed);

@@ -3,40 +3,44 @@
 // not allow changes.
 import type { AreaId } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
-import { mayReach, reachable, SCOPES, type Principal } from '../src/auth.ts';
+import { mayReachArea, reachable, SCOPES, type Principal } from '../src/auth.ts';
 
-const sender = (projects: Principal['projects']): Principal => ({
+const sender = (areas: Principal['areas']): Principal => ({
   id: 'p',
   name: 'agent',
   scopes: [SCOPES.read, SCOPES.write],
-  projects,
+  areas,
 });
 
-describe('mayReach', () => {
+const a = 'a' as AreaId;
+const b = 'b' as AreaId;
+const c = 'c' as AreaId;
+
+describe('mayReachArea', () => {
   it('lets the owner read and change every project', () => {
-    expect([mayReach(sender('all'), 'any'), mayReach(sender('all'), 'any', 'write')]).toEqual([true, true]);
+    expect([mayReachArea(sender('all'), c), mayReachArea(sender('all'), c, 'write')]).toEqual([true, true]);
   });
 
   it('lets a read grant read but not change, and a write grant do both', () => {
     const granted = sender(
       new Map([
-        ['a', 'read'],
-        ['b', 'write'],
+        [a, 'read'],
+        [b, 'write'],
       ]),
     );
-    expect([mayReach(granted, 'a'), mayReach(granted, 'a', 'write')]).toEqual([true, false]);
-    expect([mayReach(granted, 'b'), mayReach(granted, 'b', 'write')]).toEqual([true, true]);
-    expect([mayReach(granted, 'c'), mayReach(granted, 'c', 'write')]).toEqual([false, false]);
+    expect([mayReachArea(granted, a), mayReachArea(granted, a, 'write')]).toEqual([true, false]);
+    expect([mayReachArea(granted, b), mayReachArea(granted, b, 'write')]).toEqual([true, true]);
+    expect([mayReachArea(granted, c), mayReachArea(granted, c, 'write')]).toEqual([false, false]);
   });
 
   it('keeps the reachable projects in their order', () => {
-    const projects = ['c', 'a', 'b'].map((id) => ({ id: id as AreaId }));
+    const projects = [c, a, b].map((id) => ({ id }));
     expect(
       reachable(
         sender(
           new Map([
-            ['b', 'read'],
-            ['c', 'write'],
+            [b, 'read'],
+            [c, 'write'],
           ]),
         ),
         projects,

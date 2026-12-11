@@ -175,6 +175,7 @@ describe('tools/list', () => {
       'list_tasks.direction',
       'list_tasks.fields',
       'get_task.tasks',
+      'get_task.detail',
       'get_task.include_project',
       'create_task.notes',
       'create_task.design',
@@ -1407,6 +1408,9 @@ describe('the work a task shows', () => {
       lastActivityAt: claimedAt,
     });
 
+    expect(await refusal(target, 'claim_task', { workspace: WORKSPACE.id, task: id, for: 'other-helper' })).toContain(
+      'another helper',
+    );
     // One holder: another agent naming its own helper is still refused, and the work stays the holder's.
     time.advance(5);
     const rival = api({ principal: granted({ [project.id]: 'write' }, 'agent-r'), engine, now: time.now });
@@ -2527,6 +2531,14 @@ describe('request_human_approval', () => {
       pr,
     });
     expect(again).toMatchObject({ approval: { id: gate.id }, created: false });
+    const withoutPr = await write<{ approval: { id: string }; created: boolean }>(target, 'request_human_approval', {
+      project: project.id,
+      task: id,
+      title: args.title,
+      description: args.description,
+    });
+    expect(withoutPr.created).toBe(true);
+    expect(withoutPr.approval.id).not.toBe(gate.id);
     // The pull request is part of what a person approves, and another one is another request.
     expect(await proposalVersionOf({ ...gate, externalLinks: [] })).not.toBe(await proposalVersionOf(gate));
     const other = await write<{ created: boolean }>(target, 'request_human_approval', {
@@ -2560,6 +2572,91 @@ describe('request_human_approval', () => {
       'https://example.com/plan',
       pr,
     ]);
+  });
+
+  it('shares one pending pull request approval across simultaneous writes and preserves inline retries', async () => {
+    const project = await newProject(engine);
+    const first = await task(project, { title: 'Finish the migration' });
+    const second = await task(project, { title: 'Update the release notes' });
+    const approval = {
+      title: 'Approve merging the migration',
+      description: 'Approve merging example/site#12 with this migration.',
+      pr: 'https://github.com/example/site/pull/12',
+    };
+    const otherAgent = api({ principal: granted({ [project.id]: 'write' }, 'agent-release'), engine });
+    const ask = (taskId: string, scope = approval, as = target) =>
+      write<{ approval: { id: string }; created: boolean }>(as, 'request_human_approval', {
+        project: project.id,
+        task: taskId,
+        ...scope,
+      });
+    const file = () =>
+      write<{ id: string; approval: { id: string }; replayed: boolean }>(target, 'create_task', {
+        project: project.id,
+        title: 'Verify the release',
+        approval,
+      });
+
+    const [a, b, inline] = await Promise.all([
+      ask(first.id),
+      ask(second.id, { ...approval, pr: 'https://github.com/Example/Site/pull/12/files' }, otherAgent),
+      file(),
+    ]);
+    const gateId = a.approval.id;
+    expect(b.approval.id).toBe(gateId);
+    expect(inline.approval.id).toBe(gateId);
+    const beforeAttaching = await current(project, gateId);
+    const later = await task(project, { title: 'Check the documentation' });
+    expect(await ask(later.id)).toMatchObject({ approval: { id: gateId }, created: false });
+    await expect(
+      engine.writeTask(
+        project.id,
+        gateId,
+        { expectedVersion: beforeAttaching.version, close: { reason: 'Approved', resolution: 'done' } },
+        OWNER,
+      ),
+    ).rejects.toMatchObject({ refusal: 'version_conflict' });
+    expect(await file()).toMatchObject({ id: inline.id, approval: { id: gateId }, replayed: true });
+    for (const waiter of [first.id, second.id, inline.id, later.id]) {
+      expect(await current(project, waiter)).toMatchObject({
+        ready: false,
+        dependencies: [{ taskId: gateId, type: 'blocks' }],
+      });
+    }
+    expect(
+      (await engine.listBoard(project.id, { statuses: ['open'] }))
+        .filter((row) => row.type === 'gate')
+        .map((row) => row.id),
+    ).toEqual([gateId]);
+
+    const destination = await newProject(engine);
+    const moved = await write<{ moved: Record<string, string> }>(target, 'move_tasks', {
+      task: later.id,
+      area: destination.id,
+    });
+    const destinationOnly = api({ principal: granted({ [destination.id]: 'write' }), engine });
+    expect(
+      await refusal(destinationOnly, 'request_human_approval', {
+        workspace: WORKSPACE.id,
+        task: moved.moved[later.id],
+        ...approval,
+      }),
+    ).toBe('refused: this request is unavailable.');
+
+    const changed = await ask(second.id, { ...approval, description: 'Approve merging and deploying the migration.' });
+    expect(changed.created).toBe(true);
+    expect(changed.approval.id).not.toBe(gateId);
+    const gate = await current(project, gateId);
+    await engine.writeTask(
+      project.id,
+      gateId,
+      { expectedVersion: gate.version, close: { reason: 'Declined', resolution: 'wont-do' } },
+      OWNER,
+    );
+    const again = await ask(first.id);
+    expect(again.created).toBe(true);
+    expect(again.approval.id).not.toBe(gateId);
+    expect(await current(project, first.id)).toMatchObject({ ready: false });
   });
 
   it('advises an approval that names no place to answer, and not one that does', async () => {
@@ -2845,9 +2942,21 @@ describe('request_human_action', () => {
     expect(shown.task).toMatchObject({ awaitingHuman: true, steps: gate.steps });
 
     expect(await ask(project.id, id)).toMatchObject({ request: { id: first.request.id }, created: false });
+    const differentContext = await ask(project.id, id, {
+      context: 'The staging environment still runs the old release.',
+    });
+    expect(differentContext.created).toBe(true);
+    const approval = await write<{ approval: { id: string }; created: boolean }>(target, 'request_human_approval', {
+      project: project.id,
+      task: id,
+      title: gate.title,
+      description: gate.description,
+    });
+    expect(approval.created).toBe(true);
+    expect(await current(project, approval.approval.id)).toMatchObject({ steps: null });
     const other = await ask(project.id, id, { steps: [STEPS[1]] });
     expect(other).toMatchObject({ created: true });
-    expect((await current(project, id)).dependencies).toHaveLength(2);
+    expect((await current(project, id)).dependencies).toHaveLength(4);
   });
 
   it('leaves the request to the person: an agent cannot close it or answer it as an approval', async () => {

@@ -20,7 +20,7 @@ export interface ImportResult {
 }
 
 /**
- * Writes every row in one transaction, into a store that holds no projects
+ * Writes every row in one transaction, into a store that holds no Areas
  * or tasks, so an import is whole or does not happen. The schema's checks
  * and triggers hold for each row, as for any write. Foreign keys are checked
  * when the transaction ends, so the rows may come in any order: a backup
@@ -33,7 +33,7 @@ export function loadRows(storage: DurableObjectStorage, rows: BackupRows, meter?
       .exec<{ n: number }>('SELECT (SELECT COUNT(*) FROM areas) + (SELECT COUNT(*) FROM tasks) AS n')
       .toArray();
     if (Number(held?.n) !== 0) {
-      throw new ImportRefused('The store already holds projects or tasks. An import writes only into an empty store.');
+      throw new ImportRefused('The store already holds Areas or tasks. An import writes only into an empty store.');
     }
     let inserted = 0;
     let written = 0;

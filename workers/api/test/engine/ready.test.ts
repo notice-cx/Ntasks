@@ -5,25 +5,25 @@
 // directly or through its parent. The groups follow Beads' backend
 // conformance suite (MIT License, Copyright (c) 2025 Beads Contributors;
 // THIRD_PARTY_NOTICES.md), backend/conformance/conformance.go in v1.3.1.
-import type { Task, TaskEngine } from '@ntasks/domain';
+import type { AreaId, Task, TaskEngine } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { NAMED_LINKS } from '../../src/engine/writes.ts';
 import { AGENT, clock, engine, everyTask, expectRefusal, newProject, OWNER } from './helpers.ts';
 
 async function make(
   tasks: TaskEngine,
-  projectId: string,
+  projectId: AreaId,
   title: string,
   extra: Parameters<TaskEngine['createTask']>[1] = { title },
 ) {
   return (await tasks.createTask(projectId, { ...extra, title }, AGENT)).task;
 }
 
-async function readyIds(tasks: TaskEngine, projectId: string): Promise<string[]> {
+async function readyIds(tasks: TaskEngine, projectId: AreaId): Promise<string[]> {
   return (await everyTask(tasks, projectId, { ready: true })).map((task) => task.id).sort();
 }
 
-async function close(tasks: TaskEngine, projectId: string, task: Task) {
+async function close(tasks: TaskEngine, projectId: AreaId, task: Task) {
   const current = (await tasks.getTask(projectId, task.id))!;
   return tasks.writeTask(
     projectId,
@@ -521,7 +521,7 @@ describe('epics', () => {
 });
 
 describe('dropped links', () => {
-  async function drop(tasks: TaskEngine, projectId: string, task: Task, resolution: 'wont-do' | 'no-longer-needed') {
+  async function drop(tasks: TaskEngine, projectId: AreaId, task: Task, resolution: 'wont-do' | 'no-longer-needed') {
     const current = (await tasks.getTask(projectId, task.id))!;
     await tasks.writeTask(
       projectId,

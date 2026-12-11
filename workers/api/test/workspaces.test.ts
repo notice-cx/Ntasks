@@ -483,8 +483,8 @@ describe('a service', () => {
       );
     expect((await titles(first, one.id, projectOne)).sort()).toEqual(['A task of One', 'Filed in One']);
     expect((await titles(second, two.id, projectTwo)).sort()).toEqual(['A task of Two', 'Filed in Two']);
-    expect((await store(one.id).projects()).map((project) => project.id)).toEqual([projectOne]);
-    expect((await store(two.id).projects()).map((project) => project.id)).toEqual([projectTwo]);
+    expect((await store(one.id).areas()).map((project) => project.id)).toEqual([projectOne]);
+    expect((await store(two.id).areas()).map((project) => project.id)).toEqual([projectTwo]);
 
     // It creates no project and no workspace, and an owner manages only their own workspace's credentials.
     expect(
@@ -549,9 +549,9 @@ describe('a load', () => {
     const loaded = await sendLoad(backup.tables, backup.migrations, post);
     expect(loaded.rows).toBeGreaterThan(0);
 
-    expect((await store(four.id).projects()).map((project) => project.id)).toEqual([projectOne]);
-    expect((await store(two.id).projects()).map((project) => project.id)).toEqual([projectTwo]);
-    expect((await store(one.id).projects()).map((project) => project.id)).toEqual([projectOne]);
+    expect((await store(four.id).areas()).map((project) => project.id)).toEqual([projectOne]);
+    expect((await store(two.id).areas()).map((project) => project.id)).toEqual([projectTwo]);
+    expect((await store(one.id).areas()).map((project) => project.id)).toEqual([projectOne]);
     // The restore credential reaches Four alone.
     expect(
       (await withToken(restore, 'POST', '/api/restore', { workspace: two.id, json: { migrations: [] } })).status,

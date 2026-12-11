@@ -30,20 +30,20 @@ const OWNER: Principal = Object.freeze({
   id: 'person:owner',
   name: 'owner',
   scopes: [SCOPES.read, SCOPES.write, SCOPES.backup, SCOPES.restore],
-  projects: 'all',
+  areas: 'all',
 });
 /** A restore credential granted no project. */
 const RESTORE_ONLY: Principal = Object.freeze({
   id: 'service:restore',
   name: 'service:restore',
   scopes: [SCOPES.restore],
-  projects: new Map(),
+  areas: new Map(),
 });
 const WRITER: Principal = Object.freeze({
   id: 'service:writer',
   name: 'service:writer',
   scopes: [SCOPES.read, SCOPES.write, SCOPES.backup],
-  projects: 'all',
+  areas: 'all',
 });
 
 function freshStore(): DurableObjectStub<TaskStore> {
@@ -232,7 +232,7 @@ describe('a load into an empty store', () => {
       status: 200,
     });
     await runInDurableObject(target, (instance: TaskStore) =>
-      instance.tasks.createProject({ id: 'p-late', key: 'late.example.com', name: 'Late', prefix: 'late' }),
+      instance.tasks.createArea({ id: 'p-late', key: 'late.example.com', name: 'Late', prefix: 'late' }),
     );
     expect(await post('/api/restore/commit', { load, counts: { areas: file.tables.areas.length } })).toEqual({
       status: 409,

@@ -109,6 +109,9 @@ describe('bounded Projects', () => {
     expect(await read(target, 'get_task', { task: launch.id, include_project: true })).toMatchObject({
       projectSummary: promotion.project,
     });
+    expect(await read(target, 'get_task', { task: saved.id })).toMatchObject({
+      planning: { project: { id: launch.id, title: launch.title }, goal: null },
+    });
     expect(await read(target, 'list_bounded_projects', { area: area.prefix })).toEqual({
       projects: [promotion.project],
       nextCursor: null,

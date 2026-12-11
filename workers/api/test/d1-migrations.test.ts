@@ -194,7 +194,9 @@ it('keeps grants and revocations when a populated identity database applies the 
       ),
     ]);
     await checkGrant(tokens.access_token, other, 'write');
-    await setAgentGrants(env.DB, userId, client.clientId, [replacement]);
+    await setAgentGrants(env.DB, userId, client.clientId, [
+      { workspaceId: replacement.workspaceId, areaId: replacement.projectId, access: replacement.access },
+    ]);
     await checkGrant(tokens.access_token, other, 'read');
     const agentList = await owner.fetch('/api/access/agents');
     expect(await agentList.json()).toMatchObject({ agents: [{ clientId: client.clientId, grants: [replacement] }] });

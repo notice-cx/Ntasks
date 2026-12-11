@@ -270,7 +270,9 @@ The children of an epic share what they learn through the epic:
 To start a task, an agent or a person **claims** it: the task becomes
 `in_progress` and records who holds it. Only one claim succeeds: when two
 agents claim the same task at the same moment, one gets it and the other is
-told it is taken.
+told it is taken. When helpers share one sign-in, a claim cannot replace
+a different named helper or session already working on the task. The
+holder can record an agreed handoff in a progress comment.
 
 The holder can record the **work in hand** when it claims the task or
 comments on it:
@@ -410,8 +412,10 @@ Some steps only a person can take. Ntasks asks a person in three ways:
   as a deployment. Its title names the action, and its description says what
   the agent will do and what it changes ([writing a task](#writing-a-task)). While the
   approval is pending, the task is not ready, so no agent starts it. An
-  approval to merge a pull request names it: approving it turns on the pull
-  request's auto-merge, and each answer is posted on the pull request
+  approval to merge a pull request names it. Tasks in one Area share the
+  open approval when the agents supply the same pull request, title and
+  description. Approving it turns on the pull request's auto-merge,
+  and each answer is posted on the pull request
   ([Connect GitHub](github.md#approve-a-pull-request-in-ntasks)).
 - A **request to do steps** holds a task until a person does steps only they
   can do, such as running a command on their own machine. Its steps are an

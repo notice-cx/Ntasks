@@ -10,11 +10,11 @@ import type { Sender } from './workspaces.ts';
 
 /** What a signed-in sender may do. */
 export const SCOPES = Object.freeze({
-  /** Read projects, tasks, comments, history and changes. */
+  /** Read Areas, tasks, comments, history and changes. */
   read: 'tasks:read',
   /** Create and change tasks and comments. */
   write: 'tasks:write',
-  /** Read every row of the store for a backup, whatever projects the sender reaches (GET /api/backup). */
+  /** Read every row of the store for a backup, whatever Areas the sender reaches (GET /api/backup). */
   backup: 'tasks:backup',
   /** Load rows into the store while it is empty, such as an import or a backup (POST /api/restore). */
   restore: 'tasks:restore',
@@ -22,13 +22,12 @@ export const SCOPES = Object.freeze({
    * a person's own act. Only a person signed in to the web app holds it; no
    * agent or service does, whatever it was granted. */
   decide: 'tasks:decide',
-  /** Create and set up projects in the workspace, and rename it: an owner's act. No agent or service holds it. */
+  /** Create and set up Areas in the workspace, and rename it: an owner's act. No agent or service holds it. */
   manage: 'workspace:manage',
 });
 
 /** How far a sender may go in one Area. Write includes read. */
 export type AreaAccess = 'read' | 'write';
-export type ProjectAccess = AreaAccess;
 
 /** A signed-in sender, as one workspace's store sees it. */
 export interface Principal {
@@ -36,11 +35,11 @@ export interface Principal {
   readonly id: string;
   /** The name the engine records as the filer, assignee, closer or author. */
   readonly name: string;
-  /** What the sender may do in the workspace; `projects` says where. */
+  /** What the sender may do in the workspace; `areas` says where. */
   readonly scopes: readonly string[];
-  /** The projects of the workspace the sender reaches: every one, as a
+  /** The Areas of the workspace the sender reaches: every one, as a
    * person does, or the ones it was granted, each for reading or for writing too. */
-  readonly projects: 'all' | ReadonlyMap<string, ProjectAccess>;
+  readonly areas: 'all' | ReadonlyMap<AreaId, AreaAccess>;
   /** The actor name of the person the sender is, or acts for: a pick the
    * sender relays records them as the one who chose. Absent for a service. */
   readonly person?: string;
@@ -51,14 +50,9 @@ export interface Principal {
 
 /** Whether the sender may read the Area's tasks, or with `write`, change them. */
 export function mayReachArea(principal: Principal, areaId: AreaId, needed: AreaAccess = 'read'): boolean {
-  if (principal.projects === 'all') return true;
-  const access = principal.projects.get(areaId);
+  if (principal.areas === 'all') return true;
+  const access = principal.areas.get(areaId);
   return access === 'write' || (access === 'read' && needed === 'read');
-}
-
-/** Legacy calls pass the Area scope as a project ID. */
-export function mayReach(principal: Principal, projectId: string, needed: ProjectAccess = 'read'): boolean {
-  return mayReachArea(principal, projectId as AreaId, needed);
 }
 
 /** The Areas this sender can read, in the order supplied by the catalog. */

@@ -3,10 +3,10 @@
 // type, an external link, labels, comments pinned and not, history, custom fields, a held
 // task's work details, a request's steps, a person's acceptance, a moved
 // task's former id and a retry record. The backup and load tests share it.
-import type { BackupRows, TaskRow } from '@ntasks/domain';
+import type { AreaId, BackupRows, TaskRow } from '@ntasks/domain';
 
-export const ACME = 'a1111111-0000-4000-8000-00000000000a';
-export const BETA = 'b2222222-0000-4000-8000-00000000000b';
+export const ACME = 'a1111111-0000-4000-8000-00000000000a' as AreaId;
+export const BETA = 'b2222222-0000-4000-8000-00000000000b' as AreaId;
 export const AT = '2026-03-02T09:00:00.000Z';
 export const LATER = '2026-03-02T10:00:00.000Z';
 

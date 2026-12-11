@@ -73,7 +73,7 @@ describe('the actor an agent writes as', () => {
       credentialId: 'x',
       name: 'noticeos',
       workspace: TEST_WORKSPACE,
-      projects: new Map(),
+      areas: new Map(),
       backup: false,
       restore: false,
     } as const;

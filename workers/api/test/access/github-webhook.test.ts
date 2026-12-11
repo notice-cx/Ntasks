@@ -5,7 +5,7 @@
 // Settings (POST /api/access/github).
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import type { CreateTaskInput, Task, TaskWork, TaskWrite } from '@ntasks/domain';
+import type { AreaId, CreateTaskInput, Task, TaskWork, TaskWrite } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { hex, randomSecret } from '../../src/access/crypto.ts';
 import type { TaskStore } from '../../src/store/index.ts';
@@ -52,16 +52,14 @@ async function ownerWithWebhook(): Promise<Browser> {
 }
 
 /** A project of the test workspace whose changes go live by a deploy. */
-async function deployingProject(): Promise<string> {
+async function deployingProject(): Promise<AreaId> {
   const projectId = await createProject('Hooks');
-  await runInDurableObject(store(), (instance: TaskStore) =>
-    instance.tasks.updateProject(projectId, { deploys: true }),
-  );
+  await runInDurableObject(store(), (instance: TaskStore) => instance.tasks.updateArea(projectId, { deploys: true }));
   return projectId;
 }
 
 /** A task closed as done with this proof, through the API as the owner. */
-async function closedWith(owner: Browser, projectId: string, proof: Body): Promise<string> {
+async function closedWith(owner: Browser, projectId: AreaId, proof: Body): Promise<string> {
   const created = await asOwner(owner, 'POST', '/api/tasks', { projectId, title: 'Ship it' });
   expect(created.status).toBe(200);
   const id = created.body.id as string;
@@ -71,7 +69,7 @@ async function closedWith(owner: Browser, projectId: string, proof: Body): Promi
 }
 
 /** The task as the store holds it, read in the store itself. */
-async function taskOf(projectId: string, id: string): Promise<Task> {
+async function taskOf(projectId: AreaId, id: string): Promise<Task> {
   const task = await runInDurableObject(store(), (instance: TaskStore) => instance.tasks.getTask(projectId, id));
   if (!task) throw new Error(`no task ${id}`);
   return task;
@@ -446,7 +444,7 @@ describe('a merge GitHub reports, for work still in progress', () => {
 
   /** A task `BUILDER` holds in progress, its work naming `pr` and `work`'s other details. */
   async function heldNaming(
-    projectId: string,
+    projectId: AreaId,
     pr: string,
     task: Partial<CreateTaskInput> = {},
     work: TaskWork = {},
@@ -465,7 +463,7 @@ describe('a merge GitHub reports, for work still in progress', () => {
   }
 
   /** Writes `write` to the task as `BUILDER`, at the version it has now, and answers what the write made. */
-  async function asBuilder(projectId: string, id: string, write: Omit<TaskWrite, 'expectedVersion'>) {
+  async function asBuilder(projectId: AreaId, id: string, write: Omit<TaskWrite, 'expectedVersion'>) {
     const { version } = await taskOf(projectId, id);
     return runInDurableObject(store(), (instance: TaskStore) =>
       instance.tasks.writeTask(projectId, id, { expectedVersion: version, ...write }, BUILDER),

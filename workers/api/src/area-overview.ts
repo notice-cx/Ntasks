@@ -29,7 +29,7 @@ export async function placeUnderGoal(
   retryRequest?: RetryRequest,
 ): Promise<GoalPlacement> {
   const alias = (await formerIdsOf(context, [taskId])).get(taskId);
-  if (alias !== undefined && alias.projectId !== areaId)
+  if (alias !== undefined && alias.areaId !== areaId)
     throw new Refused('not_found', 'refused: this Area does not hold that task.');
   const retry = await retryOf(context.principal, retryRequest);
   const result = await context.engine

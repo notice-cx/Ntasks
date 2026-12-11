@@ -46,7 +46,7 @@ interface Position {
 
 /**
  * The most characters of each key text a token holds. Some keys have no
- * limit, such as a project's id, and an external link's URL may be 2,048
+ * limit, such as an Area's id, and an external link's URL may be 2,048
  * characters, each up to 4 bytes. A character is at most 6 bytes in JSON, and
  * a key has at most 3 texts, so a token stays under TOKEN_CHARS.
  */

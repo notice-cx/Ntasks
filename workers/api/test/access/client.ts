@@ -1,6 +1,7 @@
 // Drives the Worker the way a browser and an MCP client do: a browser keeps
 // cookies and submits forms; an MCP client registers, sends the person
 // through authorization and exchanges the code for tokens.
+import type { AreaId } from '@ntasks/domain';
 import { runInDurableObject } from 'cloudflare:test';
 import { env, exports } from 'cloudflare:workers';
 import { expect } from 'vitest';
@@ -190,26 +191,26 @@ export interface NewProject {
 }
 
 /** Adds projects to the task store through its own engine, and returns their ids in order. */
-export async function createProjects(projects: readonly NewProject[]): Promise<string[]> {
+export async function createProjects(projects: readonly NewProject[]): Promise<AreaId[]> {
   return runInDurableObject(store(), async (instance: TaskStore) => {
-    const ids: string[] = [];
+    const ids: AreaId[] = [];
     for (const project of projects) {
       const id = crypto.randomUUID();
       const suffix = id.replace(/-/gu, '').slice(0, 8);
-      await instance.tasks.createProject({
+      const area = await instance.tasks.createArea({
         id,
         key: project.key ?? `${project.name.toLowerCase()}-${suffix}.example.com`,
         name: project.name,
         prefix: project.prefix ?? `p${suffix}`,
       });
-      ids.push(id);
+      ids.push(area.id);
     }
     return ids;
   });
 }
 
 /** Adds one project to the task store, and returns its id. */
-export async function createProject(name = 'Example'): Promise<string> {
+export async function createProject(name = 'Example'): Promise<AreaId> {
   const [id] = await createProjects([{ name }]);
   if (!id) throw new Error('no project was made');
   return id;

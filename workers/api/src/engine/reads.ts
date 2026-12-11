@@ -1,20 +1,24 @@
 // Every query the engine reads with. Statements number their parameters:
-// ?1 is always the project and ?2 the current time; others follow.
+// ?1 is always the Area and ?2 the current time; others follow.
 //
 // Cloudflare bills, and its free plan limits, the rows a statement reads. So
-// every read reaches its rows through an index, never by scanning a project's
+// every read reaches its rows through an index, never by scanning an Area's
 // history, and returns a task with its labels and links in the same
 // statement. test/api/read-cost.test.ts holds each read to a budget.
 import {
+  canQueueNext,
   isDeliveryStage,
   isTaskStatus,
   isTaskType,
+  NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
   PROVED_TYPES,
   TASK_LIMITS,
+  TASK_TYPES,
   TaskRefused,
   waitsOnPerson,
   type AreaId,
+  type MaintenanceInbox,
   type AreaOverviewQuery,
   type GoalId,
   type HomeRead,
@@ -22,6 +26,7 @@ import {
   type BoardQuery,
   type BurndownRead,
   type ChangePage,
+  type ReadyTaskPageQuery,
   type CustomField,
   type DecisionImpactPage,
   type DecisionImpactQuery,
@@ -65,7 +70,7 @@ import {
   toEvent,
   toHeld,
   toArea,
-  toProjectIcon,
+  toAreaIcon,
   toTask,
   toWin,
   toWork,
@@ -88,7 +93,7 @@ import type { Goals } from './goals.ts';
 import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
 
-/** A project's row with the times its light and dark icons were read, as `AreaRow` holds it. */
+/** An Area's row with the times its light and dark icons were read, as `AreaRow` holds it. */
 const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at FROM areas p
   LEFT JOIN area_icons i ON i.area_id = p.id AND i.scheme = 'light'
   LEFT JOIN area_icons d ON d.area_id = p.id AND d.scheme = 'dark'`;
@@ -96,12 +101,14 @@ const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at
 /** The statuses of a task that is not closed, which the (area_id, status) index reaches. */
 const NOT_CLOSED = `('open', 'in_progress', 'blocked', 'deferred')`;
 
-/** The projects a statement reads: project ?1, or every project. Either way
+/** The Areas a statement reads: Area ?1, the IDs in JSON array ?1, or every Area. Either way
  * the (area_id, …) indexes reach the rows. */
-type Scope = 'project' | 'every';
+type Scope = 'area' | 'selected' | 'every';
 
 function inScope(column: string, scope: Scope): string {
-  return scope === 'project' ? `${column} = ?1` : `${column} IN (SELECT id FROM areas)`;
+  if (scope === 'area') return `${column} = ?1`;
+  if (scope === 'selected') return `${column} IN (SELECT value FROM json_each(?1))`;
+  return `${column} IN (SELECT id FROM areas)`;
 }
 
 /** An edge onto an open blocker, optionally treating the previewed decision as closed. */
@@ -133,22 +140,28 @@ function among(param: string): string {
   return `(SELECT DISTINCT value AS id FROM json_each(${param})) wanted`;
 }
 
-/**
- * The same predicate for only the wanted tasks of project ?1, worked upwards:
- * such a task is blocked when it, or an ancestor reached through parents that
- * are not closed, has a `blocks` link onto a task that is not closed.
- * test/engine/ready.test.ts checks that both forms give every task the same
- * answer.
- */
-function blockedAmong(wanted: string, except?: string): string {
+/** Follow only open ancestry, including the starting tasks themselves. */
+function openChain(seed: string): string {
   return `chain(task_id, ancestor_id) AS (
-  SELECT t.id, t.id FROM ${wanted} CROSS JOIN tasks t ON t.id = wanted.id WHERE t.area_id = ?1 AND t.status <> 'closed'
+  ${seed}
   UNION
   SELECT chain.task_id, parent.id FROM chain
     JOIN tasks child ON child.id = chain.ancestor_id
     JOIN tasks parent ON parent.id = child.parent_id
   WHERE parent.status <> 'closed'
-),
+)`;
+}
+
+/**
+ * The same predicate for only the wanted tasks in scope, worked upwards:
+ * such a task is blocked when it, or an ancestor reached through parents that
+ * are not closed, has a `blocks` link onto a task that is not closed.
+ * test/engine/ready.test.ts checks that both forms give every task the same
+ * answer.
+ */
+function blockedAmong(wanted: string, except?: string, scope: Scope = 'area'): string {
+  return `${openChain(`SELECT t.id, t.id FROM ${wanted} CROSS JOIN tasks t ON t.id = wanted.id
+  WHERE ${inScope('t.area_id', scope)} AND t.status <> 'closed'`)},
 blocked(id) AS (
   SELECT DISTINCT chain.task_id FROM chain
   WHERE EXISTS (
@@ -157,6 +170,46 @@ blocked(id) AS (
   )
 )`;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RECHECK_AGE_DAYS = 30;
+const PROVED_TASK_TYPES = PROVED_TYPES.map((type) => `'${type}'`).join(', ');
+
+// A comment does not update the task row. Seek the latest comment and event
+// in their per-task indexes, including comments imported without events.
+const RECHECK_ACTIVITY = `max(
+  t.updated_at,
+  coalesce((SELECT e.at FROM task_events e INDEXED BY task_events_by_task
+            WHERE e.task_id = t.id ORDER BY e.seq DESC LIMIT 1), ''),
+  coalesce((SELECT max(c.created_at) FROM task_comments c WHERE c.task_id = t.id), '')
+)`;
+
+// Seek old open tasks at each priority within a readable Area. Stop at the
+// first eligible result. CROSS JOIN from the ancestor chain keeps SQLite
+// from building a temporary index over every dependency in the workspace.
+const RECHECK = `
+SELECT t.id AS taskId, t.area_id AS areaId, t.title, ${RECHECK_ACTIVITY} AS lastActivityAt
+FROM json_each(?1) allowed CROSS JOIN areas a ON a.id = allowed.value
+CROSS JOIN json_each('[0,1,2,3,4]') priority
+CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+  ON t.area_id = a.id AND t.status = 'open' AND t.priority = priority.value AND t.created_at < ?2
+LEFT JOIN tasks parent ON parent.id = t.parent_id AND parent.area_id = t.area_id
+WHERE a.disabled_at IS NULL AND t.type IN (${PROVED_TASK_TYPES}) AND t.choices IS NULL AND t.assignee IS NULL
+  AND (t.defer_until IS NULL OR t.defer_until <= ?3) AND (t.due_at IS NULL OR t.due_at <= ?3)
+  AND (t.parent_id IS NULL OR parent.id IS NOT NULL)
+  AND (parent.defer_until IS NULL OR parent.defer_until <= ?3) AND parent.status IS NOT 'deferred'
+  AND t.updated_at < ?2 AND ${RECHECK_ACTIVITY} < ?2
+  AND ${currentFollowUp('t')}
+  AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label IN ('human', '${NEXT_LABEL}'))
+  AND NOT EXISTS (
+    WITH RECURSIVE ${openChain('SELECT t.id, t.id')}
+    SELECT 1 FROM chain CROSS JOIN task_edges e ON e.task_id = chain.ancestor_id
+    JOIN tasks blocker ON blocker.id = e.depends_on_id
+    WHERE ${openBlocker()}
+      AND (blocker.type IN ('gate', 'decision')
+        OR EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = blocker.id AND l.label = 'human'))
+  )
+LIMIT 1`;
 
 /**
  * Whether task `t`, whose parent is `p`, can be started at time ?2: it is
@@ -205,7 +258,7 @@ const EXTERNAL_LINKS = `(SELECT json_group_array(json_object('url', x.url, 'titl
 /** A task's columns with what the engine computes for it (TaskRow), its
  * external links left out. Each subquery reaches its rows through the task's
  * own index entries. */
-const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${LAST_ACTIVITY} AS last_activity_at,
+const TASK_FACTS = `${LAST_ACTIVITY} AS last_activity_at,
   (SELECT count(*) FROM task_comments m WHERE m.task_id = t.id) AS comment_count,
   (SELECT json_group_array(l.label) FROM task_labels l WHERE l.task_id = t.id) AS labels_json,
   (SELECT json_group_array(json_object('id', e.depends_on_id, 'type', e.type, 'title', o.title, 'status', o.status,
@@ -215,8 +268,8 @@ const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${LAST_ACTIVITY} AS last_
        'resolution', o.resolution, 'closedAt', o.closed_at))
      FROM task_edges e JOIN tasks o ON o.id = e.task_id WHERE e.depends_on_id = t.id) AS dependents_json`;
 
-const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS},
-  ${EXTERNAL_LINKS} AS external_links_json`;
+const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${TASK_FACTS}`;
+const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS}, ${EXTERNAL_LINKS} AS external_links_json`;
 
 /** Follow the stored parent links in this Area. UNION terminates a cycle imported from an older store. */
 const TASK_PLANNING = `(
@@ -236,11 +289,11 @@ const TASK_PLANNING = `(
   WHERE root.parent_id IS NULL AND (project.root_task_id IS NOT NULL OR goal.id IS NOT NULL)
 )`;
 
-/** The index a read of closed tasks reaches them through: by close date, or by stage of delivery. */
-type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage';
+/** The index a read of closed tasks reaches them through. */
+type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_closed_by_parent';
 
-/** Tasks in scope, for lists. A read of closed tasks from a date, or at a
- * stage, reaches them through that index, not through every closed task.
+/** Tasks in scope, for lists. A read of closed tasks reaches them through
+ * the index for its close date, stage or parent.
  * Without links, each task's external links are an empty list, unread. */
 function tasksIn(scope: Scope, index: ClosedIndex | null, links = true): string {
   return `WITH RECURSIVE ${blockedIn(scope)}
@@ -249,7 +302,7 @@ FROM tasks t${index === null ? '' : ` INDEXED BY ${index}`} LEFT JOIN tasks p ON
 WHERE ${inScope('t.area_id', scope)}`;
 }
 
-/** The tasks of project ?1 whose ids are in the JSON array ?3, each by its primary key. */
+/** The tasks of Area ?1 whose ids are in the JSON array ?3, each by its primary key. */
 function tasksAmong(columns: string): string {
   return `WITH RECURSIVE ${blockedAmong(among('?3'))}
 SELECT ${columns}
@@ -271,11 +324,15 @@ const PROJECT_TASK_COLUMNS = `t.id, t.title, t.type, t.status, t.assignee, t.awa
 
 const ORDER = 'ORDER BY t.priority, t.created_at, t.id';
 
+const NEXT_TYPES = TASK_TYPES.filter((type) => canQueueNext({ type, labels: [] }))
+  .map((type) => `'${type}'`)
+  .join(', ');
+
 /**
- * The tasks of project ?1 carrying label ?3, after id ?4, at most ?5 of them,
+ * The tasks of Area ?1 carrying label ?3, after id ?4, at most ?5 of them,
  * with the upward blocking test for those tasks only. Every task id starts
- * with its project's prefix and a hyphen, and a prefix has no hyphen, so the
- * project's ids lie strictly between `prefix-` and `prefix.` ('.' follows '-'):
+ * with its Area's prefix and a hyphen, and a prefix has no hyphen, so the
+ * Area's ids lie strictly between `prefix-` and `prefix.` ('.' follows '-'):
  * the label index (label, task_id) is read over that range and nothing else.
  */
 const LABELLED = `WITH RECURSIVE bounds(low, high) AS (
@@ -296,7 +353,7 @@ ORDER BY t.id`;
 const PREVIEW_DECISION = '(CASE WHEN ?6 = 0 THEN ?3 END)';
 
 /**
- * Direct blockers stay within the project. Check the project on both ends
+ * Direct blockers stay within the Area. Check the Area on both ends
  * before paging, then test readiness only for the returned page.
  */
 const DECISION_IMPACT = `WITH RECURSIVE decision AS (
@@ -371,8 +428,8 @@ function stageList(stages: unknown): string {
 class Query {
   readonly args: Bindable[];
   readonly where: string[] = [];
-  constructor(projectId: string | null, now: string) {
-    this.args = [projectId, now];
+  constructor(areaScope: string | null, now: string) {
+    this.args = [areaScope, now];
   }
   param(value: Bindable): string {
     this.args.push(value);
@@ -453,11 +510,20 @@ export class Reads {
     this.#now = now;
   }
 
-  async taskRows(projectId: string, taskIds: readonly string[]): Promise<TaskRow[]> {
+  async recheck(areas: readonly AreaId[]) {
+    const now = this.#now();
+    const cutoff = new Date(Date.parse(now) - RECHECK_AGE_DAYS * DAY_MS).toISOString();
+    return this.#db
+      .prepare(RECHECK)
+      .bind(JSON.stringify(areas), cutoff, now)
+      .first<NonNullable<MaintenanceInbox['recheck']>>();
+  }
+
+  async taskRows(areaId: AreaId, taskIds: readonly string[]): Promise<TaskRow[]> {
     if (taskIds.length === 0) return [];
     const { results } = await this.#db
       .prepare(`${tasksAmong(TASK_COLUMNS)} ${ORDER}`)
-      .bind(projectId, this.#now(), JSON.stringify(taskIds))
+      .bind(areaId, this.#now(), JSON.stringify(taskIds))
       .all<TaskRow>();
     return results;
   }
@@ -481,8 +547,8 @@ export class Reads {
     }));
   }
 
-  async getTask(projectId: string, taskId: string): Promise<Task | null> {
-    const [row] = await this.taskRows(projectId, [taskId]);
+  async getTask(areaId: AreaId, taskId: string): Promise<Task | null> {
+    const [row] = await this.taskRows(areaId, [taskId]);
     return row === undefined ? null : toTask(row);
   }
 
@@ -499,29 +565,25 @@ export class Reads {
         };
   }
 
-  async getTasks(projectId: string, taskIds: readonly string[]): Promise<Task[]> {
+  async getTasks(areaId: AreaId, taskIds: readonly string[]): Promise<Task[]> {
     if (taskIds.length > TASK_LIMITS.page) invalid(`taskIds must be at most ${TASK_LIMITS.page} task ids`);
-    return (await this.taskRows(projectId, taskIds)).map(toTask);
+    return (await this.taskRows(areaId, taskIds)).map(toTask);
   }
 
-  async decisionImpact(
-    projectId: string,
-    taskId: string,
-    query: DecisionImpactQuery,
-  ): Promise<DecisionImpactPage | null> {
+  async decisionImpact(areaId: AreaId, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null> {
     if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page) {
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     }
     const { results } = await this.#db
       .prepare(DECISION_IMPACT)
-      .bind(projectId, this.#now(), taskId, query.after ?? '', query.limit + 1, query.answered ? 1 : 0)
+      .bind(areaId, this.#now(), taskId, query.after ?? '', query.limit + 1, query.answered ? 1 : 0)
       .all<{ id: string; title: string; ready: number } | { id: null; title: null; ready: null }>();
     if (results.length === 0) return null;
     const tasks = results
       .slice(0, query.limit)
       .flatMap((row) => (row.id === null ? [] : [{ id: row.id, title: row.title, ready: row.ready === 1 }]));
     const review =
-      query.answered && query.after === undefined ? await decisionReview(this.#db, projectId, taskId) : undefined;
+      query.answered && query.after === undefined ? await decisionReview(this.#db, areaId, taskId) : undefined;
     return {
       tasks,
       next: results.length > query.limit ? (tasks.at(-1)?.id ?? null) : null,
@@ -532,10 +594,10 @@ export class Reads {
   /** The work agent statistics count, with where its change is: in progress
    * or blocked through the (area_id, status) index, and closed from a time
    * through the (area_id, closed_at) one, as one statement over every
-   * project named. */
-  async listWork(projectIds: readonly string[], closedSince: string): Promise<WorkItem[]> {
-    if (projectIds.length === 0) return [];
-    if (!projectIds.every((id) => typeof id === 'string')) invalid('projectIds must be project ids');
+   * Area named. */
+  async listWork(areaIds: readonly AreaId[], closedSince: string): Promise<WorkItem[]> {
+    if (areaIds.length === 0) return [];
+    if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.await_type, t.status, t.priority, t.assignee, t.assignee_model,
       t.started_at, t.updated_at, t.closed_at, t.closed_by, t.closed_model, t.delivery_pull_request,
       t.delivery_commit, t.delivery_merge_commit, t.delivery_stage, t.merged_at, t.live_at`;
@@ -547,7 +609,7 @@ export class Reads {
          SELECT ${columns} FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_closed
            ON t.area_id = wanted.value WHERE t.closed_at >= ?2`,
       )
-      .bind(JSON.stringify([...new Set(projectIds)]), instant(closedSince, 'closedSince'))
+      .bind(JSON.stringify([...new Set(areaIds)]), instant(closedSince, 'closedSince'))
       .all<WorkRow>();
     return results.map(toWork);
   }
@@ -561,9 +623,9 @@ export class Reads {
    * first such task the stage index holds. Then, for the epics, their
    * children closed as done through the parent index.
    */
-  async listWins(projectIds: readonly string[], from: string, to: string, closedSince: string): Promise<WinsRead> {
-    if (projectIds.length === 0) return { items: [], shippedBefore: false };
-    if (!projectIds.every((id) => typeof id === 'string')) invalid('projectIds must be project ids');
+  async listWins(areaIds: readonly AreaId[], from: string, to: string, closedSince: string): Promise<WinsRead> {
+    if (areaIds.length === 0) return { items: [], shippedBefore: false };
+    if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.title, t.status, t.resolution, t.closed_at, t.closed_by,
       t.closed_model, t.choice, t.delivery_pull_request, t.delivery_commit, t.delivery_merge_commit,
       t.delivery_stage, t.merged_at, t.live_at`;
@@ -574,7 +636,7 @@ export class Reads {
       SELECT a.key FROM projects p CROSS JOIN areas a ON a.id = t.area_id WHERE p.root_task_id = t.id
     ) END`;
     const args: Bindable[] = [
-      JSON.stringify([...new Set(projectIds)]),
+      JSON.stringify([...new Set(areaIds)]),
       instant(from, 'from'),
       instant(to, 'to'),
       instant(closedSince, 'closedSince'),
@@ -624,10 +686,10 @@ export class Reads {
    * the (area_id, closed_at) one. Beside them, whether any task closed
    * before ?2, which stops at the first the closed index holds.
    */
-  async listBurndown(projectIds: readonly string[], from: string): Promise<BurndownRead> {
-    if (projectIds.length === 0) return { items: [], closedBefore: false };
-    if (!projectIds.every((id) => typeof id === 'string')) invalid('projectIds must be project ids');
-    const args: Bindable[] = [JSON.stringify([...new Set(projectIds)]), instant(from, 'from')];
+  async listBurndown(areaIds: readonly AreaId[], from: string): Promise<BurndownRead> {
+    if (areaIds.length === 0) return { items: [], closedBefore: false };
+    if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
+    const args: Bindable[] = [JSON.stringify([...new Set(areaIds)]), instant(from, 'from')];
     type Row = { created_at: string; closed_at: string | null; resolution: TaskResolution | null };
     const [found, before] = await this.#db.batch<Row | { closed_before: number }>([
       this.#db
@@ -672,17 +734,17 @@ export class Reads {
     return results.map(toHeld);
   }
 
-  async findTasks(projectId: string, taskIds: readonly string[]): Promise<string[]> {
+  async findTasks(areaId: AreaId, taskIds: readonly string[]): Promise<string[]> {
     const { results } = await this.#db
       .prepare(
         `SELECT t.id FROM ${among('?2')} CROSS JOIN tasks t ON t.id = wanted.id WHERE t.area_id = ?1 ORDER BY t.id`,
       )
-      .bind(projectId, JSON.stringify(taskIds))
+      .bind(areaId, JSON.stringify(taskIds))
       .all<{ id: string }>();
     return results.map((row) => row.id);
   }
 
-  async listUnder(projectId: string, taskIds: readonly string[], limit: number): Promise<Task[]> {
+  async listUnder(areaId: AreaId, taskIds: readonly string[], limit: number): Promise<Task[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     if (taskIds.length === 0) return [];
@@ -698,11 +760,11 @@ export class Reads {
          )
          SELECT id FROM under`,
       )
-      .bind(projectId, JSON.stringify(taskIds), limit)
+      .bind(areaId, JSON.stringify(taskIds), limit)
       .all<{ id: string }>();
     return (
       await this.taskRows(
-        projectId,
+        areaId,
         results.map((row) => row.id),
       )
     ).map(toTask);
@@ -717,33 +779,40 @@ export class Reads {
          CROSS JOIN task_aliases a ON a.alias = wanted.id JOIN tasks t ON t.id = a.task_id ORDER BY a.alias`,
       )
       .bind(JSON.stringify(taskIds))
-      .all<{ former_id: string; task_id: string; area_id: string }>();
-    return results.map((row) => ({ formerId: row.former_id, taskId: row.task_id, projectId: row.area_id }));
+      .all<{ former_id: string; task_id: string; area_id: AreaId }>();
+    return results.map((row) => ({ formerId: row.former_id, taskId: row.task_id, areaId: row.area_id }));
   }
 
   /** A board's tasks: the open ones in full and the closed ones from a date,
    * as two statements in one round trip. */
-  async listBoard(projectId: string | null, query: BoardQuery): Promise<Task[]> {
-    const scope: Scope = projectId === null ? 'every' : 'project';
+  async listBoard(areaId: AreaId | null, query: BoardQuery): Promise<Task[]> {
+    const scope: Scope = areaId === null ? 'every' : 'area';
     const now = this.#now();
     const statements: Statement[] = [];
-    const add = (statuses: readonly string[], closedSince: string | undefined, stages?: string) => {
-      const statement = new Query(projectId, now);
+    const add = (statuses: readonly string[], closedSince: string | null | undefined, stages?: string) => {
+      const statement = new Query(areaId, now);
       let index: ClosedIndex | null = null;
       if (closedSince === undefined && stages === undefined)
         statement.where.push(`t.status IN ${statusList(statuses)}`);
       // Only a closed task has a closed_at or a stage (the schema checks it), so either reads closed tasks alone.
-      if (closedSince !== undefined) {
+      if (typeof closedSince === 'string') {
         index = 'tasks_by_area_closed';
         statement.where.push(`t.closed_at >= ${statement.param(instant(closedSince, 'closedSince'))}`);
+      } else if (closedSince === null) {
+        if (stages === undefined) index = 'tasks_by_area_closed';
+        statement.where.push('t.closed_at IS NOT NULL');
       }
       if (stages !== undefined) {
         index ??= 'tasks_by_area_stage';
         statement.where.push(`t.delivery_stage IN ${stages}`);
       }
+      if (query.parentId !== undefined && index !== null) {
+        index = 'tasks_closed_by_parent';
+        if (closedSince === undefined) statement.where.push('t.closed_at IS NOT NULL');
+      }
       filter(statement, query);
       const sql = `${tasksIn(scope, index, query.withoutExternalLinks !== true)}${statement.where.map((clause) => ` AND ${clause}`).join('')}`;
-      // An every-project statement never reads ?1, which is null; READY always reads ?2.
+      // An every-Area statement never reads ?1, which is null; READY always reads ?2.
       statements.push(this.#db.prepare(sql).bind(...statement.args));
     };
     if ((query.statuses as readonly string[]).includes('closed'))
@@ -761,7 +830,53 @@ export class Reads {
     return results.flatMap((result) => result.results.map(toTask)).sort(byUrgency);
   }
 
-  async listLabelled(projectId: string, query: LabelQuery): Promise<LabelPage> {
+  /** Count and order the matching IDs before reading their details. Even an empty page returns the total. */
+  async readyTaskPage(
+    areaScope: AreaId | readonly AreaId[] | null,
+    query: ReadyTaskPageQuery,
+  ): Promise<{ tasks: Task[]; total: number }> {
+    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page)
+      invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
+    if (!Number.isSafeInteger(query.offset) || query.offset < 0) invalid('offset must be a non-negative whole number');
+    if (Array.isArray(areaScope) && areaScope.length === 0) return { tasks: [], total: 0 };
+    const scope: Scope = areaScope === null ? 'every' : typeof areaScope === 'string' ? 'area' : 'selected';
+    const statement = new Query(
+      areaScope === null || typeof areaScope === 'string' ? areaScope : JSON.stringify(areaScope),
+      this.#now(),
+    );
+    // A workspace-wide read keeps ancestor blocking across Areas. Older imports can cross Areas here.
+    const blocked =
+      scope === 'selected'
+        ? `wanted AS (SELECT id FROM tasks WHERE ${inScope('area_id', scope)} AND status = 'open'),
+           ${blockedAmong('wanted', undefined, scope)}`
+        : blockedIn(scope);
+    filter(statement, { ...query, ready: true });
+    const limit = statement.param(query.limit);
+    const offset = statement.param(query.offset);
+    const { results } = await this.#db
+      .prepare(
+        `WITH RECURSIVE ${blocked},
+         matched AS MATERIALIZED (
+           SELECT t.id, t.priority, t.created_at,
+             CASE WHEN t.assignee IS NULL AND t.type IN (${NEXT_TYPES})
+               AND EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = '${NEXT_LABEL}')
+               AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human')
+             THEN 1 ELSE 0 END AS next_work
+           FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id
+           WHERE ${inScope('t.area_id', scope)} AND ${statement.where.join(' AND ')}
+         ), page AS MATERIALIZED (
+           SELECT * FROM matched ORDER BY next_work DESC, priority, created_at, id LIMIT ${limit} OFFSET ${offset}
+         ), counts AS (SELECT count(*) AS total FROM matched)
+         SELECT counts.total, t.*, 1 AS ready, ${TASK_FACTS}, ${EXTERNAL_LINKS} AS external_links_json
+         FROM counts LEFT JOIN page ON 1 LEFT JOIN tasks t ON t.id = page.id
+         ORDER BY page.next_work DESC, page.priority, page.created_at, page.id`,
+      )
+      .bind(...statement.args)
+      .all<(TaskRow & { total: number }) | { id: null; total: number }>();
+    return { tasks: results.flatMap((row) => (row.id === null ? [] : [toTask(row)])), total: results[0]?.total ?? 0 };
+  }
+
+  async listLabelled(areaId: AreaId, query: LabelQuery): Promise<LabelPage> {
     if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page) {
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     }
@@ -771,7 +886,7 @@ export class Reads {
     if (query.after !== undefined && typeof query.after !== 'string') invalid('after must be a task id');
     const { results } = await this.#db
       .prepare(LABELLED)
-      .bind(projectId, this.#now(), query.label, query.after ?? '', query.limit + 1)
+      .bind(areaId, this.#now(), query.label, query.after ?? '', query.limit + 1)
       .all<TaskRow>();
     const page = results.slice(0, query.limit);
     return {
@@ -793,15 +908,15 @@ export class Reads {
     return results.map((row) => ({ taskId: row.task_id, externalLinks: externalLinks(row.links) }));
   }
 
-  async listFields(projectId: string): Promise<CustomField[]> {
+  async listFields(areaId: AreaId): Promise<CustomField[]> {
     const { results } = await this.#db
       .prepare('SELECT * FROM custom_fields WHERE area_id = ?1 ORDER BY created_at, key')
-      .bind(projectId)
+      .bind(areaId)
       .all<FieldRow>();
     return results.map(toField);
   }
 
-  async listEpics(projectId: string): Promise<EpicProgress[]> {
+  async listEpics(areaId: AreaId): Promise<EpicProgress[]> {
     const { results } = await this.#db
       .prepare(
         `SELECT t.id, t.title, t.status, t.priority, count(c.id) AS children,
@@ -811,11 +926,11 @@ export class Reads {
          WHERE t.area_id = ?1 AND t.status IN ${NOT_CLOSED} AND t.type = 'epic'
          GROUP BY t.id ORDER BY t.priority, t.created_at, t.id`,
       )
-      .bind(projectId)
+      .bind(areaId)
       .all<EpicRow & { bounded_project: number }>();
     const ids = results.filter(({ bounded_project }) => bounded_project === 1).map(({ id }) => id);
     if (ids.length === 0) return results.map(toEpic);
-    const progress = await this.#progressUnder(projectId as AreaId, ids);
+    const progress = await this.#progressUnder(areaId, ids);
     return results.map((row) => {
       const projectProgress = progress.get(row.id);
       return projectProgress === undefined ? toEpic(row) : { ...toEpic(row), projectProgress };
@@ -869,7 +984,7 @@ export class Reads {
            FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
            WHERE child.area_id = subtree.area_id
          ), work AS (
-           SELECT epic_id, type IN (${PROVED_TYPES.map((type) => `'${type}'`).join(', ')}) AS delivery, status, resolution
+           SELECT epic_id, type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution
            FROM subtree
          )
          SELECT epic_id,
@@ -1097,14 +1212,14 @@ export class Reads {
     return row?.next ?? null;
   }
 
-  async listComments(projectId: string, taskId: string): Promise<TaskComment[]> {
+  async listComments(areaId: AreaId, taskId: string): Promise<TaskComment[]> {
     const { results } = await this.#db
       .prepare(
         `SELECT m.* FROM task_comments m
          WHERE m.task_id = ?2 AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = ?2 AND t.area_id = ?1)
          ORDER BY m.created_at, m.id`,
       )
-      .bind(projectId, taskId)
+      .bind(areaId, taskId)
       .all<CommentRow>();
     return results.map(toComment);
   }
@@ -1116,7 +1231,7 @@ export class Reads {
    * tasks_closed_by_parent), so the parent's other comments and open
    * children are never read.
    */
-  async parentContext(projectId: string, taskId: string): Promise<ParentContext | null> {
+  async parentContext(areaId: AreaId, taskId: string): Promise<ParentContext | null> {
     const pinnedFrom = `FROM task_comments m INDEXED BY task_comments_pinned WHERE m.task_id = p.id AND m.pinned = 1`;
     const closedFrom = `FROM tasks s INDEXED BY tasks_closed_by_parent
       WHERE s.parent_id = p.id AND s.closed_at IS NOT NULL AND s.id <> t.id`;
@@ -1136,7 +1251,7 @@ export class Reads {
          FROM tasks t CROSS JOIN tasks p ON p.id = t.parent_id
          WHERE t.id = ?2 AND t.area_id = ?1`,
       )
-      .bind(projectId, taskId, PARENT_CONTEXT_LIMITS.pinned, PARENT_CONTEXT_LIMITS.closedSiblings)
+      .bind(areaId, taskId, PARENT_CONTEXT_LIMITS.pinned, PARENT_CONTEXT_LIMITS.closedSiblings)
       .first<ParentContextRow>();
     if (row === null) return null;
     // json_group_array keeps no order SQLite promises, so each list is put back in its own.
@@ -1158,22 +1273,24 @@ export class Reads {
     };
   }
 
-  async listHistory(projectId: string, taskId: string, limit: number, beforeSeq?: number): Promise<TaskEvent[]> {
+  async listHistory(areaId: AreaId, taskId: string, limit: number, beforeSeq?: number): Promise<TaskEvent[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     const { results } = await this.#db
       .prepare(
-        // An event keeps the project its task was in when it was recorded, so a
-        // moved task's earlier events name its earlier project: the task's own
-        // project decides. A move is also recorded in the project the task
-        // left, for that project's changes; its history keeps the move once,
-        // as the project it went to recorded it.
+        // An event keeps the Area its task was in when it was recorded, so a
+        // moved task's earlier events name its earlier Area: the task's own
+        // Area decides. A move is also recorded in the Area the task
+        // left, for that Area's changes; its history keeps the move once,
+        // as the Area it went to recorded it.
         `SELECT e.* FROM task_events e INDEXED BY task_events_by_task
          WHERE e.task_id = ?2 AND e.seq < ?3 AND EXISTS (SELECT 1 FROM tasks t WHERE t.id = ?2 AND t.area_id = ?1)
-           AND NOT (e.kind = 'updated' AND coalesce(json_extract(e.changes, '$.projectId') <> e.area_id, 0))
+           AND NOT (e.kind = 'updated' AND coalesce(
+             json_extract(e.changes, '$.areaId'), json_extract(e.changes, '$.projectId'), e.area_id
+           ) <> e.area_id)
          ORDER BY e.seq DESC LIMIT ?4`,
       )
-      .bind(projectId, taskId, beforeSeq ?? Number.MAX_SAFE_INTEGER, limit)
+      .bind(areaId, taskId, beforeSeq ?? Number.MAX_SAFE_INTEGER, limit)
       .all<EventRow>();
     return results.map(toEvent);
   }
@@ -1184,16 +1301,16 @@ export class Reads {
     return row?.seq ?? 0;
   }
 
-  async listChanges(after: number, limit: number, projectId?: string): Promise<ChangePage> {
+  async listChanges(after: number, limit: number, areaId?: AreaId): Promise<ChangePage> {
     if (!Number.isInteger(after) || after < 0) invalid('after must be a whole number of 0 or more');
     if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
       invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
     const statement =
-      projectId === undefined
+      areaId === undefined
         ? this.#db.prepare('SELECT * FROM task_events WHERE seq > ?1 ORDER BY seq LIMIT ?2').bind(after, limit)
         : this.#db
             .prepare('SELECT * FROM task_events WHERE seq > ?1 AND area_id = ?3 ORDER BY seq LIMIT ?2')
-            .bind(after, limit, projectId);
+            .bind(after, limit, areaId);
     const { results } = await statement.all<EventRow>();
     const events = results.map(toEvent);
     return { events, lastSeq: events.at(-1)?.seq ?? after };
@@ -1211,16 +1328,16 @@ export class Reads {
     return results.map((row) => ({ name: row.name, mergesLive: row.merges_live === 1 }));
   }
 
-  async area(areaId: string): Promise<Area | null> {
+  async area(areaId: AreaId): Promise<Area | null> {
     const row = await this.#db.prepare(`${AREA_SELECT} WHERE p.id = ?1`).bind(areaId).first<AreaRow>();
     return row === null ? null : toArea(row);
   }
 
-  async areaIcon(projectId: string, scheme: IconScheme): Promise<StoredAreaIcon | null> {
+  async areaIcon(areaId: AreaId, scheme: IconScheme): Promise<StoredAreaIcon | null> {
     const row = await this.#db
       .prepare('SELECT source_url, content_type, bytes, read_at FROM area_icons WHERE area_id = ?1 AND scheme = ?2')
-      .bind(projectId, scheme)
+      .bind(areaId, scheme)
       .first<AreaIconRow>();
-    return row === null ? null : toProjectIcon(row);
+    return row === null ? null : toAreaIcon(row);
   }
 }

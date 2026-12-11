@@ -13,7 +13,7 @@ const OWNER_SENDER: Principal = Object.freeze({
   id: 'principal-owner',
   name: 'owner',
   scopes: [SCOPES.read, SCOPES.write, SCOPES.manage],
-  projects: 'all',
+  areas: 'all',
 });
 
 let target: TestApi;
@@ -52,7 +52,7 @@ async function signal(sender: TestApi, body: Record<string, unknown>) {
 
 async function deployingProject(): Promise<Area> {
   const project = await newProject(engine);
-  return engine.updateProject(project.id, { deploys: true });
+  return engine.updateArea(project.id, { deploys: true });
 }
 
 describe('a closed task’s delivery', () => {

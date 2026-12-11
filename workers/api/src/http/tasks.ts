@@ -13,11 +13,12 @@ import {
   TASK_STATUSES,
   type EpicProgress,
   type Area,
+  type AreaId,
   type TaskEngine,
   type TaskEvent,
   type TaskStatus,
 } from '@ntasks/domain';
-import { mayReach, mayReachArea, reachable, SCOPES, type Principal } from '../auth.ts';
+import { mayReachArea, reachable, SCOPES, type Principal } from '../auth.ts';
 import { burndown } from '../burndown.ts';
 import { areaOf, formerIdsOf, linksSeenBy } from '../lookup.ts';
 import {
@@ -33,23 +34,31 @@ import {
 } from '../service.ts';
 import { fieldFiltersOf } from '../task-writes.ts';
 import { WIN_HISTORY_DAYS, wins } from '../wins.ts';
-import { commentView, fieldView, historyView, parentView, proposalOf, proposalVersionOf, webTasks } from '../views.ts';
+import {
+  commentView,
+  fieldView,
+  historyView,
+  parentView,
+  proposalOf,
+  proposalVersionOf,
+  taskEventView,
+  webTasks,
+} from '../views.ts';
 import { AREAS_PATH, areaView, legacyProjectView } from '../area-view.ts';
 import { invalidRequest, json, notFound, queryOf, wholeOf } from './respond.ts';
 import { DECISION_OPERATIONS, EDITABLE_FIELDS, WRITE_OPERATIONS } from './writes.ts';
 
 export interface ReadContext {
   readonly engine: TaskEngine;
-  /** The signed-in sender, who sees only the projects it reaches. */
+  /** The signed-in sender, who sees only the Areas it reaches. */
   readonly principal: Principal;
   readonly now: () => string;
 }
 
-/** The project a request names, among those the sender reaches. */
-async function projectOf({ engine, principal }: ReadContext, projectId: string | undefined): Promise<Area> {
-  if (!projectId) invalidRequest('project is required: a projectId from /api/tasks/projects');
-  const project = reachable(principal, await engine.listAreas()).find((candidate) => candidate.id === projectId);
-  return project ?? notFound(`no accessible Area matches ${projectId}; /api/areas lists them`);
+/** Existing task routes keep the original missing-parameter message. */
+function taskAreaOf(context: ReadContext, areaId: string | undefined): Promise<Area> {
+  if (!areaId) invalidRequest('project is required: a projectId from /api/tasks/projects');
+  return areaOf(context, areaId, 'id', 'read', true);
 }
 
 /** An epic as the board shows it: how many of its children are closed. */
@@ -67,7 +76,7 @@ function epicView(epic: EpicProgress) {
 }
 
 /** GET /api/tasks/wins?project=…&before=YYYY-MM-DD&timeZone=…: the wins of
- * seven days, of one project or every one the sender reaches; without before,
+ * seven days, of one Area or every one the sender reaches; without before,
  * the seven days up to today; each day cut at midnight in timeZone, UTC when
  * it names none (src/wins.ts). */
 export async function winsRoute(context: ReadContext, url: URL): Promise<Response> {
@@ -82,7 +91,7 @@ export async function winsRoute(context: ReadContext, url: URL): Promise<Respons
 
 /** GET /api/tasks/burndown?project=…&timeZone=…: the open tasks of each day of
  * the last eight weeks, with the tasks created and closed that day, of one
- * project or every one the sender reaches; each day cut at midnight in
+ * Area or every one the sender reaches; each day cut at midnight in
  * timeZone, UTC when it names none (src/burndown.ts). */
 export async function burndownRoute(context: ReadContext, url: URL): Promise<Response> {
   const query = queryOf(url, ['project', 'timeZone']);
@@ -101,16 +110,17 @@ export async function listAreasRoute({ engine, principal }: ReadContext, url: UR
 }
 
 /** GET /api/tasks/capabilities: what the web app may offer this sender. It
- * may write when it holds the write scope and may change some project, and
+ * may write when it holds the write scope and may change some Area, and
  * decide as well when it is a person signed in to the web app. */
 export async function capabilities({ principal, engine }: ReadContext, url: URL): Promise<Response> {
   queryOf(url, []);
   const writable =
     principal.scopes.includes(SCOPES.write) &&
-    (principal.projects === 'all' || [...principal.projects.values()].includes('write'));
+    (principal.areas === 'all' ||
+      [...principal.areas.keys()].some((areaId) => mayReachArea(principal, areaId, 'write')));
   const decides = writable && principal.scopes.includes(SCOPES.decide);
   const writableAreas =
-    writable && principal.projects !== 'all'
+    writable && principal.areas !== 'all'
       ? (await engine.listAreas()).filter((area) => mayReachArea(principal, area.id, 'write')).map((area) => area.key)
       : undefined;
   return json({
@@ -134,7 +144,7 @@ export async function capabilities({ principal, engine }: ReadContext, url: URL)
 const LABEL_PAGE = 100;
 
 /**
- * GET /api/tasks?project=…&label=…&limit=…&after=…: every task of the project
+ * GET /api/tasks?project=…&label=…&limit=…&after=…: every task of the Area
  * carrying the label, in every status and closed of any age, by id. `after`
  * is the previous page's `next`, which is null on the last page.
  */
@@ -155,15 +165,15 @@ async function labelRoute(context: ReadContext, query: Readonly<Record<string, s
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, LABEL_PAGE);
   if (query.after !== undefined && !isTaskId(query.after))
     invalidRequest('after must be a task id: the next of the page before');
-  const project = await projectOf(context, query.project);
+  const area = await taskAreaOf(context, query.project);
   const [page, links] = await Promise.all([
-    engine.listLabelled(project.id, { label, limit, ...(query.after === undefined ? {} : { after: query.after }) }),
+    engine.listLabelled(area.id, { label, limit, ...(query.after === undefined ? {} : { after: query.after }) }),
     linksSeenBy(context),
   ]);
   const readAt = now();
   return json({
-    project: project.key,
-    prefix: project.prefix,
+    project: area.key,
+    prefix: area.prefix,
     repo: '',
     readAt,
     label,
@@ -173,7 +183,7 @@ async function labelRoute(context: ReadContext, query: Readonly<Record<string, s
 }
 
 /**
- * GET /api/tasks?project=…&status=…&closedDays=…: a project's board. `status`
+ * GET /api/tasks?project=…&status=…&closedDays=…: an Area's board. `status`
  * is a comma-separated list (every status when left out). `closedDays`
  * reaches further back than the board's week, and only on a read of closed
  * tasks alone, so the board itself stays a small read. `stage`, a
@@ -226,7 +236,7 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
     if (query.status !== undefined && !query.status.split(',').includes('in_progress'))
       invalidRequest('an activity is a task in progress’s: leave out status, or include in_progress');
   }
-  // In progress alone, when an activity is asked for: few tasks, read by the index on project and status.
+  // In progress alone, when an activity is asked for: few tasks, read by the index on Area and status.
   const statuses =
     stages !== undefined
       ? ['closed']
@@ -248,15 +258,15 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
     stages !== undefined && query.closedDays === undefined
       ? null
       : wholeOf(query, 'closedDays', 1, CLOSED_HISTORY_DAYS, CLOSED_DAYS);
-  const project = await projectOf(context, query.project);
-  const fields = await fieldParams(context, project, query);
+  const area = await taskAreaOf(context, query.project);
+  const fields = await fieldParams(context, area, query);
   const active = statuses.some((status) => status !== 'closed');
   // Read before the board, so a change the board misses is after it in the feed.
   const lastSeq = await engine.latestChange();
   const [found, epics, links] = await Promise.all([
     board(
       engine,
-      project.id,
+      area.id,
       statuses as TaskStatus[],
       closedDays,
       {
@@ -266,14 +276,14 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
       },
       now,
     ),
-    active ? engine.listEpics(project.id) : null,
+    active ? engine.listEpics(area.id) : null,
     linksSeenBy(context),
   ]);
   const grouped = byActivity(found.tasks, activities, found.readAt);
   const counted = activities !== undefined || (query.status?.split(',').includes('in_progress') ?? false);
   return json({
-    project: project.key,
-    prefix: project.prefix,
+    project: area.key,
+    prefix: area.prefix,
     repo: '',
     readAt: found.readAt,
     closedSince: found.closedSince,
@@ -294,9 +304,9 @@ const SEARCH_TEXT = 512;
  * reaches whose id, title, description, acceptance or labels hold every word
  * of `q`, ignoring case, among the open ones and those closed in the last 7
  * days, most urgent first: the search `list_tasks` makes with `query`. When
- * `q` is a task id whose prefix names a project the sender reaches, that task
+ * `q` is a task id whose prefix names an Area the sender reaches, that task
  * comes first, in any status and closed at any time. Each task names its
- * project's key in `project`.
+ * Area's key in `project`.
  */
 export async function searchRoute(context: ReadContext, url: URL): Promise<Response> {
   const { engine, principal, now } = context;
@@ -305,12 +315,10 @@ export async function searchRoute(context: ReadContext, url: URL): Promise<Respo
   if (text === '' || text.length > SEARCH_TEXT)
     invalidRequest(`q must hold 1 to ${SEARCH_TEXT} characters besides spaces`);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, SEARCH_PAGE);
-  const scope = query.area === undefined ? null : await projectOf(context, query.area);
-  const projects = scope === null ? reachable(principal, await engine.listAreas()) : [scope];
-  const keys = new Map<string, string>(projects.map((project) => [project.id, project.key]));
-  const named = isTaskId(text)
-    ? projects.find((project) => project.prefix === text.slice(0, text.indexOf('-')))
-    : undefined;
+  const scope = query.area === undefined ? null : await taskAreaOf(context, query.area);
+  const areas = scope === null ? reachable(principal, await engine.listAreas()) : [scope];
+  const keys = new Map<string, string>(areas.map((area) => [area.id, area.key]));
+  const named = isTaskId(text) ? areas.find((area) => area.prefix === text.slice(0, text.indexOf('-'))) : undefined;
   const [found, task, links] = await Promise.all([
     board(
       engine,
@@ -344,12 +352,12 @@ const FIELD_PARAM = 'field.';
  * takes it: a number, true or false, or text. */
 async function fieldParams(
   context: ReadContext,
-  project: Area,
+  area: Area,
   query: Readonly<Record<string, string>>,
 ): Promise<Record<string, string | number | boolean> | undefined> {
   const given = Object.entries(query).filter(([name]) => name.startsWith(FIELD_PARAM));
   if (given.length === 0) return undefined;
-  const fields = await context.engine.listFields(project.id);
+  const fields = await context.engine.listFields(area.id);
   const values = Object.fromEntries(
     given.map(([name, text]) => {
       const key = name.slice(FIELD_PARAM.length);
@@ -359,44 +367,44 @@ async function fieldParams(
       return [key, text];
     }),
   );
-  return fieldFiltersOf(context, project, values, FIELD_PARAM, fields);
+  return fieldFiltersOf(context, area, values, FIELD_PARAM, fields);
 }
 
-/** GET /api/fields?project=…: the project's custom fields, retired ones included. */
+/** GET /api/fields?project=…: the Area's custom fields, retired ones included. */
 export async function fieldsRoute(context: ReadContext, url: URL): Promise<Response> {
   const query = queryOf(url, ['project']);
-  const project = await projectOf(context, query.project);
-  const fields = await context.engine.listFields(project.id);
-  return json({ project: project.key, fields: fields.map(fieldView) });
+  const area = await taskAreaOf(context, query.project);
+  const fields = await context.engine.listFields(area.id);
+  return json({ project: area.key, fields: fields.map(fieldView) });
 }
 
-async function taskIn(engine: TaskEngine, project: Area, taskId: string) {
-  return (await engine.getTask(project.id, taskId)) ?? notFound(`no task ${taskId} in project ${project.id}`);
+async function taskIn(engine: TaskEngine, area: Area, taskId: string) {
+  return (await engine.getTask(area.id, taskId)) ?? notFound(`no task ${taskId} in project ${area.id}`);
 }
 
 /** Without an Area, this read follows only a readable former ID. */
 export async function taskRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
   const query = queryOf(url, ['project']);
-  if (query.project !== undefined) return taskDetail(context, await projectOf(context, query.project), taskId);
+  if (query.project !== undefined) return taskDetail(context, await taskAreaOf(context, query.project), taskId);
   const former = (await formerIdsOf(context, [taskId])).get(taskId);
   if (former === undefined) return notFound(`no task ${taskId}`);
-  return taskDetail(context, await areaOf(context, former.projectId, 'id'), former.taskId);
+  return taskDetail(context, await areaOf(context, former.areaId, 'id'), former.taskId);
 }
 
-async function taskDetail(context: ReadContext, project: Area, taskId: string): Promise<Response> {
+async function taskDetail(context: ReadContext, area: Area, taskId: string): Promise<Response> {
   const { engine, now } = context;
   const [detail, comments, links, parent] = await Promise.all([
-    engine.taskDetail(project.id, taskId),
-    engine.listComments(project.id, taskId),
+    engine.taskDetail(area.id, taskId),
+    engine.listComments(area.id, taskId),
     linksSeenBy(context),
-    engine.parentContext(project.id, taskId),
+    engine.parentContext(area.id, taskId),
   ]);
-  const { task, planning } = detail ?? notFound(`no task ${taskId} in project ${project.id}`);
+  const { task, planning } = detail ?? notFound(`no task ${taskId} in project ${area.id}`);
   const readAt = now();
   const [[view], proposalVersion] = await Promise.all([webTasks([links.task(task)], readAt), proposalVersionOf(task)]);
   return json({
-    project: project.key,
-    prefix: project.prefix,
+    project: area.key,
+    prefix: area.prefix,
     repo: '',
     readAt,
     task: view,
@@ -415,9 +423,9 @@ export async function decisionImpactRoute(context: ReadContext, url: URL, taskId
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, DECISION_IMPACT_PAGE_SIZE);
   if (query.after !== undefined && !isTaskId(query.after)) invalidRequest('after must be a task id');
   if (query.answered !== undefined && query.answered !== 'true') invalidRequest('answered must be true or left out');
-  const project = await projectOf(context, query.project);
+  const area = await taskAreaOf(context, query.project);
   return json(
-    await readDecisionImpact(context.engine, project.id, taskId, {
+    await readDecisionImpact(context.engine, area.id, taskId, {
       limit,
       answered: query.answered === 'true',
       ...(query.after === undefined ? {} : { after: query.after }),
@@ -430,10 +438,10 @@ export async function historyRoute(context: ReadContext, url: URL, taskId: strin
   const { engine } = context;
   const query = queryOf(url, ['project', 'limit']);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, 100);
-  const project = await projectOf(context, query.project);
+  const area = await taskAreaOf(context, query.project);
   const [, events, links] = await Promise.all([
-    taskIn(engine, project, taskId),
-    allEvents(engine, project.id, taskId),
+    taskIn(engine, area, taskId),
+    allEvents(engine, area.id, taskId),
     linksSeenBy(context),
   ]);
   return json({ changes: historyView(events.map(links.event), limit, false) });
@@ -449,26 +457,27 @@ export async function changesRoute(context: ReadContext, url: URL): Promise<Resp
   const query = queryOf(url, ['after', 'limit', 'project']);
   const after = wholeOf(query, 'after', 0, Number.MAX_SAFE_INTEGER, 0);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, 100);
-  const projectId = query.project === undefined ? undefined : (await projectOf(context, query.project)).id;
-  const page = await engine.listChanges({ after, limit, ...(projectId === undefined ? {} : { projectId }) });
+  const areaId = query.project === undefined ? undefined : (await taskAreaOf(context, query.project)).id;
+  const page = await engine.listChanges({ after, limit, ...(areaId === undefined ? {} : { areaId }) });
   const links = await linksSeenBy(context);
   // lastSeq still moves past events the sender cannot see, so it asks after them next.
   return json({
     events: page.events
-      .filter((event) => mayReach(principal, event.projectId))
-      .map((event) => links.event(departureSeenBy(principal, event))),
+      .filter((event) => mayReachArea(principal, event.areaId))
+      .map((event) => taskEventView(links.event(departureSeenBy(principal, event)))),
     lastSeq: page.lastSeq,
   });
 }
 
 /**
- * A move as the project the task left records it, for a sender who cannot
- * reach the project it went to: the task by the id it had here, with nothing
+ * A move as the Area the task left records it, for a sender who cannot
+ * reach the Area it went to: the task by the id it had here, with nothing
  * of where it went.
  */
 function departureSeenBy(principal: Principal, event: TaskEvent): TaskEvent {
-  const { formerId, projectId } = event.changes;
-  if (typeof formerId !== 'string' || typeof projectId !== 'string' || mayReach(principal, projectId)) return event;
+  const { formerId, areaId } = event.changes;
+  if (typeof formerId !== 'string' || typeof areaId !== 'string' || mayReachArea(principal, areaId as AreaId))
+    return event;
   return { ...event, taskId: formerId, changes: { formerId } };
 }
 

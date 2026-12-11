@@ -1,7 +1,7 @@
 // Loading an import from Beads into the task store: whole or not at all, into
 // an empty store only, read back table by table, and visible to the next read
 // though the store had answered that read from memory before.
-import { STORE_COLUMNS, STORE_TABLES, type StoreRows } from '@ntasks/domain';
+import { STORE_COLUMNS, STORE_TABLES, type AreaId, type StoreRows } from '@ntasks/domain';
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
@@ -24,7 +24,7 @@ function refusal(stub: DurableObjectStub<TaskStore>, work: (instance: TaskStore)
   );
 }
 
-const PROJECT = 'a1111111-0000-4000-8000-00000000000a';
+const PROJECT = 'a1111111-0000-4000-8000-00000000000a' as AreaId;
 const AT = '2026-03-02T09:00:00.000Z';
 const CLOSED = '2026-03-02T10:00:00.000Z';
 
@@ -249,9 +249,9 @@ describe('an import into the task store', () => {
 
   it('serves the imported tasks to the next read, though it had answered that read from memory', async () => {
     const stub = freshStore();
-    expect(await runInDurableObject(stub, (instance: TaskStore) => instance.tasks.listProjects())).toEqual([]);
+    expect(await runInDurableObject(stub, (instance: TaskStore) => instance.tasks.listAreas())).toEqual([]);
     await stub.importRows(ROWS);
-    const projects = await runInDurableObject(stub, (instance: TaskStore) => instance.tasks.listProjects());
+    const projects = await runInDurableObject(stub, (instance: TaskStore) => instance.tasks.listAreas());
     expect(projects.map((project) => project.id)).toEqual([PROJECT]);
   });
 
@@ -287,7 +287,7 @@ describe('an import into the task store', () => {
     const stub = freshStore();
     await stub.importRows(ROWS);
     expect(await refusal(stub, (instance) => instance.importRows(ROWS))).toBe(
-      'The store already holds projects or tasks. An import writes only into an empty store.',
+      'The store already holds Areas or tasks. An import writes only into an empty store.',
     );
     expect(await stub.tableRows('task_events')).toHaveLength(4);
   });

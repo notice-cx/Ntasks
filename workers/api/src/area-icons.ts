@@ -13,18 +13,12 @@
  * each to an http or https address that is not a local one), sends no
  * cookie, and stops at READ_TIMEOUT_MS for the whole search. A page is read
  * to the end of its head, at most PAGE_BYTE_LIMIT bytes; an icon at most
- * PROJECT_ICON_MAX_BYTES. An icon is kept only when its own bytes are an
+ * AREA_ICON_MAX_BYTES. An icon is kept only when its own bytes are an
  * SVG, PNG, ICO, JPEG, GIF or WebP image, and is served with the type those
  * bytes show, never the type the website claimed. An SVG, which can run
  * script, is kept only as `safeSvg` makes it (svg-icon.ts).
  */
-import {
-  PROJECT_ICON_MAX_BYTES,
-  type IconScheme,
-  type ProjectIcon,
-  type ProjectIcons,
-  type ProjectIconType,
-} from '@ntasks/domain';
+import { AREA_ICON_MAX_BYTES, type IconScheme, type AreaIcon, type AreaIcons, type AreaIconType } from '@ntasks/domain';
 import { safeSvg } from './svg-icon.ts';
 
 /** Honest identification, with a product token of its own. */
@@ -238,7 +232,7 @@ export function declaredIcons(html: string, pageUrl: string): Record<IconScheme,
 // --- the bytes ----------------------------------------------------------------
 
 /** The raster type `bytes` hold, read from their first bytes; null for any other content, SVG included, which `safeSvg` reads. */
-export function sniffIcon(bytes: Uint8Array): ProjectIconType | null {
+export function sniffIcon(bytes: Uint8Array): AreaIconType | null {
   const starts = (...signature: number[]) => signature.every((byte, index) => bytes[index] === byte);
   if (starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png';
   if (starts(0x00, 0x00, 0x01, 0x00) && bytes.length > 6) return 'image/x-icon';
@@ -353,16 +347,16 @@ async function get(
   }
 }
 
-async function readIcon(fetchImpl: typeof fetch, candidate: string, signal: AbortSignal): Promise<ProjectIcon | null> {
+async function readIcon(fetchImpl: typeof fetch, candidate: string, signal: AbortSignal): Promise<AreaIcon | null> {
   const answer = await get(fetchImpl, candidate, 'image/*', signal);
   if (answer === null) return null;
   const { url, response } = answer;
   const declared = Number(response.headers.get('content-length'));
-  if (!imageClaim(response.headers.get('content-type')) || declared > PROJECT_ICON_MAX_BYTES) {
+  if (!imageClaim(response.headers.get('content-type')) || declared > AREA_ICON_MAX_BYTES) {
     await response.body?.cancel();
     return null;
   }
-  const bytes = await readBody(response, PROJECT_ICON_MAX_BYTES);
+  const bytes = await readBody(response, AREA_ICON_MAX_BYTES);
   if (bytes === null || bytes.byteLength === 0) return null;
   const raster = sniffIcon(bytes);
   if (raster !== null) return { sourceUrl: url, contentType: raster, bytes: bytes.slice().buffer };
@@ -386,7 +380,7 @@ async function firstIcon(fetchImpl: typeof fetch, candidates: readonly string[],
  * and the dark one, or null when it declares none this Worker keeps. Never
  * throws.
  */
-export async function readProjectIcons(websiteUrl: string, fetchImpl: typeof fetch = fetch): Promise<ProjectIcons> {
+export async function readAreaIcons(websiteUrl: string, fetchImpl: typeof fetch = fetch): Promise<AreaIcons> {
   const signal = AbortSignal.timeout(READ_TIMEOUT_MS);
   const page = await get(fetchImpl, websiteUrl, 'text/html,application/xhtml+xml', signal);
   let pageUrl = websiteUrl;

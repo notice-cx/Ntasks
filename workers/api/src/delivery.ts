@@ -17,7 +17,7 @@ import {
   type TaskWork,
 } from '@ntasks/domain';
 import { refuse, type Args } from './args.ts';
-import { mayReach } from './auth.ts';
+import { mayReachArea } from './auth.ts';
 import { httpUrl, SIGNAL_ITEMS } from './engine/validate.ts';
 import { Refused } from './refused.ts';
 import type { WriteContext } from './task-writes.ts';
@@ -219,7 +219,7 @@ export async function reportDelivery(
   options?: DeliveryOptions,
 ): Promise<readonly DeliveryMove[]> {
   const { engine, principal } = context;
-  const writable = (await engine.listAreas()).filter((project) => mayReach(principal, project.id, 'write'));
+  const writable = (await engine.listAreas()).filter((project) => mayReachArea(principal, project.id, 'write'));
   if (writable.length === 0) return [];
   try {
     return await engine.reportDelivery(

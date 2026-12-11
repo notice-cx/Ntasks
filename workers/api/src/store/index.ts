@@ -115,11 +115,11 @@ export class TaskStore extends DurableObject<Env> {
       createTask: async (...args: Parameters<TaskEngine['createTask']>) => checked(await engine.createTask(...args)),
       writeTask: async (...args: Parameters<TaskEngine['writeTask']>) => {
         const result = await checked(await engine.writeTask(...args));
-        // A write can close other tasks of its project beside its own, which may wait on GitHub as well.
-        const [projectId, , write] = args;
+        // A write can close other tasks of its Area beside its own, which may wait on GitHub as well.
+        const [areaId, , write] = args;
         const closed = (write.others ?? []).flatMap((other) => (other.close === undefined ? [] : [other.taskId]));
         if (closed.length > 0 && !result.replayed && !waitsOnGitHub(result.task)) {
-          const others = await engine.getTasks(projectId, closed);
+          const others = await engine.getTasks(areaId, closed);
           if (others.some(waitsOnGitHub)) await this.#checkGitHubIn(CHECK_DELAY_MS);
         }
         return result;
@@ -194,7 +194,7 @@ export class TaskStore extends DurableObject<Env> {
   }
 
   /** Loads an import from Beads, or a backup, into this store, which must
-   * hold no projects or tasks (import.ts). No route reaches it. */
+   * hold no Areas or tasks (import.ts). No route reaches it. */
   async importRows(rows: BackupRows): Promise<ImportResult> {
     try {
       return loadRows(this.ctx.storage, rows, this.meter);
@@ -241,12 +241,7 @@ export class TaskStore extends DurableObject<Env> {
     return abortLoad(this.ctx.storage, load);
   }
 
-  /** Every project, for parts of the Worker outside the API that name
-   * projects, such as sign-in's page where a person grants an agent some. */
-  async projects(): Promise<readonly Area[]> {
-    return this.areas();
-  }
-
+  /** Every Area, for the Worker's consent and access routes. */
   async areas(): Promise<readonly Area[]> {
     return this.tasks.listAreas();
   }
@@ -267,7 +262,7 @@ export class TaskStore extends DurableObject<Env> {
     );
   }
 
-  /** The open tasks `principal` holds in the projects it reads here, which
+  /** The open tasks `principal` holds in the Areas it reads here, which
    * the MCP endpoint lists when an agent connects. */
   async heldTasks(principal: Principal): Promise<readonly HeldTask[]> {
     return heldBy({ engine: this.tasks, principal });
@@ -279,7 +274,7 @@ export class TaskStore extends DurableObject<Env> {
    * request (closeMerged), which only GitHub's own word does; then the
    * closed tasks it names move. A move has the store ask GitHub a few
    * seconds later about merged work a deploy shipped that no delivery named.
-   * Names the projects `options` turned on as deploying. A refusal comes
+   * Names the Areas `options` turned on as deploying. A refusal comes
    * back as its sentence, since an error's class does not survive the call
    * from the Worker. */
   async deliver(
@@ -292,7 +287,7 @@ export class TaskStore extends DurableObject<Env> {
   > {
     try {
       const deployed = async () =>
-        new Set((await this.tasks.listAreas()).filter((project) => project.deploys).map((project) => project.id));
+        new Set((await this.tasks.listAreas()).filter((area) => area.deploys).map((area) => area.id));
       const before = options?.turnOnDeploys === undefined ? null : await deployed();
       const context = { engine: this.tasks, principal, now: () => new Date().toISOString() };
       const closes = await closeMerged(context, signal);

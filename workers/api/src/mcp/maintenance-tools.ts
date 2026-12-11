@@ -13,26 +13,33 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
   {
     name: 'list_maintenance_reviews',
     description:
-      'Find direct and sourced relayed owner answers and Goal criterion revisions that still need an agent to check their effect on related work.',
-    inputSchema: schema(
-      {
-        area: AREA,
-        after: {
-          type: 'integer',
-          minimum: 0,
-          description: 'The previous page’s next value, or leave out for the oldest.',
-        },
-        limit: { type: 'integer', minimum: 1, maximum: TASK_LIMITS.page },
+      'Find pending owner answers and Goal criterion revisions. Leave area out for active Areas you can write, with areaId on each review. If the first page has no pending reviews, it may suggest one old task as recheck. Read that task before acting. A recheck has no review ID.',
+    inputSchema: schema({
+      area: { ...AREA, description: 'An Area ID, key or prefix. Omit for active Areas you can write.' },
+      after: {
+        type: 'integer',
+        minimum: 0,
+        description: 'The previous page’s next value from the same scope, or leave out for the oldest.',
       },
-      ['area'],
-    ),
+      limit: { type: 'integer', minimum: 1, maximum: TASK_LIMITS.page },
+    }),
     annotations: READ,
     scope: SCOPES.read,
     async run(context, args) {
-      const area = await goalArea(context, textArg(args, 'area', 128, true)!, 'name');
+      const named = textArg(args, 'area', 128, false);
       const after = integerArg(args, 'after', 0, Number.MAX_SAFE_INTEGER, 0);
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, 10);
-      return context.engine.maintenanceInbox(area.id, { after, limit });
+      const access = context.principal.areas;
+      if (named !== undefined) {
+        const area = await goalArea(context, named, 'name');
+        return context.engine.maintenanceInbox(area.id, { after, limit });
+      }
+      if (!context.principal.scopes.includes(SCOPES.write)) return { reviews: [], next: null };
+      const scope =
+        access === 'all'
+          ? (await context.engine.listAreas()).map(({ id }) => id)
+          : [...access].flatMap(([id, grant]) => (grant === 'write' ? [id] : []));
+      return context.engine.maintenanceInbox(scope, { after, limit });
     },
   },
   {

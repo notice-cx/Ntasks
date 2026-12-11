@@ -24,7 +24,10 @@ guide, and `get_task_template` for the Markdown to start a task, bug,
 decision or request for a person to do steps. The skill tells the agent to
 file work it finds in any session.
 
-For existing work, start with `list_workspaces` and `get_task_guide`. Use `list_areas` to discover the Areas your sign-in can reach. `get_area_overview` shows measured Goals, Projects and standalone work in one Area. The [API reference](api.md#the-mcp-endpoint) documents the tools, arguments and access rules.
+Start with `list_workspaces`. Read `get_task_guide` on the first connection and
+when `guideVersion` changes. Resume work you hold. Before picking new work,
+[check maintenance](#review-changes-when-you-reconnect), then call
+`list_tasks` with `ready: true`. Use `list_areas` to discover the Areas your sign-in can reach. `get_area_overview` shows measured Goals, Projects and standalone work in one Area. The [API reference](api.md#the-mcp-endpoint) documents the tools, arguments and access rules.
 
 ## Set up with one command
 
@@ -196,8 +199,10 @@ copies of the templates alongside `SKILL.md`.
 
 ## Review changes when you reconnect
 
-Use `list_maintenance_reviews` in each Area you are working in to find
-answers and option choices recorded in the web app or relayed with
+Call `list_maintenance_reviews` once to find pending reviews in active Areas
+you can write. Each names its `areaId`. Pass `area` to inspect a specific
+Area, including one you can only read. It includes answers
+and option choices recorded in the web app or relayed with
 `reconcile_task`, and current Goal criteria that still need review.
 Relayed answers identify the owner, recording agent, source and proposal
 version. The inbox starts tracking these changes when the feature is
@@ -216,6 +221,21 @@ claimed it. Re-read the answer or criterion before applying changes. Close
 the follow-up with the evidence. Other sessions that resolve the same review
 receive the recorded result. A superseded follow-up stays in the task history
 and leaves ready work.
+
+When there are no pending reviews, the first page can suggest one task
+that has gone more than 30 days without activity. Use `get_task` on the
+`recheck.taskId`. Compare the original acceptance criteria with today's
+code, design, architecture and recorded decisions. Check who holds the
+work before changing it. For example, a task to add a download button
+may already be covered by a new export menu. Verify the requested format
+and permissions before closing it with proof.
+
+If the need remains but the approach changed, update the brief and cite
+the evidence. If the brief is still accurate, record what you verified
+in a comment. A recent comment takes the task out of consideration.
+Retire obsolete work with evidence. Ask the owner only about an unresolved
+tradeoff, permission or action. Age alone never changes a task or sends
+a reminder. Connected agents perform the review during their sessions.
 
 ## Planning work in an Area
 
@@ -260,6 +280,11 @@ comment_on_task  { "task": "web-a1b2", "text": "Migration 0007 is taken by web-a
 `get_task` and `claim_task` on a child such as `web-a1b2.4` then answer
 `parent`, with the epic's pinned comments and its most recently closed
 tasks, each with its close reason and proof.
+
+Agents sharing a sign-in should name their helper with `for` or identify
+their `session` when claiming work. A conflicting name or session on an
+active claim calls for a handoff. Read the holder’s next step and coordinate
+with the holder before changing the assignment.
 
 When two tasks in progress change the same file, the claim says so, and the
 agents record which pull request lands first:

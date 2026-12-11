@@ -19,10 +19,10 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
   const now = options.now ?? (() => new Date().toISOString());
   const goals = new Goals(db, now);
   const reads = new Reads(db, now);
-  const maintenance = new MaintenanceReviews(db);
+  const maintenance = new MaintenanceReviews(db, reads);
   const writes = new Writes(db, reads, { now, newKey: options.newKey ?? (() => randomKey()) }, maintenance);
   return {
-    maintenanceInbox: (areaId, page) => maintenance.list(areaId, page),
+    maintenanceInbox: (area, page) => maintenance.list(area, page),
     resolveMaintenance: (areaId, id, disposition, actor) => writes.resolveMaintenance(areaId, id, disposition, actor),
     listGoals: (areaId, page) => goals.list(areaId, page),
     goal: (areaId, goalId) => goals.get(areaId, goalId),
@@ -37,46 +37,43 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
     setGoalPlacement: (areaId, taskId, goalId, actor, retry) =>
       writes.setGoalPlacement(areaId, taskId, goalId, actor, retry),
     area: (areaId) => reads.area(areaId),
-    listProjects: () => reads.listAreas(),
     createArea: (input) => writes.createArea(input),
-    createProject: (input) => writes.createArea(input),
     updateArea: (areaId, change) => writes.updateArea(areaId, change),
-    updateProject: (projectId, change) => writes.updateArea(projectId, change),
     areaIcon: (areaId, scheme) => reads.areaIcon(areaId, scheme),
-    projectIcon: (projectId, scheme) => reads.areaIcon(projectId, scheme),
     listRepositories: () => reads.listRepositories(),
     setRepository: (name, mergesLive, actor) => writes.setRepository(name, mergesLive, actor),
-    getTask: (projectId, taskId) => reads.getTask(projectId, taskId),
-    getTasks: (projectId, taskIds) => reads.getTasks(projectId, taskIds),
-    decisionImpact: (projectId, taskId, query) => reads.decisionImpact(projectId, taskId, query),
+    getTask: (areaId, taskId) => reads.getTask(areaId, taskId),
+    getTasks: (areaId, taskIds) => reads.getTasks(areaId, taskIds),
+    decisionImpact: (areaId, taskId, query) => reads.decisionImpact(areaId, taskId, query),
     formerIds: (taskIds) => reads.formerIds(taskIds),
-    listWork: (projectIds, closedSince) => reads.listWork(projectIds, closedSince),
-    listWins: (projectIds, from, to, closedSince) => reads.listWins(projectIds, from, to, closedSince),
-    listBurndown: (projectIds, from) => reads.listBurndown(projectIds, from),
+    listWork: (areaIds, closedSince) => reads.listWork(areaIds, closedSince),
+    listWins: (areaIds, from, to, closedSince) => reads.listWins(areaIds, from, to, closedSince),
+    listBurndown: (areaIds, from) => reads.listBurndown(areaIds, from),
     listHeld: (assignee) => reads.listHeld(assignee),
-    findTasks: (projectId, taskIds) => reads.findTasks(projectId, taskIds),
-    listUnder: (projectId, taskIds, limit) => reads.listUnder(projectId, taskIds, limit),
-    listBoard: (projectId, query) => reads.listBoard(projectId, query),
-    listLabelled: (projectId, query) => reads.listLabelled(projectId, query),
+    findTasks: (areaId, taskIds) => reads.findTasks(areaId, taskIds),
+    listUnder: (areaId, taskIds, limit) => reads.listUnder(areaId, taskIds, limit),
+    listBoard: (areaId, query) => reads.listBoard(areaId, query),
+    readyTaskPage: (scope, query) => reads.readyTaskPage(scope, query),
+    listLabelled: (areaId, query) => reads.listLabelled(areaId, query),
     listExternalLinks: (taskIds) => reads.listExternalLinks(taskIds),
-    listFields: (projectId) => reads.listFields(projectId),
-    defineField: (projectId, input, actor, retry) => writes.defineField(projectId, input, actor, retry),
-    retireField: (projectId, key, actor, retry) => writes.retireField(projectId, key, actor, retry),
-    listEpics: (projectId) => reads.listEpics(projectId),
+    listFields: (areaId) => reads.listFields(areaId),
+    defineField: (areaId, input, actor, retry) => writes.defineField(areaId, input, actor, retry),
+    retireField: (areaId, key, actor, retry) => writes.retireField(areaId, key, actor, retry),
+    listEpics: (areaId) => reads.listEpics(areaId),
     projectProgress: (areaId, epicId) => reads.projectProgress(areaId, epicId),
     listBoundedProjects: (areaId, query) => reads.listBoundedProjects(areaId, query),
     boundedProject: (areaId, projectId, query) => reads.boundedProject(areaId, projectId, query),
     boundedProjectSummary: (areaId, projectId) => reads.boundedProjectSummary(areaId, projectId),
     createBoundedProject: (areaId, input, actor, retry) => writes.createBoundedProject(areaId, input, actor, retry),
     nextDeferralAfter: (time) => reads.nextDeferralAfter(time),
-    listComments: (projectId, taskId) => reads.listComments(projectId, taskId),
+    listComments: (areaId, taskId) => reads.listComments(areaId, taskId),
     taskDetail: (areaId, taskId) => reads.taskDetail(areaId, taskId),
-    parentContext: (projectId, taskId) => reads.parentContext(projectId, taskId),
-    listHistory: (projectId, taskId, options) => reads.listHistory(projectId, taskId, options.limit, options.beforeSeq),
+    parentContext: (areaId, taskId) => reads.parentContext(areaId, taskId),
+    listHistory: (areaId, taskId, options) => reads.listHistory(areaId, taskId, options.limit, options.beforeSeq),
     latestChange: () => reads.latestChange(),
-    listChanges: (query) => reads.listChanges(query.after, query.limit, query.projectId),
-    async lint(projectId, taskIds) {
-      const tasks = (await reads.taskRows(projectId, taskIds)).map(toTask);
+    listChanges: (query) => reads.listChanges(query.after, query.limit, query.areaId),
+    async lint(areaId, taskIds) {
+      const tasks = (await reads.taskRows(areaId, taskIds)).map(toTask);
       const missing = new Map<string, readonly string[]>();
       for (const task of tasks) {
         const sections = missingSections(task);
@@ -84,15 +81,15 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
       }
       return missing;
     },
-    recordedWrite: (projectId, retry) => writes.recordedWrite(projectId, retry),
-    recordUnchanged: (projectId, taskId, expectedVersion, retry) =>
-      writes.recordUnchanged(projectId, taskId, expectedVersion, retry),
-    createTask: (projectId, input, actor, retry) => writes.createTask(projectId, input, actor, retry),
-    writeTask: (projectId, taskId, write, actor, retry) => writes.writeTask(projectId, taskId, write, actor, retry),
+    recordedWrite: (areaId, retry) => writes.recordedWrite(areaId, retry),
+    recordUnchanged: (areaId, taskId, expectedVersion, retry) =>
+      writes.recordUnchanged(areaId, taskId, expectedVersion, retry),
+    createTask: (areaId, input, actor, retry) => writes.createTask(areaId, input, actor, retry),
+    writeTask: (areaId, taskId, write, actor, retry) => writes.writeTask(areaId, taskId, write, actor, retry),
     recordedMove: (retry) => writes.recordedMove(retry),
-    moveTasks: (projectId, placements, actor, retry) => writes.moveTasks(projectId, placements, actor, retry),
-    addComment: (projectId, taskId, text, actor, retry, pins, test) =>
-      writes.addComment(projectId, taskId, text, actor, retry, pins, test),
-    reportDelivery: (projectIds, signal, actor, options) => writes.reportDelivery(projectIds, signal, actor, options),
+    moveTasks: (areaId, placements, actor, retry) => writes.moveTasks(areaId, placements, actor, retry),
+    addComment: (areaId, taskId, text, actor, retry, pins, test) =>
+      writes.addComment(areaId, taskId, text, actor, retry, pins, test),
+    reportDelivery: (areaIds, signal, actor, options) => writes.reportDelivery(areaIds, signal, actor, options),
   };
 }

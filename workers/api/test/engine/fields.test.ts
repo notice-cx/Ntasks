@@ -1,17 +1,27 @@
 // A project's custom fields in the engine: defining and listing them, the
 // values tasks carry and their history, filters, retiring, retries, and a
 // field retired while a write was being made.
-import type { Json, TaskEngine } from '@ntasks/domain';
+import type { AreaId, Json, TaskEngine } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { createEngine } from '../../src/engine/index.ts';
 import type { Database, Statement } from '../../src/engine/database.ts';
 import { storeDatabase } from '../store.ts';
-import { AGENT, clock, engine, everyTask, expectRefusal, newProject, OWNER, retryFor } from './helpers.ts';
+import {
+  AGENT,
+  clock,
+  engine,
+  everyTask,
+  expectRefusal,
+  newProject,
+  OWNER,
+  retryFor,
+  MISSING_AREA_ID,
+} from './helpers.ts';
 
 /** One field of each type, a minute apart when given a clock. */
-async function defineEach(tasks: TaskEngine, projectId: string, time?: ReturnType<typeof clock>) {
+async function defineEach(tasks: TaskEngine, areaId: AreaId, time?: ReturnType<typeof clock>) {
   const define = (key: string, name: string, type: string, options?: string[]) =>
-    tasks.defineField(projectId, { key, name, type, ...(options ? { options } : {}) } as never, OWNER);
+    tasks.defineField(areaId, { key, name, type, ...(options ? { options } : {}) } as never, OWNER);
   await define('notes-short', 'Short note', 'text');
   time?.advance(1);
   await define('points', 'Points', 'number');
@@ -44,7 +54,7 @@ describe('defining fields', () => {
       ['spec', 'url', null],
       ['public', 'yes-no', null],
     ]);
-    expect(fields[0]).toMatchObject({ projectId: project.id, name: 'Short note', createdBy: 'owner', retiredAt: null });
+    expect(fields[0]).toMatchObject({ areaId: project.id, name: 'Short note', createdBy: 'owner', retiredAt: null });
     expect(await tasks.listFields((await newProject(tasks)).id)).toEqual([]);
   });
 
@@ -56,7 +66,7 @@ describe('defining fields', () => {
       tasks.defineField(project.id, { key: 'size', name: 'Other', type: 'text' }, OWNER),
       'invalid',
     );
-    expect(again.message).toBe('the project already has a field size; a key names one field, retired or not');
+    expect(again.message).toBe('the Area already has a field size; a key names one field, retired or not');
     await tasks.retireField(project.id, 'size', OWNER);
     await expectRefusal(tasks.defineField(project.id, { key: 'size', name: 'Size', type: 'number' }, OWNER), 'invalid');
     const rules: [object, string][] = [
@@ -71,10 +81,7 @@ describe('defining fields', () => {
       const refused = await expectRefusal(tasks.defineField(project.id, input as never, OWNER), 'invalid');
       expect(refused.message).toContain(message);
     }
-    await expectRefusal(
-      tasks.defineField(crypto.randomUUID(), { key: 'a', name: 'A', type: 'text' }, OWNER),
-      'not_found',
-    );
+    await expectRefusal(tasks.defineField(MISSING_AREA_ID, { key: 'a', name: 'A', type: 'text' }, OWNER), 'not_found');
   });
 });
 
@@ -148,7 +155,7 @@ describe('values', () => {
         'fields.spec must be an http or https URL of at most 2048 characters: Spec is a url field',
       ],
       ['public', 'yes', 'fields.public must be true or false: Public is a yes-no field'],
-      ['colour', 'red', 'fields.colour: the project has no field colour'],
+      ['colour', 'red', 'fields.colour: the Area has no field colour'],
     ];
     for (const [key, value, message] of wrong) {
       const refused = await expectRefusal(
@@ -250,9 +257,9 @@ describe('retries', () => {
   });
 });
 
-/** A database that retires `key` in `projectId` just before its next batch
+/** A database that retires `key` in `areaId` just before its next batch
  * runs: a field retired after a write checked its values. */
-function retiringBeforeBatch(projectId: string, key: string): Database {
+function retiringBeforeBatch(areaId: AreaId, key: string): Database {
   const db = storeDatabase();
   let armed = true;
   return {
@@ -262,7 +269,7 @@ function retiringBeforeBatch(projectId: string, key: string): Database {
         armed = false;
         await db
           .prepare("UPDATE custom_fields SET retired_at = '2026-11-06T12:00:00.000Z' WHERE area_id = ?1 AND key = ?2")
-          .bind(projectId, key)
+          .bind(areaId, key)
           .run();
       }
       return db.batch<T>(statements);

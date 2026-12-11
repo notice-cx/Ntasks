@@ -8,7 +8,7 @@
  */
 import { MCP_PATH } from '../api.ts';
 import { SCOPES } from '../auth.ts';
-import type { ProjectAccess } from './principal.ts';
+import type { AreaAccess } from '../auth.ts';
 
 /** Better Auth's routes live under this path; the OAuth issuer is the origin plus it. */
 export const AUTH_BASE_PATH = '/api/auth';
@@ -30,7 +30,7 @@ export const RESOURCE_NAME = 'Ntasks';
  * it was granted. Write includes read. No scope lets an agent answer a
  * decision as the owner: that is a person's own session (see `mayDecide`).
  */
-export const AGENT_SCOPES: Readonly<Record<string, ProjectAccess>> = Object.freeze({
+export const AGENT_SCOPES: Readonly<Record<string, AreaAccess>> = Object.freeze({
   'tasks:read': 'read',
   'tasks:write': 'write',
 });
@@ -87,8 +87,8 @@ export const PUBLIC_AUTH_ROUTES: Readonly<Record<string, 'GET' | 'POST'>> = Obje
 });
 
 /** The most an agent's scopes let it do in any project, or null for nothing. */
-export function scopeAccess(scopes: readonly string[]): ProjectAccess | null {
-  let access: ProjectAccess | null = null;
+export function scopeAccess(scopes: readonly string[]): AreaAccess | null {
+  let access: AreaAccess | null = null;
   for (const scope of scopes) {
     const granted = AGENT_SCOPES[scope];
     if (granted === 'write') return 'write';

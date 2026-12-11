@@ -3,6 +3,7 @@ import {
   TASK_LIMITS,
   TaskRefused,
   type Actor,
+  type AreaId,
   type MaintenanceDisposition,
   type MaintenanceInbox,
   type MaintenanceReceipt,
@@ -11,6 +12,7 @@ import {
   type GoalId,
 } from '@ntasks/domain';
 import type { Database, Statement } from './database.ts';
+import type { Reads } from './reads.ts';
 
 const ANSWER = "json_extract(e.changes, '$.metadata.noticeos_maintenance')";
 const DIRECT = `json_extract(${ANSWER}, '$.verification') = 'person'`;
@@ -21,11 +23,12 @@ const RELAYED = `json_extract(${ANSWER}, '$.verification') = 'agent-recorded'
 const OWNER_ANSWER = `(${DIRECT} OR (${RELAYED}))
   AND json_extract(${ANSWER}, '$.action') = 'answer' AND json_extract(${ANSWER}, '$.permission') = 'none'
   AND json_type(${ANSWER}, '$.proposalVersion') = 'text' AND json_type(${ANSWER}, '$.disputed') IS NULL`;
-const SOURCES = `FROM maintenance_reviews r
-  LEFT JOIN task_events e ON e.seq = r.decision_event_seq
+const SOURCE_LINKS = `LEFT JOIN task_events e ON e.seq = r.decision_event_seq
   LEFT JOIN tasks task ON task.id = e.task_id
   LEFT JOIN goals goal ON goal.id = r.goal_id
   LEFT JOIN goal_criteria c ON c.goal_id = r.goal_id AND c.criterion_version = r.criterion_version`;
+const SOURCES = `FROM maintenance_reviews r ${SOURCE_LINKS}`;
+
 function currentAnswer(area: string): string {
   return `(task.area_id = ${area} AND task.type <> 'gate'
     AND (task.type <> 'decision' OR task.status = 'closed' OR NOT (${DIRECT}))
@@ -68,7 +71,7 @@ export function currentFollowUp(task: string): string {
 }
 
 const CLAIMABLE_FOLLOW_UP = `SELECT ${currentFollowUp('work')} AS current FROM tasks work WHERE work.id = ?1`;
-const FIELDS = `r.seq AS id, task.id AS taskId, r.goal_id AS goalId, r.criterion_version AS criterionVersion,
+const FIELDS = `r.seq AS id, r.area_id AS areaId, task.id AS taskId, r.goal_id AS goalId, r.criterion_version AS criterionVersion,
   coalesce(e.seq, c.version) AS revision, coalesce(e.actor, c.actor) AS by, coalesce(e.at, c.recorded_at) AS at,
   json_extract(${ANSWER}, '$.question') AS question, json_extract(${ANSWER}, '$.option') AS option,
   json_extract(${ANSWER}, '$.scope') AS scope,
@@ -79,6 +82,7 @@ const FIELDS = `r.seq AS id, task.id AS taskId, r.goal_id AS goalId, r.criterion
 
 interface SourceRow {
   id: number;
+  areaId: AreaId;
   taskId: string | null;
   goalId: GoalId | null;
   criterionVersion: number | null;
@@ -94,6 +98,24 @@ interface SourceRow {
   proposalVersion: string | null;
   verification: 'person' | 'agent-recorded' | null;
 }
+
+function pendingIn(area: '?1' | 'allowed.value') {
+  return `FROM maintenance_reviews r INDEXED BY maintenance_reviews_pending ${SOURCE_LINKS}
+    WHERE r.area_id = ${area} AND r.outcome IS NULL AND r.seq > ?2 AND ${CURRENT}
+    ORDER BY r.seq LIMIT ?3`;
+}
+
+// Only an Area's first page can contribute to the workspace's first page after this cursor.
+const WORKSPACE_PAGE = `WITH picked AS MATERIALIZED (
+  SELECT candidate.value AS id FROM json_each(?1) allowed
+  CROSS JOIN areas a ON a.id = allowed.value AND a.disabled_at IS NULL
+  CROSS JOIN json_each((
+    SELECT json_group_array(seq) FROM (SELECT r.seq ${pendingIn('allowed.value')})
+  )) candidate
+  ORDER BY id LIMIT ?3
+)
+SELECT ${FIELDS} FROM picked CROSS JOIN maintenance_reviews r ON r.seq = picked.id ${SOURCE_LINKS}
+ORDER BY r.seq`;
 
 function toReview(row: SourceRow): MaintenanceReview {
   const { id, revision, by, at } = row;
@@ -167,7 +189,10 @@ export function criterionReview(db: Database, goal: Goal, actor: Actor): Stateme
 }
 
 export class MaintenanceReviews {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly reads: Reads,
+  ) {}
 
   async checkFollowUpClaim(taskId: string): Promise<void> {
     const row = await this.db.prepare(CLAIMABLE_FOLLOW_UP).bind(taskId).first<{ current: number }>();
@@ -184,7 +209,10 @@ export class MaintenanceReviews {
       .bind(taskId);
   }
 
-  async list(areaId: string, { after, limit }: { after: number; limit: number }): Promise<MaintenanceInbox> {
+  async list(
+    area: AreaId | readonly AreaId[],
+    { after, limit }: { after: number; limit: number },
+  ): Promise<MaintenanceInbox> {
     if (
       !Number.isSafeInteger(after) ||
       after < 0 ||
@@ -194,16 +222,20 @@ export class MaintenanceReviews {
     ) {
       throw new TaskRefused('invalid', `after starts at 0 and limit is 1 to ${TASK_LIMITS.page}`);
     }
+    const workspace = typeof area !== 'string';
+    if (workspace && area.length === 0) return { reviews: [], next: null };
     const { results } = await this.db
-      .prepare(
-        `SELECT ${FIELDS} ${SOURCES}
-      WHERE r.area_id = ?1 AND r.outcome IS NULL AND r.seq > ?2 AND ${CURRENT}
-      ORDER BY r.seq LIMIT ?3`,
-      )
-      .bind(areaId, after, limit + 1)
+      .prepare(workspace ? WORKSPACE_PAGE : `SELECT ${FIELDS} ${pendingIn('?1')}`)
+      .bind(workspace ? JSON.stringify(area) : area, after, limit + 1)
       .all<SourceRow>();
-    const reviews = results.slice(0, limit).map(toReview);
-    return { reviews, next: results.length > limit ? (reviews.at(-1)?.id ?? null) : null };
+    const reviews = results.slice(0, limit).map((row) => {
+      const review = toReview(row);
+      return workspace ? { ...review, areaId: row.areaId } : review;
+    });
+    const next = results.length > limit ? (reviews.at(-1)?.id ?? null) : null;
+    if (after > 0 || reviews.length > 0) return { reviews, next };
+    const recheck = await this.reads.recheck(workspace ? area : [area]);
+    return recheck === null ? { reviews, next } : { reviews, next, recheck };
   }
 
   async pending(areaId: string, id: number): Promise<MaintenanceReview | null> {

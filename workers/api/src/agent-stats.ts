@@ -12,7 +12,7 @@
  */
 import { modelIdentity, type Area, type WorkItem } from '@ntasks/domain';
 import { reachable } from './auth.ts';
-import { projectOf, type Reader } from './lookup.ts';
+import { namedAreaOf, type Reader } from './lookup.ts';
 import { changeOf, shippedAt } from './wins.ts';
 
 const DAY = 86_400_000;
@@ -226,7 +226,7 @@ export async function agentStats(
 ): Promise<AgentStatsPayload> {
   const { engine, principal } = context;
   const projects: readonly Area[] =
-    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await projectOf(context, projectId)];
+    projectId === undefined ? reachable(principal, await engine.listAreas()) : [await namedAreaOf(context, projectId)];
   const readAt = context.now();
   const since = new Date(Date.parse(readAt) - AGENT_HISTORY_DAYS * DAY).toISOString().slice(0, 10);
   const work = await engine.listWork(

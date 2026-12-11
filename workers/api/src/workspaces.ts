@@ -5,7 +5,7 @@
  * the request to that workspace's store with a sender scoped to it, so a
  * store never sees another workspace's grants.
  */
-import type { Principal, ProjectAccess } from './auth.ts';
+import type { Principal } from './auth.ts';
 import { json } from './http/respond.ts';
 
 /** A workspace, as the task tools and the API name it. Its id is a UUID. */
@@ -15,7 +15,7 @@ export interface Workspace {
 }
 
 /** A person's role in a workspace. Both read, write and decide; an owner also
- * manages its members, invitations, projects and service credentials. */
+ * manages its members, invitations, Areas and service credentials. */
 export type WorkspaceRole = 'owner' | 'member';
 
 /** One workspace a sender reaches, and what it may do there. */
@@ -24,8 +24,8 @@ export interface WorkspaceReach {
   /** A person's role from their membership; null for an agent or a service, which hold grants instead. */
   readonly role: WorkspaceRole | null;
   readonly scopes: readonly string[];
-  /** Every project of the workspace, as a person reaches them, or the ones granted. */
-  readonly projects: 'all' | ReadonlyMap<string, ProjectAccess>;
+  /** Every Area of the workspace, as a person reaches them, or the ones granted. */
+  readonly areas: Principal['areas'];
 }
 
 /** A signed-in sender, before the request has picked a workspace. */
@@ -53,13 +53,13 @@ export function storeName(workspaceId: string): string {
 }
 
 /** The sender as one workspace's store sees it: that workspace's scopes and
- * projects, and nothing of any other workspace. */
+ * Areas, and nothing of any other workspace. */
 export function scopedTo(sender: Sender, reach: WorkspaceReach): Principal {
   return Object.freeze({
     id: sender.id,
     name: sender.name,
     scopes: reach.scopes,
-    projects: reach.projects,
+    areas: reach.areas,
     ...(sender.person === undefined ? {} : { person: sender.person }),
     ...(sender.app === undefined ? {} : { app: sender.app }),
   });

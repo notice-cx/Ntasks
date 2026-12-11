@@ -1,7 +1,14 @@
 // A move puts tasks in a project under a parent. A task from another project
 // takes an id with the new project's prefix, and its old id stays a former id
 // that names it.
-import { NTASKS_ACTOR, type CreateTaskInput, type Task, type TaskEngine, type TaskPlacement } from '@ntasks/domain';
+import {
+  NTASKS_ACTOR,
+  type AreaId,
+  type CreateTaskInput,
+  type Task,
+  type TaskEngine,
+  type TaskPlacement,
+} from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../../src/engine/database.ts';
 import { createEngine } from '../../src/engine/index.ts';
@@ -24,12 +31,12 @@ function racedEngine() {
   return { tasks: createEngine(db), race };
 }
 
-async function make(tasks: TaskEngine, projectId: string, input: CreateTaskInput): Promise<Task> {
-  return (await tasks.createTask(projectId, input, AGENT)).task;
+async function make(tasks: TaskEngine, areaId: AreaId, input: CreateTaskInput): Promise<Task> {
+  return (await tasks.createTask(areaId, input, AGENT)).task;
 }
 
-async function read(tasks: TaskEngine, projectId: string, taskId: string): Promise<Task> {
-  return (await tasks.getTask(projectId, taskId))!;
+async function read(tasks: TaskEngine, areaId: AreaId, taskId: string): Promise<Task> {
+  return (await tasks.getTask(areaId, taskId))!;
 }
 
 async function close(tasks: TaskEngine, task: Task, extra: { pullRequest?: string; duplicateOf?: string } = {}) {
@@ -51,9 +58,9 @@ async function placing(tasks: TaskEngine, task: Task, parentId: string | null): 
 }
 
 /** Every row the store holds for these ids, to show a refused move changed nothing. */
-async function standing(tasks: TaskEngine, projectId: string, ids: readonly string[]) {
+async function standing(tasks: TaskEngine, areaId: AreaId, ids: readonly string[]) {
   return {
-    tasks: await tasks.getTasks(projectId, ids),
+    tasks: await tasks.getTasks(areaId, ids),
     formerIds: await tasks.formerIds(ids),
   };
 }
@@ -99,15 +106,13 @@ describe('a move to another project', () => {
       'Started on the outline.',
     ]);
     const history = await tasks.listHistory(to.id, newId, { limit: 10 });
-    expect(history.map((event) => [event.kind, event.projectId])).toEqual([
+    expect(history.map((event) => [event.kind, event.areaId])).toEqual([
       ['updated', to.id],
       ['commented', from.id],
       ['created', from.id],
     ]);
-    expect(history[0]!.changes).toEqual({ id: newId, projectId: to.id });
-    expect(await tasks.formerIds([task.id, blocker.id])).toEqual([
-      { formerId: task.id, taskId: newId, projectId: to.id },
-    ]);
+    expect(history[0]!.changes).toEqual({ id: newId, areaId: to.id });
+    expect(await tasks.formerIds([task.id, blocker.id])).toEqual([{ formerId: task.id, taskId: newId, areaId: to.id }]);
   });
 
   it('keeps a closed task’s delivery, which a signal naming its pull request moves on', async () => {
@@ -121,7 +126,7 @@ describe('a move to another project', () => {
     const delivered = await tasks.reportDelivery([from.id, to.id], signal, AGENT);
 
     expect(moved!.delivery).toMatchObject({ stage: 'built', pullRequest: 'https://github.com/example/site/pull/7' });
-    expect(delivered).toEqual([{ taskId: moved!.id, projectId: to.id, stage: 'merged' }]);
+    expect(delivered).toEqual([{ taskId: moved!.id, areaId: to.id, stage: 'merged' }]);
   });
 
   it('moves the tasks under it along, each taking the next child id of its new parent', async () => {
@@ -191,8 +196,8 @@ describe('a move to another project', () => {
 
     expect(await tasks.formerIds([child.id, middle!.id, last!.id])).toEqual(
       [
-        { formerId: child.id, taskId: last!.id, projectId: third.id },
-        { formerId: middle!.id, taskId: last!.id, projectId: third.id },
+        { formerId: child.id, taskId: last!.id, areaId: third.id },
+        { formerId: middle!.id, taskId: last!.id, areaId: third.id },
       ].sort((a, b) => (a.formerId < b.formerId ? -1 : 1)),
     );
     expect(child.id).toBe(`${parent.id}.1`);
@@ -224,13 +229,13 @@ describe('a move and the records around it', () => {
 
     const [moved] = (await tasks.moveTasks(to.id, [await placing(tasks, task, null)], OWNER)).tasks;
 
-    const left = await tasks.listChanges({ after, limit: 10, projectId: from.id });
-    const joined = await tasks.listChanges({ after, limit: 10, projectId: to.id });
+    const left = await tasks.listChanges({ after, limit: 10, areaId: from.id });
+    const joined = await tasks.listChanges({ after, limit: 10, areaId: to.id });
     expect(left.events.map((event) => [event.taskId, event.changes])).toEqual([
-      [moved!.id, { id: moved!.id, projectId: to.id, formerId: task.id }],
+      [moved!.id, { id: moved!.id, areaId: to.id, formerId: task.id }],
     ]);
     expect(joined.events.map((event) => [event.taskId, event.changes])).toEqual([
-      [moved!.id, { id: moved!.id, projectId: to.id }],
+      [moved!.id, { id: moved!.id, areaId: to.id }],
     ]);
     expect((await tasks.listHistory(to.id, moved!.id, { limit: 10 })).map((event) => event.kind)).toEqual([
       'updated',

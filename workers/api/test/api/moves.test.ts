@@ -82,7 +82,7 @@ describe('move_tasks', () => {
 
   it('refuses a project of another workspace, a disabled project, a parent in another project and too many tasks, moving nothing', async () => {
     const [from, to, off] = [await newProject(engine), await newProject(engine), await newProject(engine)];
-    await engine.updateProject(off.id, { disabled: true });
+    await engine.updateArea(off.id, { disabled: true });
     const moving = await task(from);
     const elsewhere = await task(off, { title: 'Brand', type: 'epic' });
     const epic = await task(from, { title: 'Big', type: 'epic' });
@@ -221,7 +221,7 @@ describe('a move and the approvals and retries around it', () => {
     const moving = await task(from);
     const args = { task: moving.id, project: to.key, idempotency_key: `key-${crypto.randomUUID()}` };
     const first = await write<Moved>(target, 'move_tasks', args);
-    await engine.updateProject(to.id, { disabled: true });
+    await engine.updateArea(to.id, { disabled: true });
 
     const again = await write<Moved>(target, 'move_tasks', args);
 

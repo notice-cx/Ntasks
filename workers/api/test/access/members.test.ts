@@ -4,7 +4,7 @@
 // (vitest.config.ts); the people they invite are 2101 and up.
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { actorIdentity } from '@ntasks/domain';
+import { actorIdentity, type AreaId } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { setAgentGrants } from '../../src/access/grants.ts';
 import { INVITATION_DAYS } from '../../src/access/members.ts';
@@ -361,8 +361,8 @@ describe('an agent grant', () => {
     ).run();
     const outside = crypto.randomUUID();
     await setAgentGrants(env.DB, ownerId, 'grant-race', [
-      { workspaceId: workspace, projectId: 'p-in', access: 'read' },
-      { workspaceId: outside, projectId: 'p-out', access: 'read' },
+      { workspaceId: workspace, areaId: 'p-in' as AreaId, access: 'read' },
+      { workspaceId: outside, areaId: 'p-out' as AreaId, access: 'read' },
     ]);
     const rows = await env.DB.prepare('SELECT workspace_id FROM access_agent_area_grants WHERE client_id = ?')
       .bind('grant-race')
@@ -452,7 +452,7 @@ describe('two people with the same GitHub display name', () => {
       workspace,
       json: { name: 'Shared', prefix: 'shr', key: 'shared.example.com' },
     });
-    const projectId = (made.body.project as { projectId: string }).projectId;
+    const projectId = (made.body.project as { projectId: AreaId }).projectId;
     const taskId = await runInDurableObject(store(workspace), async (instance: TaskStore) => {
       const choices = {
         question: 'Which day?',
@@ -505,7 +505,7 @@ describe('a person whose GitHub display name is an agent’s', () => {
       workspace,
       json: { name: 'Named', prefix: 'nmd', key: 'named.example.com' },
     });
-    const projectId = (made.body.project as { projectId: string }).projectId;
+    const projectId = (made.body.project as { projectId: AreaId }).projectId;
     const filed = await as(claude, 'POST', '/api/tasks', { workspace, json: { projectId, title: 'Write the notes' } });
     expect(filed.status).toBe(200);
     const taskId = filed.body.id as string;

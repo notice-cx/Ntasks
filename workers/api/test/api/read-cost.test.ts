@@ -135,7 +135,7 @@ beforeAll(async () => {
     .replace(/^[0-9]/u, 'x');
   for (const [index, [total, active]] of SIZES.entries()) {
     const prefix = `c${run}${String.fromCharCode(97 + index)}`;
-    const project = await setUp.engine.createProject({
+    const project = await setUp.engine.createArea({
       id: crypto.randomUUID(),
       key: `${prefix}.example.com`,
       name: `Cost ${index}`,
@@ -193,7 +193,7 @@ const BUDGETS: Record<string, { readonly statements: number; readonly rowsRead: 
   'HTTP label read, 12 tasks in the largest project': { statements: 2, rowsRead: 300 },
   'HTTP label read, a page of 200 in the largest project': { statements: 2, rowsRead: 3_500 },
   list_projects: { statements: 1, rowsRead: 20 },
-  'list_tasks ready, every project': { statements: 3, rowsRead: 10_000 },
+  'list_tasks ready, every project': { statements: 2, rowsRead: 8_000 },
   'list_tasks, every project': { statements: 4, rowsRead: 16_000 },
   'list_tasks search, every project': { statements: 4, rowsRead: 22_000 },
   'HTTP search, every project': { statements: 4, rowsRead: 22_000 },
@@ -222,7 +222,7 @@ let linked: Promise<{ id: string }> | undefined;
 function linkedProject(): Promise<{ id: string }> {
   linked ??= (async () => {
     const prefix = `l${crypto.randomUUID().replaceAll('-', '').slice(0, 8)}`;
-    const project = await target.engine.createProject({
+    const project = await target.engine.createArea({
       id: crypto.randomUUID(),
       key: `${prefix}.example.com`,
       name: 'Many links',
@@ -334,6 +334,21 @@ describe('the cost of each read', () => {
     expect(stats).toMatchObject({ projects: SIZES.length, stats: { week: RECENTLY_CLOSED * SIZES.length } });
   });
 
+  it('counts only readable ready work and materializes only the requested page', async () => {
+    const scopedArea = seeded[1]!;
+    const scoped = api({ now: () => NOW, meter, principal: grantedOnly(scopedArea.id) });
+    const args = { ready: true, limit: 5 };
+    // An explicit sort keeps the whole-board path. None of these fixtures is in Next.
+    const reference = await read(scoped, 'list_tasks', { ...args, sort: 'priority' });
+    const fallback = await costOf(() => read(scoped, 'list_tasks', { ...args, sort: 'priority' }));
+    const paged = await costOf(async () => {
+      expect(await read(scoped, 'list_tasks', args)).toEqual(reference);
+    });
+    console.log(JSON.stringify({ 'list_tasks ready with one Area grant': { paged, fallback } }));
+    expect(paged.rowsRead).toBeLessThan(fallback.rowsRead / 2);
+    expect(paged.statements).toBeLessThanOrEqual(3);
+  });
+
   it('finds the tasks a delivery signal names through their indexes: the cost follows those tasks, not the project', async () => {
     // Live already, so the signal moves nothing and the store stays as the other reads measure it.
     const named = [426, 430, 434, 438, 446];
@@ -404,7 +419,14 @@ describe('the cost of each read', () => {
       expect(outcomes).toEqual([]);
       return body;
     };
+    const later = new Date(Date.parse(NOW) + 31 * 86_400_000).toISOString();
+    const session = api({ now: () => later, meter, principal: WRITER });
     const reads: Record<string, () => Promise<unknown>> = {
+      'list_maintenance_reviews, old work': async () => {
+        const inbox = await read(session, 'list_maintenance_reviews', {});
+        expect(inbox).toHaveProperty('recheck.taskId');
+        return inbox;
+      },
       // The board's position in the change feed moves with the history added.
       'HTTP board, largest project': async () => {
         const { lastSeq: _, ...board } = (await get(target, `/api/tasks?project=${big.id}`)).body;
