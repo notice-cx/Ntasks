@@ -50,10 +50,10 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
 
 /** What the task tools and rules gained lately, oldest first, at most four. */
 export const WHATS_CHANGED: readonly string[] = Object.freeze([
-  '2026-11-13: people can put work in Next with a note. The default ready-work list shows unassigned Next tasks first (workflow step 2).',
   '2026-11-13: Detailed comments lead with a short TL;DR that the web app shows before the full comment.',
   '2026-12-10: The guide explains how to review open work when an owner decision changes direction.',
   '2026-12-11: Agents can read Project pages and preview the work directly waiting on a decision.',
+  '2026-12-11: A single task read identifies its active root epic when it has no Project or Goal.',
 ]);
 
 /** Where everything about a task is kept, so the next person or agent finds it from the task. */
@@ -87,6 +87,9 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
 
 const MAINTENANCE_START =
   'Before choosing new work, call list_maintenance_reviews in the workspace without area. This checks active Areas you can write. Each review names its areaId. Pass next as after for more reviews. If reviews is empty, check the suggested recheck task when present, then choose ready work.';
+
+const ORGANIZE_WORK =
+  'When get_task shows planning.rootEpic during work or maintenance, check whether the existing epic delivers one defined result. Follow the planning guide before changing it.';
 
 export const TASK_GUIDE_TOOL = 'get_task_guide';
 
@@ -166,7 +169,11 @@ function guideBody(offered: readonly string[]): string {
     '',
     ...(offered.includes('create_bounded_project')
       ? [
-          '- When asked to plan an outcome, read get_area_overview and the existing tasks first. Reuse a matching Goal. Use create_goal only for an agreed measure and target. For a delivery with a clear end, pass its existing root epic as epic to create_bounded_project. Use set_goal_placement on the root when a Goal applies. Leave independent tasks in the Area. Link the resulting work and evidence on the request. Ask for judgment only where direction or authority is missing.',
+          ORGANIZE_WORK,
+          '- Review each relevant root once per session. Read its brief, children, evidence and latest decisions. Use get_area_overview to check existing plans. For an Area backlog, page through work without a Goal using goal: "loose". This can include existing Projects.',
+          '- Within your authority, pass an existing root epic with a clear finish as epic to create_bounded_project. Keep its phases and history. Leave ongoing groups and independent tasks in place. Do not move work based on title alone.',
+          '- Reuse a matching Goal. Use create_goal only for an agreed measure, population and numeric target that still apply. Leave the Goal unset if those are missing. Use set_goal_placement only when the whole root pursues that outcome. Verify the links with get_task and record the evidence on the work.',
+          '- Group related tradeoffs into one decision with a recommendation and the affected work. A missing classification alone needs no human request.',
         ]
       : []),
     '- Call list_bounded_projects for an Area to find its Projects. Use get_bounded_project for a Project’s progress, Goal, pending decisions, recent changes and direct work. Read a phase or child task’s own work with parent. Reuse the returned nextCursor as cursor with the same parent.',
@@ -280,6 +287,7 @@ export function taskInstructions(offered: readonly string[], held: readonly Held
     ...(unoffered === null ? [] : [unoffered]),
     TASK_START,
     ...(offered.includes('list_maintenance_reviews') ? [MAINTENANCE_START] : []),
+    ...(offered.includes('create_bounded_project') ? [ORGANIZE_WORK] : []),
     `Read ${TASK_GUIDE_TOOL} before task work for the full workflow and writing guide. Read it again when list_workspaces returns a new guideVersion.`,
   ];
   // Keep held tasks ahead of the writing checklist while reserving room for both.

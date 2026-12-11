@@ -1,0 +1,10 @@
+{
+  "added": "A task under an active root epic with neither a Project nor a Goal includes the epic in planning.rootEpic.",
+  "routes": {
+    "GET /api/tasks/:id": {
+      "planning.rootEpic": "absent|object",
+      "planning.rootEpic.id": "string",
+      "planning.rootEpic.title": "string"
+    }
+  }
+}

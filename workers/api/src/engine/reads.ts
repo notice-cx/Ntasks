@@ -273,20 +273,24 @@ const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS}, ${EXTERNAL_LINKS} AS external_li
 
 /** Follow the stored parent links in this Area. UNION terminates a cycle imported from an older store. */
 const TASK_PLANNING = `(
-  WITH RECURSIVE ancestors(id, parent_id, title) AS (
-    SELECT t.id, t.parent_id, t.title
+  WITH RECURSIVE ancestors(id, parent_id, title, type, status) AS (
+    SELECT t.id, t.parent_id, t.title, t.type, t.status
     UNION
-    SELECT parent.id, parent.parent_id, parent.title
+    SELECT parent.id, parent.parent_id, parent.title, parent.type, parent.status
     FROM ancestors JOIN tasks parent ON parent.id = ancestors.parent_id AND parent.area_id = t.area_id
   )
-  SELECT json_object(
-    'project', CASE WHEN project.root_task_id IS NOT NULL THEN json_object('id', root.id, 'title', root.title) END,
-    'goal', CASE WHEN goal.id IS NOT NULL THEN json_object('id', goal.id, 'title', goal.title) END)
+  SELECT CASE
+    WHEN project.root_task_id IS NOT NULL OR goal.id IS NOT NULL THEN json_object(
+      'project', CASE WHEN project.root_task_id IS NOT NULL THEN json_object('id', root.id, 'title', root.title) END,
+      'goal', CASE WHEN goal.id IS NOT NULL THEN json_object('id', goal.id, 'title', goal.title) END)
+    WHEN root.type = 'epic' AND root.status IN ('open', 'in_progress', 'blocked') THEN
+      json_object('project', NULL, 'goal', NULL, 'rootEpic', json_object('id', root.id, 'title', root.title))
+  END
   FROM ancestors root
   LEFT JOIN projects project ON project.root_task_id = root.id
   LEFT JOIN goal_placements placement ON placement.root_task_id = root.id
   LEFT JOIN goals goal ON goal.id = placement.goal_id AND goal.area_id = t.area_id
-  WHERE root.parent_id IS NULL AND (project.root_task_id IS NOT NULL OR goal.id IS NOT NULL)
+  WHERE root.parent_id IS NULL
 )`;
 
 /** The index a read of closed tasks reaches them through. */

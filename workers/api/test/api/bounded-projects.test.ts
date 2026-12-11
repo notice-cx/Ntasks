@@ -57,9 +57,11 @@ describe('bounded Projects', () => {
       ],
     });
 
+    const detail = await read<{ planning: { rootEpic: { id: string } } }>(target, 'get_task', { task: invite.id });
+    expect(detail.planning.rootEpic).toEqual({ id: launch.id, title: launch.title });
     const promotion = await write<{ project: ProjectSummary }>(target, 'create_bounded_project', {
       area: area.key,
-      epic: launch.id,
+      epic: detail.planning.rootEpic.id,
     });
     expect(promotion.project).toMatchObject({ id: launch.id, progress: { done: 1, total: 2, retired: 0 } });
     const epics = (await get(target, '/api/tasks?project=' + area.id)).body.epics as { id: string }[];
@@ -109,9 +111,8 @@ describe('bounded Projects', () => {
     expect(await read(target, 'get_task', { task: launch.id, include_project: true })).toMatchObject({
       projectSummary: promotion.project,
     });
-    expect(await read(target, 'get_task', { task: saved.id })).toMatchObject({
-      planning: { project: { id: launch.id, title: launch.title }, goal: null },
-    });
+    const updated = await read<{ planning: unknown }>(target, 'get_task', { task: saved.id });
+    expect(updated.planning).toEqual({ project: { id: launch.id, title: launch.title }, goal: null });
     expect(await read(target, 'list_bounded_projects', { area: area.prefix })).toEqual({
       projects: [promotion.project],
       nextCursor: null,

@@ -467,7 +467,8 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       'Use detail: summary with tasks for compact results with proposalVersion. ' +
       "One task in an epic also shows parent: the epic's pinned comments, facts its other tasks left for this one, " +
       'and its most recently closed tasks, each with its close reason and proof. A single task also shows its inherited ' +
-      'Project and Goal when present. Set include_project for the bounded Project summary.',
+      'Project and Goal, or planning.rootEpic for active epics without either. Check that root before organizing work. ' +
+      'Set include_project for the bounded Project summary.',
     inputSchema: schema({
       project: PROJECT,
       task: TASK,

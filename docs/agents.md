@@ -239,16 +239,27 @@ a reminder. Connected agents perform the review during their sessions.
 
 ## Planning work in an Area
 
-When a person queues a planning request in Next, claim the task and read
-the Area overview and the work already underway. Reuse existing work.
-With an agreed target, use `create_goal` if the Goal does not exist yet.
-A delivery with a defined end can use an existing root epic. Pass its ID
-as `epic` to `create_bounded_project`. Use `set_goal_placement` to link
-a root to a Goal. Work can also stand on its own in an Area.
+During ordinary work and maintenance, a single `get_task` read can show
+`planning.rootEpic`. This is the top-level epic, even when the task sits
+several phases deep. Review that root once in the session. For a planning
+request in Next, claim it and check the Area overview first. Use
+`get_area_overview` with `goal: "loose"` to page through work without a
+Goal, including Projects. Check the brief, children, prior decisions and
+evidence before acting.
 
-Record the links and evidence on the planning task. Use a decision if
-the plan depends on a choice only the person can make. A request to plan
-work does not grant permission to publish it.
+For example, a task to verify a saved meal may belong to a testing phase
+under “Launch saved meals”. Pass the launch epic's ID as `epic` to
+`create_bounded_project`. Its phases, links, decisions and completed work
+stay in place. Read the task again to verify the inherited Project. Leave
+recurring maintenance grouped as it is and keep independent tasks in the Area.
+
+Reuse a matching Goal from the overview. Create one with `create_goal`
+only when the current decision establishes the measure, population and
+numeric target. A retired threshold or an earlier measurement cannot set
+a new target. Use `set_goal_placement` when the whole root serves the Goal.
+Otherwise leave it unassigned. Record the evidence on the work. When a
+choice changes what to deliver, group the affected work under one decision
+with a recommendation. Organizing work grants no permission to publish it.
 
 ## Working on a task
 
