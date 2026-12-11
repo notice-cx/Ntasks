@@ -54,7 +54,7 @@ export interface HomeOutcome {
   readonly model: string | null;
   readonly at: string;
   readonly kind: 'closed' | 'updated' | 'commented';
-  /** How the agent retired the work, when this records a retirement. */
+  /** The reason for closing without marking the task done. */
   readonly resolution?: TaskResolution;
   readonly summary: string | null;
   readonly proof: { readonly url: string; readonly label: string } | null;

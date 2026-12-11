@@ -623,7 +623,7 @@ async function drive(): Promise<readonly Sample[]> {
   await closeAsAgent({
     task: retired,
     reason: retireReason,
-    resolution: 'no-longer-needed',
+    resolution: 'already-handled',
   });
   const home = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
   expect(home.asks[0]).toMatchObject({
@@ -650,7 +650,7 @@ async function drive(): Promise<readonly Sample[]> {
   expect(home.outcomes.find(({ taskId }) => taskId === retired)).toMatchObject({
     kind: 'closed',
     actor: expect.stringMatching(/^agent:/u),
-    resolution: 'no-longer-needed',
+    resolution: 'already-handled',
     summary: retireReason,
     proof: null,
   });
