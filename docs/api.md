@@ -250,6 +250,17 @@ returns `openChildren`: each child that is not closed, with its `id`,
 `title`, `status`, `assignee`, `for` and `lastActivityAt`.
 `get_task_history` records each change of them as `assigneeFor` and `work`.
 
+### Maintenance reviews
+
+Over MCP, call `list_maintenance_reviews` with an `area` to find owner
+answers and Goal criterion changes awaiting review. It returns `reviews`
+and `next`. Pass `next` as `after` to read the next page.
+
+Call `resolve_maintenance_review` with the same `area`, the numeric
+`review` ID, an `outcome` and a `reason` recording the evidence. Reading
+requires read access to the Area. Resolving requires write access.
+[How agents handle each outcome](agents.md#review-changes-when-you-reconnect).
+
 ### Who changed a task
 
 Each change in a task's history records, beside its `actor`, the helper

@@ -23,8 +23,9 @@ import {
 } from '@ntasks/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main, type Io } from '../src/cli.ts';
-import { openLocalStore, storeMigrations, type LocalStore } from '../src/local-store.ts';
+import { migrateLocalStore, openLocalStore, storeMigrations, type LocalStore } from '../src/local-store.ts';
 import { verifyBackup } from '../src/verify.ts';
+import { scenario } from './scenario.ts';
 
 const API = 'https://ntasks.test';
 const TOKEN = 'ntasks_service.00000000-0000-4000-8000-000000000001.synthetic-secret';
@@ -391,7 +392,7 @@ describe('a backup through the command line', () => {
     },
   );
 
-  it('falls back to an earlier Worker and restores its Areas, task aliases and receipts', async () => {
+  it('falls back to an earlier Worker and restores its Areas, task aliases and receipts into a new store', async () => {
     source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");
     const migrations = storeMigrations();
     const route = backupRoute(source.raw, { rows: 2, legacy: true });
@@ -402,10 +403,36 @@ describe('a backup through the command line', () => {
     expect(route.requests[1]).toBe('/api/backup');
     expect(route.requests.slice(2).every((request) => request.startsWith('/api/backup?page='))).toBe(true);
     expect(route.requests.length).toBeGreaterThan(3);
+
+    const older = path.join(folder, 'older.sqlite');
+    const db = new DatabaseSync(older);
+    try {
+      migrateLocalStore(db, migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION)));
+      db.prepare('INSERT INTO projects (id, key, name, prefix, created_at) VALUES (?, ?, ?, ?, ?)').run(
+        ACME,
+        'acme.example.com',
+        'Acme',
+        'acme',
+        AT,
+      );
+    } finally {
+      db.close();
+    }
+    const exported = path.join(folder, 'export.json');
+    await writeFile(exported, JSON.stringify(scenario()));
+    const original = await readFile(older);
+    for (const from of [taken.file, exported]) {
+      const verify = io();
+      expect(await main(['verify', '--from', from, '--store', older], verify.io)).toBe(1);
+      expect(verify.err.join('\n')).toContain(`expects through ${migrations.at(-1)}`);
+    }
+    expect(await readFile(older)).toEqual(original);
+
     const restored = path.join(folder, 'restored.sqlite');
     const run = io();
     expect(await main(['restore', '--from', taken.file, '--store', restored], run.io)).toBe(0);
     expect(run.out).toContain('0 differences.');
+    expect(await main(['verify', '--from', taken.file, '--store', restored], io().io)).toBe(0);
     const copy = await openLocalStore(restored, { create: false });
     try {
       expect(copy.migrations()).toEqual(migrations);
@@ -522,6 +549,11 @@ describe('a backup through the command line', () => {
       ),
     );
     expect(existsSync(target)).toBe(false);
+
+    expect(await main(['restore', '--from', taken.file, '--store', target], io().io)).toBe(0);
+    const verify = io();
+    expect(await main(['verify', '--from', newer, '--store', target], verify.io)).toBe(1);
+    expect(verify.err[0]).toContain('Restore it with the version of Ntasks it was taken from.');
 
     await writeFile(target, '');
     expect(await main(['restore', '--from', taken.file, '--store', target], io().io)).toBe(1);

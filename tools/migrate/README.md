@@ -303,7 +303,7 @@ Two commands back up a deployed task store and check the backup:
 
 
 `verify --from backup.json --store restored.sqlite` compares a store copy
-with a backup again. The backup file holds every task: keep it private.
+with a backup again. To verify an existing SQLite copy from an older release, run the CLI from the version that created the copy. To compare a new copy under the current schema, restore the backup or import the export into a new file. The backup file holds every task: keep it private.
 
 ## Load into the deployed store
 
