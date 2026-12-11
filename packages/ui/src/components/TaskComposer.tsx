@@ -295,7 +295,9 @@ export function TaskComposer({
           }}
         >
           {prefill?.parent && parent ? (
-            <p className="m-0 text-label text-ink-2">Under <span className="nums">{parent}</span></p>
+            <p className="m-0 text-label text-ink-2">
+              Under <span className="nums">{parent}</span>
+            </p>
           ) : null}
           <Field label="Title" required error={errors.title}>
             <Input

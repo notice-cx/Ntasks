@@ -28,7 +28,14 @@ import type { FieldFilters, LiveTask, TaskField } from '../api/types';
 import { useBoard, type Board } from '../hooks/useBoard';
 import { useMedia } from '../hooks/useMedia';
 import { useNow } from '../hooks/useNow';
-import { operationAvailable, READ_ONLY, useAnswerHides, useCapabilities, useAreaFields, writesAvailable } from '../hooks/useTasks';
+import {
+  operationAvailable,
+  READ_ONLY,
+  useAnswerHides,
+  useCapabilities,
+  useAreaFields,
+  writesAvailable,
+} from '../hooks/useTasks';
 import {
   FIELD_FILTER_PREFIX,
   fieldFiltersOf,

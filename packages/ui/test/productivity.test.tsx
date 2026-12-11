@@ -80,10 +80,15 @@ describe('recent activity', () => {
     const strip = await screen.findByRole('list', { name: 'Recorded outcomes by day' });
     expect(within(strip).getAllByRole('listitem')).toHaveLength(7);
     const summary = document.querySelector('[data-wins-summary]') as HTMLElement;
-    expect(within(summary).getByText('Changes shipped').parentElement?.textContent).toContain('2');
-    expect(within(summary).getByText('Decisions answered').parentElement?.textContent).toContain('1');
-    expect(within(summary).getByText('Epics finished').parentElement?.textContent).toContain('0');
-    expect(within(summary).getByText('Approvals').parentElement?.textContent).toContain('1');
+    const totals = within(summary)
+      .getAllByRole('term')
+      .map((term) => [term.textContent, within(term.parentElement!).getByRole('definition').textContent]);
+    expect(totals).toEqual([
+      ['Changes shipped', '2'],
+      ['Decisions answered', '1'],
+      ['Epics finished', '0'],
+      ['Approvals', '1'],
+    ]);
     expect(document.title).toBe('Productivity — Ntasks');
     // The fixture's merges are its first, so the page says from when they are recorded.
     expect(document.querySelector('[data-wins-note]')?.textContent).toMatch(
