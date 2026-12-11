@@ -1979,6 +1979,59 @@ describe("a task's notes, design and estimate", () => {
     });
   });
 
+  it('keeps unfiled work out of notes and comments without rejecting examples or filed references', async () => {
+    const project = await newProject(engine);
+    const message = /contains open work.*create_task or create_tasks.*task ID/u;
+    const unfiled = '- [ ] Add another export';
+    const saved = await write<{ id: string }>(target, 'create_task', {
+      project: project.id,
+      title: 'Export the report',
+      claim: true,
+    });
+    const separate = await task(project, { title: 'Add a CSV export' });
+    expect(await refusal(target, 'create_task', { project: project.id, title: 'Report', notes: unfiled })).toMatch(
+      message,
+    );
+    const batch = await write<{ results: { id?: string; error?: string }[] }>(target, 'create_tasks', {
+      project: project.id,
+      tasks: [
+        { title: 'Add a checklist', notes: unfiled },
+        { title: 'Publish the report', notes: 'The report is published.' },
+      ],
+    });
+    expect(batch.results).toEqual([
+      expect.objectContaining({ error: expect.stringMatching(message) }),
+      expect.objectContaining({ id: expect.any(String) }),
+    ]);
+    expect(await refusal(target, 'update_task', { task: saved.id, notes: 'TODO: Add an export' })).toMatch(message);
+    expect(
+      await refusal(target, 'comment_on_task', { task: saved.id, text: '## Follow-ups\n- Update exports' }),
+    ).toMatch(message);
+    expect(
+      await refusal(target, 'comment_on_task', { task: saved.id, text: unfiled, next: 'Check the report' }),
+    ).toMatch(message);
+    expect(
+      await refusal(target, 'comment_on_task', { task: saved.id, text: 'Checked the report.', next: unfiled }),
+    ).toMatch(message);
+    expect((await current(project, saved.id)).work.next).toBeUndefined();
+    expect(await engine.listComments(project.id, saved.id)).toHaveLength(0);
+
+    const notes = [
+      'Decided to keep the existing export.',
+      '> A quoted checklist',
+      '> - [ ] Add another export',
+      '~~~md',
+      'FIXME: An example marker',
+      '~~~',
+      '## Follow-ups',
+      '- ' + separate.id + ' tracks the CSV export.',
+    ].join('\n');
+    await write(target, 'update_task', { task: saved.id, notes });
+    await write(target, 'comment_on_task', { task: saved.id, text: notes });
+    expect((await current(project, saved.id)).notes).toBe(notes);
+    expect(await engine.listComments(project.id, saved.id)).toMatchObject([{ text: notes }]);
+  });
+
   it('refuse an estimate that is not whole minutes, and a key reused with other notes', async () => {
     const project = await newProject(engine);
     const { id } = await task(project);

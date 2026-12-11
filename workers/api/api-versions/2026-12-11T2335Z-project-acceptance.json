@@ -1,0 +1,3 @@
+{
+  "added": "POST /api/areas/:areaId/projects accepts acceptance alongside title and description for a new Project. Promoting an epic preserves its existing criteria."
+}

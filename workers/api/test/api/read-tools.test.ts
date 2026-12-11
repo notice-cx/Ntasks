@@ -26,6 +26,8 @@ import { MCP_TOOLS, taskServer } from '../../src/mcp/server.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
 import { storeDatabase } from '../store.ts';
 import type { Principal } from '../../src/auth.ts';
+import goalMarkdown from '../../../../skills/ntasks/templates/goal.md';
+import projectMarkdown from '../../../../skills/ntasks/templates/project.md';
 import taskMarkdown from '../../../../skills/ntasks/templates/task.md';
 import bugMarkdown from '../../../../skills/ntasks/templates/bug.md';
 import decisionMarkdown from '../../../../skills/ntasks/templates/decision.md';
@@ -191,7 +193,14 @@ describe('tools/list', () => {
       expect(description).toContain('get_task_template');
     }
     const templates = result.tools.find((tool) => tool.name === 'get_task_template');
-    expect(templates?.inputSchema.properties).toHaveProperty('type.enum', ['task', 'bug', 'decision', 'human_action']);
+    expect(templates?.inputSchema.properties).toHaveProperty('type.enum', [
+      'task',
+      'bug',
+      'decision',
+      'human_action',
+      'goal',
+      'project',
+    ]);
   });
 });
 
@@ -273,6 +282,8 @@ describe('list_workspaces and get_task_guide', () => {
 describe('get_task_template', () => {
   it.each([
     ['task', taskMarkdown],
+    ['goal', goalMarkdown],
+    ['project', projectMarkdown],
     ['bug', bugMarkdown],
     ['decision', decisionMarkdown],
     ['human_action', humanActionMarkdown],
@@ -283,7 +294,7 @@ describe('get_task_template', () => {
   it('refuses missing or unknown types and arguments', async () => {
     for (const args of [{}, { type: 'feature' }, { type: '../task' }, { type: ['bug'] }])
       expect(await refusal(target, 'get_task_template', args)).toBe(
-        'invalid arguments: type (task, bug, decision, human_action)',
+        'invalid arguments: type (task, bug, decision, human_action, goal, project)',
       );
     expect(await refusal(target, 'get_task_template', { type: 'bug', workspace: WORKSPACE.id })).toContain('workspace');
   });

@@ -182,13 +182,13 @@ those tools, give identical values if you send both names.
 |---|---|---|
 | `list_workspaces` | Every workspace the sender reaches, ordered by name, each with its `workspaceId`, `name`, `status`, the sender's `role` in NoticeOS's words (`owner` for its owner, otherwise `operator` with `tasks:write` or `viewer`) and `access`, the scopes the sender holds there; and the guide's version | none |
 | `get_task_guide` | The rules for task work as Markdown, with a version that changes whenever the text does | none |
-| `get_task_template` | The starter template bundled with the server, as `{ type, markdown }`. The Markdown includes prompts and instructions for filling the tool fields. | `type` (`task`, `bug`, `decision` or `human_action`) |
+| `get_task_template` | The starter template bundled with the server, as `{ type, markdown }`. The Markdown includes prompts and instructions for filling the tool fields. | `type` (`task` including epics, `bug`, `decision`, `human_action`, `goal` or `project`) |
 | `reconcile_task` | The task's `id`, `status`, `assignee`, `resolution`, `awaitingHuman`, `answer` and `version`, `closeAcceptance` when it recorded one, and `replayed` ([below](#recording-an-owner-answer)) | `workspace`, `task`, `action`, `proposal_version`, as the action needs `option`, `met`, `quote`, `source`, `explanation`, `evidence`, `duplicate_of`, `holder`, `inactive`, `activity_check` and `progress`, and optionally `area`, `model`, `idempotency_key` and `detail` |
 | `list_areas` | `{ areas }` with each Area's `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled` and `websiteUrl` | `workspace` |
 | `list_projects` | Legacy `{ projects }` with the same Area fields and `projectId` in place of `areaId` | `workspace` |
 | `get_agent_stats` | Agent statistics: `readAt`, `projects` (how many Areas were read), `broken` (always empty because one store answers for every Area of a workspace) and `stats` ([below](#agent-statistics)) | `workspace`, and optionally `area` (without it, every Area the sender can reach) |
 | `list_tasks` | Tasks most urgent first, or in the order `sort` names: by default, open work and tasks closed in the last 7 days. [Closed children](#what-a-parent-holds-for-its-tasks) and searches by delivery stage can include older work. | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
-| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). A single read includes `planning` when the task belongs to a Project or Goal. With `tasks`, `tasks`: the same for each, without `parent` or `planning`, or `{ id, error }` for one it cannot read. Use `detail: "summary"` with `tasks` for compact results. | `workspace`, `task` or `tasks` (1 to 50 task IDs), and optionally `area`, `detail` or `include_project` |
+| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). A single read includes `planning` for a Project or Goal. Without either, `planning.rootEpic` gives the ID and title of the active top-level epic, when present. With `tasks`, `tasks`: the same for each, without `parent` or `planning`, or `{ id, error }` for one it cannot read. Use `detail: "summary"` with `tasks` for compact results. | `workspace`, `task` or `tasks` (1 to 50 task IDs), and optionally `area`, `detail` or `include_project` |
 | `get_decision_impact` | The work directly blocked by a decision as `{ tasks: [{ id, title, ready }], next }`. The preview treats the decision as closed. With `answered: true`, the same read reports current readiness, including when a relayed answer leaves the decision open. The first answered page includes the current [review result](#decision-reviews) when one exists. Use `next` as `after` on the next page. | `workspace`, `task`, and optionally `area`, `after`, `limit` (1 to 200, default 6) and `answered` |
 | `list_maintenance_reviews` | A page of pending owner answers and Goal criterion revisions as `{ reviews, next }`, with a possible `recheck` on an empty first page. Use `next` as `after` on the next page. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect). | `workspace`, and optionally `area`, `after` and `limit` (1 to 200, default 10) |
 | `resolve_maintenance_review` | The recorded `id`, `outcome`, `reason`, `by`, `at` and `taskId`. The `follow_up` outcome files one unassigned task and returns its ID. Repeating a resolution returns the existing result. | `workspace`, `area`, `review`, `outcome` (`routine`, `reviewed` or `follow_up`) and `reason` |
@@ -538,6 +538,20 @@ retry keeps the same receipt ([retrying a write](#retrying-a-write)).
   options to pass as `choices`. Nothing is refused for it.
 
 ## Filing, claiming and closing in one call
+
+Give each independent outcome a task ID before starting or reporting it.
+Search first and reuse a task only if its scope matches. With `create_tasks`,
+check each result for an ID or a refusal. Link the tasks even when a single
+pull request delivers them. Define scope in the title, description and
+acceptance criteria. A clarification updates those fields together.
+
+On HTTP and MCP writes, use comments and notes for context, decisions,
+evidence and links to existing work. Use `next` for a resume point within
+that scope. Ntasks rejects unchecked Markdown list items, explicit TODO or
+FIXME markers and lists under headings such as “Follow-ups” without leading
+task IDs in those fields. Quoted and fenced examples are allowed. The check
+recognizes ID syntax. Callers must verify the actual tasks and review prose
+for unfiled work before handoff or closure.
 
 Each step of a piece of work is one call, and a step taken on many tasks is
 one call too.
@@ -1522,7 +1536,7 @@ misspelt filter fails instead of being ignored.
 | `GET /api/tasks` with `stage` | `area` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the Area's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
 | `GET /api/tasks` with `activity` | `area` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the Area's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
 | `GET /api/tasks/search` | `q`, 1 to 512 characters. Give `area` an Area ID to narrow matches before paging. Optionally give `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks in the selected Area or all accessible Areas whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names an Area the sender can reach, that task comes first, closed at any time. Each task carries `project`, its Area's key; `total` counts every match, and `tasks` holds the first `limit`. |
-| `GET /api/tasks/:id` | `area`. Omit it only when following a former task ID whose destination the sender can read. | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)), and `planning`: links to the bounded Project and Goal inherited from the task's current root, or null when it has neither |
+| `GET /api/tasks/:id` | `area`. Omit it only when following a former task ID whose destination the sender can read. | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)), and `planning`: the Project and Goal inherited from the current root. With neither link, an open, in-progress or blocked root epic gives `planning.rootEpic` with its `id` and `title` and null `project` and `goal`. Otherwise `planning` is null |
 | `GET /api/tasks/:id/decision-impact` | `area` (Area ID), optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness and the [review result](#decision-reviews) for the answer. `next` is the id to send as `after` on the next page, or null on the last page. |
 | `GET /api/tasks/:id/history` | `area`, optionally `limit` (1 to 200, default 100) | `{ changes }`, newest first |
 | `GET /api/changes` | optionally `after` (default 0), `limit` (1 to 200, default 100) and `area` | `{ events, lastSeq }` |
@@ -1715,7 +1729,7 @@ the epic's task ID. The Area's read and write permissions apply.
   each with `seq`, `taskId`, `title`, `actor`, `action`, `at` and `choice`.
   `choice` holds the recorded option, label and person, or null.
 - `POST /api/areas/:areaId/projects` takes `{ epicId }` to adopt a root epic,
-  or `{ title, description? }` to create a root epic and Project together.
+  or `{ title, description?, acceptance? }` to create a root epic and Project together.
   The answer is `201` with `{ project }`. Use `Idempotency-Key` to retry a
   creation safely.
 
@@ -1729,8 +1743,8 @@ Agents use `list_bounded_projects`, `get_bounded_project` and
 takes `cursor` and `limit`. `get_bounded_project` takes the Project's ID
 as `project` and the same optional `parent`, `cursor` and `limit` as the
 HTTP Project page. Pass the returned `nextCursor` as `cursor` with the
-same `parent` to read more. Creation takes `epic`, or `title` and an optional
-`description`. Set `include_project` on `get_task` to read `projectSummary`
+same `parent` to read more. Creation takes `epic` alone to preserve the existing brief and criteria,
+or `title` with optional `description` and `acceptance`. Set `include_project` on `get_task` to read `projectSummary`
 for a root epic.
 
 ### Dropped tasks a task relies on

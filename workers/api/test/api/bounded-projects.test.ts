@@ -57,9 +57,11 @@ describe('bounded Projects', () => {
       ],
     });
 
+    const detail = await read<{ planning: { rootEpic: { id: string } } }>(target, 'get_task', { task: invite.id });
+    expect(detail.planning.rootEpic).toEqual({ id: launch.id, title: launch.title });
     const promotion = await write<{ project: ProjectSummary }>(target, 'create_bounded_project', {
       area: area.key,
-      epic: launch.id,
+      epic: detail.planning.rootEpic.id,
     });
     expect(promotion.project).toMatchObject({ id: launch.id, progress: { done: 1, total: 2, retired: 0 } });
     const epics = (await get(target, '/api/tasks?project=' + area.id)).body.epics as { id: string }[];
@@ -109,9 +111,8 @@ describe('bounded Projects', () => {
     expect(await read(target, 'get_task', { task: launch.id, include_project: true })).toMatchObject({
       projectSummary: promotion.project,
     });
-    expect(await read(target, 'get_task', { task: saved.id })).toMatchObject({
-      planning: { project: { id: launch.id, title: launch.title }, goal: null },
-    });
+    const updated = await read<{ planning: unknown }>(target, 'get_task', { task: saved.id });
+    expect(updated.planning).toEqual({ project: { id: launch.id, title: launch.title }, goal: null });
     expect(await read(target, 'list_bounded_projects', { area: area.prefix })).toEqual({
       projects: [promotion.project],
       nextCursor: null,
@@ -150,14 +151,25 @@ describe('bounded Projects', () => {
       target,
       'POST',
       listing(from),
-      { title: 'Plan the release' },
+      { title: 'Plan the release', acceptance: '- [ ] Verify the release date.' },
       { 'Idempotency-Key': 'new-project-1' },
     );
     const initial = created.body.project as ProjectSummary;
     expect(created.status).toBe(201);
+    expect((await target.engine.getTask(from.id, initial.id))?.acceptance).toBe('- [ ] Verify the release date.');
+    expect((await send(target, 'POST', listing(from), { epicId: initial.id, acceptance: 'Overwrite' })).status).toBe(
+      400,
+    );
     expect(
-      (await send(target, 'POST', listing(from), { title: 'Plan the release' }, { 'Idempotency-Key': 'new-project-1' }))
-        .body,
+      (
+        await send(
+          target,
+          'POST',
+          listing(from),
+          { title: 'Plan the release', acceptance: '- [ ] Verify the release date.' },
+          { 'Idempotency-Key': 'new-project-1' },
+        )
+      ).body,
     ).toEqual(created.body);
     const phase = await task(target, from, { title: 'Publish the release', type: 'epic', parentId: initial.id });
     const decision = await task(target, from, {

@@ -20,8 +20,8 @@ does both:
 
 The MCP server sends a writing checklist when an agent connects. Any
 connected agent can call `get_task_guide` for the full workflow and writing
-guide, and `get_task_template` for the Markdown to start a task, bug,
-decision or request for a person to do steps. The skill tells the agent to
+guide, and `get_task_template` for Markdown to start a Goal, Project, epic,
+task, bug, decision or request for a person to do steps. The skill tells the agent to
 file work it finds in any session.
 
 Start with `list_workspaces`. Read `get_task_guide` on the first connection and
@@ -176,8 +176,14 @@ again.
 Before drafting, call `get_task_template` with the matching type. Browse
 the same Markdown files here:
 
-- [Task](../skills/ntasks/templates/task.md): an outcome, its reason and the
-  proof that it is done.
+- [Goal](../skills/ntasks/templates/goal.md) describes a measured outcome
+  with an agreed target. Use it with `create_goal`.
+- [Project](../skills/ntasks/templates/project.md) describes a bounded
+  result, its approved references and acceptance. Use it with
+  `create_bounded_project`.
+- [Task](../skills/ntasks/templates/task.md) describes an outcome, its
+  reason and the proof that it is done. Use this template for an epic
+  too, setting `type: "epic"` and linking its children.
 - [Bug](../skills/ntasks/templates/bug.md): the failure, reproduction steps
   and expected behavior.
 - [Decision](../skills/ntasks/templates/decision.md): a person's choice,
@@ -239,16 +245,28 @@ a reminder. Connected agents perform the review during their sessions.
 
 ## Planning work in an Area
 
-When a person queues a planning request in Next, claim the task and read
-the Area overview and the work already underway. Reuse existing work.
-With an agreed target, use `create_goal` if the Goal does not exist yet.
-A delivery with a defined end can use an existing root epic. Pass its ID
-as `epic` to `create_bounded_project`. Use `set_goal_placement` to link
-a root to a Goal. Work can also stand on its own in an Area.
+During ordinary work and maintenance, a single `get_task` read can show
+`planning.rootEpic`. This is the top-level epic, even when the task sits
+several phases deep. Review that root once in the session. For a planning
+request in Next, claim it first. Call `get_area_overview` without `goal`
+and follow the top-level `nextCursor` to find existing Goals. To page
+through work without a Goal, including Projects, use `goal: "loose"`.
+That view omits Goals. Check the brief, children, prior decisions and
+evidence before acting.
 
-Record the links and evidence on the planning task. Use a decision if
-the plan depends on a choice only the person can make. A request to plan
-work does not grant permission to publish it.
+For example, a task to verify a saved meal may belong to a testing phase
+under “Launch saved meals”. Pass the launch epic's ID as `epic` to
+`create_bounded_project`. Its phases, links, decisions and completed work
+stay in place. Read the task again to verify the inherited Project. Leave
+recurring maintenance grouped as it is and keep independent tasks in the Area.
+
+Reuse a matching Goal from the overview. Create one with `create_goal`
+only when the current decision establishes the measure, population and
+numeric target. A retired threshold or an earlier measurement cannot set
+a new target. Use `set_goal_placement` when the whole root serves the Goal.
+Otherwise leave it unassigned. Record the evidence on the work. When a
+choice changes what to deliver, group the affected work under one decision
+with a recommendation. Organizing work grants no permission to publish it.
 
 ## Working on a task
 
@@ -264,11 +282,22 @@ close_task       { "task": "web-a1b2", "reason": "Fixed the redirect; the test p
 An agent that reaches more than one workspace also passes `workspace`, a
 `workspaceId` from `list_workspaces`, in each call.
 
-Everything about a task goes on the task, as a comment or its fields:
-progress, hand-overs (where work stopped, file pointers, gotchas, what is
-left), findings and decisions. The guide and the skill tell agents never to
-keep it in a separate notes file or a tool's own notes, and to leave only a
-pointer to the task when another tool asks for a note.
+Give each independent outcome a task ID, including new requests during
+a session. Search with `list_tasks` first. Reuse a task only when it covers
+that outcome. Otherwise use `create_task` or `create_tasks` before starting,
+delegating or reporting the work. Check every returned ID and resolve
+individual failures. Several tasks can share a pull request.
+
+Define the outcome in the title, description and acceptance criteria.
+Update all three together when a clarification changes what counts as done.
+Comments, notes and handovers record context, evidence, decisions and links
+to work already filed. Use `next` to resume that work. If another tool asks
+for a note, give it the task link.
+
+Before handoff or closure, compare the original request, later changes and
+approved references with the tasks and evidence. File anything missing first.
+For a UI change, verify the actual flow using representative data and compare
+the result with the approved design.
 
 A fact that several tasks of an epic need goes on the epic, pinned, and each
 of those tasks then shows it when an agent reads or claims it:

@@ -1,6 +1,7 @@
 import {
   type AreaId,
   type ProjectProgress,
+  type Task,
   type TaskEventKind,
   type TaskResolution,
   type TaskStatus,
@@ -32,10 +33,11 @@ export interface ProjectDetail extends ProjectSummary {
   readonly goal: Pick<Goal, 'id' | 'title'> | null;
 }
 
-/** The registered Project and the Goal placement inherited from a task's actual root. */
+/** The task's inherited plan, or its active root epic when neither link exists. */
 export interface TaskPlanningContext {
   readonly project: Pick<ProjectSummary, 'id' | 'title'> | null;
   readonly goal: ProjectDetail['goal'];
+  readonly rootEpic?: Pick<Task, 'id' | 'title'>;
 }
 
 export interface ProjectActivity {
@@ -88,4 +90,5 @@ export interface ProjectPage {
   readonly changes?: readonly ProjectActivity[];
 }
 
-export type NewProjectInput = { readonly epicId: string } | { readonly title: string; readonly description?: string };
+export type NewProjectInput =
+  { readonly epicId: string } | { readonly title: string; readonly description?: string; readonly acceptance?: string };

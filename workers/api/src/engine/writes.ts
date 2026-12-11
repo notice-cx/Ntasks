@@ -1668,6 +1668,7 @@ export class Writes {
     const area = await this.#areaOf(areaId);
     const replayed = await this.#replay(retry, areaId);
     if (replayed !== null) return replayed;
+    check.keepOpenWorkInTasks('notes', fields.notes);
     if ((boundedProject || review !== undefined) && area.disabledAt !== null)
       refuse('invalid', 'This Area is disabled and takes no new tasks.');
     if (fields.parentId !== null) await this.#existing(areaId, [fields.parentId]);
@@ -2338,7 +2339,11 @@ export class Writes {
     if (set.title !== undefined) change('title', 'title', set.title);
     if (set.description !== undefined) change('description', 'description', set.description);
     if (set.acceptance !== undefined) change('acceptance', 'acceptance', set.acceptance);
-    if (set.notes !== undefined) change('notes', 'notes', set.notes);
+    if (set.notes !== undefined && set.notes !== current.notes) {
+      check.keepOpenWorkInTasks('notes', set.notes);
+      change('notes', 'notes', set.notes);
+    }
+    check.keepOpenWorkInTasks('comment', write.comment);
     if (set.design !== undefined) change('design', 'design', set.design);
     if (set.estimateMinutes !== undefined) change('estimate_minutes', 'estimateMinutes', set.estimateMinutes);
     if (set.type !== undefined) change('type', 'type', set.type);
@@ -2394,6 +2399,8 @@ export class Writes {
     const closedAfter = write.close !== null || (closed && !write.reopen);
     const ended = write.close !== null || (set.assignee !== undefined && set.assignee !== current.assignee);
     const helper = set.assigneeFor !== undefined ? set.assigneeFor : ended ? null : current.assigneeFor;
+    const next = set.work?.next;
+    if (next !== undefined && next !== current.work.next) check.keepOpenWorkInTasks('next', next);
     const work = workIn({ ...(ended ? {} : current.work), ...set.work });
     if ((helper !== null || Object.keys(work).length > 0) && (holder === null || closedAfter))
       refuse('invalid', "A helper and work details belong to the task's holder: the task needs one, and to be open.");
@@ -2888,6 +2895,7 @@ export class Writes {
     };
     const replayed = await replayComment();
     if (replayed !== null) return replayed;
+    check.keepOpenWorkInTasks('comment', text);
     await this.#canUnpin(taskId, pins);
     const id = crypto.randomUUID();
     const at = this.#now();

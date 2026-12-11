@@ -175,15 +175,14 @@ const GET_TASK_GUIDE: McpTool = Object.freeze({
 
 const GET_TASK_TEMPLATE: McpTool = Object.freeze({
   name: TASK_TEMPLATE_TOOL,
-  description:
-    'Read a Markdown starter template and see which fields to fill. Call it before drafting a task, bug, decision or request for a person to do steps.',
+  description: 'Read the Markdown template before drafting a Goal, Project, epic, task, bug, decision or human action.',
   inputSchema: schema(
     {
       type: {
         type: 'string',
         enum: TEMPLATE_TYPES,
         description:
-          'Use task for general work, bug for a failure, decision for a choice or human_action for steps that unblock separate work.',
+          'Use goal for a measured outcome, project for a deliverable, task for an epic or task, bug for a failure, decision for a choice or human_action for steps that unblock separate work.',
       },
     },
     ['type'],

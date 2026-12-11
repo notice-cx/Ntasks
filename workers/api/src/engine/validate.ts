@@ -52,8 +52,45 @@ import {
   type WorkDetail,
 } from '@ntasks/domain';
 
+import { markdownParts } from '../markdown.ts';
+
 export function invalid(message: string): never {
   throw new TaskRefused('invalid', message);
+}
+
+/** Notes, comments and next can cite filed work, but cannot carry unchecked Markdown items,
+ * TODO/FIXME markers, or lists of follow-ups whose entries lack leading task IDs.
+ * Quoted and fenced examples can show these patterns. */
+export function keepOpenWorkInTasks(field: 'notes' | 'comment' | 'next', text: string | null): void {
+  if (!text) return;
+  const reject = () =>
+    invalid(
+      field + ' contains open work. File each item with create_task or create_tasks, then link its task ID here.',
+    );
+
+  let followUps = false;
+  for (const line of markdownParts(text).prose) {
+    if (/^(?: {4}|\t)/u.test(line)) continue;
+    const content = line.trim();
+    if (content === '' || content.startsWith('>')) continue;
+
+    const item = /^(?:[-+*]|\d{1,9}[.)])[ \t]+(.+)$/u.exec(content)?.[1];
+    const label = (item ?? content).replace(/^#{1,6}[ \t]+/u, '').replace(/\*\*|__/gu, '');
+    if ((item && /^\[[ \t]\](?:[ \t]|$)/u.test(item)) || /^(?:TODO|FIXME)(?:\([^)]+\))?[ \t]*(?::|$)/iu.test(label))
+      reject();
+
+    if (item !== undefined) {
+      // IDs may be plain text, inline code or link labels.
+      const reference = item.replace(/^(?:`|\[)/u, '').split(/[`\]:\s]/u, 1)[0];
+      if (followUps && !isTaskId(reference)) reject();
+      continue;
+    }
+    const heading = label
+      .replace(/[ \t]+#+$/u, '')
+      .replace(/:$/u, '')
+      .trim();
+    followUps = /^(?:follow[- ]?ups?|remaining work|unfiled work|action items|next steps)$/iu.test(heading);
+  }
 }
 
 /** A date or time, as the UTC ISO 8601 text the database stores. */

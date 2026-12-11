@@ -306,6 +306,7 @@ async function drive(): Promise<readonly Sample[]> {
   const plans = `/api/areas/${projectId}/projects`;
   const projectRoute = `GET ${plan}/:projectId`;
   const projectPath = `${plans}/${epic}`;
+  await as('GET /api/tasks/:id', `${task(post)}?area=${projectId}`);
   await as(`POST ${plan}`, plans, { epicId: epic });
   const nextLaunch = idOf(await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' }), 'project');
   await as(`GET ${plan}`, `${plans}?limit=1`);
