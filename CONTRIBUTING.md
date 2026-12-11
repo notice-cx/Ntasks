@@ -183,6 +183,11 @@ Describe the behavior before and after, the paths you changed and the checks
 you ran. Keep credentials, real task data and local settings out of the patch
 and its test output.
 
+A maintainer reviews outside contributions before they can merge. A new
+push needs a fresh approval. For work opened by a maintainer, any independent
+approval GitHub accepts can satisfy the review requirement. CI and resolved
+review threads are required in both cases.
+
 Contributions are licensed under the project's licence,
 [AGPL-3.0-only](LICENSE). Report vulnerabilities privately through the
 [security policy](SECURITY.md), not in an issue.
