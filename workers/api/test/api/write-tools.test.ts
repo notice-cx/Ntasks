@@ -175,6 +175,7 @@ describe('tools/list', () => {
       'list_tasks.direction',
       'list_tasks.fields',
       'get_task.tasks',
+      'get_task.detail',
       'get_task.include_project',
       'create_task.notes',
       'create_task.design',

@@ -1,7 +1,5 @@
 import {
   MAINTENANCE_OUTCOMES,
-  NEXT_LABEL,
-  PROVED_TYPES,
   TASK_LIMITS,
   TaskRefused,
   type Actor,
@@ -14,6 +12,7 @@ import {
   type GoalId,
 } from '@ntasks/domain';
 import type { Database, Statement } from './database.ts';
+import type { Reads } from './reads.ts';
 
 const ANSWER = "json_extract(e.changes, '$.metadata.noticeos_maintenance')";
 const DIRECT = `json_extract(${ANSWER}, '$.verification') = 'person'`;
@@ -109,6 +108,7 @@ function pendingIn(area: '?1' | 'allowed.value') {
 // Only an Area's first page can contribute to the workspace's first page after this cursor.
 const WORKSPACE_PAGE = `WITH picked AS MATERIALIZED (
   SELECT candidate.value AS id FROM json_each(?1) allowed
+  CROSS JOIN areas a ON a.id = allowed.value AND a.disabled_at IS NULL
   CROSS JOIN json_each((
     SELECT json_group_array(seq) FROM (SELECT r.seq ${pendingIn('allowed.value')})
   )) candidate
@@ -116,45 +116,6 @@ const WORKSPACE_PAGE = `WITH picked AS MATERIALIZED (
 )
 SELECT ${FIELDS} FROM picked CROSS JOIN maintenance_reviews r ON r.seq = picked.id ${SOURCE_LINKS}
 ORDER BY r.seq`;
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-const RECHECK_AGE_DAYS = 30;
-const RECHECK_TYPES = PROVED_TYPES.map((type) => `'${type}'`).join(', ');
-
-// A comment does not update the task row. Seek the latest comment and event
-// in their per-task indexes, including comments imported without events.
-const RECHECK_ACTIVITY = `max(
-  t.updated_at,
-  coalesce((SELECT e.at FROM task_events e INDEXED BY task_events_by_task
-            WHERE e.task_id = t.id ORDER BY e.seq DESC LIMIT 1), ''),
-  coalesce((SELECT max(c.created_at) FROM task_comments c WHERE c.task_id = t.id), '')
-)`;
-
-// Seek old open tasks at each priority within a readable Area. Stop at the
-// first eligible result without sorting or examining any closed history.
-const RECHECK = `
-SELECT t.id AS taskId, t.area_id AS areaId, t.title, ${RECHECK_ACTIVITY} AS lastActivityAt
-FROM json_each(?1) allowed CROSS JOIN areas a ON a.id = allowed.value
-CROSS JOIN json_each('[0,1,2,3,4]') priority
-CROSS JOIN tasks t INDEXED BY tasks_by_area_status
-  ON t.area_id = a.id AND t.status = 'open' AND t.priority = priority.value AND t.created_at < ?2
-LEFT JOIN tasks parent ON parent.id = t.parent_id AND parent.area_id = t.area_id
-WHERE a.disabled_at IS NULL AND t.type IN (${RECHECK_TYPES}) AND t.choices IS NULL AND t.assignee IS NULL
-  AND (t.defer_until IS NULL OR t.defer_until <= ?3) AND (t.due_at IS NULL OR t.due_at <= ?3)
-  AND (t.parent_id IS NULL OR parent.id IS NOT NULL)
-  AND (parent.defer_until IS NULL OR parent.defer_until <= ?3) AND parent.status IS NOT 'deferred'
-  AND t.updated_at < ?2
-  AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label IN ('human', '${NEXT_LABEL}'))
-  AND NOT EXISTS (
-    SELECT 1 FROM task_edges edge
-    JOIN tasks blocker ON blocker.id = edge.depends_on_id
-    WHERE edge.task_id = t.id AND edge.type = 'blocks' AND blocker.status <> 'closed'
-      AND (blocker.type IN ('gate', 'decision')
-        OR EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = blocker.id AND l.label = 'human'))
-  )
-  AND ${currentFollowUp('t')}
-  AND ${RECHECK_ACTIVITY} < ?2
-LIMIT 1`;
 
 function toReview(row: SourceRow): MaintenanceReview {
   const { id, revision, by, at } = row;
@@ -230,7 +191,7 @@ export function criterionReview(db: Database, goal: Goal, actor: Actor): Stateme
 export class MaintenanceReviews {
   constructor(
     private readonly db: Database,
-    private readonly now: () => string,
+    private readonly reads: Reads,
   ) {}
 
   async checkFollowUpClaim(taskId: string): Promise<void> {
@@ -273,12 +234,7 @@ export class MaintenanceReviews {
     });
     const next = results.length > limit ? (reviews.at(-1)?.id ?? null) : null;
     if (after > 0 || reviews.length > 0) return { reviews, next };
-    const now = this.now();
-    const cutoff = new Date(Date.parse(now) - RECHECK_AGE_DAYS * DAY_MS).toISOString();
-    const recheck = await this.db
-      .prepare(RECHECK)
-      .bind(JSON.stringify(workspace ? area : [area]), cutoff, now)
-      .first<NonNullable<MaintenanceInbox['recheck']>>();
+    const recheck = await this.reads.recheck(workspace ? area : [area]);
     return recheck === null ? { reviews, next } : { reviews, next, recheck };
   }
 

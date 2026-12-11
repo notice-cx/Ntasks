@@ -56,7 +56,7 @@ export interface Board {
  * tasks in the given statuses that are not closed, and those closed from
  * `closedDays` days before now, most urgent first. `filters` narrows both, in
  * the database. With `filters.stages`, it holds the closed tasks at those
- * stages alone, and with `closedDays` null whenever they closed.
+ * stages alone. A null `closedDays` leaves the date unrestricted.
  */
 export async function board(
   engine: TaskEngine,
@@ -73,7 +73,9 @@ export async function board(
   const tasks = await engine.listBoard(areaId, {
     ...filters,
     statuses: open,
-    ...(statuses.includes('closed') && closedSince !== null ? { closedSince: `${closedSince}T00:00:00.000Z` } : {}),
+    ...(statuses.includes('closed')
+      ? { closedSince: closedSince === null ? null : `${closedSince}T00:00:00.000Z` }
+      : {}),
   });
   return { readAt, closedSince, tasks };
 }

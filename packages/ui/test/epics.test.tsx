@@ -64,7 +64,7 @@ function project() {
     epic('web-e2'),
     epic('web-e3'),
     epic('web-e4', { priority: 3 }),
-    task('web-e4.a', { parent: 'web-e4' }),
+    task('web-e4.a', { parent: 'web-e4', status: 'in_progress', updatedAt: ago(7 * DAY + HOUR) }),
     closed('web-e5', { issueType: 'epic', closedAt: ago(2 * DAY) }),
     task('web-x1'),
     closed('web-x2'),
@@ -72,6 +72,7 @@ function project() {
   ];
   return {
     tasks,
+    readAt: ago(0),
     closedSince: ago(7 * DAY),
     epicProgress: new Map([
       ['web-e1', { closed: 2, total: 4 }],
@@ -84,10 +85,8 @@ function project() {
   };
 }
 
-const read = () => {
-  const source = project();
-  return readEpics(source, new Map(source.tasks.map((entry) => [entry.id, entry.status])), new Set());
-};
+const read = (source = project()) =>
+  readEpics(source, new Map(source.tasks.map((entry) => [entry.id, entry.status])), new Set());
 
 describe("a project's epics", () => {
   it('count the tasks of their sub-epics, all the way down, in place of the sub-epics themselves', () => {
@@ -119,8 +118,12 @@ describe("a project's epics", () => {
     expect(state('web-e2')).toBe('empty');
     expect(state('web-e3')).toBe('finished');
     expect(state('web-e4')).toBe('still');
+    expect(byId.get('web-e4')?.open.inProgress).toBe(1);
     // Sub-epics sit under their parents, not at the top.
     expect(epics.map((summary) => summary.id)).toEqual(['web-e1', 'web-e2', 'web-e3', 'web-e4']);
+    const source = project();
+    source.tasks.find((task) => task.id === 'web-e4.a')!.lastActivityAt = ago(7 * DAY);
+    expect(read(source).byId.get('web-e4')?.state).toBe('moving');
   });
 
   it('keep the epics closed this week and the tasks in no open epic apart', () => {
@@ -147,7 +150,11 @@ describe("a project's epics", () => {
       epic('web-b', { parent: 'web-a' }),
       task('web-a.1', { parent: 'web-a' }),
     ];
-    const result = readEpics({ tasks, closedSince: null, epicProgress: new Map() }, new Map(), new Set());
+    const result = readEpics(
+      { tasks, closedSince: null, readAt: ago(0), epicProgress: new Map() },
+      new Map(),
+      new Set(),
+    );
     expect([...result.byId.keys()].sort()).toEqual(['web-a', 'web-b']);
     expect(result.epics.length).toBeGreaterThan(0);
   });

@@ -365,7 +365,7 @@ describe('answers while an agent is disconnected', () => {
     expect(await read(returning, 'list_maintenance_reviews', { area })).toEqual({ reviews: [], next: null });
   });
 
-  it('pages through current reviews in all readable Areas by one cursor', async () => {
+  it('pages through actionable workspace reviews and keeps read-only Areas available by name', async () => {
     const [earlierArea, privateArea, laterArea] = await Promise.all([
       newProject(engine),
       newProject(engine),
@@ -394,7 +394,12 @@ describe('answers while an agent is disconnected', () => {
     const firstGoal = await change(await create(laterArea), 33);
     const secondGoal = await change(stale, 30);
 
-    const returning = api({ engine, principal: granted({ [earlierArea.id]: 'read', [laterArea.id]: 'write' }) });
+    const returning = api({
+      engine,
+      principal: granted({ [earlierArea.id]: 'write', [laterArea.id]: 'write', [privateArea.id]: 'read' }),
+    });
+    const observed = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { area: privateArea.id });
+    expect(observed.reviews).toHaveLength(1);
     const first = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { limit: 1 });
     expect(first.reviews).toEqual([
       expect.objectContaining({
@@ -437,15 +442,16 @@ describe('answers while an agent is disconnected', () => {
     await local.createTask(area.id, { title: 'A person must do this', labels: ['human'] }, OWNER);
     await local.createTask(area.id, { title: 'Already claimed', claim: true }, AGENT);
     await local.createTask(area.id, { title: 'Scheduled work', dueAt: '2026-12-01T12:00:00.000Z' }, OWNER);
-    await local.createTask(
+    const { task: waitingParent } = await local.createTask(
       area.id,
       { title: 'Waiting on a gate', requestApproval: { reason: 'Approve a separate action.' } },
       OWNER,
     );
+    await local.createTask(area.id, { title: 'Waits through the parent', parentId: waitingParent.id }, OWNER);
     await local.createTask(archived.id, { title: 'Work in an archived Area' }, OWNER);
     await local.createTask(privateArea.id, { title: 'Work outside this grant' }, OWNER);
 
-    const principal = granted({ [area.id]: 'write', [archived.id]: 'read' });
+    const principal = granted({ [privateArea.id]: 'read', [area.id]: 'write', [archived.id]: 'write' });
     const writer = api({ engine: local, now: localTime.now, principal });
     const evidence = { task: candidate.id, text: 'Recorded the latest design check.' };
     localTime.advance(24 * 60);

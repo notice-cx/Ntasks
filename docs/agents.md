@@ -199,8 +199,9 @@ copies of the templates alongside `SKILL.md`.
 
 ## Review changes when you reconnect
 
-Call `list_maintenance_reviews` once for the workspace. Each pending review
-names its `areaId`. Pass `area` to restrict the list. It includes answers
+Call `list_maintenance_reviews` once to find pending reviews in active Areas
+you can write. Each names its `areaId`. Pass `area` to inspect a specific
+Area, including one you can only read. It includes answers
 and option choices recorded in the web app or relayed with
 `reconcile_task`, and current Goal criteria that still need review.
 Relayed answers identify the owner, recording agent, source and proposal

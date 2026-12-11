@@ -396,9 +396,9 @@ export interface TaskFilters {
 export interface BoardQuery extends TaskFilters {
   /** Every task in these statuses. */
   readonly statuses: readonly Exclude<TaskStatus, 'closed'>[];
-  /** With it, also every task closed at or after this time. A ready-only
-   * board leaves closed tasks out, as no closed task is ready. */
-  readonly closedSince?: string;
+  /** Include tasks closed from this time, or all closed tasks with null.
+   * A ready-only board leaves closed tasks out. */
+  readonly closedSince?: string | null;
   /** Only closed tasks at these stages of delivery, whenever they closed, or
    * with `closedSince` from that time. No open task has a stage, so the
    * statuses are left out of a read by stage. */

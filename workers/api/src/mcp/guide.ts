@@ -86,7 +86,7 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
 ]);
 
 const MAINTENANCE_START =
-  'Before choosing new work, call list_maintenance_reviews in the workspace without area. Each review names its areaId. Pass next as after for more reviews. If reviews is empty, check the suggested recheck task when present, then choose ready work.';
+  'Before choosing new work, call list_maintenance_reviews in the workspace without area. This checks active Areas you can write. Each review names its areaId. Pass next as after for more reviews. If reviews is empty, check the suggested recheck task when present, then choose ready work.';
 
 export const TASK_GUIDE_TOOL = 'get_task_guide';
 
@@ -170,6 +170,7 @@ function guideBody(offered: readonly string[]): string {
         ]
       : []),
     '- Call list_bounded_projects for an Area to find its Projects. Use get_bounded_project for a Project’s progress, Goal, pending decisions, recent changes and direct work. Read a phase or child task’s own work with parent. Reuse the returned nextCursor as cursor with the same parent.',
+    '- For a batch review, use get_task with tasks and detail: "summary" to see status, due dates and proof. Read individual tasks for the brief and discussion. For all closed direct children use list_tasks with parent and status: ["closed"].',
     '- Use get_decision_impact to preview whether work directly blocked by a pending decision can proceed. After an answer is recorded, pass answered: true to check current readiness, including after a relay that leaves the decision open. Continue with next as after.',
     '',
     '## When a decision changes direction',

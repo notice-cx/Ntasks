@@ -46,6 +46,8 @@ export interface EpicSummary {
   project?: { area: string; progress: ProjectProgress };
   /** Its tasks and its sub-epics' tasks closed since the board's `since`. */
   doneThisWeek: number;
+  /** A task in progress was updated or had holder activity in the past seven days. */
+  recentInProgress: boolean;
   /** The latest change to it, its tasks or its sub-epics, as far as the board's read shows. */
   lastChangedAt: string | null;
   /** Its open sub-epics, in the order the tab lists them. */
@@ -103,19 +105,22 @@ function tallyOf(
 }
 
 const later = (a: string | null, b: string | null | undefined) => (b && (a === null || b > a) ? b : a);
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The group an epic falls in, testing these in order: No tasks, Every task
  * done, Waiting for you (a task in it waits on a person), Moving (a task in
- * it closed this week or is in progress), and Not moving.
+ * it closed this week or has recent activity in progress), and Not moving.
  */
-export function epicState(summary: Pick<EpicSummary, 'open' | 'progress' | 'doneThisWeek'>): EpicState {
+export function epicState(
+  summary: Pick<EpicSummary, 'open' | 'progress' | 'doneThisWeek' | 'recentInProgress'>,
+): EpicState {
   const open = openCount(summary.open);
   const total = summary.progress?.total ?? open + summary.doneThisWeek;
   if (total === 0) return 'empty';
   if (open === 0) return 'finished';
   if (summary.open.waiting > 0) return 'waiting';
-  if (summary.doneThisWeek > 0 || summary.open.inProgress > 0) return 'moving';
+  if (summary.doneThisWeek > 0 || summary.recentInProgress) return 'moving';
   return 'still';
 }
 
@@ -133,7 +138,7 @@ export function epicOrder(a: EpicSummary, b: EpicSummary): number {
  * stays one done task.
  */
 export function readEpics(
-  project: Pick<BoardArea, 'tasks' | 'epicProgress' | 'closedSince'>,
+  project: Pick<BoardArea, 'tasks' | 'epicProgress' | 'closedSince' | 'readAt'>,
   statuses: ReadonlyMap<string, string>,
   held: ReadonlySet<string>,
 ): EpicsRead {
@@ -147,6 +152,7 @@ export function readEpics(
     children.set(task.parent, list);
   }
   const since = project.closedSince;
+  const recentSince = (project.readAt === null ? Date.now() : Date.parse(project.readAt)) - WEEK_MS;
 
   const summaries = new Map<string, EpicSummary>();
   // A parent chain that loops would otherwise never end; each epic is summed once.
@@ -181,11 +187,19 @@ export function readEpics(
     );
     const doneThisWeek =
       tasks.filter((task) => task.status === 'closed').length + subs.reduce((sum, sub) => sum + sub.doneThisWeek, 0);
+    const recentInProgress =
+      open.inProgress > 0 &&
+      (subs.some((sub) => sub.recentInProgress) ||
+        tasks.some(
+          (task) =>
+            (Date.parse(task.updatedAt ?? '') >= recentSince || Date.parse(task.lastActivityAt ?? '') >= recentSince) &&
+            statusMarkFor(task, statuses, held) === 'in-progress',
+        ));
     let lastChangedAt = later(null, epic.updatedAt);
     for (const task of own) lastChangedAt = later(lastChangedAt, task.updatedAt);
     for (const sub of subs) lastChangedAt = later(lastChangedAt, sub.lastChangedAt);
     const parent = epic.parent !== null && epicIds.has(epic.parent) ? epic.parent : null;
-    const partial = { open, progress, doneThisWeek };
+    const partial = { open, progress, doneThisWeek, recentInProgress };
     const summary: EpicSummary = {
       id: epic.id,
       title: epic.title,

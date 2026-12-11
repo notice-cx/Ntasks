@@ -63,7 +63,15 @@ beforeAll(async () => {
     time.advance(1);
   };
   await make('epic', { title: 'Launch the guide', type: 'epic', priority: 1 });
-  await make('child', { title: 'Write the guide chapter', parentId: ids.epic, labels: ['docs'], priority: 1 });
+  await make('child', {
+    title: 'Write the guide chapter',
+    description: 'Introduce the guide with a small example.',
+    acceptance: 'The chapter includes a working example.',
+    dueAt: '2026-12-01',
+    parentId: ids.epic,
+    labels: ['docs'],
+    priority: 1,
+  });
   await make('blocker', { title: 'Choose the guide format', priority: 0, labels: ['docs', 'human'] });
   await make('blocked', {
     title: 'Publish the guide',
@@ -612,18 +620,22 @@ describe('list_tasks', () => {
     expect(released.total).toBe(1);
   });
 
-  it('gives each ready task when it last changed, and its estimate when it has one', async () => {
+  it('shows when ready work last changed, and its estimate and due date when set', async () => {
     const sized = await newProject(engine);
-    const estimated = (await engine.createTask(sized.id, { title: 'Sized work', estimateMinutes: 90 }, AGENT)).task;
+    const estimated = (
+      await engine.createTask(sized.id, { title: 'Sized work', estimateMinutes: 90, dueAt: '2026-12-01' }, AGENT)
+    ).task;
     const unsized = (await engine.createTask(sized.id, { title: 'Unsized work' }, AGENT)).task;
     const list = await read<Listed>(target, 'list_tasks', { project: sized.id, ready: true });
     expect(list.tasks.find((task) => task.id === estimated.id)).toMatchObject({
       estimateMinutes: 90,
+      dueAt: '2026-12-01T00:00:00.000Z',
       updatedAt: estimated.updatedAt,
     });
     const row = list.tasks.find((task) => task.id === unsized.id)!;
     expect(row).toMatchObject({ updatedAt: unsized.updatedAt });
     expect(row).not.toHaveProperty('estimateMinutes');
+    expect(row).not.toHaveProperty('dueAt');
   });
 
   it('takes as many labels and words as its arguments allow', async () => {
@@ -692,11 +704,33 @@ describe('list_tasks', () => {
     expect(list.tasks.filter((task) => task.projectId === project.id)).toHaveLength(6);
   });
 
-  it('reaches further back with closed_days', async () => {
+  it('reaches further back with closed_days and reads all closed direct children by default', async () => {
+    const area = await newProject(engine);
+    const epic = (await engine.createTask(area.id, { title: 'Review the release', type: 'epic' }, AGENT)).task;
+    const child = (await engine.createTask(area.id, { title: 'Confirm the review', parentId: epic.id }, AGENT)).task;
+    await engine.writeTask(
+      area.id,
+      child.id,
+      { expectedVersion: child.version, close: { reason: 'Confirmed.', resolution: 'done' } },
+      OWNER,
+    );
+    const closedChildren = { parent: epic.id, status: ['closed'] };
     time.advance(8 * 24 * 60);
     try {
       expect(idsOf(await listed({ status: ['closed'] }))).toEqual([]);
       expect(idsOf(await listed({ status: ['closed'], closed_days: 9 }))).toEqual([ids.closed]);
+      expect(await read<Listed>(target, 'list_tasks', { ...closedChildren, area: area.id })).toMatchObject({
+        closedSince: null,
+        total: 1,
+        tasks: [expect.objectContaining({ id: child.id })],
+      });
+      expect(idsOf(await read<Listed>(target, 'list_tasks', closedChildren))).toEqual([child.id]);
+      expect(
+        idsOf(await read<Listed>(target, 'list_tasks', { ...closedChildren, area: area.id, closed_days: 7 })),
+      ).toEqual([]);
+      expect(idsOf(await read<Listed>(target, 'list_tasks', { parent: epic.id, area: area.id }))).toEqual([]);
+      const scoped = api({ principal: grantedOnly(project.id), now: time.now });
+      expect(idsOf(await read<Listed>(scoped, 'list_tasks', closedChildren))).toEqual([]);
     } finally {
       time.advance(-8 * 24 * 60);
     }
@@ -744,7 +778,8 @@ describe('get_task', () => {
     expect(answer.task).toMatchObject({
       id: ids.child,
       parent: ids.epic,
-      description: '',
+      description: 'Introduce the guide with a small example.',
+      dueAt: '2026-12-01T00:00:00.000Z',
       commentCount: 1,
       awaitingHuman: false,
       metadata: {},
@@ -944,12 +979,48 @@ describe('get_task', () => {
       tasks: [ids.child, missing, ids.epic],
     });
     expect(answer.tasks).toEqual([
-      expect.objectContaining({ project: project.key, task: expect.objectContaining({ id: ids.child }) }),
+      expect.objectContaining({
+        project: project.key,
+        task: expect.objectContaining({ id: ids.child, description: 'Introduce the guide with a small example.' }),
+        comments: [expect.objectContaining({ text: 'Half written.' })],
+        proposal: expect.stringContaining('The chapter includes a working example.'),
+        proposalVersion: expect.stringMatching(/^[0-9a-f]{32}$/u),
+      }),
       { id: missing, error: expect.stringMatching(/^refused: /u) },
       expect.objectContaining({ task: expect.objectContaining({ id: ids.epic }), openChildren: expect.any(Array) }),
     ]);
+    const compact = api({
+      engine,
+      now: time.now,
+      wrap: (inner) => ({
+        ...inner,
+        listComments: () => Promise.reject(new Error('summary read loaded comments')),
+        listBoard: () => Promise.reject(new Error('summary read loaded children')),
+      }),
+    });
+    const summary = await read<{ tasks: Record<string, unknown>[] }>(compact, 'get_task', {
+      tasks: [ids.child, missing, ids.epic],
+      detail: 'summary',
+    });
+    const list = await read<Listed>(target, 'list_tasks', { area: project.id, status: ['open'] });
+    expect(summary.tasks).toEqual([
+      {
+        project: project.key,
+        task: list.tasks.find(({ id }) => id === ids.child),
+        proposalVersion: answer.tasks[0]?.proposalVersion,
+      },
+      answer.tasks[1],
+      {
+        project: project.key,
+        task: list.tasks.find(({ id }) => id === ids.epic),
+        proposalVersion: answer.tasks[2]?.proposalVersion,
+      },
+    ]);
     expect(await refusal(target, 'get_task', { workspace: WORKSPACE.id, task: ids.child, tasks: [ids.epic] })).toMatch(
       /^invalid arguments: task and tasks /u,
+    );
+    expect(await refusal(target, 'get_task', { task: ids.child, detail: 'summary' })).toBe(
+      'invalid arguments: detail (summary requires tasks)',
     );
   });
 

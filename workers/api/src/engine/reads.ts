@@ -18,6 +18,7 @@ import {
   TaskRefused,
   waitsOnPerson,
   type AreaId,
+  type MaintenanceInbox,
   type AreaOverviewQuery,
   type GoalId,
   type HomeRead,
@@ -139,6 +140,18 @@ function among(param: string): string {
   return `(SELECT DISTINCT value AS id FROM json_each(${param})) wanted`;
 }
 
+/** Follow only open ancestry, including the starting tasks themselves. */
+function openChain(seed: string): string {
+  return `chain(task_id, ancestor_id) AS (
+  ${seed}
+  UNION
+  SELECT chain.task_id, parent.id FROM chain
+    JOIN tasks child ON child.id = chain.ancestor_id
+    JOIN tasks parent ON parent.id = child.parent_id
+  WHERE parent.status <> 'closed'
+)`;
+}
+
 /**
  * The same predicate for only the wanted tasks in scope, worked upwards:
  * such a task is blocked when it, or an ancestor reached through parents that
@@ -147,15 +160,8 @@ function among(param: string): string {
  * answer.
  */
 function blockedAmong(wanted: string, except?: string, scope: Scope = 'area'): string {
-  return `chain(task_id, ancestor_id) AS (
-  SELECT t.id, t.id FROM ${wanted} CROSS JOIN tasks t ON t.id = wanted.id
-  WHERE ${inScope('t.area_id', scope)} AND t.status <> 'closed'
-  UNION
-  SELECT chain.task_id, parent.id FROM chain
-    JOIN tasks child ON child.id = chain.ancestor_id
-    JOIN tasks parent ON parent.id = child.parent_id
-  WHERE parent.status <> 'closed'
-),
+  return `${openChain(`SELECT t.id, t.id FROM ${wanted} CROSS JOIN tasks t ON t.id = wanted.id
+  WHERE ${inScope('t.area_id', scope)} AND t.status <> 'closed'`)},
 blocked(id) AS (
   SELECT DISTINCT chain.task_id FROM chain
   WHERE EXISTS (
@@ -164,6 +170,45 @@ blocked(id) AS (
   )
 )`;
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const RECHECK_AGE_DAYS = 30;
+const PROVED_TASK_TYPES = PROVED_TYPES.map((type) => `'${type}'`).join(', ');
+
+// A comment does not update the task row. Seek the latest comment and event
+// in their per-task indexes, including comments imported without events.
+const RECHECK_ACTIVITY = `max(
+  t.updated_at,
+  coalesce((SELECT e.at FROM task_events e INDEXED BY task_events_by_task
+            WHERE e.task_id = t.id ORDER BY e.seq DESC LIMIT 1), ''),
+  coalesce((SELECT max(c.created_at) FROM task_comments c WHERE c.task_id = t.id), '')
+)`;
+
+// Seek old open tasks at each priority within a readable Area. Stop at the
+// first eligible result without sorting or examining any closed history.
+const RECHECK = `
+SELECT t.id AS taskId, t.area_id AS areaId, t.title, ${RECHECK_ACTIVITY} AS lastActivityAt
+FROM json_each(?1) allowed CROSS JOIN areas a ON a.id = allowed.value
+CROSS JOIN json_each('[0,1,2,3,4]') priority
+CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+  ON t.area_id = a.id AND t.status = 'open' AND t.priority = priority.value AND t.created_at < ?2
+LEFT JOIN tasks parent ON parent.id = t.parent_id AND parent.area_id = t.area_id
+WHERE a.disabled_at IS NULL AND t.type IN (${PROVED_TASK_TYPES}) AND t.choices IS NULL AND t.assignee IS NULL
+  AND (t.defer_until IS NULL OR t.defer_until <= ?3) AND (t.due_at IS NULL OR t.due_at <= ?3)
+  AND (t.parent_id IS NULL OR parent.id IS NOT NULL)
+  AND (parent.defer_until IS NULL OR parent.defer_until <= ?3) AND parent.status IS NOT 'deferred'
+  AND t.updated_at < ?2 AND ${RECHECK_ACTIVITY} < ?2
+  AND ${currentFollowUp('t')}
+  AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label IN ('human', '${NEXT_LABEL}'))
+  AND NOT EXISTS (
+    WITH RECURSIVE ${openChain('SELECT t.id, t.id')}
+    SELECT 1 FROM chain JOIN task_edges e ON e.task_id = chain.ancestor_id
+    JOIN tasks blocker ON blocker.id = e.depends_on_id
+    WHERE ${openBlocker()}
+      AND (blocker.type IN ('gate', 'decision')
+        OR EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = blocker.id AND l.label = 'human'))
+  )
+LIMIT 1`;
 
 /**
  * Whether task `t`, whose parent is `p`, can be started at time ?2: it is
@@ -243,11 +288,11 @@ const TASK_PLANNING = `(
   WHERE root.parent_id IS NULL AND (project.root_task_id IS NOT NULL OR goal.id IS NOT NULL)
 )`;
 
-/** The index a read of closed tasks reaches them through: by close date, or by stage of delivery. */
-type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage';
+/** The index a read of closed tasks reaches them through. */
+type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_closed_by_parent';
 
-/** Tasks in scope, for lists. A read of closed tasks from a date, or at a
- * stage, reaches them through that index, not through every closed task.
+/** Tasks in scope, for lists. A read of closed tasks reaches them through
+ * the index for its close date, stage or parent.
  * Without links, each task's external links are an empty list, unread. */
 function tasksIn(scope: Scope, index: ClosedIndex | null, links = true): string {
   return `WITH RECURSIVE ${blockedIn(scope)}
@@ -462,6 +507,15 @@ export class Reads {
   constructor(db: Database, now: () => string) {
     this.#db = db;
     this.#now = now;
+  }
+
+  async recheck(areas: readonly AreaId[]) {
+    const now = this.#now();
+    const cutoff = new Date(Date.parse(now) - RECHECK_AGE_DAYS * DAY_MS).toISOString();
+    return this.#db
+      .prepare(RECHECK)
+      .bind(JSON.stringify(areas), cutoff, now)
+      .first<NonNullable<MaintenanceInbox['recheck']>>();
   }
 
   async taskRows(areaId: AreaId, taskIds: readonly string[]): Promise<TaskRow[]> {
@@ -734,19 +788,26 @@ export class Reads {
     const scope: Scope = areaId === null ? 'every' : 'area';
     const now = this.#now();
     const statements: Statement[] = [];
-    const add = (statuses: readonly string[], closedSince: string | undefined, stages?: string) => {
+    const add = (statuses: readonly string[], closedSince: string | null | undefined, stages?: string) => {
       const statement = new Query(areaId, now);
       let index: ClosedIndex | null = null;
       if (closedSince === undefined && stages === undefined)
         statement.where.push(`t.status IN ${statusList(statuses)}`);
       // Only a closed task has a closed_at or a stage (the schema checks it), so either reads closed tasks alone.
-      if (closedSince !== undefined) {
+      if (typeof closedSince === 'string') {
         index = 'tasks_by_area_closed';
         statement.where.push(`t.closed_at >= ${statement.param(instant(closedSince, 'closedSince'))}`);
+      } else if (closedSince === null) {
+        if (stages === undefined) index = 'tasks_by_area_closed';
+        statement.where.push('t.closed_at IS NOT NULL');
       }
       if (stages !== undefined) {
         index ??= 'tasks_by_area_stage';
         statement.where.push(`t.delivery_stage IN ${stages}`);
+      }
+      if (query.parentId !== undefined && index !== null) {
+        index = 'tasks_closed_by_parent';
+        if (closedSince === undefined) statement.where.push('t.closed_at IS NOT NULL');
       }
       filter(statement, query);
       const sql = `${tasksIn(scope, index, query.withoutExternalLinks !== true)}${statement.where.map((clause) => ` AND ${clause}`).join('')}`;
@@ -922,7 +983,7 @@ export class Reads {
            FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
            WHERE child.area_id = subtree.area_id
          ), work AS (
-           SELECT epic_id, type IN (${PROVED_TYPES.map((type) => `'${type}'`).join(', ')}) AS delivery, status, resolution
+           SELECT epic_id, type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution
            FROM subtree
          )
          SELECT epic_id,

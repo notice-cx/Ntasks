@@ -216,7 +216,11 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         maxLength: WORK_LIMITS.session,
         description: 'Only tasks changed in this agent session: by their holder while its work named this session.',
       },
-      parent: { type: 'string', description: 'Only the direct children of this task.' },
+      parent: {
+        type: 'string',
+        description:
+          'Only the direct children of this task. With status ["closed"], reads them all unless closed_days is given.',
+      },
       labels: {
         type: 'array',
         items: { type: 'string' },
@@ -231,7 +235,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         type: 'integer',
         minimum: 1,
         maximum: CLOSED_HISTORY_DAYS,
-        description: `Read closed tasks from this many days (default ${CLOSED_DAYS}, at most ${CLOSED_HISTORY_DAYS}), for historical gate audits.`,
+        description: `Read closed tasks from this many days (default ${CLOSED_DAYS}, at most ${CLOSED_HISTORY_DAYS}). Omit to read all closed tasks at a stage or all closed direct children when only closed status is selected.`,
       },
       limit: {
         type: 'integer',
@@ -267,11 +271,6 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     async run(context, args) {
       const { engine, principal, now } = context;
       const stage = choiceArg(args, 'stage', DELIVERY_STAGES);
-      // A stage reads every task at it, unless a close window is asked for.
-      const closedDays =
-        stage !== undefined && args.closed_days === undefined
-          ? null
-          : integerArg(args, 'closed_days', 1, CLOSED_HISTORY_DAYS, CLOSED_DAYS);
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, PAGE);
       const offset = integerArg(args, 'offset', 0, Number.MAX_SAFE_INTEGER, 0);
       const sort = choiceArg(args, 'sort', TASK_SORTS);
@@ -310,6 +309,12 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       ) {
         refuse('invalid arguments: status');
       }
+      const parentId = args.parent === undefined ? undefined : taskArg(args, 'parent');
+      const allClosed = stage !== undefined || (parentId !== undefined && asked.length === 1 && asked[0] === 'closed');
+      const closedDays =
+        allClosed && args.closed_days === undefined
+          ? null
+          : integerArg(args, 'closed_days', 1, CLOSED_HISTORY_DAYS, CLOSED_DAYS);
       if (stage !== undefined && !asked.includes('closed'))
         refuse("invalid arguments: status (a stage is a closed task's: include closed, or leave status out)");
       const activity = args.activity;
@@ -340,7 +345,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const filters = {
         ...(query === undefined ? {} : { words: query.toLowerCase().split(/\s+/u).filter(Boolean) }),
         ...(ready === true ? { ready: true } : {}),
-        ...(args.parent === undefined ? {} : { parentId: taskArg(args, 'parent') }),
+        ...optional('parentId', parentId),
         ...(assignee === undefined ? {} : { assignee: assignee === 'me' ? principal.name : assignee }),
         ...(changedBy === undefined ? {} : { changedBy: changedBy === 'me' ? principal.name : changedBy }),
         ...optional('changedFor', changedFor),
@@ -459,6 +464,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'get_task',
     description:
       `Read one task with its comments, or up to ${MANY} with tasks. ` +
+      'Use detail: summary with tasks for compact results with proposalVersion. ' +
       "One task in an epic also shows parent: the epic's pinned comments, facts its other tasks left for this one, " +
       'and its most recently closed tasks, each with its close reason and proof. A single task also shows its inherited ' +
       'Project and Goal when present. Set include_project for the bounded Project summary.',
@@ -466,9 +472,15 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       project: PROJECT,
       task: TASK,
       tasks: TASKS('read'),
+      detail: {
+        type: 'string',
+        enum: ['summary'],
+        description:
+          'With tasks, return each task as a list_tasks summary with its proposalVersion. Read one task to see its brief, proposal and comments.',
+      },
       include_project: {
         type: 'boolean',
-        description: 'Include its Project summary when this task is a designated root epic.',
+        description: 'On a full read, include its Project summary when this task is a designated root epic.',
       },
     }),
     annotations: READ,
@@ -476,10 +488,13 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     async run(context, args) {
       if (args.task !== undefined && args.tasks !== undefined)
         refuse('invalid arguments: task and tasks (name one task with task, or several with tasks)');
+      const detail = choiceArg(args, 'detail', ['summary']);
+      if (detail === 'summary' && args.tasks === undefined)
+        refuse('invalid arguments: detail (summary requires tasks)');
       // One time for the whole answer: the activity of each task it holds is worked out at the readAt it names.
       const readAt = context.now();
       const at = { ...context, now: () => readAt };
-      if (args.tasks === undefined) return { ...(await oneTask(at, args, taskArg(args), true)), readAt };
+      if (args.tasks === undefined) return { ...(await oneTask(at, args, taskArg(args), 'single')), readAt };
       const value = args.tasks;
       if (!Array.isArray(value) || value.length < 1 || value.length > MANY)
         refuse(`invalid arguments: tasks (1–${MANY} task ids)`);
@@ -490,7 +505,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const tasks = await Promise.all(
         ids.map(async (id) => {
           try {
-            return await oneTask(at, args, id, false);
+            return await oneTask(at, args, id, detail ?? 'batch');
           } catch (error) {
             if (error instanceof Refused) return { id, error: error.message };
             // A fault's message can carry storage internals: only the tool's name is logged.
@@ -577,14 +592,21 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
   },
 ]);
 
-/** One task as get_task reads it: in full, with its comments, the proposal an
- * answer is checked against and, for an epic, its open children with who
- * works on each. Read alone, a task with a parent also shows what the parent
- * holds for it; a read of many leaves that out, so siblings read together do
- * not repeat their parent's. */
-async function oneTask(context: ToolContext, args: Args, taskId: string, alone: boolean) {
+/** Each get_task result carries the version an answer names. A full read adds
+ * the proposal, comments and an epic's open children. Only a single-task read
+ * includes parent context, since a batch may read siblings together. */
+async function oneTask(context: ToolContext, args: Args, taskId: string, mode: 'single' | 'batch' | 'summary') {
   const { engine } = context;
   const project = await namedAreaOf(context, await projectFor(context, args, taskId));
+  if (mode === 'summary') {
+    const [task, links] = await Promise.all([taskOf(context, project, taskId), linksSeenBy(context)]);
+    return {
+      project: project.key,
+      task: mcpSummary(links.task(task), context.now()),
+      proposalVersion: await proposalVersionOf(task),
+    };
+  }
+  const alone = mode === 'single';
   const taskWithPlanning = async () =>
     (alone ? await engine.taskDetail(project.id, taskId) : null) ?? {
       task: await taskOf(context, project, taskId),

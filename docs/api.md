@@ -187,8 +187,8 @@ those tools, give identical values if you send both names.
 | `list_areas` | `{ areas }` with each Area's `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled` and `websiteUrl` | `workspace` |
 | `list_projects` | Legacy `{ projects }` with the same Area fields and `projectId` in place of `areaId` | `workspace` |
 | `get_agent_stats` | Agent statistics: `readAt`, `projects` (how many Areas were read), `broken` (always empty because one store answers for every Area of a workspace) and `stats` ([below](#agent-statistics)) | `workspace`, and optionally `area` (without it, every Area the sender can reach) |
-| `list_tasks` | Tasks most urgent first, or in the order `sort` names: every open one and those closed in the last 7 days, as summaries, a page at a time | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
-| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). A single read includes `planning` when the task belongs to a Project or Goal. With `tasks`, `tasks`: the same for each, without `parent` or `planning`, or `{ id, error }` for one it cannot read | `workspace`, `task` or `tasks` (1 to 50 task ids), and optionally `area` |
+| `list_tasks` | Tasks most urgent first, or in the order `sort` names: by default, open work and tasks closed in the last 7 days. [Closed children](#what-a-parent-holds-for-its-tasks) and searches by delivery stage can include older work. | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
+| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). A single read includes `planning` when the task belongs to a Project or Goal. With `tasks`, `tasks`: the same for each, without `parent` or `planning`, or `{ id, error }` for one it cannot read. Use `detail: "summary"` with `tasks` for compact results. | `workspace`, `task` or `tasks` (1 to 50 task IDs), and optionally `area`, `detail` or `include_project` |
 | `get_decision_impact` | The work directly blocked by a decision as `{ tasks: [{ id, title, ready }], next }`. The preview treats the decision as closed. With `answered: true`, the same read reports current readiness, including when a relayed answer leaves the decision open. The first answered page includes the current [review result](#decision-reviews) when one exists. Use `next` as `after` on the next page. | `workspace`, `task`, and optionally `area`, `after`, `limit` (1 to 200, default 6) and `answered` |
 | `list_maintenance_reviews` | A page of pending owner answers and Goal criterion revisions as `{ reviews, next }`, with a possible `recheck` on an empty first page. Use `next` as `after` on the next page. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect). | `workspace`, and optionally `area`, `after` and `limit` (1 to 200, default 10) |
 | `resolve_maintenance_review` | The recorded `id`, `outcome`, `reason`, `by`, `at` and `taskId`. The `follow_up` outcome files one unassigned task and returns its ID. Repeating a resolution returns the existing result. | `workspace`, `area`, `review`, `outcome` (`routine`, `reviewed` or `follow_up`) and `reason` |
@@ -222,6 +222,13 @@ task that does not exist.
 The default `list_tasks` order for `ready: true` puts unassigned [Next](concepts.md#next)
 tasks first. Add `labels: ["ntasks:next"]` to read only tasks with the queue
 label. An explicit sort or direction controls the order.
+
+For a review of several known tasks, `get_task` with `tasks` and
+`detail: "summary"` returns `project` (the Area key), `task` (a `list_tasks`
+summary) and `proposalVersion` for each task it can read. It leaves out
+the full proposal, brief and comments. Read a task individually before
+acting on it. Both full tasks and summaries show `dueAt` in UTC when
+a due date is set.
 
 `model` names the model the agent runs as. Every write takes it, and the task
 records it beside the sender's name.
@@ -265,8 +272,8 @@ returns `openChildren`: each child that is not closed, with its `id`,
 
 Over MCP, `list_maintenance_reviews` returns pending owner answers and Goal
 criterion changes in order of receipt. Without `area` it reads across
-accessible Areas and includes `areaId` on each review. With `area` it returns
-reviews for that Area only. Pass `next` as `after` with the same scope for
+active Areas you can write and includes `areaId` on each review. With `area` it
+returns reviews for that Area only, including for read-only access. Pass `next` as `after` with the same scope for
 the next page.
 
 An empty first page can include `recheck` with `taskId`, `areaId`, `title` and
@@ -360,7 +367,9 @@ answer `parent`:
 | `closedSiblingsTotal` | How many of its other children are closed |
 
 `get_task` of the parent shows every comment, and `list_tasks` with `parent`
-and `status: ["closed"]` lists every closed child.
+and `status: ["closed"]` lists every closed direct child, a page at a time.
+Set `closed_days` to restrict the time window. A mix of open and closed
+statuses keeps the default seven-day window for closed tasks.
 
 A task links to another task once. A task named in two link arguments of
 one `create_task`, `create_tasks` entry or `update_task` is linked once, as
