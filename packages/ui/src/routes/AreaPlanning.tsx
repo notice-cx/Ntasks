@@ -201,6 +201,7 @@ function RootRow({ area, root }: { area: string; root: AreaRoot }) {
               {root.title}
             </span>
             <span className="nums text-meta text-ink-2">
+              <span className="text-ink-3">{root.id} · </span>
               {project.progress.total === 0 ? 'No tasks' : workProgress(project.progress)}
             </span>
           </span>
@@ -212,12 +213,12 @@ function RootRow({ area, root }: { area: string; root: AreaRoot }) {
   const mark = statusMarkOfStored(root.status);
   return (
     <li>
-      <Link
-        to={paths.task(root.id)}
-        className={`${LINK} flex min-h-11 items-center gap-2.5 px-1 py-2 hover:bg-hover sm:px-2`}
-      >
+      <Link to={paths.task(root.id)} className={`${LINK} flex h-9 items-center gap-2.5 px-1 hover:bg-hover sm:px-2`}>
         <StatusMark status={mark} muted={statusTint(mark, root.resolution ?? undefined) === 'closed'} />
-        <span className="min-w-0 flex-1 text-label font-medium [overflow-wrap:anywhere]">{root.title}</span>
+        <span className="min-w-0 flex-1 truncate text-label font-medium" title={root.title}>
+          {root.title}
+        </span>
+        <span className="max-w-[40%] truncate text-meta text-ink-3">{root.id}</span>
       </Link>
     </li>
   );
