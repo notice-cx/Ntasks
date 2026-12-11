@@ -15,7 +15,8 @@ import {
   BACKUP_TABLES,
   backupKey,
   backupPageSql,
-  isBackupTable,
+  backupTableOf,
+  LEGACY_BACKUP_FORMAT,
   type BackupPage,
   type BackupRow,
   type BackupTable,
@@ -66,7 +67,7 @@ function encode(position: Position): string {
 }
 
 /** The position a token names, or null when it is not a token an export gave. */
-function decode(token: string): Position | null {
+function decode(token: string, currentRun: string): Position | null {
   if (token.length === 0 || token.length > TOKEN_CHARS || !/^[A-Za-z0-9_-]+$/u.test(token)) return null;
   let value: unknown;
   try {
@@ -76,8 +77,12 @@ function decode(token: string): Position | null {
     return null;
   }
   if (!Array.isArray(value) || value.length !== 6) return null;
-  const [run, changes, takenAt, table, after, skip] = value as unknown[];
-  if (typeof run !== 'string' || typeof takenAt !== 'string' || !isBackupTable(table)) return null;
+  const [run, changes, takenAt, tableName, after, skip] = value as unknown[];
+  // A cursor across an upgrade still identifies the previous run, even if its table was renamed.
+  const table =
+    backupTableOf(tableName, BACKUP_FORMAT) ??
+    (run === currentRun ? null : backupTableOf(tableName, LEGACY_BACKUP_FORMAT));
+  if (typeof run !== 'string' || typeof takenAt !== 'string' || table === null) return null;
   const count = (item: unknown) => typeof item === 'number' && Number.isSafeInteger(item) && item >= 0;
   if (!count(changes) || !count(skip)) return null;
   const key = backupKey(table);
@@ -158,7 +163,7 @@ export function readBackupPage(
   if (token === null) {
     position = { run, changes, takenAt: now(), table: BACKUP_TABLES[0], after: null, skip: 0 };
   } else {
-    const named = decode(token);
+    const named = decode(token, run);
     if (named === null) {
       return {
         ok: false,
