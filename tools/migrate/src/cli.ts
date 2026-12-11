@@ -209,6 +209,7 @@ async function runVerify(values: Record<string, string | boolean | undefined>, i
   if (loaded.kind === 'backup') {
     const store = await openLocalStore(file, { create: false });
     try {
+      checkMigrations(loaded.data, store.migrations());
       return await checkBackup(loaded.data, store, String(values.from), io);
     } finally {
       store.close();
