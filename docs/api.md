@@ -8,8 +8,12 @@ The Worker answers under `/api` in two ways, both over the same task engine:
 - **The HTTP routes** under `/api/areas`, `/api/tasks` and `/api/changes` are for the web
   app.
 
-Use `list_areas` over MCP or `GET /api/areas` over HTTP to discover the Areas a sign-in can reach.
-Older routes, tools and serialized task history use `project` or `projectId` for that same Area.
+An [Area](concepts.md#areas) owns its task prefix and access grants. Use
+`list_areas` over MCP or `GET /api/areas` over HTTP to discover the Areas a
+sign-in can reach. A [Project](concepts.md#goals-projects-and-phases) is a
+bounded effort inside an Area. In [Shared Work Protocol v0](../spec/protocol.md),
+`project` names the long-lived container Ntasks now calls an Area. Older
+Ntasks routes, tool names and response fields keep that spelling where published.
 
 `/api/workspaces` lists the workspaces a sender reaches, creates one and
 renames one ([below](#workspaces)). `/api/version` answers the API's version
@@ -54,25 +58,21 @@ decisions need, and so does a person through a
 [connected app](sign-in.md#connected-apps) they allowed it; no agent or
 service holds it, whatever it was granted. A
 workspace's owner also holds `tasks:backup`, `tasks:restore` and
-`workspace:manage`, which creating a project and renaming the workspace need.
+`workspace:manage`, which creating an Area and renaming the workspace need.
 
 | Answer | When |
 |---|---|
 | `401` | Nobody is signed in. |
 | `403` with `insufficient_scope` | The sender lacks the scope an HTTP route needs in the request's workspace. An MCP tool refuses the same call with a sentence instead. A decision from anyone but a person who holds `tasks:decide` says so in `detail`, which a client relaying a person's click can show as it is. |
 
-A sender also reaches certain **projects** of the workspace. A person
-reaches every project of a workspace they belong to; an agent or a service
-reaches only the projects it was granted, each for reading or for writing
-too. Lists and the change feed leave the other projects out, and a request
-that names one gets the same answer as a project that does not exist, so a
-sender learns nothing of projects it cannot reach.
-For the same reason, a link between a task the sender reaches and a task in a
-project it cannot reach is left out of every task the API answers with, and
-of the task's history and the change feed. The other task's project is the
-one whose prefix starts its id.
-A write to a project granted for reading only is refused: `403` with
-`forbidden` on an HTTP route, and a `refused: …` sentence from an MCP tool.
+People can reach every **Area** in a workspace they belong to. An agent
+or service reaches only the Areas it was granted, with read or write access
+to each. Lists, links, history and the change feed omit work in Areas the
+sender cannot reach. An inaccessible Area gets the same response as a missing
+one. A task ID's prefix names its Area.
+
+A write to a read-only Area returns `403` with `forbidden` over HTTP or a
+`refused: …` sentence over MCP.
 
 The Worker signs every request in as [Sign-in](sign-in.md) describes: a
 person's browser session, a person's access token from a
@@ -94,7 +94,7 @@ change sent from any other site's page is refused with `403`.
 
 ## Workspaces
 
-One Ntasks deployment holds several **workspaces**, each the set of projects
+One Ntasks deployment holds several **workspaces**, each the set of Areas
 its people, agents and services share, kept in its own task store
 ([Architecture](architecture.md#workspaces)). A workspace's id is a UUID.
 
@@ -104,11 +104,11 @@ Which workspace a request reaches:
 |---|---|
 | A service | Its credential's one workspace. It may leave the header out; a header naming another workspace gets `404`. |
 | A person or an agent, over HTTP | The workspace the `x-ntasks-workspace` header names, or the only one it reaches when the header is left out. Which one that is changes when its memberships or grants change, so a client that writes names the workspace. |
-| Anyone, over MCP | The workspace a tool call's `workspace` argument names, or the only one the sender reaches when the argument is left out. Every MCP tool but `list_workspaces` and `get_task_guide` takes it, as NoticeOS's tools did, and the header is not read. |
+| Anyone, over MCP | The workspace a tool call's `workspace` argument names, or the only one the sender reaches when the argument is left out. Workspace tools take it, as NoticeOS's tools did. The server-wide `list_workspaces`, `get_task_guide` and `get_task_template` take no workspace, and the MCP endpoint does not read the header for signed-in callers. |
 | A visitor, with no credential | The public workspace, which it names in the header, over HTTP and over MCP alike ([Sign-in](sign-in.md#the-public-workspace)). |
 
 A person reaches the workspaces they belong to, an agent the workspaces where
-it was granted a project, and a service its credential's workspace.
+it was granted an Area, and a service its credential's workspace.
 
 | Answer | When |
 |---|---|
@@ -172,43 +172,50 @@ list with one statement per workspace through the store's index of holders.
 The handshake waits at most 1.5 seconds for those reads and lists tasks from
 the stores that answer in time.
 
+On the Area-scoped core tools below, use `area` with the ID, key or prefix
+returned by `list_areas`. For example, `list_tasks` with
+`{"area": "web", "ready": true}` lists ready tasks in the Area with key `web`.
+Core tools that originally took `project` still accept it as an alias. On
+those tools, give identical values if you send both names.
+
 | Tool | What it returns | Arguments |
 |---|---|---|
 | `list_workspaces` | Every workspace the sender reaches, ordered by name, each with its `workspaceId`, `name`, `status`, the sender's `role` in NoticeOS's words (`owner` for its owner, otherwise `operator` with `tasks:write` or `viewer`) and `access`, the scopes the sender holds there; and the guide's version | none |
 | `get_task_guide` | The rules for task work as Markdown, with a version that changes whenever the text does | none |
 | `get_task_template` | The starter template bundled with the server, as `{ type, markdown }`. The Markdown includes prompts and instructions for filling the tool fields. | `type` (`task`, `bug`, `decision` or `human_action`) |
-| `reconcile_task` | The task's `id`, `status`, `assignee`, `resolution`, `awaitingHuman`, `answer` and `version`, `closeAcceptance` when it recorded one, and `replayed` ([below](#recording-an-owner-answer)) | `workspace`, `task`, `action`, `proposal_version`, as the action needs `option`, `met`, `quote`, `source`, `explanation`, `evidence`, `duplicate_of`, `holder`, `inactive`, `activity_check` and `progress`, and optionally `project`, `model`, `idempotency_key` and `detail` |
-| `list_projects` | Each project's `projectId`, key, name and prefix; `deploys`, whether its changes go live by a deploy; `disabled`, whether it refuses new tasks; and `websiteUrl`, its website or null | `workspace` |
-| `get_agent_stats` | Agent statistics: `readAt`, `projects` (how many were read), `broken` (always empty: one store answers every project of a workspace) and `stats` ([below](#agent-statistics)) | `workspace`, and optionally `project`; without it, every project the sender reaches there |
-| `list_tasks` | Tasks most urgent first, or in the order `sort` names: every open one and those closed in the last 7 days, as summaries, a page at a time | `workspace`, and optionally `project`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `project`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
-| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). With `tasks`, `tasks`: the same for each, without `parent`, or `{ id, error }` for one it cannot read | `workspace`, `task` or `tasks` (1 to 50 task ids), and optionally `project` |
-| `get_task_history` | The task's changes newest first, each field with its old and new value, or whole versions with `snapshots` | `workspace`, `task`, and optionally `project`, `limit` (1 to 200, default 50) and `snapshots` |
-| `create_task` | The new task's `id`, `status` and `version`, `assignee`, `resolution` and `delivery` when it was filed claimed or done, `replayed`, the approval it opened if any, `lint` when it finds something, `possibleDuplicates` when it finds some ([below](#filing-claiming-and-closing-in-one-call)), and `warnings` when a link was left out, a text cites something a reader cannot check, or work done has no proof | `workspace`, `title`, and optionally `project`, `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimate_minutes`, `depends_on`, `blocks`, `related`, `discovered_from`, `duplicates`, `supersedes`, `external_links`, `fields`, `approval` (an object with `title`, `description` and optionally `pr`, as `request_human_approval` takes them, or one text of at most 400 characters, its first line the title), `choices`, `card`, `change_class`, `metadata`, `claim`, `done`, `model`, `idempotency_key` and `detail` |
-| `create_tasks` | `results`: one for each task, in the call's order, with its `index` and either what `create_task` answers or the `error` that refused it; `warnings` as `create_task` gives them; and `retry` when a task was refused | `workspace`, `tasks` (1 to 25, each with `create_task`'s task fields), and optionally `project`, `model` and `idempotency_key` |
-| `claim_task` | The task's `id`, `status` (now `in_progress`), `assignee` (now the sender), `for` and `work` when the call names them, and `version`, and `replayed`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)); with `touches`, `overlaps` when other work in progress changes the same ([below](#work-that-changes-the-same-files)) | `workspace`, `task` or `pr`, and optionally `project`, `model`, `for`, `session`, `worktree`, `branch`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
-| `update_task` | The task's `id` and `version`, each field the call changed as `get_task` names it, except `description`, `acceptance`, `notes` and `design`, `replayed`, `lint` when it finds something, and `warnings` when a link was left out or a text cites something a reader cannot check | `workspace`, `task`, at least one of `status`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimate_minutes`, `add_labels`, `remove_labels`, `related`, `duplicates`, `supersedes`, `add_external_links`, `remove_external_links`, `fields`, `choices`, `card` and `change_class`, and optionally `project`, `model`, `idempotency_key` and `detail` |
-| `comment_on_task` | The `task` and the comment's `commentId`, `pinned: true` when it pinned it, `overlaps` as `claim_task` answers it, and `replayed`; with `detail: "full"`, the whole comment. With `tasks`, `results`: the same for each, or `{ task, error }` | `workspace`, `task` or `tasks` (1 to 50 task ids), `text`, and optionally `project`, `pin`, `unpin` (with `task` only), `test` ([a test run](#a-test-run)), `model`, `for`, `session`, `worktree`, `branch`, `pr`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
-| `link_tasks` | `{ task, to, type }`, and `replaced`, the link it replaced, when there was another; or `{ task, to, removed: true }` | `workspace`, `task`, `to`, `type` or `remove: true`, and optionally `project` and `model` ([below](#linking-two-tasks)) |
-| `request_human_approval` | The approval the task now waits on, as `{ id, status, title, reason }` and `pr` when it gates a pull request, `created`: whether this call opened it, and `lint` with advice when its title or description breaks the [rules for writing a task](concepts.md#writing-a-task) | `workspace`, `task`, either `title` (one line of at most 70 characters) and `description` (Markdown, at most 2,048 characters) or `reason` (at most 400 characters, its first line the title), and optionally `pr` (the GitHub pull request it gates, [below](#an-approval-that-gates-a-pull-request)), `project` and `model` |
-| `request_human_action` | The request the task now waits on, as `request` with its `id`, `status`, `title` and number of `steps`, `created`: whether this call opened it, and `lint` with advice when its title breaks the [rules for writing a task](concepts.md#writing-a-task) or a step's text holds a command. Asking again with the same title and steps returns the open one | `workspace`, `task`, `title` (one line of at most 70 characters), `context` (Markdown: what doing the steps changes and how the agent will confirm the result), `steps` (1 to 20, each with `text` and optionally `command`), and optionally `project` and `model` |
-| `close_task` | The task's `id`, `status` (now `closed`), `resolution`, `delivery` when the close records one, and `version`, `replayed`, `closedEpics` when the close also closed epics whose last open task it was (each `{ id, resolution }`), `unblocked`, and `warnings` when the reason cites something a reader cannot check or work done has no proof. With `tasks` or `with_children`, `results`: the same for each task closed, or `{ id, error }`, then `closedEpics`, `unblocked` and `warnings` | `workspace`, `task` or `tasks` (1 to 50 task ids), `reason`, and optionally `project`, `resolution` (`done` when left out), `duplicate_of`, `commit`, `pr`, `link`, `with_children`, `test` ([a test run](#a-test-run)), `model`, `idempotency_key` and `detail` |
-| `move_tasks` | `tasks`: each task named, after the move, as `{ id, parent, version }`, or as `get_task` shows it with `detail: "full"`; `moved`: each task whose id changed, old id to new; `fieldsKept` when a task kept field values its new project does not define, by its new id; `epics` when the move closed or reopened epics, each `{ id, status, resolution }`; and `replayed` | `workspace`, `task` or `tasks` (1 to 50 task ids), and `project`, `parent` or both, and optionally `with_children`, `model`, `idempotency_key` and `detail` ([below](#moving-tasks)) |
+| `reconcile_task` | The task's `id`, `status`, `assignee`, `resolution`, `awaitingHuman`, `answer` and `version`, `closeAcceptance` when it recorded one, and `replayed` ([below](#recording-an-owner-answer)) | `workspace`, `task`, `action`, `proposal_version`, as the action needs `option`, `met`, `quote`, `source`, `explanation`, `evidence`, `duplicate_of`, `holder`, `inactive`, `activity_check` and `progress`, and optionally `area`, `model`, `idempotency_key` and `detail` |
+| `list_areas` | `{ areas }` with each Area's `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled` and `websiteUrl` | `workspace` |
+| `list_projects` | Legacy `{ projects }` with the same Area fields and `projectId` in place of `areaId` | `workspace` |
+| `get_agent_stats` | Agent statistics: `readAt`, `projects` (how many Areas were read), `broken` (always empty because one store answers for every Area of a workspace) and `stats` ([below](#agent-statistics)) | `workspace`, and optionally `area` (without it, every Area the sender can reach) |
+| `list_tasks` | Tasks most urgent first, or in the order `sort` names: every open one and those closed in the last 7 days, as summaries, a page at a time | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
+| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). With `tasks`, `tasks`: the same for each, without `parent`, or `{ id, error }` for one it cannot read | `workspace`, `task` or `tasks` (1 to 50 task ids), and optionally `area` |
+| `get_decision_impact` | The work directly blocked by a decision as `{ tasks: [{ id, title, ready }], next }`. The preview treats the decision as closed. With `answered: true`, the same read reports current readiness after a recorded answer. Use `next` as `after` on the next page. | `workspace`, `task`, and optionally `area`, `after`, `limit` (1 to 200, default 6) and `answered` |
+| `get_task_history` | The task's changes newest first, each field with its old and new value, or whole versions with `snapshots` | `workspace`, `task`, and optionally `area`, `limit` (1 to 200, default 50) and `snapshots` |
+| `create_task` | The new task's `id`, `status` and `version`, `assignee`, `resolution` and `delivery` when it was filed claimed or done, `replayed`, the approval it opened if any, `lint` when it finds something, `possibleDuplicates` when it finds some ([below](#filing-claiming-and-closing-in-one-call)), and `warnings` when a link was left out, a text cites something a reader cannot check, or work done has no proof | `workspace`, `title`, and optionally `area`, `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimate_minutes`, `depends_on`, `blocks`, `related`, `discovered_from`, `duplicates`, `supersedes`, `external_links`, `fields`, `approval` (an object with `title`, `description` and optionally `pr`, as `request_human_approval` takes them, or one text of at most 400 characters, its first line the title), `choices`, `card`, `change_class`, `metadata`, `claim`, `done`, `model`, `idempotency_key` and `detail` |
+| `create_tasks` | `results`: one for each task, in the call's order, with its `index` and either what `create_task` answers or the `error` that refused it; `warnings` as `create_task` gives them; and `retry` when a task was refused | `workspace`, `tasks` (1 to 25 entries with `create_task`'s task fields), and optionally `area`, `model` and `idempotency_key` at the call level |
+| `claim_task` | The task's `id`, `status` (now `in_progress`), `assignee` (now the sender), `for` and `work` when the call names them, and `version`, and `replayed`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)); with `touches`, `overlaps` when other work in progress changes the same ([below](#work-that-changes-the-same-files)) | `workspace`, `task` or `pr`, and optionally `area`, `model`, `for`, `session`, `worktree`, `branch`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
+| `update_task` | The task's `id` and `version`, each field the call changed as `get_task` names it, except `description`, `acceptance`, `notes` and `design`, `replayed`, `lint` when it finds something, and `warnings` when a link was left out or a text cites something a reader cannot check | `workspace`, `task`, at least one of `status`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimate_minutes`, `add_labels`, `remove_labels`, `related`, `duplicates`, `supersedes`, `add_external_links`, `remove_external_links`, `fields`, `choices`, `card` and `change_class`, and optionally `area`, `model`, `idempotency_key` and `detail` |
+| `comment_on_task` | The `task` and the comment's `commentId`, `pinned: true` when it pinned it, `overlaps` as `claim_task` answers it, and `replayed`; with `detail: "full"`, the whole comment. With `tasks`, `results`: the same for each, or `{ task, error }` | `workspace`, `task` or `tasks` (1 to 50 task ids), `text`, and optionally `area`, `pin`, `unpin` (with `task` only), `test` ([a test run](#a-test-run)), `model`, `for`, `session`, `worktree`, `branch`, `pr`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
+| `link_tasks` | `{ task, to, type }`, and `replaced`, the link it replaced, when there was another; or `{ task, to, removed: true }` | `workspace`, `task`, `to`, `type` or `remove: true`, and optionally `area` and `model` ([below](#linking-two-tasks)) |
+| `request_human_approval` | The approval the task now waits on, as `{ id, status, title, reason }` and `pr` when it gates a pull request, `created`: whether this call opened it, and `lint` with advice when its title or description breaks the [rules for writing a task](concepts.md#writing-a-task) | `workspace`, `task`, either `title` (one line of at most 70 characters) and `description` (Markdown, at most 2,048 characters) or `reason` (at most 400 characters, its first line the title), and optionally `pr` (the GitHub pull request it gates, [below](#an-approval-that-gates-a-pull-request)), `area` and `model` |
+| `request_human_action` | The request the task now waits on, as `request` with its `id`, `status`, `title` and number of `steps`, `created`: whether this call opened it, and `lint` with advice when its title breaks the [rules for writing a task](concepts.md#writing-a-task) or a step's text holds a command. Asking again with the same title and steps returns the open one | `workspace`, `task`, `title` (one line of at most 70 characters), `context` (Markdown: what doing the steps changes and how the agent will confirm the result), `steps` (1 to 20, each with `text` and optionally `command`), and optionally `area` and `model` |
+| `close_task` | The task's `id`, `status` (now `closed`), `resolution`, `delivery` when the close records one, and `version`, `replayed`, `closedEpics` when the close also closed epics whose last open task it was (each `{ id, resolution }`), `unblocked`, and `warnings` when the reason cites something a reader cannot check or work done has no proof. With `tasks` or `with_children`, `results`: the same for each task closed, or `{ id, error }`, then `closedEpics`, `unblocked` and `warnings` | `workspace`, `task` or `tasks` (1 to 50 task ids), `reason`, and optionally `area`, `resolution` (`done` when left out), `duplicate_of`, `commit`, `pr`, `link`, `with_children`, `test` ([a test run](#a-test-run)), `model`, `idempotency_key` and `detail` |
+| `move_tasks` | `tasks`: each task named, after the move, as `{ id, parent, version }`, or as `get_task` shows it with `detail: "full"`; `moved`: each task whose id changed, old id to new; `fieldsKept` when a task kept field values its new Area does not define, by its new id; `epics` when the move closed or reopened epics, each `{ id, status, resolution }`; and `replayed` | `workspace`, `task` or `tasks` (1 to 50 task ids), and `area`, `parent` or both, and optionally `with_children`, `model`, `idempotency_key` and `detail` ([below](#moving-tasks)) |
 | `report_delivery` | `{ moved }`: each task the signal moved, as `{ id, stage }` ([below](#delivery)) | `workspace`, `stage`, at least one of `pull_requests`, `commits` and `tasks`, `repository` with `pull_requests` or `commits`, and optionally `model` |
-| `list_fields` | The project's key and its custom fields, retired ones included, in the order they were defined: each one's `key`, `name`, `type`, `options`, `createdAt` and `retiredAt` | `workspace`, `project` |
-| `define_field` | The field, and `replayed` | `workspace`, `project`, `key`, `name`, `type`, `options` for a choice field, and optionally `model` and `idempotency_key` |
-| `retire_field` | The field as retired, and `replayed` | `workspace`, `project`, `field` (its key), and optionally `model` and `idempotency_key` |
+| `list_fields` | The Area's key as `project` and its `fields`, retired ones included, in the order they were defined. Each field has `key`, `name`, `type`, `options`, `createdAt` and `retiredAt` | `workspace`, `area` |
+| `define_field` | The field, and `replayed` | `workspace`, `area`, `key`, `name`, `type`, `options` for a choice field, and optionally `model` and `idempotency_key` |
+| `retire_field` | The field as retired, and `replayed` | `workspace`, `area`, `field` (its key), and optionally `model` and `idempotency_key` |
 
 `workspace`, which the table lists first for every tool that takes it, may
 be left out by a sender who reaches one workspace ([above](#workspaces)).
 
-`project` names a project by its `projectId`, its key or its prefix, as
-`list_projects` lists them. A tool that names a task takes the project from
-the task id's prefix, so it needs no `project`. `create_task` and
-`create_tasks` without one file into the project of the parent, or of the
-first task named in `depends_on`, `blocks` or `discovered_from`, and
-otherwise into the only project the sender may change; a sender who may
-change several is refused with a list of their keys and prefixes. A task in a
-project the sender cannot reach is refused as one that does not exist.
+A tool that takes a task ID can usually infer the Area from the ID's
+prefix. With no `area`, `create_task` and `create_tasks` use the Area of
+the parent or the first task named in `depends_on`, `blocks` or
+`discovered_from`. Without one of those links, they use the only writable
+Area. If several are writable, the refusal lists their keys and prefixes.
+A task outside the sender's accessible Areas gets the same refusal as a
+task that does not exist.
 
 The default `list_tasks` order for `ready: true` puts unassigned [Next](concepts.md#next)
 tasks first. Add `labels: ["ntasks:next"]` to read only tasks with the queue
@@ -222,8 +229,10 @@ change, and the fields it changed, as the table says. `detail: "full"` makes
 it answer with the whole task as `get_task` shows it, as `task`, and
 `comment_on_task` with the whole comment, as `comment`.
 
-`list_tasks` without a `project` reads every project of the workspace that the
-sender reaches, and each task then names its project.
+`list_tasks` without `area` reads all accessible Areas in the workspace.
+Each result names its Area with the published fields `project` (key),
+`projectId` and `projectName`. A scoped list returns the Area key as
+`project` at the top level.
 
 `notes` and `design` are Markdown, at most 8,192 characters each, and
 `estimate_minutes` is a whole number of minutes from 0 to 525,600 (a year).
@@ -359,7 +368,7 @@ link the new title and kind. `get_task` and `list_tasks` return them as
 `externalLinks`, ordered by URL, each with its `url`, `title` and `kind`,
 which is null when none was given.
 
-Each project defines its own **custom fields**, and its tasks carry values
+Each Area defines its own **custom fields**, and its tasks carry values
 of them. A field has a `key`, which names it in values and filters: a
 lowercase letter, then up to 63 lowercase letters, digits, underscores or
 hyphens. It has a `name`, one line of at most 128 characters, and a `type`.
@@ -376,8 +385,8 @@ A value of each type is:
 | `yes-no` | `true` or `false` |
 
 A choice field has 1 to 64 options, each one line of at most 128
-characters. A project defines at most 64 fields, retired ones included, and
-a key names one field for good: defining a key the project has used, retired
+characters. An Area defines at most 64 fields, retired ones included, and
+a key names one field for good: defining a key the Area has used, retired
 or not, is refused. A field keeps its key, type and options.
 
 `fields` in `create_task`, `create_tasks` and `update_task` is an object of
@@ -388,7 +397,7 @@ its type, such as
 `invalid arguments: fields.points must be a number: Points is a number field`.
 `fields` in `list_tasks` lists only the tasks holding each value, by key; for
 a multiple-choice field, the value is one option, which the task's options
-include. It needs `project`, since each project defines its own fields.
+include. Filtering by `fields` requires `area` because field definitions belong to an Area.
 
 A retired field takes no new values: a task keeps the value it has, filters
 still find it, its history keeps every change, and `update_task` can take it
@@ -413,7 +422,7 @@ line is one sentence the agent can act on:
   An argument the tool does not take is named with the one it most likely
   means, such as `invalid arguments: unknown argument id; this tool takes task`.
 - `refused: …` names what is missing and where to find it, such as
-  `refused: project p1 names no project in this workspace; list_projects lists each one's projectId, key and prefix.`,
+  `refused: no accessible Area matches p1. Use an Area ID, key or prefix from list_areas.`,
   or what in the task's state stops the change and what to do instead.
 - `conflict: …` says the idempotency key was first used for a different
   change ([retrying a write](#retrying-a-write)).
@@ -433,12 +442,8 @@ answer starts with `staleClient`, a sentence telling the agent to reconnect.
 These are the rules NoticeOS's task tools kept, and the HTTP writes keep them
 too.
 
-An Area is the long-lived container for tasks. On the existing MCP tools that
-take `project`, callers can send `area` with the same identifier. On HTTP
-writes whose JSON body takes `projectId`, callers can send `areaId`. When
-both spellings are present their values must match. Retrying the same write
-with the other spelling reuses its existing receipt. Responses keep their
-published field names.
+For writes that accept both Area spellings, changing the spelling for a
+retry keeps the same receipt ([retrying a write](#retrying-a-write)).
 
 - **A claim** takes an open task. It is refused when someone else holds the
   task, when the task is closed, and when its status is `blocked`, `deferred`
@@ -481,9 +486,8 @@ published field names.
   closer or the author of a comment, and the `model` argument beside it. The
   server records who wrote a card and when, and a card's kill date is also the
   task's due date.
-- **A custom field** is defined and retired by a sender who may change the
-  project, as any write needs. Listing a project's fields needs only reading
-  it.
+- **A custom field** needs Area write access for definition or retirement.
+  Area read access is enough to list the fields.
 - **Lint**: `create_task`, `create_tasks` and `update_task` return `lint`
   when it finds something: in `missing`, what the task's type expects that
   it still lacks, and advice. A bug lacks `## Steps to Reproduce` when its
@@ -605,43 +609,44 @@ A link the pair already has, either way round, is replaced in the same write,
 so changing `blocks` to `related` is one call. `remove: true` removes the
 pair's link, whichever way it points. Asking for a link the pair has, or to
 remove one it does not have, changes nothing. A link the other task holds in
-another project is changed from that task's side. `link_tasks` takes no
+another Area is changed from that task's side. `link_tasks` takes no
 idempotency key, since asking again changes nothing.
 
 ## Moving tasks
 
-`move_tasks`, and `POST /api/tasks/move` over HTTP, move tasks to another
-epic, or to another project of the same workspace, in one write: every task
-named moves, or none does and the refusal names the task at fault. A call
-moves at most 50 tasks, counting the tasks that move with them.
+`move_tasks` over MCP and `POST /api/tasks/move` over HTTP move tasks
+under another parent or into another Area of the same workspace. The move
+applies to all named tasks at once. A refusal names the task at fault.
+A call moves at most 50 tasks, including children that move with them.
 
-- `project` names the project they go to, and `parent` the task they go
-  under there. With `parent` alone, they go to its project; with `project`
-  alone, or `parent: ""`, they go under no task.
-- A task that stays in its project keeps its id, and its children stay under
+- Use `area` over MCP or `areaId` over HTTP to name the destination Area.
+  Use `parent` to name the task they go under. With `parent` alone, they
+  move to its Area. A destination Area alone, or `parent: ""`, leaves
+  them under no task.
+- A task that stays in its Area keeps its id, and its children stay under
   it.
-- A task that goes to another project takes a new id with that project's
+- A task that goes to another Area takes a new id with that Area's
   prefix: the next child id of its new parent, such as `docs-k2m1.3`, or a
   new key, such as `docs-x7q2`. So a task id's prefix still names its
-  project. A task with tasks under it goes to another project only with
+  Area. A task with tasks under it goes to another Area only with
   `with_children: true`, which moves every task under it too, each keeping
   its parent and taking a child id of its parent's new id.
 - Everything recorded on a task comes along: its comments, its history, its
   labels, its links to other tasks both ways, its external links, its
   delivery, its holder and work details, and its custom field values. A
-  value its new project does not define, or defines with another type or
+  value its new Area does not define, or defines with another type or
   options, stays on the task, and the answer names it in `fieldsKept`.
 - An open approval or request to do steps that a task waits on moves with
   it, when every task waiting on it moves too; otherwise it stays, and still
-  holds the task back from the other project.
+  holds the task back from the other Area.
 - A task closed as a duplicate of a moved task names the new id, with a
   change in its own history.
 - The task's history records the move as one change whose `id` and
-  `projectId` fields show the old and new id and project. The changes of
-  both projects show it ([reading changes](#reading-changes-instead-of-reloading)),
-  so a client that reads one project's changes sees the task leave it: the
-  change in the project it left also names the id it had there, in
-  `formerId`. A sender who cannot reach the project it went to sees that
+  `projectId` fields show the old and new task ID and Area ID. The changes of
+  both Areas show it ([reading changes](#reading-changes-instead-of-reloading)),
+  so a client that reads one Area's changes sees the task leave it: the
+  change in the Area it left also names the id it had there, in
+  `formerId`. A sender who cannot reach the Area it went to sees that
   change by the task's former id, with `formerId` alone in its `changes`.
 - The epic a task leaves and the epic it joins close or reopen as when a task
   under them closes or reopens ([epics](concepts.md#epics)).
@@ -650,22 +655,23 @@ A task's old id stays its former id. Every MCP tool reads an argument that
 names it as the task: `get_task`, `update_task`, `link_tasks`, `close_task`
 and the rest, and the answer then holds `formerIds`, each old id the call
 named with the task's id now. An HTTP route under `/api/tasks/:id` or
-`/api/gates/:id` whose path names a former id answers for the task, reading a
-`project` in its query or a `projectId` in its body that names the old
-project as the new one; the web app's address with an old id opens the task
-under its new one. A former id never becomes another task's id. A sender who
-cannot reach the task's new project finds the old id names no task.
+`/api/gates/:id` whose path names a former ID answers for the task as it is
+now. An `area` query or `areaId` body field naming the old Area resolves to
+the new one. `GET /api/tasks/:id` can also follow a former ID without an
+`area` query when the sender can read the destination. The web app opens the
+task at its new address. A former ID never becomes another task's ID. To a
+sender without access to the destination, the former ID names no task.
 
-Moving to a project of another workspace is refused: each workspace keeps its
-own tasks, so the work is filed again there. A disabled project, which takes
-no new tasks, is refused too, as is a `parent` in another project than
-`project`, and a task the sender may only read. With `idempotency_key`, or
-the `Idempotency-Key` header, a retry answers the first move without moving
-again ([retrying a write](#retrying-a-write)), even once the project no longer
-takes tasks or the tasks have moved on; it leaves out a task now in a project
+Each workspace keeps its own tasks. File the work again to take it to a
+different workspace. A move is refused when the destination Area is disabled,
+the named parent belongs to a different Area from the destination, or the
+sender can only read the task. With `idempotency_key` over MCP or the
+`Idempotency-Key` header over HTTP, a retry answers the first move without moving
+again ([retrying a write](#retrying-a-write)), even once the Area no longer
+takes tasks or the tasks have moved on; it leaves out a task now in an Area
 the sender cannot reach. A retry of another write whose task has moved since
 answers with the task where it is now, also over HTTP when it names the old
-id in its path and the old project in its body, as first sent.
+id in its path and the old Area in its body, as first sent.
 
 ## Recording an owner answer
 
@@ -849,8 +855,8 @@ matters over seven days, day by day. A win is one of these:
   counts by its commit.
 - **Decided**: a person's answer to a task's choices, at the time they
   answered, whether or not the task has closed since.
-- **Finished**: an epic closed as done, with how many of its direct children
-  closed as done.
+- **Finished**: a Project's backing task or another epic closed as done,
+  with how many of its direct children closed as done.
 
 Approvals closed as done are counted in `totals.approved` and not listed. A
 close as won't do, duplicate, can't reproduce, already handled or no longer
@@ -873,7 +879,7 @@ reads the seven days before those, and null at the oldest.
 | `shippedBefore` | Whether any change in these projects shipped before `from`. When none did, merges may not have been recorded yet |
 | `totals` | `shipped`, `decided`, `finished` and `approved` over the seven days |
 | `days` | Each day, oldest first: `day` and its `shipped`, `decided` and `finished` |
-| `wins` | Every win, newest first. Each has `kind` (`shipped`, `decided` or `finished`), `at` and `projectId`. A shipped win has `stage` (`merged` or `live`), `pullRequest`, `commit` (null when it has a pull request) and `tasks`, each `{ id, title }`; a decided one `id`, `title`, `option`, `label` and `by`, the person who answered; a finished one `id`, `title` and `done` |
+| `wins` | Every win, newest first. Each has `kind` (`shipped`, `decided` or `finished`), `at` and `projectId`. A shipped win has `stage` (`merged` or `live`), `pullRequest`, `commit` (null when it has a pull request) and `tasks`, each `{ id, title }`; a decided one `id`, `title`, `option`, `label` and `by`, the person who answered; a finished one `id`, `title` and `done`, plus `projectAreaKey` when the completed root is a registered Project |
 
 ## Burn-down
 
@@ -937,7 +943,7 @@ number in the repository, which names
 `https://github.com/<repository>/pull/<number>`; a GitHub pull request's URL
 is kept as that page whatever tab it shows. The signal moves each closed task
 whose pull request, commit or merge commit matches one it names, in the
-projects of the workspace the sender may change, to its stage:
+Areas of the workspace the sender may change, to its stage:
 
 - Two commits match when one starts with the other.
 - A task never moves back, so a repeated signal moves nothing.
@@ -946,15 +952,16 @@ projects of the workspace the sender may change, to its stage:
 - A signal records its `repository`, in lowercase, on each task it moves
   that has none yet, so the task store's check of GitHub can read the deploy
   of a task closed with only a commit ([From GitHub](#from-github)).
-- A project says whether its changes go live by a deploy (`deploys`,
-  `false` when it is made). Its owner sets it in the web app, in Settings,
-  Projects, Edit, or with `PATCH /api/tasks/projects`. For a project that does not deploy,
-  merged is the last stage: a `live` signal moves its tasks to `merged`.
+- An Area's `deploys` setting says whether its changes go live through a
+  deployment. The default is `false`. Its owner edits **Changes go live by a
+  deploy** under **Settings → Areas** or sends `PATCH /api/areas`. For an
+  Area without deployments, a `live` signal moves tasks to `merged`,
+  their final stage.
 - A repository says whether a merge there is the change going live
   (`mergesLive`, `false` when Ntasks first sees it), for a repository with
-  no deploy in a project whose other repositories deploy. A `merged` or
+  no deploy in an Area whose other repositories deploy. A `merged` or
   `live` signal moves a task whose change reached such a repository to
-  `live`, whatever its project's `deploys` says. A task's change reached the
+  `live`, whatever its Area's `deploys` says. A task's change reached the
   `repository` its delivery records, or else the repository its GitHub pull
   request is in. Ntasks lists a repository once a task whose change reached
   it moves to `merged` or `live`. Its owner sets it in Settings, GitHub, under **Merges
@@ -1075,7 +1082,7 @@ switched off moves no task.
 A deploy also turns on **Changes go live by a deploy** for the projects of
 the tasks it names, so their tasks go live without anyone ticking it. It does
 so once for each project: an owner who turns the setting off again in
-Settings, Projects keeps it off.
+Settings, Areas keeps it off.
 
 A merge GitHub made before the task closed sends its event too early to move
 the task, and a deploy can ship a task that no delivery names, so the
@@ -1447,10 +1454,18 @@ with a redirect, not JSON.
 
 ## The HTTP routes
 
-Every route answers JSON with `cache-control: no-store` and the
-[`x-ntasks-api-version` header](#versions). Each acts in the
-workspace the request reaches ([above](#workspaces)): a person or an agent who
-reaches several names it in the `x-ntasks-workspace` header.
+JSON responses use `cache-control: no-store` and the
+[`x-ntasks-api-version` header](#versions). Area icons have separate cache
+rules. Each route acts in the workspace the request reaches
+([above](#workspaces)). A person or agent who reaches several names it in
+the `x-ntasks-workspace` header.
+
+Use the `areaId` from `GET /api/areas` as the value of `area` in a scoped
+read query or `areaId` in a task, field or decision write body. These
+requests also accept their former names, `project` in the query and
+`projectId` in the body. If you give both names for a scope, their values
+must be identical. The legacy task response field `project` still holds
+the Area key. History and change events keep `projectId` for the Area ID.
 
 ### Reads
 
@@ -1462,22 +1477,23 @@ misspelt filter fails instead of being ignored.
 | `GET /api/home` | none | A workspace summary of the requests, Areas and recent agent work the caller can see ([Home](#home)). |
 | `GET /api/tasks/projects` | none | `{ projects }`: each `projectId`, `logicalKey`, `displayName`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `icon`: the address of the light icon read from its website, such as `/api/tasks/projects/<projectId>/icon?v=20261110120000000`, or null when it has none, and `darkIcon`: the address of the icon it declares for a dark colour scheme, such as `/api/tasks/projects/<projectId>/icon?scheme=dark&v=20261110120000000`, or null |
 | `GET /api/tasks/repositories` | none | `{ repositories }`: each repository whose changes moved a task, by name, as `{ repository, mergesLive }`, with `repository` as owner/name in lowercase ([delivery](#delivery)). It needs `workspace:manage`. |
-| `GET /api/tasks/projects/:projectId/icon` | optionally `scheme`, `light` (the default) or `dark`, and `v`, as `icon` and `darkIcon` give them | The icon's bytes, with the image type the bytes show (`image/svg+xml`, `image/png`, `image/x-icon`, `image/jpeg`, `image/gif` or `image/webp`). An answer to the address `icon` or `darkIcon` gives may be kept for a year, since a new icon has a new address; any other `v` answers with `no-cache`. `404` when the project has no icon for that scheme. |
-| `GET /api/areas` | none | `{ areas }` lists the Areas the sender can reach. Each has `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `iconUrl` and `darkIconUrl`. An Area owns its prefix and grants. Existing task reads accept its ID as `area` wherever they take `project`. |
-| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. What the web app may offer: for a sender who holds `tasks:write` and may change some project, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept` and `release`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
-| `GET /api/tasks` | `project`, optionally `status` (comma-separated), `closedDays`, `field.<key>` and `externalLinks=none` | A board: the project's tasks in those statuses and those closed in the last 7 days, the open epics with how many of their children are closed, `closedSince`, and `lastSeq`, the latest change the board reflects. `closedDays` (1 to 56) reaches further back and is taken only with `status=closed`. Each `field.<key>` parameter, such as `field.severity=high`, keeps only the tasks holding that value of the custom field, as `fields` in `list_tasks` does; a number field reads the parameter as a number, and a yes-no field reads `true` or `false`. `externalLinks=none` leaves the tasks' external links unread: each task's `externalLinks` is empty, and `GET /api/tasks/:id` reads them; the web app's board sends it, with `stage` and `activity` too. Each task carries `proposalVersion` while it waits on a person, and null otherwise. |
-| `GET /api/tasks` with `label` | `project` and `label` (one label), optionally `limit` (1 to 200, default 100) and `after` | Every task of the project carrying the label, in every status and closed at any time, ordered by id, with `label` and `next`. `next` is the last task's id when more remain, and null on the last page; ask again with `after` set to it. `status`, `closedDays`, `field.<key>` and `externalLinks` are refused with `label`, and `limit` and `after` without it. |
-| `GET /api/tasks` with `stage` | `project` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the project's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
-| `GET /api/tasks` with `activity` | `project` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the project's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
-| `GET /api/tasks/search` | `q`, 1 to 512 characters, and optionally `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks of every project the sender reaches whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names a project the sender reaches, that task comes first, closed at any time. Each task carries `project`, its project's key; `total` counts every match, and `tasks` holds the first `limit`. |
-| `GET /api/tasks/:id` | `project` | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)) |
-| `GET /api/tasks/:id/decision-impact` | `project`, optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness for a closed decision. `next` is the id to send as `after` on the next page, or null on the last page. |
-| `GET /api/tasks/:id/history` | `project`, optionally `limit` (1 to 200, default 100) | `{ changes }`, newest first |
-| `GET /api/changes` | optionally `after` (default 0), `limit` (1 to 200, default 100) and `project` | `{ events, lastSeq }` |
-| `GET /api/fields` | `project` | `{ project, fields }`: the project's key and its custom fields, as `list_fields` lists them |
-| `GET /api/tasks/agent-stats` | optionally `project` | `{ readAt, projects, broken, stats }`, as `get_agent_stats` answers ([agent statistics](#agent-statistics)): of the project, or of every project the sender reaches |
-| `GET /api/tasks/wins` | optionally `project`, `before` and `timeZone` | The wins of seven days ([wins](#wins)): of the project, or of every project the sender reaches |
-| `GET /api/tasks/burndown` | optionally `project` and `timeZone` | The open, created and closed tasks of each day of the last eight weeks ([burn-down](#burn-down)): of the project, or of every project the sender reaches |
+| `GET /api/tasks/projects/:projectId/icon` | Optionally `scheme` and `v`, as `icon` and `darkIcon` give them | Legacy route with the same response and cache rules as `GET /api/areas/:areaId/icon`. |
+| `GET /api/areas` | none | `{ areas }` lists the Areas the sender can reach. Each has `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `iconUrl` and `darkIconUrl`. |
+| `GET /api/areas/:areaId/icon` | Optionally `scheme` (`light` by default or `dark`) and `v`, as `iconUrl` and `darkIconUrl` give them | The icon bytes with the detected image type. A current versioned icon URL can be cached privately for a year. Other values of `v` use `no-cache`. Returns `404` when the Area has no icon for that scheme. |
+| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. What the web app may offer: for a sender who holds `tasks:write` and may change an Area, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept` and `release`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
+| `GET /api/tasks` | `area`, optionally `status` (comma-separated), `closedDays`, `field.<key>` and `externalLinks=none` | A board: the Area's tasks in those statuses and those closed in the last 7 days, the open epics with how many of their children are closed, `closedSince`, and `lastSeq`, the latest change the board reflects. `closedDays` (1 to 56) reaches further back and is taken only with `status=closed`. Each `field.<key>` parameter, such as `field.severity=high`, keeps only the tasks holding that value of the custom field, as `fields` in `list_tasks` does; a number field reads the parameter as a number, and a yes-no field reads `true` or `false`. `externalLinks=none` leaves the tasks' external links unread: each task's `externalLinks` is empty, and `GET /api/tasks/:id` reads them; the web app's board sends it, with `stage` and `activity` too. Each task carries `proposalVersion` while it waits on a person, and null otherwise. |
+| `GET /api/tasks` with `label` | `area` and `label` (one label), optionally `limit` (1 to 200, default 100) and `after` | Every task in the Area carrying the label, in every status and closed at any time, ordered by id, with `label` and `next`. `next` is the last task's id when more remain, and null on the last page; ask again with `after` set to it. `status`, `closedDays`, `field.<key>` and `externalLinks` are refused with `label`, and `limit` and `after` without it. |
+| `GET /api/tasks` with `stage` | `area` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the Area's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
+| `GET /api/tasks` with `activity` | `area` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the Area's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
+| `GET /api/tasks/search` | `q`, 1 to 512 characters, and optionally `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks of every Area the sender can reach whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names an Area the sender can reach, that task comes first, closed at any time. Each task carries `project`, its Area's key; `total` counts every match, and `tasks` holds the first `limit`. |
+| `GET /api/tasks/:id` | `area`. Omit it only when following a former task ID whose destination the sender can read. | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)), and `planning`: links to the bounded Project and Goal inherited from the task's current root, or null when it has neither |
+| `GET /api/tasks/:id/decision-impact` | `area` (Area ID), optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness for a closed decision. `next` is the id to send as `after` on the next page, or null on the last page. |
+| `GET /api/tasks/:id/history` | `area`, optionally `limit` (1 to 200, default 100) | `{ changes }`, newest first |
+| `GET /api/changes` | optionally `after` (default 0), `limit` (1 to 200, default 100) and `area` | `{ events, lastSeq }` |
+| `GET /api/fields` | `area` | `{ project, fields }`: the Area's key and its custom fields, as `list_fields` lists them |
+| `GET /api/tasks/agent-stats` | optionally `area` | `{ readAt, projects, broken, stats }`, as `get_agent_stats` answers ([agent statistics](#agent-statistics)): for the Area or for every Area the sender can reach |
+| `GET /api/tasks/wins` | optionally `area`, `before` and `timeZone` | The wins of seven days ([wins](#wins)): for the Area or for every Area the sender can reach |
+| `GET /api/tasks/burndown` | optionally `area` and `timeZone` | The open, created and closed tasks of each day of the last eight weeks ([burn-down](#burn-down)): for the Area or for every Area the sender can reach |
 
 ### Writes
 
@@ -1490,30 +1506,32 @@ that does the same thing, so it keeps [the same rules](#the-rules-a-write-keeps)
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /api/tasks` | `projectId`, `title`, and optionally `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimateMinutes`, `dueAt`, `externalLinks`, `fields`, `metadata`, `card` and `changeClass` | `{ id, project }`: the new task's id and its project's key |
-| `PATCH /api/tasks/:id` | `projectId` and at least one of `status`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimateMinutes`, `dueAt`, `addLabels`, `removeLabels`, `addExternalLinks`, `removeExternalLinks`, `fields`, `card` and `changeClass`; or `projectId` and `claim: true` to take the task, optionally with `for` and `work`, an object of the work details `claim_task` takes; or `projectId` and one or both of `addLinks` and `removeLinks`, with no other field, to link the task to other tasks ([below](#links-between-tasks)) | `{ task }`, the task as changed |
-| `POST /api/tasks/:id/comments` | `projectId`, `text`, optionally `pin: true` and `unpin`, the ids of pinned comments of the task to unpin | `{ comment }` |
-| `POST /api/tasks/:id/close` | `projectId`, `reason`, and optionally `resolution`, `duplicateOf`, `commit`, `pullRequest` and `link` | `{ task }`, the task as closed |
-| `POST /api/tasks/move` | `tasks`, 1 to 50 task ids, and `projectId`, `parent` or both, and optionally `withChildren` ([moving tasks](#moving-tasks)) | `{ tasks, moved }`: each task named, after the move, and each task whose id changed, old id to new; `fieldsKept` as `move_tasks` answers it, and `epics`, each `{ id, status }`, when the move closed or reopened epics |
+| `POST /api/tasks` | `areaId`, `title`, and optionally `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimateMinutes`, `dueAt`, `externalLinks`, `fields`, `metadata`, `card` and `changeClass` | `{ id, project }`: the new task's ID and its Area's key |
+| `PATCH /api/tasks/:id` | `areaId` and at least one of `status`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimateMinutes`, `dueAt`, `addLabels`, `removeLabels`, `addExternalLinks`, `removeExternalLinks`, `fields`, `card` and `changeClass`; or `areaId` and `claim: true` to take the task, optionally with `for` and `work`, an object of the work details `claim_task` takes; or `areaId` and one or both of `addLinks` and `removeLinks`, with no other field, to link the task to other tasks ([below](#links-between-tasks)) | `{ task }`, the task as changed |
+| `POST /api/tasks/:id/comments` | `areaId`, `text`, optionally `pin: true` and `unpin`, the ids of pinned comments of the task to unpin | `{ comment }` |
+| `POST /api/tasks/:id/close` | `areaId`, `reason`, and optionally `resolution`, `duplicateOf`, `commit`, `pullRequest` and `link` | `{ task }`, the task as closed |
+| `POST /api/tasks/move` | `tasks`, 1 to 50 task ids, and `areaId`, `parent` or both, and optionally `withChildren` ([moving tasks](#moving-tasks)) | `{ tasks, moved }`: each task named, after the move, and each task whose id changed, old id to new; `fieldsKept` as `move_tasks` answers it, and `epics`, each `{ id, status }`, when the move closed or reopened epics |
 | `POST /api/delivery` | `stage`, at least one of `pullRequests`, `commits` and `tasks`, and `repository` with `pullRequests` or `commits` | `{ moved }`: each task the signal moved, as `{ id, stage }` ([delivery](#delivery)) |
 | `POST /api/github/:workspaceId` | A delivery from the workspace's GitHub App or webhook, signed with its secret instead of signed in, as GitHub sends it | `{ moved }`, `closed` and `kept` when a merge closed or kept work in progress, and `ignored` when it moves nothing ([from GitHub](#from-github)) |
-| `POST /api/fields` | `projectId`, `key`, `name`, `type`, and `options` for a choice field | `{ field }`, the field defined |
-| `POST /api/fields/:key/retire` | `projectId` | `{ field }`, the field as retired |
-| `POST /api/areas` | `name`, `prefix`, and optionally `key`, with the limits below | Creates an Area and returns `201` with `{ area }`. Only a workspace owner can create an Area. |
-| `PATCH /api/areas` | `areaId` and one or more of `name`, `deploys`, `disabled`, `websiteUrl` | Changes the Area settings and returns `{ area }`. Only a workspace owner can change these settings. |
-| `POST /api/tasks/projects` | `name`, one line of 1 to 128 characters; `prefix`, 1 to 32 lowercase letters or digits, which starts every task id of the project; and optionally `key`, the name people know the project by, one line of 1 to 128 characters, which is the prefix when left out | `201` with `{ project }`: its `projectId`, `logicalKey`, `displayName` and `prefix`, as `GET /api/tasks/projects` lists them. It needs `workspace:manage`, which only the workspace's owner holds; anyone else gets `403` with `insufficient_scope`. |
+| `POST /api/fields` | `areaId`, `key`, `name`, `type`, and `options` for a choice field | `{ field }`, the field defined |
+| `POST /api/fields/:key/retire` | `areaId` | `{ field }`, the field as retired |
+| `POST /api/areas` | `name` and optionally `key`, each one line of 1 to 128 characters, and `prefix`, 1 to 32 lowercase letters or digits. The key defaults to the prefix. | `201` with `{ area }` as `GET /api/areas` lists it. The prefix starts every task ID in the new Area. Only a workspace owner can create an Area. |
+| `PATCH /api/areas` | `areaId` and one or more of `name`, `deploys`, `disabled` and `websiteUrl`. The name is one line of 1 to 128 characters. The flags are booleans. Send `null` or an empty string to clear the website. | Returns `{ area }` with the updated settings. Only a workspace owner can make these changes, also available under **Settings → Areas**. A rename keeps the key and prefix. Existing tasks stay readable and changeable when an Area stops accepting new tasks. A website update also reads its icons ([below](#a-projects-website-and-icon)). |
+| `POST /api/tasks/projects` | Same body as `POST /api/areas` | Legacy `201` with `{ project: { projectId, logicalKey, displayName, prefix } }`. Only a workspace owner can create an Area. |
 | `PATCH /api/tasks/repositories` | `repository`, owner/name, and `mergesLive`, `true` or `false` | `{ repository, moved }`: the repository as `GET /api/tasks/repositories` lists it, and each task at `merged` whose change reached it that turning it on moved to `live`, as `{ id, stage }`. It needs `workspace:manage`. A repository whose changes moved no task is refused with `404` and `field` `repository`. |
-| `PATCH /api/tasks/projects` | `projectId` and at least one of: `displayName`, one line of 1 to 128 characters; `deploys`, `true` or `false`; `disabled`, `true` or `false`; `websiteUrl`, an http or https address, where `example.com` means `https://example.com/`, or null or `""` to clear it | `{ project }`, as `GET /api/tasks/projects` lists it. Like creating a project, it needs `workspace:manage`. A new `websiteUrl` is read for its icon before anything is written ([below](#a-projects-website-and-icon)), and an empty name or an address that is not a public web page is refused with `400` and `field` naming it. A disabled project refuses `POST /api/tasks` and `create_task` with `409` and a sentence saying an owner can enable it in Settings; its tasks stay readable and changeable. Renaming changes only `displayName`: the key and prefix stay. |
+| `PATCH /api/tasks/projects` | `projectId` and one or more of `displayName`, `deploys`, `disabled` and `websiteUrl` | Legacy `{ project }` as `GET /api/tasks/projects` lists it. The same update rules apply as on `PATCH /api/areas`, with `displayName` as the name field. |
 
-A refused project names the body field at fault in `field`: `400` with
-`invalid_request` for a `name`, `prefix` or `key` that breaks its rule, and
-`409` with `project_exists` for a prefix or key another project of the
-workspace has. Two workspaces may each have a project with the same prefix.
-The route keeps no retry record: sent again with an `Idempotency-Key`, it
-answers `201` with the project that already has exactly this name, prefix and
-key, and `replayed: true`.
+A refused Area creation names the body field at fault in `field`.
+An invalid name, prefix or key returns `400` with `invalid_request`.
+A prefix or key already used in the workspace returns `409` with
+`area_exists`, or `project_exists` on the legacy route. A prefix may be
+reused in another workspace. If an Area already has this exact name, prefix
+and key, a request with `Idempotency-Key` returns it with status `201`
+and `replayed: true`. A disabled Area refuses new tasks with `409`.
+A website address without a scheme uses HTTPS. An invalid website or
+name in an Area update returns `400` with the field at fault.
 
-`PATCH /api/tasks/:id` also accepts `projectId` and `next` on their own
+`PATCH /api/tasks/:id` also accepts `areaId` and `next` on their own
 when capabilities lists the `next` operation. Set `next.queued` to true
 to add the task or false to remove it. Adding accepts `next.note`, a
 Markdown comment, and requires `next.reopen: true` for a closed task.
@@ -1551,11 +1569,11 @@ each task once, and none is the task itself. Each entry runs the write
 `link_tasks` runs, so the same rules hold: two tasks hold one link, so a
 new type replaces the one the pair had; a `blocks` link that would make two
 tasks wait on each other is refused; only `related`, `duplicates`,
-`supersedes` and `merges-after` may name a task in another project; and a
-link to or from a person's decision changes only when the person decides.
+`supersedes` and `merges-after` may name a task in another Area. A link
+to or from a person's decision changes only when the person decides.
 Removals run first, then additions, in the order sent. A link a rule
 refuses answers `409`, a malformed body `400`, and a `blocks` link to a task
-outside the project `404`; in each case the links before it stay in place.
+outside the Area `404`; in each case the links before it stay in place.
 Each is safe to send again, so the route keeps no retry record for them.
 
 `fields` is an object of custom field values by key, as `fields` is over MCP,
@@ -1651,10 +1669,14 @@ every depth, including completions outside the board window. `total`
 includes completed and outstanding delivery tasks. `retired` counts delivery
 tasks closed with a resolution other than done.
 
-Agents use `list_bounded_projects` and `create_bounded_project` with
-`area` as an ID, key or prefix. The list takes `cursor` and `limit`.
-Creation takes `epic`, or `title` and an optional `description`. Set
-`include_project` on `get_task` to read `projectSummary` for a root epic.
+Agents use `list_bounded_projects`, `get_bounded_project` and
+`create_bounded_project` with `area` as an ID, key or prefix. The list
+takes `cursor` and `limit`. `get_bounded_project` takes the Project's ID
+as `project` and the same optional `parent`, `cursor` and `limit` as the
+HTTP Project page. Pass the returned `nextCursor` as `cursor` with the
+same `parent` to read more. Creation takes `epic`, or `title` and an optional
+`description`. Set `include_project` on `get_task` to read `projectSummary`
+for a root epic.
 
 ### Dropped tasks a task relies on
 
@@ -1685,7 +1707,7 @@ each task not closed: about 1,200 rows on a workspace of 1,000 open tasks.
 
 ### A project's website and icon
 
-When an owner saves a project's website, the Worker reads the website's icons
+When an owner saves an Area's website, the Worker reads the website's icons
 before it answers, and keeps them in the task store, so no page reads the
 website again: a light icon, and a dark one when the website declares one. It
 reads the page's head for `<link rel="apple-touch-icon">` and
@@ -1711,7 +1733,7 @@ it everything that runs or reaches outside it: scripts, `foreignObject`,
 embedded documents and media, animations, event-handler attributes, the
 document type and its entities, and every link that is not to a part of the
 same SVG or to a PNG, JPEG, GIF or WebP `data:` image. An SVG it cannot read
-as well-formed XML is not kept. `GET /api/tasks/projects/:projectId/icon`
+as well-formed XML is not kept. `GET /api/areas/:areaId/icon`
 sends every icon with `X-Content-Type-Options: nosniff` and
 `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline';
 img-src data:; sandbox`, so opening the icon's address runs nothing, and the
@@ -1719,7 +1741,7 @@ web app draws icons only in `<img>`.
 
 Every read is http or https, sends no cookie, follows at most 5 redirects, none
 to a local or private address, and the whole search stops after 8 seconds. A
-website with no icon the Worker keeps leaves the project with none, and the web
+website with no icon the Worker keeps leaves the Area with none, and the web
 app shows its letter instead. Saving a new website replaces its icons; saving
 the same website again reads them again. A backup leaves the icons out: after
 a restore, saving each website again reads its icons.
@@ -1777,16 +1799,16 @@ and when.
 
 | Route | Body | What it does |
 |---|---|---|
-| `POST /api/tasks/:id/respond` | `projectId`, `response` (at most 4,086 characters), and optionally `proposalVersion` | Answers a task labelled `human` that is not closed and not an approval, in the person's words, recorded as given: a decision closes as `done` with the reason `Responded` and the comment `Response: <response>`, and any other task goes back to ready work: open, unassigned, without the `human` label, with the comment `Answered: <response>`. A reply never picks an option; `choose` does. |
-| `POST /api/tasks/:id/choose` | `projectId`, `option` (`a` to `f`), and optionally `note` (at most 2,000 characters) and `proposalVersion` | Picks one of the task's options. The pick records the option, its label, the person and the time, with the comment `Chose (b) <label>.` and the note. A decision then closes with the reason `Chose (b) <label>`, past an open blocker or another holder; any other task goes back to ready work. A second pick is refused; the same person sending the same option again finishes a pick that stopped before its comment or its close. |
-| `POST /api/tasks/:id/dismiss` | `projectId`, and optionally `reason` (at most 2,037 characters), `resolution` (any but `done`; `wont-do` when left out), `proposalVersion` and, with `duplicate` only, `duplicateOf` | Declines a task labelled `human`: it closes with the reason `Dismissed` or `Dismissed: <reason>`. A duplicate is linked to the task it duplicates as `related`. |
-| `POST /api/gates/:id/steps` | `projectId`, `step` (its place, from 1), at least one of `done` (`true` ticks it, `false` unticks it), `note` (at most 1,024 characters; `null` takes it off) and `stuck` (why the person stopped there, at most 1,024 characters; `null` says they are past it), and optionally `proposalVersion` | Records the person's marks on one step of a request to do steps, in any order: each mark holds the person, the time and, through a [connected app](sign-in.md#connected-apps), the app's client id as `app`. A tick clears the step's `stuck`, and `stuck` clears its tick; `done: true` with `stuck` is refused. `stuck` also comments on each task waiting on the request, naming the step and the reason. When every step is ticked, the request closes as `done` with the person as its closer, and each task waiting on it gets a comment to check the result; each labelled `human` that is not a decision and offers no options goes back to ready work, open, unassigned and without the label. A step's text and command never change. |
-| `POST /api/gates/:id/resolve` | `projectId`, and optionally `reason` and `proposalVersion` | Approves an approval: it closes as `done` with the reason, `Approved` when left out, and the tasks waiting on it are free of it. Each of them labelled `human` that is not a decision and offers no options goes back to ready work, open, unassigned and without the label, with a comment to keep within the approval, as after an approval an agent relays. The person's approval becomes the approval's recorded answer, so one an agent relayed before it can no longer be disputed. A request to do steps is refused: it takes ticks, not an approval. |
-| `POST /api/gates/:id/decline` | `projectId`, and optionally `proposalVersion` | Closes the approval as `wont-do` and records `answer.option: "decline"` and `permission: none`. Every open task waiting on it gets a comment that the action requires a new approval. A request to do steps and a closed approval are refused with `409`. |
-| `POST /api/gates/:id/performed` | `projectId`, and optionally `note` (at most 2,033 characters) and `proposalVersion` | Records that the person achieved the requested outcome themselves, on an approval or a request to do steps: it closes as `done` with the reason `Did it myself` or `Did it myself: <note>`, and its recorded answer reads `option: "done"`, with `permission: none`, so no agent does the action. Each task waiting on it gets a comment that the person did it and to check the result, and each labelled `human` that is not a decision and offers no options goes back to ready work, open, unassigned and without the label. On a request to do steps, existing ticks, notes and stuck marks are preserved, including steps left unticked when the person got the same result another way. A closed request is refused with `409`. |
-| `POST /api/tasks/:id/accept` | `projectId`, `met` (the numbers of the criteria that are met, from 1, each once; `[]` when none is), `proposalVersion`, and optionally `reason` (at most 2,048 characters) | Accepts a task as done on the person's call ([Done on a person's call](#done-on-a-persons-call)): it closes as `done` with the reason, `Accepted as done` when left out, and `closeAcceptance` records the person and each criterion, met or waived. Another holder does not refuse it. `proposalVersion` is required, so the criteria recorded are the ones the person read. A number the task has no criterion at is refused with `400` and `field: "met"`; an approval, a request to do steps, a closed task, and a task that waits on an open approval or has children that are not closed are refused with `409`. |
-| `POST /api/tasks/:id/release` | `projectId`, `holder` (optional) | Frees a task someone holds, on the person's call: nobody holds it then, a task in progress is open again, and a blocked or deferred one keeps its status. A comment keeps who freed it and where the work stopped: the holder and its helper, its last activity, its work details and its last comment, cut to fit one comment. A task nobody holds, and a closed one, is refused with `409`. `holder` is the holder the person's page showed, which the web app always sends: a task someone else holds now is refused with `409` and nothing changes. An agent releases its own claim with `update_task`, sending `assignee: ""`. It frees a task someone else holds only with `reconcile_task` action `release` and its evidence. |
-| `POST /api/tasks/:id/dispute` | `projectId` | Withdraws an approval or an acceptance as done that an agent relayed with `reconcile_task`. On an acceptance, the task opens again with its close kept in its history, and it and each task waiting on it get a comment; a person's own acceptance is refused. On an approval: its record loses its permission and names who disputed it, the approval opens again, and it and each task waiting on it get a comment saying the recorded action must stop until a new approval. Disputing it again changes nothing, and tells the waiting tasks nothing again. Once the person approves it directly, a dispute of it is refused. |
+| `POST /api/tasks/:id/respond` | `areaId`, `response` (at most 4,086 characters), and optionally `proposalVersion` | Answers a task labelled `human` that is not closed and not an approval, in the person's words, recorded as given: a decision closes as `done` with the reason `Responded` and the comment `Response: <response>`, and any other task goes back to ready work: open, unassigned, without the `human` label, with the comment `Answered: <response>`. A reply never picks an option; `choose` does. |
+| `POST /api/tasks/:id/choose` | `areaId`, `option` (`a` to `f`), and optionally `note` (at most 2,000 characters) and `proposalVersion` | Picks one of the task's options. The pick records the option, its label, the person and the time, with the comment `Chose (b) <label>.` and the note. A decision then closes with the reason `Chose (b) <label>`, past an open blocker or another holder; any other task goes back to ready work. A second pick is refused; the same person sending the same option again finishes a pick that stopped before its comment or its close. |
+| `POST /api/tasks/:id/dismiss` | `areaId`, and optionally `reason` (at most 2,037 characters), `resolution` (any but `done`; `wont-do` when left out), `proposalVersion` and, with `duplicate` only, `duplicateOf` | Declines a task labelled `human`: it closes with the reason `Dismissed` or `Dismissed: <reason>`. A duplicate is linked to the task it duplicates as `related`. |
+| `POST /api/gates/:id/steps` | `areaId`, `step` (its place, from 1), at least one of `done` (`true` ticks it, `false` unticks it), `note` (at most 1,024 characters; `null` takes it off) and `stuck` (why the person stopped there, at most 1,024 characters; `null` says they are past it), and optionally `proposalVersion` | Records the person's marks on one step of a request to do steps, in any order: each mark holds the person, the time and, through a [connected app](sign-in.md#connected-apps), the app's client id as `app`. A tick clears the step's `stuck`, and `stuck` clears its tick; `done: true` with `stuck` is refused. `stuck` also comments on each task waiting on the request, naming the step and the reason. When every step is ticked, the request closes as `done` with the person as its closer, and each task waiting on it gets a comment to check the result; each labelled `human` that is not a decision and offers no options goes back to ready work, open, unassigned and without the label. A step's text and command never change. |
+| `POST /api/gates/:id/resolve` | `areaId`, and optionally `reason` and `proposalVersion` | Approves an approval: it closes as `done` with the reason, `Approved` when left out, and the tasks waiting on it are free of it. Each of them labelled `human` that is not a decision and offers no options goes back to ready work, open, unassigned and without the label, with a comment to keep within the approval, as after an approval an agent relays. The person's approval becomes the approval's recorded answer, so one an agent relayed before it can no longer be disputed. A request to do steps is refused: it takes ticks, not an approval. |
+| `POST /api/gates/:id/decline` | `areaId`, and optionally `proposalVersion` | Closes the approval as `wont-do` and records `answer.option: "decline"` and `permission: none`. Every open task waiting on it gets a comment that the action requires a new approval. A request to do steps and a closed approval are refused with `409`. |
+| `POST /api/gates/:id/performed` | `areaId`, and optionally `note` (at most 2,033 characters) and `proposalVersion` | Records that the person achieved the requested outcome themselves, on an approval or a request to do steps: it closes as `done` with the reason `Did it myself` or `Did it myself: <note>`, and its recorded answer reads `option: "done"`, with `permission: none`, so no agent does the action. Each task waiting on it gets a comment that the person did it and to check the result, and each labelled `human` that is not a decision and offers no options goes back to ready work, open, unassigned and without the label. On a request to do steps, existing ticks, notes and stuck marks are preserved, including steps left unticked when the person got the same result another way. A closed request is refused with `409`. |
+| `POST /api/tasks/:id/accept` | `areaId`, `met` (the numbers of the criteria that are met, from 1, each once; `[]` when none is), `proposalVersion`, and optionally `reason` (at most 2,048 characters) | Accepts a task as done on the person's call ([Done on a person's call](#done-on-a-persons-call)): it closes as `done` with the reason, `Accepted as done` when left out, and `closeAcceptance` records the person and each criterion, met or waived. Another holder does not refuse it. `proposalVersion` is required, so the criteria recorded are the ones the person read. A number the task has no criterion at is refused with `400` and `field: "met"`; an approval, a request to do steps, a closed task, and a task that waits on an open approval or has children that are not closed are refused with `409`. |
+| `POST /api/tasks/:id/release` | `areaId`, `holder` (optional) | Frees a task someone holds, on the person's call: nobody holds it then, a task in progress is open again, and a blocked or deferred one keeps its status. A comment keeps who freed it and where the work stopped: the holder and its helper, its last activity, its work details and its last comment, cut to fit one comment. A task nobody holds, and a closed one, is refused with `409`. `holder` is the holder the person's page showed, which the web app always sends: a task someone else holds now is refused with `409` and nothing changes. An agent releases its own claim with `update_task`, sending `assignee: ""`. It frees a task someone else holds only with `reconcile_task` action `release` and its evidence. |
+| `POST /api/tasks/:id/dispute` | `areaId` | Withdraws an approval or an acceptance as done that an agent relayed with `reconcile_task`. On an acceptance, the task opens again with its close kept in its history, and it and each task waiting on it get a comment; a person's own acceptance is refused. On an approval: its record loses its permission and names who disputed it, the approval opens again, and it and each task waiting on it get a comment saying the recorded action must stop until a new approval. Disputing it again changes nothing, and tells the waiting tasks nothing again. Once the person approves it directly, a dispute of it is refused. |
 
 `proposalVersion` names the proposal version the person's page showed, as a
 task read returned it. When the task's proposal has changed since, the
@@ -1820,9 +1842,9 @@ A refusal from a route carries a `detail` sentence a person can read.
 | A parameter, the body or a field is missing, unknown, repeated or out of range | `400` with `{ "error": "invalid_request", "detail": … }`, and `field` naming the body field where a form shows the sentence |
 | The sender reaches several workspaces and the request names none | `400` with `workspace_required` |
 | The sender lacks the scope the route needs, such as a decision from an agent or a service | `403` with `insufficient_scope` |
-| The sender may read the project but not change it, or a write comes from another site's page | `403` with `forbidden` |
-| The workspace, the project or a task the request names does not exist, or the sender does not reach it | `404` with `{ "error": "not_found", "detail": … }` |
-| A new project's prefix or key is another project's | `409` with `project_exists` |
+| The sender has read-only access to the Area, or a write comes from another site's page | `403` with `forbidden` |
+| The workspace, Area or task the request names does not exist, or the sender does not reach it | `404` with `{ "error": "not_found", "detail": … }` |
+| An Area's prefix or key is already used in its workspace | `409` with `area_exists` (`project_exists` on the legacy route) |
 | The task's state refuses the write, such as a close of a task someone else holds | `409` with `task_refused` |
 | The `Idempotency-Key` was first used for a different write | `409` with `idempotency_conflict` |
 | The task kept changing while the write was made | `503` with `unavailable` |
@@ -1844,7 +1866,7 @@ lists it:
 | Field | Holds |
 |---|---|
 | `seq` | The sequence number |
-| `taskId`, `projectId` | The task and its project |
+| `taskId`, `projectId` | The task ID and the Area ID |
 | `version` | The task's version after the change; a comment leaves it unchanged |
 | `kind` | `created`, `updated`, `closed`, `reopened` or `commented` |
 | `actor`, `model` | Who made the change, and the model an agent named, or null |

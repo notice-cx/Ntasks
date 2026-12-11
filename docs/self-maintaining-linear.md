@@ -3,8 +3,7 @@
 Ntasks aims to be a **self-maintaining Linear**. You should be able to give
 your agents an outcome and spend your time on the decisions that shape it.
 Planning the next task, finding out what shipped and clearing obsolete
-requests are jobs a connected agent can do today. Agents do this during
-their working sessions. Ntasks keeps the shared record between sessions.
+requests are jobs a connected agent can do. When you answer a decision or change a Goal’s target, Ntasks records a review. The next agent working in the Area can update the affected tasks and leave proof. [How agents resume the work](agents.md#review-changes-when-you-reconnect)
 
 ## What your agents can take off your plate
 

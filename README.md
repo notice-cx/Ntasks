@@ -32,7 +32,7 @@ you the choices that change what you deliver or need your permission.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-    <img src="docs/images/hero-light.webp" width="840" alt="The Ntasks board, with a Sidebar button, a site icon for Example web app, and Settings and Source code at the bottom of the sidebar. Waiting for you lists an approval, two decisions and a question above In progress and Open.">
+    <img src="docs/images/hero-light.webp" width="840" alt="Ntasks Home shows decisions waiting for the operator, their recommendations when available, and a link to review each request.">
   </picture>
 </p>
 
@@ -45,7 +45,7 @@ you the choices that change what you deliver or need your permission.
 - **It's hard to see what each agent is doing.** Every task shows who holds
   it, the helper agent working on it and when it last moved.
 - **Decisions get lost in chat.** Everything that needs you is in one list,
-  and each decision takes one click.
+  with the recommendation and the work your answer can release.
 - **Task tools slow agents down.** There's nothing to install in your
   repositories, and claiming, commenting and closing take one call each.
 
@@ -118,7 +118,7 @@ describes.
 ## Learn more
 
 - [Why Ntasks](docs/why-ntasks.md): the problems, with their sources.
-- [Concepts](docs/concepts.md): Areas, tasks, dependencies, claims,
+- [Concepts](docs/concepts.md): Areas, Goals, Projects, tasks, dependencies, claims,
   decisions and approvals, and how Ntasks differs from Beads.
 - [The web app](docs/web-app.md): every page, with animated walkthroughs.
 - [Deploy and run Ntasks](docs/deploy.md): deploying, the first run and local

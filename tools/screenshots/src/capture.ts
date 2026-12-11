@@ -57,18 +57,26 @@ interface Shot {
 
 // The desktop shots are 1100 pixels wide, so the README's 800-pixel pictures keep their text readable.
 const SHOTS: readonly Shot[] = [
-  // The README's one picture: the top of the board, Waiting for you to the end of Open.
+  // Home leads the README and public site on desktop and phone.
   {
     name: 'hero',
-    address: '/tasks?view=all',
+    address: '/',
     width: 1100,
-    height: 590,
+    height: 736,
     scale: 1.5,
-    ready: '[data-task-row]',
+    ready: 'section[aria-labelledby] h2',
     framed: true,
   },
-  // Tall enough to show every group, Waiting for you to Done.
-  { name: 'board', address: '/tasks?view=all', width: 1100, height: 960, scale: 1.5, ready: '[data-task-row]' },
+  // Draw the entire board, from Waiting for you to Done.
+  {
+    name: 'board',
+    address: '/tasks?view=all',
+    width: 1100,
+    height: 960,
+    scale: 1.5,
+    ready: '[data-task-row]',
+    fullPage: true,
+  },
   {
     name: 'task',
     address: '/tasks/web-b2r6',
@@ -88,7 +96,7 @@ const SHOTS: readonly Shot[] = [
   },
   // The board: the example data's tasks in progress, then one each built, merged and live.
   { name: 'live', address: '/tasks/activity', width: 1100, height: 520, scale: 1.5, ready: '[data-board-card]' },
-  { name: 'phone', address: '/tasks?view=all', width: 390, height: 844, scale: 2, ready: '[data-task-row]' },
+  { name: 'phone', address: '/', width: 390, height: 940, scale: 2, ready: 'section[aria-labelledby] h2' },
   {
     name: 'sign-in',
     address: '/',
@@ -115,7 +123,7 @@ const SHOTS: readonly Shot[] = [
           {
             id: '0f6c2a52-6d1e-4c39-9a57-2f1b8e4d7a10',
             name: 'Example',
-            projects: [
+            areas: [
               { id: 'p-web', key: 'web', name: 'Example web app' },
               { id: 'p-docs', key: 'docs', name: 'Example docs' },
             ],

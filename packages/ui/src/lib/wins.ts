@@ -20,12 +20,12 @@ export function winsByDay(wins: readonly Win[], zone: string): { day: string; wi
     .map(([day, list]) => ({ day, wins: [...list].sort((a, b) => b.at.localeCompare(a.at)) }));
 }
 
-/** A day's wins in words, kinds with none left out: `42 shipped, 10 decided, 1 epic finished`. */
+/** A day's totals in words, leaving out kinds with zero. */
 export function winsDayRule(counts: Pick<WinsDay, 'shipped' | 'decided' | 'finished'>): string {
   return [
     counts.shipped > 0 ? `${counts.shipped} shipped` : null,
     counts.decided > 0 ? `${counts.decided} decided` : null,
-    counts.finished > 0 ? `${counts.finished} ${counts.finished === 1 ? 'epic' : 'epics'} finished` : null,
+    counts.finished > 0 ? `${counts.finished} finished` : null,
   ]
     .filter((part) => part !== null)
     .join(', ');

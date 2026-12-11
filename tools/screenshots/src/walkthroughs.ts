@@ -214,7 +214,7 @@ const WALKTHROUGHS: readonly Walkthrough[] = [
       });
       await recorder.hold(900);
       await recorder.cut(async () => {
-        await navigate(tab.send, `${ORIGIN}/tasks/web-r2v9`, { waitMs: WAIT_MS });
+        await tab.send('Runtime.evaluate', { expression: goWithin('/tasks/web-r2v9') });
         await recorder.waitFor('the relayed approval', drawn('[data-task-action="dispute"]'));
       });
       await recorder.hold(300);

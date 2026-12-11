@@ -100,12 +100,12 @@ hands it back for another agent to claim, keeping that record as a comment.
   <img src="images/live-light.webp" width="800" alt="The Live board shows a quiet and a stalled task in In progress, two tasks waiting for a merge in Waiting to ship, and two in Live. The Live column has 24 hours and 7 days buttons.">
 </picture>
 
-**Recent activity.** Open the task or pull request behind a decision,
-delivery or completed epic. Activity is grouped by day. **Show the 7 days
+**Recent activity.** Open the record behind a decision, delivery or
+completion. A finished Project opens its overview. Activity is grouped by day. **Show the 7 days
 before** reads an earlier week, up to eight weeks.
 
-**Productivity.** See changes shipped, decisions answered, epics finished and
-approvals recorded over the last seven days. The eight-week chart shows how
+**Productivity.** See changes shipped, decisions answered, Projects and epics
+finished, and approvals recorded over the last seven days. The eight-week chart shows how
 many tasks were open, created, or closed each day. Filter either historical
 view by Area. **Open recent activity** keeps that Area selected and opens the
 outcomes behind the totals.

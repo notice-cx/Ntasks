@@ -50,10 +50,10 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
 
 /** What the task tools and rules gained lately, oldest first, at most four. */
 export const WHATS_CHANGED: readonly string[] = Object.freeze([
-  '2026-11-12: Connection instructions show the writing checklist and how to read the Markdown templates with get_task_template.',
   '2026-11-13: people can put work in Next with a note. The default ready-work list shows unassigned Next tasks first (workflow step 2).',
   '2026-11-13: Detailed comments lead with a short TL;DR that the web app shows before the full comment.',
   '2026-12-10: The guide explains how to review open work when an owner decision changes direction.',
+  '2026-12-11: Agents can read Project pages and preview the work directly waiting on a decision.',
 ]);
 
 /** Where everything about a task is kept, so the next person or agent finds it from the task. */
@@ -112,6 +112,9 @@ export const GUIDE_TOOLS: readonly string[] = Object.freeze([
   'request_human_action',
   'reconcile_task',
   'get_agent_stats',
+  'list_bounded_projects',
+  'get_bounded_project',
+  'get_decision_impact',
   'list_maintenance_reviews',
   'resolve_maintenance_review',
 ]);
@@ -156,6 +159,11 @@ function guideBody(offered: readonly string[]): string {
     '## Workflow',
     '',
     ...TASK_WORKFLOW,
+    '',
+    '## Read Projects and decision impact',
+    '',
+    '- Call list_bounded_projects for an Area to find its Projects. Use get_bounded_project for a Project’s progress, Goal, pending decisions, recent changes and direct work. Read a phase or child task’s own work with parent. Reuse the returned nextCursor as cursor with the same parent.',
+    '- Use get_decision_impact to preview whether work directly blocked by a pending decision can proceed. After an answer is recorded, pass answered: true to check current readiness. Continue with next as after.',
     '',
     '## When a decision changes direction',
     '',

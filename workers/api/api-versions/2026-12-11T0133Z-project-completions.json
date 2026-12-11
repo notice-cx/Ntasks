@@ -1,0 +1,8 @@
+{
+  "added": "A finished entry in GET /api/tasks/wins includes projectAreaKey when the task is a registered Project root. The finished kind and counts still include both Projects and ordinary epics.",
+  "routes": {
+    "GET /api/tasks/wins": {
+      "wins[].projectAreaKey": "absent|string"
+    }
+  }
+}

@@ -307,7 +307,7 @@ async function drive(): Promise<readonly Sample[]> {
   const projectRoute = `GET ${plan}/:projectId`;
   const projectPath = `${plans}/${epic}`;
   await as(`POST ${plan}`, plans, { epicId: epic });
-  await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' });
+  const nextLaunch = idOf(await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' }), 'project');
   await as(`GET ${plan}`, `${plans}?limit=1`);
   await create({ title: 'Publish the release', type: 'epic', parent: epic });
   const choice = await offer('Pick the headline', 'Which headline?', epic);
@@ -501,7 +501,7 @@ async function drive(): Promise<readonly Sample[]> {
   // An epic finished, so the wins feed answers every kind of win: a change shipped, an answer and an epic.
   const wrapUp = await create({ title: 'Wrap up the launch', type: 'epic' });
   const recap = await create({ title: 'Write the recap', parent: wrapUp });
-  for (const id of [recap, wrapUp])
+  for (const id of [recap, wrapUp, nextLaunch])
     await as('POST /api/tasks/:id/close', task(id, '/close'), inProject({ reason: 'Done.' }));
   // The pull request and the agent's commit closed above merge.
   await as('POST /api/delivery', '/api/delivery', {

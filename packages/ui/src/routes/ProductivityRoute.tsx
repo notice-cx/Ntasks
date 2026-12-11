@@ -173,7 +173,7 @@ function WorkTrends({ project }: { project: string | undefined }) {
             <dl className="grid grid-cols-2 gap-2 px-3.5 pt-3.5 sm:grid-cols-4 sm:px-5" data-wins-summary="">
               <Total count={outcomes.totals.shipped} label="Changes shipped" tone="shipped" />
               <Total count={outcomes.totals.decided} label="Decisions answered" tone="decided" />
-              <Total count={outcomes.totals.finished} label="Epics finished" tone="finished" />
+              <Total count={outcomes.totals.finished} label="Projects and epics finished" tone="finished" />
               <Total count={outcomes.totals.approved} label="Approvals" />
             </dl>
             <DayStrip days={outcomes.days} today={dayIn(now, zone)} />
@@ -322,7 +322,7 @@ function WinsFeed({ page, nowMs, first }: { page: WinsPage; nowMs: number; first
       return (
         <EmptyState
           icon={<ChartNoAxesColumn />}
-          title="No recent decisions, deliveries or completed epics"
+          title="No recent decisions, deliveries or completions"
           className="py-12"
         />
       );
@@ -386,13 +386,10 @@ function PhoneLine({ children }: { children: ReactNode }) {
   );
 }
 
-function TaskLink({ id, title, strong = false }: { id: string; title: string; strong?: boolean }) {
+function TaskLink({ id, title }: { id: string; title: string }) {
   const paths = usePaths();
   return (
-    <Link
-      to={paths.task(id)}
-      className={cn('text-ink no-underline outline-none focus-visible:underline', strong && 'font-semibold')}
-    >
+    <Link to={paths.task(id)} className="text-ink no-underline outline-none focus-visible:underline">
       {title}
     </Link>
   );
@@ -469,26 +466,31 @@ function DecidedRow({ win, nowMs }: { win: DecidedWin; nowMs: number }) {
   );
 }
 
-/** An epic finished: drawn taller, after a Done mark at heading size, with its tasks done. */
+/** A registered Project opens its overview. Other completions open the epic's task. */
 function FinishedRow({ win, nowMs }: { win: FinishedWin; nowMs: number }) {
+  const paths = usePaths();
+  const area = win.projectAreaKey;
+  const label = area === undefined ? 'Epic finished' : 'Project finished';
+  const to = area === undefined ? paths.task(win.id) : paths.boundedProject(area, win.id);
+  const children = win.done === 1 ? 'direct child' : 'direct children';
   return (
     <Row
       tint="done"
       data-wins-row="finished"
       className="h-12 max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-0.5 max-sm:py-2.5"
     >
-      <StatusMark status="done" size={20} label="Epic finished" className="-mx-0.5" />
+      <StatusMark status="done" size={20} label={null} className="-mx-0.5" />
       <RowId>{win.id}</RowId>
-      <RowTitle className="max-sm:flex-1">
-        <TaskLink id={win.id} title={win.title} strong />
+      <RowTitle to={to} className="font-semibold max-sm:flex-1">
+        {win.title}
       </RowTitle>
       <RowSpacer className="max-sm:hidden" />
       <RowMeta>
-        Epic finished · <span className="nums">{formatInt(win.done)}</span> {win.done === 1 ? 'task' : 'tasks'} done
+        {label} · <span className="nums">{formatInt(win.done)}</span> {children} done
       </RowMeta>
       <RowAge>{formatAge(ageMs(nowMs, win.at))}</RowAge>
       <PhoneLine>
-        Epic finished · {formatInt(win.done)} {win.done === 1 ? 'task' : 'tasks'} done
+        {label} · {formatInt(win.done)} {children} done
       </PhoneLine>
     </Row>
   );

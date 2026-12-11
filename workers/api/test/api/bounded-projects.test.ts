@@ -1,7 +1,7 @@
 import type { Area, CreateTaskInput, ProjectPage, ProjectSummary } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { newProject, OWNER } from '../engine/helpers.ts';
-import { api, get, granted, read, send, write, WRITER, type TestApi } from './helpers.ts';
+import { api, get, granted, read, refusal, send, write, WRITER, type TestApi } from './helpers.ts';
 
 const listing = (area: Area) => '/api/areas/' + area.id + '/projects';
 
@@ -57,6 +57,8 @@ describe('bounded Projects', () => {
     const first = await get(target, projectPath + '?limit=1');
     expect(first.status).toBe(200);
     const page = first.body as unknown as ProjectPage;
+    const readProject = { area: area.prefix, project: launch.id };
+    expect(await read(target, 'get_bounded_project', { ...readProject, limit: 1 })).toEqual(first.body);
     expect(page.project).toMatchObject({ ...promotion.project, description: 'Pilot repeat meals.' });
     expect(page.children).toMatchObject([
       { id: build.id, progress: { done: 1, total: 1, retired: 0 }, resolution: 'done', hasChildren: true },
@@ -68,18 +70,25 @@ describe('bounded Projects', () => {
     );
     expect(page.changes?.some(({ taskId }) => taskId === unrelated.id)).toBe(false);
     expect(page.nextCursor).toBe(build.id);
-    expect((await get(target, projectPath + '?cursor=' + page.nextCursor)).body).toEqual({
+    const following = (await get(target, projectPath + '?cursor=' + page.nextCursor)).body;
+    expect(following).toEqual({
       children: [expect.objectContaining({ id: pilot.id, progress: { done: 0, total: 1, retired: 0 } })],
       nextCursor: null,
     });
-    expect((await get(target, projectPath + '?parent=' + pilot.id)).body).toEqual({
+    expect(await read(target, 'get_bounded_project', { ...readProject, cursor: page.nextCursor })).toEqual(following);
+    const phase = (await get(target, projectPath + '?parent=' + pilot.id)).body;
+    expect(phase).toEqual({
       children: [
         expect.objectContaining({ id: invite.id, ready: true, awaitingHuman: false }),
         expect.objectContaining({ id: ask.id, ready: true, awaitingHuman: true }),
       ],
       nextCursor: null,
     });
+    expect(await read(target, 'get_bounded_project', { ...readProject, parent: pilot.id })).toEqual(phase);
     expect((await get(target, projectPath + '?parent=' + unrelated.id)).status).toBe(404);
+    expect(await refusal(target, 'get_bounded_project', { ...readProject, parent: unrelated.id })).toContain(
+      'This Project is unavailable.',
+    );
     expect(await read(target, 'get_task', { task: launch.id, include_project: true })).toMatchObject({
       projectSummary: promotion.project,
     });
@@ -130,7 +139,18 @@ describe('bounded Projects', () => {
       (await send(target, 'POST', listing(from), { title: 'Plan the release' }, { 'Idempotency-Key': 'new-project-1' }))
         .body,
     ).toEqual(created.body);
-    await task(target, from, { title: 'Write release notes', parentId: initial.id });
+    const phase = await task(target, from, { title: 'Publish the release', type: 'epic', parentId: initial.id });
+    const decision = await task(target, from, {
+      title: 'Choose the release date',
+      type: 'decision',
+      labels: ['human'],
+      parentId: phase.id,
+    });
+    const notes = await task(target, from, {
+      title: 'Write release notes',
+      parentId: phase.id,
+      links: [{ taskId: decision.id, type: 'blocks', direction: 'depends-on' }],
+    });
 
     const moved = await write<{ moved: Record<string, string> }>(target, 'move_tasks', {
       task: initial.id,
@@ -146,6 +166,39 @@ describe('bounded Projects', () => {
       project: { id: current, areaId: to.id, progress: { total: 1 } },
     });
     expect((await get(fromReader, oldPath)).status).toBe(404);
+    expect(await read(toReader, 'get_bounded_project', { area: from.id, project: initial.id })).toMatchObject({
+      project: { id: current, areaId: to.id, progress: { total: 1 } },
+    });
+    expect(await refusal(fromReader, 'get_bounded_project', { area: from.id, project: initial.id })).toContain(
+      'This Project is unavailable.',
+    );
+    const oldPhase = { area: from.id, project: initial.id, parent: phase.id };
+    const phasePage = await get(toReader, `${oldPath}?parent=${phase.id}`);
+    expect(phasePage).toMatchObject({
+      status: 200,
+      body: { children: expect.arrayContaining([expect.objectContaining({ id: moved.moved[notes.id] })]) },
+    });
+    expect(await read(toReader, 'get_bounded_project', oldPhase)).toEqual({
+      ...phasePage.body,
+      formerIds: { [phase.id]: moved.moved[phase.id] },
+    });
+    const deniedPhase = await refusal(fromReader, 'get_bounded_project', oldPhase);
+    expect(deniedPhase).toContain('This Project is unavailable.');
+    expect(deniedPhase).not.toContain(moved.moved[phase.id]!);
+
+    const impact = await get(toReader, `/api/tasks/${decision.id}/decision-impact?area=${from.id}`);
+    expect(impact).toEqual({
+      status: 200,
+      body: { tasks: [{ id: moved.moved[notes.id], title: notes.title, ready: true }], next: null },
+    });
+    expect(await read(toReader, 'get_decision_impact', { task: decision.id })).toEqual({
+      ...impact.body,
+      formerIds: { [decision.id]: moved.moved[decision.id] },
+    });
+    const deniedDecision = await refusal(fromReader, 'get_decision_impact', { task: decision.id });
+    expect(deniedDecision).toContain('no decision');
+    expect(deniedDecision).not.toContain(moved.moved[decision.id]!);
+
     expect((await get(target, newPath)).status).toBe(200);
 
     const parent = await task(target, to, { title: 'Release group', type: 'epic' });

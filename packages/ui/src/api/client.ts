@@ -142,7 +142,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   fields(project: string, signal?: AbortSignal): Promise<ProjectFields>;
   /** Every change after sequence number `after`, in every project this sign-in reaches, oldest first. */
   changes(after: number, signal?: AbortSignal): Promise<ChangesPage>;
-  /** Seven days of wins: changes shipped, answers given and epics finished, in one project or every one this
+  /** Seven days of wins: changes shipped, answers given and Projects and epics finished, in one Area or every one this
    * sign-in reaches. Without `before`, today and the six days before it; with it (YYYY-MM-DD), the seven
    * days before that day. Days run midnight to midnight in `timeZone`, an IANA zone. */
   wins(options: { project?: string; before?: string; timeZone?: string }, signal?: AbortSignal): Promise<WinsPage>;

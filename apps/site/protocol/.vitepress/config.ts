@@ -28,6 +28,7 @@ export default defineConfig({
   outDir: '../dist/spec',
   cleanUrls: true,
   ignoreDeadLinks: 'localhostLinks',
+  sitemap: { hostname: `${SITE_ORIGIN}${SPEC_BASE}` },
   head: [
     ...iconHead,
     ['meta', { property: 'og:site_name', content: 'Shared Work Protocol' }],

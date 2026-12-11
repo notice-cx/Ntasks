@@ -47,7 +47,7 @@ export interface DecidedWin {
   /** The person who answered. */
   readonly by: string;
 }
-/** An epic closed as done, with its tasks closed as done. */
+/** A Project or other epic closed as done, with its direct children closed as done. */
 export interface FinishedWin {
   readonly kind: 'finished';
   readonly at: string;
@@ -55,6 +55,8 @@ export interface FinishedWin {
   readonly id: string;
   readonly title: string;
   readonly done: number;
+  /** The Area for the Project overview, when this task is still a registered Project. */
+  readonly projectAreaKey?: string;
 }
 export type Win = ShippedWin | DecidedWin | FinishedWin;
 
@@ -199,6 +201,7 @@ export function readWins(
           id: item.id,
           title: item.title,
           done: item.done,
+          ...(item.projectAreaKey === undefined ? {} : { projectAreaKey: item.projectAreaKey }),
         });
       } else if (item.type === 'gate') approved++;
     }
