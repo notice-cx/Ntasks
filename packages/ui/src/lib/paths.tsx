@@ -11,6 +11,11 @@ import { createContext, useContext, type ReactNode } from 'react';
 export interface AppPaths {
   /** The board: the base path itself. */
   readonly board: string;
+  readonly home: string;
+  readonly allTasks: string;
+  readonly waiting: string;
+  readonly activity: string;
+  readonly activityRecent: string;
   readonly focus: string;
   readonly live: string;
   readonly productivity: string;
@@ -60,6 +65,11 @@ export function appPaths(basePath: string, areaBasePath?: string, legacyProjectB
   const area = (key: string) => `${areaBase}/${encodeURIComponent(key)}`;
   return {
     board,
+    home: board,
+    allTasks: `${board}?view=all`,
+    waiting: `${board}?view=waiting`,
+    activity: under('activity'),
+    activityRecent: under('activity/recent'),
     focus: under('focus'),
     live: under('live'),
     productivity: under('productivity'),
@@ -92,6 +102,18 @@ export function setAreaFilter(params: URLSearchParams, area: string | null): voi
   params.delete('project');
   if (area === null) params.delete('area');
   else params.set('area', area);
+}
+
+/** Route matching accepts a trailing slash. Keep it in links back to the original location. */
+export function appPathname(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
+export function isHomeLocation(
+  paths: AppPaths,
+  { pathname, search, hash }: { pathname: string; search: string; hash: string },
+): boolean {
+  return appPathname(pathname) === paths.home && (paths.home !== paths.board || (search === '' && hash === ''));
 }
 
 const Paths = createContext<AppPaths>(appPaths('/tasks'));

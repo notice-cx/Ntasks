@@ -21,7 +21,7 @@ export function Shell() {
       {Object.entries(MOVED).map(([page, to]) => (
         <Route key={page} path={`/${page}`} element={<Moved to={to} />} />
       ))}
-      <Route path="*" element={<NtasksApp areaBasePath="/areas" />} />
+      <Route path="*" element={<NtasksApp areaBasePath="/areas" homeAtRoot />} />
     </Routes>
   );
 }

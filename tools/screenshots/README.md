@@ -51,7 +51,7 @@ whole page, then zooms in on the feature. They are written to `docs/images/`:
 |---|---|
 | `walkthrough-decide-light.webp`, `walkthrough-decide-dark.webp` | The docs project's board. The cursor picks the recommended option of the decision `docs-r4s9` in Waiting for you; the row leaves the list, and `docs-k8f2`, which waited on it, moves from Blocked to Open, where pointing at it shows Claim |
 | `walkthrough-live-work-light.webp`, `walkthrough-live-work-dark.webp` | The Tasks board's In progress row of `web-k3m9.2`, with the helper its holder works for and its last activity. The cursor opens it, and its page shows the assignee for the helper, the last activity, the next step, the branch and the pull request |
-| `walkthrough-shipped-light.webp`, `walkthrough-shipped-dark.webp` | The Waiting for you view's Waiting for merge and Waiting for deploy groups, then the Done view: closed tasks marked Built, Merged and Live, and one marked No proof |
+| `walkthrough-shipped-light.webp`, `walkthrough-shipped-dark.webp` | Activity's Waiting to ship column, then the Done view: closed tasks marked Built, Merged and Live, and one marked No proof |
 | `walkthrough-approve-light.webp`, `walkthrough-approve-dark.webp` | The approval `web-g7p2`, whose description names its action, environment, scope and verification. The cursor presses Approve, and the task shows it closed as Done with Approved. Then the approval `web-r2v9`, which Claude recorded for a person, with the person's words and its Dispute button |
 | `walkthrough-setup-light.webp`, `walkthrough-setup-dark.webp` | The Worker's setup page of a new deployment: the cursor types into the AUTH_SECRET field, which shows the value masked, and presses Create the GitHub App. It ends on the press |
 
@@ -88,7 +88,7 @@ pnpm screenshots fit
 ```
 
 Checks that every page fits a phone's screen, and draws no picture. It opens
-the board's views, Live, Focus, Productivity, each Settings tab and every
+Home, the board's views, Focus, both Activity views, each Settings tab and every
 task the board links to, 320 and 390 pixels wide on an emulated touch screen.
 A page fails when:
 

@@ -28,6 +28,7 @@ export interface ProjectSummary {
 
 export interface ProjectDetail extends ProjectSummary {
   readonly description: string;
+  readonly acceptance?: string;
   readonly goal: Pick<Goal, 'id' | 'title'> | null;
 }
 

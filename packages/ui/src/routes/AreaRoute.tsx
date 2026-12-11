@@ -63,7 +63,7 @@ export default function AreaRoute() {
         title="Area not found"
         action={
           <Button asChild size="sm">
-            <Link to={paths.board}>Go to Tasks</Link>
+            <Link to={paths.allTasks}>Open all tasks</Link>
           </Button>
         }
       />

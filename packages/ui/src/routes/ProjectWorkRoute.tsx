@@ -1,3 +1,4 @@
+import { MarkdownText } from './tasks/task-markdown';
 import type { ProjectChild, ProjectPage, ProjectProgress } from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowRight, ChevronDown, ChevronRight, Plus } from 'lucide-react';
@@ -258,6 +259,12 @@ export default function ProjectWorkRoute() {
                   {project.description}
                 </p>
               )}
+              {project.acceptance?.trim() && (
+                <section aria-label="Done when" className="mt-4 max-w-prose">
+                  <h2 className="mb-1 text-label font-semibold text-ink">Done when</h2>
+                  <MarkdownText source={project.acceptance} className="text-sm text-ink-2" />
+                </section>
+              )}
             </header>
             <div className="mt-6 grid min-w-0 items-start gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-x-8">
               {decisions.length > 0 && (
@@ -283,7 +290,7 @@ export default function ProjectWorkRoute() {
                       to={`${paths.focus}?${new URLSearchParams({ area })}`}
                       state={{ returnTo: location.pathname }}
                     >
-                      Open Area Focus
+                      Review Area requests
                     </Link>
                   )}
                 </aside>
@@ -315,16 +322,11 @@ export default function ProjectWorkRoute() {
                           to={paths.task(change.taskId)}
                           className="min-w-0 flex-1 text-label text-ink-2 hover:underline [overflow-wrap:anywhere]"
                         >
-                          <strong className="font-medium text-ink">
-                            {actorLabel(change.choice?.by ?? change.actor)}
-                          </strong>{' '}
-                          {change.choice ? (
-                            <>chose “{change.choice.label}”</>
-                          ) : (
-                            <>
-                              {change.action === 'commented' ? 'commented on' : change.action} {change.title}
-                            </>
-                          )}
+                          <strong className="block font-medium text-ink">{change.title}</strong>
+                          <span className="text-meta text-ink-3">
+                            {actorLabel(change.choice?.by ?? change.actor)}{' '}
+                            {change.choice ? <>chose “{change.choice.label}”</> : change.action}
+                          </span>
                         </Link>
                         <time dateTime={change.at} className="nums shrink-0 text-meta text-ink-3">
                           {formatAge(ageMs(now, change.at))}

@@ -1,5 +1,5 @@
 // Where a closed task's change is: its stage on its page and its row, the work
-// waiting for a merge or a deploy in the Waiting for you view, and the
+// waiting for a merge or a deploy in Activity, and the
 // project setting that says whether its changes go live by a deploy.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -95,19 +95,18 @@ describe('marking a closed task live by hand', () => {
   });
 });
 
-describe('the Waiting for you view', () => {
-  it('lists built work waiting for its merge, and merged work only where the project deploys', async () => {
-    const { unmount } = renderApp('/tasks?view=waiting');
-    const merge = await screen.findByRole('region', { name: 'Waiting for merge' });
-    expect(merge.querySelector(`[data-task-row="${BUILT}"]`)).not.toBeNull();
-    expect(screen.queryByRole('region', { name: 'Waiting for deploy' })).toBeNull();
-    unmount();
-
+describe('delivery waits in Activity', () => {
+  it('keeps merge and deploy waits out of the queue and shows them in Activity', async () => {
     const api = createFixtureTasksApi();
     await api.updateProject('docs', { deploys: true });
     renderApp('/tasks?view=waiting', api);
-    const deploy = await screen.findByRole('region', { name: 'Waiting for deploy' });
-    expect(deploy.querySelector(`[data-task-row="${MERGED}"]`)).not.toBeNull();
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(document.querySelector(`[data-task-row="${BUILT}"], [data-task-row="${MERGED}"]`)).toBeNull();
+    fireEvent.click(screen.getByRole('link', { name: 'Activity' }));
+    await waitFor(() => {
+      expect(document.querySelector(`[data-board-card="${BUILT}"][data-column="shipping"]`)).not.toBeNull();
+      expect(document.querySelector(`[data-board-card="${MERGED}"][data-column="shipping"]`)).not.toBeNull();
+    });
   });
 });
 
@@ -151,16 +150,14 @@ describe('how long work has waited', () => {
     return row.querySelector('[data-row-age]') as HTMLElement;
   }
 
-  it('counts from when each task was created in Waiting for you and Waiting for merge, so an edit does not reset it', async () => {
+  it('counts from when a request was created, so an edit does not reset it', async () => {
     const api = createFixtureTasksApi();
-    // Agents edit the text of work that waits; web-q8n5 was filed 5 days ago and web-k3m9.1 6 days ago.
+    // The question was filed five days ago.
     await api.updateTask('web-q8n5', 'web', { title: 'Confirm the support address on the 404 page' });
-    await api.updateTask(BUILT, 'web', { title: 'Draw the new sign-in form' });
     renderApp('/tasks?view=waiting', api);
     const ask = await ageOf('web-q8n5');
     expect(ask.textContent).toBe('5d');
     expect(ask.getAttribute('title')).toBe('Created 5d ago');
-    expect((await ageOf(BUILT)).textContent).toBe('6d');
   });
 
   it('shows no tip when a waiting task has no creation time', async () => {
@@ -170,16 +167,6 @@ describe('how long work has waited', () => {
     const ask = await ageOf('web-q8n5');
     expect(ask.textContent).toBe('unknown');
     expect(ask.getAttribute('title')).toBeNull();
-  });
-
-  it('counts from the last change in Waiting for deploy', async () => {
-    const api = createFixtureTasksApi();
-    await api.updateProject('docs', { deploys: true });
-    // docs-y5u2 was filed 6 days ago and merged 3 days ago.
-    renderApp('/tasks?view=waiting', api);
-    const age = await ageOf(MERGED);
-    expect(age.textContent).toBe('3d');
-    expect(age.getAttribute('title')).toBeNull();
   });
 
   it('counts from the last change in the other groups', async () => {

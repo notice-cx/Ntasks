@@ -84,6 +84,7 @@ export function fieldAvailable(capabilities: TasksCapabilities, field: string): 
 }
 
 export const AREAS_KEY = ['task-areas'] as const;
+export const OPERATOR_HOME_KEY = ['tasks', { view: 'home' }] as const;
 
 export function useTaskAreas() {
   const api = useAreaApi();

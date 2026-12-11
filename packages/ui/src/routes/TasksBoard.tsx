@@ -1,4 +1,4 @@
-import { CircleAlert, Inbox, ListFilter, ListOrdered, Plus, Search, X } from 'lucide-react';
+import { CircleAlert, Inbox, ListFilter, ListOrdered, Plus, Search, Target, X } from 'lucide-react';
 import {
   Fragment,
   startTransition,
@@ -10,7 +10,8 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { useTasksApi } from '../api/context';
 import { TaskComposer } from '../components/TaskComposer';
 import { PageSkeleton, ReadBanner, ReadFailed } from '../components/surface';
 import { Badge, Count } from '../components/ui/badge';
@@ -40,12 +41,11 @@ import { readEpics } from '../lib/epics';
 import { fieldMatches, filterValueText, isKnownFieldType } from '../lib/custom-fields';
 import { ageMs, fieldKeyName, formatAge, formatInt } from '../lib/format';
 import { composeRequested, COMPOSE_STATE, searchRequested } from '../lib/page-state';
-import { areaFilter, setAreaFilter } from '../lib/paths';
+import { areaFilter, isHomeLocation, setAreaFilter, usePaths } from '../lib/paths';
 import { PRIORITY_LABELS, STATUS_MARK_LABELS, type StatusMark as StatusMarkKey } from '../lib/symbols';
 import { actorKey, byDefaultOrder } from '@ntasks/domain';
 import { actorLabel, PRIORITY_BANDS, TASK_STATUSES, type BoardTask } from '../lib/task-model';
 import { WaitingGroup } from './tasks/ask-queue';
-import { DELIVERY_GROUPS, DeliveryGroup, useDeliveryWaits } from './tasks/delivery-groups';
 import { EpicsSummary, EpicsView } from './tasks/epics-view';
 import { isInNext } from './tasks/next';
 import { SortMenu } from './tasks/sort-menu';
@@ -126,6 +126,8 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const now = useNow();
   const [params, setParams] = useSearchParams();
   const location = useLocation();
+  const paths = usePaths();
+  const hasHome = useTasksApi().home !== undefined;
   const navigate = useNavigate();
   const capabilities = useCapabilities();
   const writable = writesAvailable(capabilities);
@@ -192,6 +194,18 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   // A request to focus the phone's field, kept until the field has mounted.
   const [focusPhone, setFocusPhone] = useState<number | null>(null);
   const searchStamp = searchRequested(location.state);
+  const waiting = view === 'waiting';
+  const longQueue = board.inbox.length > 8;
+  const showSearch = !waiting || longQueue || filters.q !== '' || searchStamp !== null || phoneSearch;
+  const showFilters =
+    !waiting ||
+    longQueue ||
+    params.has('area') ||
+    params.has('project') ||
+    ['assignee', 'status', 'priority', 'label'].some((name) => params.has(name)) ||
+    Object.keys(fieldFilters).length > 0;
+  const focus = filters.project === 'all' ? paths.focus : `${paths.focus}?area=${encodeURIComponent(filters.project)}`;
+  const returnTo = `${location.pathname}${location.search}${location.hash}`;
 
   // `/` or the sidebar's search button asked for the search field: the top
   // bar's, or on a phone, where the top bar has no room for it, the field under it.
@@ -206,10 +220,17 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
     if (focusPhone !== null) phoneField.current?.focus();
   }, [focusPhone]);
 
+  // The embedded Home shares the base path. Keep the inventory address when its last filter clears.
+  function inventoryParams(query: URLSearchParams) {
+    if (hasHome && query.size === 0 && isHomeLocation(paths, { ...location, search: '', hash: '' }))
+      query.set('view', 'all');
+    return query;
+  }
+
   function setParam(name: string, value: string) {
     const next = new URLSearchParams(params);
     const field = name.startsWith(FIELD_FILTER_PREFIX);
-    // A default never occupies the address: one view, one link. A field's value is never a default.
+    // Each filter's default leaves the address. A field's value is never a default.
     if (name === 'project') setAreaFilter(next, value === 'all' || value === '' ? null : value);
     else if ((name !== 'q' && !field && value === 'all') || value === '') next.delete(name);
     else next.set(name, value);
@@ -217,7 +238,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
     if (name === 'project') {
       for (const key of [...next.keys()]) if (key.startsWith(FIELD_FILTER_PREFIX)) next.delete(key);
     }
-    setParams(next, { replace: true });
+    setParams(inventoryParams(next), { replace: true });
   }
 
   /** Clears the search and the filters, keeping the view of tasks and the sort; Epics, being one project's, goes with the project. */
@@ -227,7 +248,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
       const value = params.get(name);
       if (value !== null) kept.set(name, value);
     }
-    setParams(kept, { replace: true });
+    setParams(inventoryParams(kept), { replace: true });
   }
 
   function pickView(next: View) {
@@ -246,7 +267,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
     }
     startTransition(() => {
       showSort(next);
-      setParams(query, { replace: true });
+      setParams(inventoryParams(query), { replace: true });
     });
   }
 
@@ -260,7 +281,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   function closeComposer() {
     const next = new URLSearchParams(params);
     next.delete('new');
-    const query = next.toString();
+    const query = inventoryParams(next).toString();
     void navigate({ pathname: location.pathname, search: query ? `?${query}` : '' }, { replace: true, state: null });
   }
 
@@ -281,23 +302,27 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   );
 
   const bar = (
-    <TopBar title={project ? null : 'Tasks'} compact={project !== null}>
-      {narrow ? null : views}
+    <TopBar title={project ? null : view === 'waiting' ? 'Waiting for you' : 'Tasks'} compact={project !== null}>
+      {narrow || waiting ? null : views}
       {epics !== null ? <EpicsSummary read={epics} /> : null}
       <BarSpacer />
-      {searchField('w-60 max-lg:w-44 max-sm:hidden', search)}
-      <IconButton
-        label="Search"
-        className="sm:hidden"
-        icon={<Search aria-hidden />}
-        aria-expanded={phoneSearch}
-        onClick={() => {
-          if (!phoneSearch) setFocusPhone(Date.now());
-          setPhoneSearch(!phoneSearch);
-        }}
-      />
-      <SortMenu sort={sort} onPick={pickSort} />
-      {epicsView ? null : (
+      {showSearch ? (
+        <>
+          {searchField('w-60 max-lg:w-44 max-sm:hidden', search)}
+          <IconButton
+            label="Search"
+            className="sm:hidden"
+            icon={<Search aria-hidden />}
+            aria-expanded={phoneSearch}
+            onClick={() => {
+              if (!phoneSearch) setFocusPhone(Date.now());
+              setPhoneSearch(!phoneSearch);
+            }}
+          />
+        </>
+      ) : null}
+      {!waiting || longQueue || sort !== null ? <SortMenu sort={sort} onPick={pickSort} /> : null}
+      {!showFilters || epicsView ? null : (
         <FilterMenu
           scoped={project !== null}
           board={board}
@@ -307,19 +332,32 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
           onPick={setParam}
         />
       )}
-      <Button
-        variant="primary"
-        disabled={!writable}
-        onClick={openComposer}
-        aria-label="New task"
-        aria-keyshortcuts="C"
-        className="max-sm:w-9 max-sm:px-0"
-        data-new-task=""
-      >
-        <Plus aria-hidden strokeWidth={2} />
-        <span className="max-sm:hidden">New task</span>
-        <Kbd className="max-sm:hidden">C</Kbd>
-      </Button>
+      {waiting ? (
+        board.inbox.length > 0 ? (
+          <Button asChild variant="ghost" size="sm">
+            <Link to={focus} state={{ returnTo }} aria-keyshortcuts="F" data-focus-link="">
+              <Target aria-hidden />
+              <span className="max-sm:hidden">Review one at a time</span>
+              <span className="sm:hidden">Focus</span>
+              <Kbd className="max-sm:hidden">F</Kbd>
+            </Link>
+          </Button>
+        ) : null
+      ) : (
+        <Button
+          variant="primary"
+          disabled={!writable}
+          onClick={openComposer}
+          aria-label="New task"
+          aria-keyshortcuts="C"
+          className="max-sm:w-9 max-sm:px-0"
+          data-new-task=""
+        >
+          <Plus aria-hidden strokeWidth={2} />
+          <span className="max-sm:hidden">New task</span>
+          <Kbd className="max-sm:hidden">C</Kbd>
+        </Button>
+      )}
     </TopBar>
   );
 
@@ -369,7 +407,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   return (
     <div className="flex min-h-full flex-col" data-tasks-board="">
       {bar}
-      {narrow ? (
+      {narrow && !waiting ? (
         <div className="border-b border-border px-4 py-1.5" data-narrow-views="">
           {views}
         </div>
@@ -468,9 +506,6 @@ function Groups({
     room -= count;
     return count;
   };
-  // The Waiting for you view also lists the work waiting for a merge or a deploy.
-  const delivery = useDeliveryWaits(board, filters, view === 'waiting');
-  const deliveryGroups = DELIVERY_GROUPS.filter((group) => delivery[group.wait].length > 0);
   const projects = useMemo(() => new Map(board.projects.map((project) => [project.key, project])), [board.projects]);
   // Worked out once per read and answer, so a change of view, of folds or of order alone does not group every task again.
   const grouped = useMemo(() => {
@@ -533,7 +568,7 @@ function Groups({
       (name) => (!scoped || name !== 'project') && (name === 'label' ? filters.label !== '' : filters[name] !== 'all'),
     );
 
-  if (marks.length === 0 && deliveryGroups.length === 0 && grouped.next.length === 0) {
+  if (marks.length === 0 && grouped.next.length === 0) {
     if (board.searching) return <EmptyState icon={<Search />} title="Searching…" />;
     return narrowed ? (
       <EmptyState
@@ -606,6 +641,9 @@ function Groups({
               <WaitingGroup
                 asks={rows.slice(0, drawnRows)}
                 count={rows.length}
+                reviewOnly={view === 'waiting'}
+                areaNameOf={(task) => projects.get(task.project)?.name ?? task.project}
+                areaScope={filters.project === 'all' ? null : filters.project}
                 contextOf={waitingContextOf}
                 writable={(task) => projects.get(task.project)?.ok === true}
                 more={more(mark, rows.length, limit, drawnRows)}
@@ -645,21 +683,6 @@ function Groups({
               </>
             ) : null}
           </section>
-        );
-      })}
-      {deliveryGroups.map(({ wait }) => {
-        const rows = sorted(delivery[wait], sort);
-        const limit = shown[wait] ?? PAGE_ROWS;
-        const drawnRows = take(rows.length, limit);
-        return (
-          <DeliveryGroup
-            key={wait}
-            wait={wait}
-            rows={rows.slice(0, drawnRows)}
-            count={rows.length}
-            contextOf={wait === 'merge' ? waitingContextOf : contextOf}
-            more={more(wait, rows.length, limit, drawnRows)}
-          />
         );
       })}
     </div>

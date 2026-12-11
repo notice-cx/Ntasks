@@ -25,10 +25,11 @@ describe('focus', () => {
     renderApp('/tasks/focus', api);
     expect(await screen.findByText('1 of 4')).toBeTruthy();
     expect(current()).toBe('web-g7p2');
-    await enabledButton(/Approve/);
+    const approve = await enabledButton('Approve');
 
-    // Enter approves the approval.
     fireEvent.keyDown(window, { key: 'Enter' });
+    expect(current()).toBe('web-g7p2');
+    fireEvent.click(approve);
     await waitFor(() => expect(current()).toBe('web-d4x1'));
     expect(screen.getByText('2 of 4')).toBeTruthy();
 
@@ -98,7 +99,7 @@ describe('focus', () => {
   it('still answers against a server without the impact read', async () => {
     const api = createFixtureTasksApi();
     const impactRead = vi.fn(api.decisionImpact!);
-    renderApp('/tasks/focus?project=docs', {
+    renderApp('/tasks/focus/?project=docs', {
       ...api,
       capabilities: async () => ({ live: true, writable: true, reason: null }),
       decisionImpact: impactRead,
@@ -145,6 +146,38 @@ describe('focus', () => {
     // A key typed in a field is text, not a command.
     fireEvent.keyDown(answer, { key: 'ArrowRight' });
     expect(current()).toBe('web-q8n5');
+  });
+
+  it('keeps the exact request and returns to its filtered queue', async () => {
+    renderApp('/tasks?view=waiting&area=docs');
+    const queue = await screen.findByRole('region', { name: 'Waiting for you' });
+    const request = queue.querySelector('[data-inbox-row="docs-r4s9"] a')!;
+    const name = request.querySelector('span')!.textContent;
+    fireEvent.click(request);
+    await waitFor(() => expect(current()).toBe('docs-r4s9'));
+    expect(screen.getByRole('heading', { name: name ?? undefined })).toBeTruthy();
+    const back = screen.getByRole('link', { name: 'Back' });
+    expect(back.getAttribute('href')).toBe('/tasks?view=waiting&area=docs');
+    fireEvent.click(back);
+    expect(await screen.findByRole('region', { name: 'Waiting for you' })).toBeTruthy();
+  });
+
+  it('does not replace an unavailable direct request with an unrelated approval', async () => {
+    renderApp('/tasks/focus?task=web-missing');
+    expect(await screen.findByText('This request is no longer waiting')).toBeTruthy();
+    expect(current()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  it('lets a read-only sign-in see the request without approving it', async () => {
+    const api = createFixtureTasksApi();
+    renderApp('/tasks/focus?task=web-g7p2', {
+      ...api,
+      capabilities: async () => ({ live: true, writable: false, reason: null }),
+    });
+    expect(await screen.findByText('Read-only: tasks cannot be changed here.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(task(api, 'web-g7p2')?.status).not.toBe('closed');
   });
 
   it('opens a task to complete and shows its Mark done action', async () => {

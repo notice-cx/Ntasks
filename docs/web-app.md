@@ -7,7 +7,13 @@ from the web app's invented example data. Regenerate the pictures with
 
 ## Pages
 
-**Tasks board.** Waiting for you, answered on each row, then Next and the
+**Home.** Review the decisions and approvals waiting for you, see work across
+your Areas, and open the records behind recent agent actions. A question shows
+the agent’s recommendation when one was recorded and the work your answer can
+release. An Area can contain a Goal, a Project or standalone work. A Goal
+shows its measured result and target. A Project shows completed work by phase.
+
+**All tasks.** Waiting for you, answered on each row, then Next and the
 rest of the tasks by status. A subtle background tint matches the status of each row.
 The Sort menu orders each group by priority, creation, last change,
 close or title, either way, and the address keeps the order.
@@ -27,7 +33,7 @@ or the task closes. Agents see ready Next tasks first when they choose work.
 Projects and standalone work by Goal and shows each Project's progress.
 **Waiting for you** appears when the Area has work that needs your response.
 The Area's **Tasks** tab opens its queue, where you can also see blocked work
-and open the **Epics** view. The workspace's **Tasks** shortcut opens all Areas.
+and open the **Epics** view. The workspace's **All tasks** shortcut opens all Areas.
 
 **Epics.** An Epic label appears before an epic's title in the task list and
 above its title on its own page. The epic's **Tasks** section shows its direct
@@ -63,14 +69,16 @@ prefix, and the address with its old id opens its page under the new id.
   <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, Area, epic and labels.">
 </picture>
 
-**Focus.** The decisions waiting for you, one at a time.
+**Waiting for you.** Open a request to review it in Focus. A decision shows
+the recommendation and the tasks that can start after an answer. Choosing an
+option records the answer. The confirmation links to work that is now ready.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.webp">
   <img src="images/focus-light.webp" width="800" alt="Focus on the decision web-d4x1: three options keyed A, B and C, a Note field, Not now and Answer.">
 </picture>
 
-**Live.** The board shows In progress, Waiting to ship and Live. A task
+**Activity · Now.** The board shows In progress, Waiting to ship and Live. A task
 moves to Waiting to ship when its holder records a pull request. The column
 also shows closed work waiting for a merge or a deploy. When a task
 moves to the next column, its card travels there, and for a moment it shows
@@ -92,13 +100,10 @@ hands it back for another agent to claim, keeping that record as a comment.
   <img src="images/live-light.webp" width="800" alt="The Live board shows a quiet and a stalled task in In progress, two tasks waiting for a merge in Waiting to ship, and two in Live. The Live column has 24 hours and 7 days buttons.">
 </picture>
 
-**Productivity.** What you and your agents got done that matters, day by
-day: changes merged or live, decisions you answered and epics finished, with
-a strip of the last seven days at the top. The wins never count tasks
-closed, and reach back eight weeks. Under the strip, a chart of the last
-eight weeks shows the tasks open at the end of each day, with the tasks
-created and closed that day, so you can see whether the open work is
-shrinking; its closes are context for the open work, not a score.
+**Activity · Recent.** Open the task or pull request behind a decision,
+delivery or completed epic. Recent activity is grouped by day. **Show the
+7 days before** reads an earlier week, up to eight weeks. **Show work
+trends** opens the weekly totals and the eight-week chart of open work.
 
 **Phone.**
 
@@ -151,8 +156,8 @@ branch, its pull request, its next step and when it last moved.
 ### Know what shipped
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-shipped-dark.webp">
-  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Waiting for you lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
+  <source media="(prefers-color-scheme: dark)" srcset="images/live-dark.webp">
+  <img src="images/live-light.webp" width="800" alt="Work in progress, work waiting to ship and live changes in three columns.">
 </picture>
 
 Work closed with a commit or a pull request shows whether its change is

@@ -32,6 +32,15 @@ function twoWorkspaceServer() {
         });
       case '/api/tasks/capabilities':
         return Response.json({ live: true, writable: true });
+      case '/api/home':
+        return Response.json({
+          canDecide: true,
+          canManageAreas: true,
+          asks: [],
+          moreAsks: false,
+          areas: [],
+          outcomes: [],
+        });
       case '/api/tasks/projects':
         return Response.json({ projects });
       case '/api/tasks': {
@@ -71,7 +80,8 @@ describe('the workspace switcher', () => {
     await sidebarLink('Example research');
     expect(screen.queryByRole('link', { name: 'Example web app' })).toBeNull();
     const after = sent.filter((request) => !unscoped.has(request.path));
-    expect(after.map((request) => request.path)).toContain('/api/tasks');
+    expect(after.map((request) => request.path)).toContain('/api/home');
+    expect(after.map((request) => request.path)).not.toContain('/api/tasks');
     expect(new Set(after.map((request) => request.workspace))).toEqual(new Set([TWO]));
 
     first.unmount();
@@ -189,7 +199,7 @@ describe('a member', () => {
     const api = createFixtureTasksApi({ workspaces: labs ? [labs] : [] });
     const members = vi.spyOn(api, 'members');
     const { unmount } = renderApp('/tasks/projects', api);
-    expect(await screen.findByRole('link', { name: 'Example research' })).toBeTruthy();
+    expect(await sidebarLink('Example research')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'n' });
     expect(screen.queryByRole('form', { name: 'New Area' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'New Area' })).toBeNull();

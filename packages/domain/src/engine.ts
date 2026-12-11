@@ -16,6 +16,7 @@
  */
 import type { AreaOverview, AreaOverviewQuery } from './area-overview.ts';
 import type { BurndownRead } from './burndown.ts';
+import type { HomeRead } from './home.ts';
 import type {
   CreateGoalInput,
   Goal,
@@ -688,6 +689,8 @@ export interface TaskEngine extends LegacyAreaMethods {
   ): Promise<MaintenanceReceipt>;
   listAreas(): Promise<readonly Area[]>;
   areaOverview(areaId: AreaId, query: AreaOverviewQuery): Promise<AreaOverview>;
+  /** A compact workspace read for the enabled Areas the caller may read. */
+  home(areaIds: readonly AreaId[]): Promise<HomeRead>;
   goalPlacement(areaId: AreaId, taskId: string): Promise<GoalId | null>;
   setGoalPlacement(
     areaId: AreaId,

@@ -7,6 +7,13 @@ import { claimedModel, closeAttribution, deliveryWait, inboxAsk } from '@/lib/ta
 // fails when the two drift apart.
 import { webTask } from '../../../workers/api/src/views.ts';
 
+import type { WinsPage, BurndownPage } from '@/api/types';
+import type { WinsPayload } from '../../../workers/api/src/wins.ts';
+import type { BurndownPayload } from '../../../workers/api/src/burndown.ts';
+
+type ActivityReplies<T extends { recent: WinsPage; trends: BurndownPage }> = T;
+export type WorkerActivityReplies = ActivityReplies<{ recent: WinsPayload; trends: BurndownPayload }>;
+
 const NOW = '2026-11-06T12:00:00.000Z';
 
 /** What reaches the browser: the Worker's answer, sent as JSON and parsed back. */

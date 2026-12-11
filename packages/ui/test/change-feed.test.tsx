@@ -127,7 +127,7 @@ describe('the change feed', () => {
       await vi.advanceTimersByTimeAsync(LIVE_POLL_MS + 10);
     });
     expect(pollsAfter.length).toBe(2);
-    fireEvent.click(screen.getByRole('link', { name: /^Tasks/ }));
+    fireEvent.click(screen.getByRole('link', { name: 'All tasks' }));
     await screen.findByRole('region', { name: 'Waiting for you' });
     const left = pollsAfter.length;
     await act(async () => {

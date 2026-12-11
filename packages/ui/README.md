@@ -34,7 +34,7 @@ const person: TokenSource = {
 |---|---|---|
 | `apiOrigin` | the page's own origin | The Ntasks the pages read and write, such as `https://tasks.example.com` |
 | `tokenSource` | `sessionCookie(apiOrigin)` | How each request says who is asking ([Signing in](#signing-in)) |
-| `basePath` | `/tasks` | The board's address, below the site's root ([Addresses](#addresses)) |
+| `basePath` | `/tasks` | The app's address, below the site's root ([Addresses](#addresses)) |
 | `areaBasePath` | `<basePath>/areas` | A separate base for Area pages when the app is mounted at the router's root |
 | `theme` | `system` | `light`, `dark`, or `system`, which follows the system's preference while the page is open |
 | `api` | none | Calls to read and write through in place of `apiOrigin` and `tokenSource`, such as `createFixtureTasksApi()` ([Invented tasks](#invented-tasks)) |
@@ -47,10 +47,12 @@ With `basePath="/tasks"`:
 
 | Page | Address |
 |---|---|
-| The board | `/tasks` |
+| Home | `/tasks` |
+| All tasks | `/tasks?view=all` |
+| Waiting for you | `/tasks?view=waiting` |
 | A task | `/tasks/<id>`, such as `/tasks/web-b2r6` |
 | Focus | `/tasks/focus` |
-| Live | `/tasks/live` |
+| Activity | `/tasks/activity` (Now) and `/tasks/activity/recent` |
 | Area Overview and Tasks | `/tasks/areas/<key>` and `/tasks/areas/<key>/tasks`; with `areaBasePath="/areas"`, both start at `/areas/<key>` |
 | Settings | `/tasks/settings/<tab>`: `workspace`, `areas`, `members`, `github`, `apps`, `services` or `you`. `/tasks/settings` opens `workspace`. |
 
@@ -178,10 +180,12 @@ resolution, Vite's default.
 
 | Address under `/tasks` | Shows |
 |---|---|
-| `/tasks` | The board: what waits for you first, answered on its row, then every task grouped by status (In progress, Open, Blocked, Parked, Done). The view (`?view=active`, `done` or `waiting`), the search and the filters are part of the address. `?new=1` opens the composer. |
+| `/tasks` | Home shows decisions, work across Areas and recent agent actions. An older embedded API without the Home read opens the task board. |
+| `/tasks?view=all` | The board: what waits for you first, answered on its row, then every task grouped by status (In progress, Open, Blocked, Parked, Done). The view (`?view=active`, `done` or `waiting`), the search and the filters are part of the address. `?new=1` opens the composer. |
 | `/tasks/:id` | One task: its title, description, a decision's options, Done when, design, notes, links, epic tasks and activity, with a side panel of its facts. A fact this sign-in may change opens a menu of values; the others are plain words. |
-| `/tasks/focus` | Your decisions one at a time, each on a card: an option's letter selects it, Enter answers or approves, → skips. |
-| `/tasks/live` | Every task in progress, grouped by its holder's last activity: Active (changed or commented on within the hour), Quiet (until the Stalled after choice: 4 hours, 1 day, 3 days or 1 week, kept in this browser) and Stalled (after it, or with nothing recorded, the five most recent first and the rest under Show more). Each row shows the next step, the pull request or else the branch, the helper, the holder and how long since their last change. Stalled changes nothing on the task (`src/lib/live.ts`). |
+| `/tasks/focus` | Your decisions one at a time, each on a card: an option's letter selects it, Enter submits a selected choice, → skips. An approval requires activating Approve. |
+| `/tasks/activity/recent` | Recorded decisions, deliveries and completed epics by day, with links to the underlying work. |
+| `/tasks/activity` | The board shows In progress, Waiting to ship and Live. The list shows every task in progress, grouped by its holder's last activity: Active (changed or commented on within the hour), Quiet (until the Stalled after choice: 4 hours, 1 day, 3 days or 1 week, kept in this browser) and Stalled (after it, or with nothing recorded, the five most recent first and the rest under Show more). Each row shows the next step, the pull request or else the branch, the helper, the holder and how long since their last change. Stalled changes nothing on the task (`src/lib/live.ts`). |
 | `/tasks/settings/workspace` | The workspace's icon, name and ID, with Copy ID. An owner edits the name and saves it; anyone else reads it. |
 | `/tasks/settings/areas` | The workspace's Areas and their icons and prefixes. An owner creates an Area with New Area (`N`) and sets its name, website, deployment settings and whether it takes new tasks. A disabled Area leaves the sidebar, board and composer. Its task pages still open. |
 | `/tasks/settings/members` | For an owner: the workspace's members and pending invitations. Invite (`I`) takes a GitHub username and a role; each invitation has Revoke and each member Remove. Anyone else has no such tab. |
@@ -200,16 +204,15 @@ in the workspace it was given in, drops every read of the last workspace, and
 draws the pages again.
 
 Every page sits in one frame (`src/App.tsx`): the sidebar
-(`src/components/AppSidebar.tsx`) with the workspace's icon and name, Waiting
-for you, Tasks, Live with its count of active tasks, Focus, each Area that is not
-disabled, with the icon read from its website or else its letter, and each
-person or agent with open work, those active within the hour first and
-marked with a dot, then Settings and the source-code link. With two or more workspaces, the name is a menu that
+(`src/components/AppSidebar.tsx`) with the workspace's icon and name, Home, Waiting
+for you, Activity, All tasks and each enabled Area, followed by Settings and
+the source-code link. Filter All tasks by assignee to see one person's or
+agent's work. With two or more workspaces, the name is a menu that
 switches between them and opens Settings. For a deployment admin the name is
 always that menu, and it ends with New workspace. A rename shows in the sidebar and
-the menu at once. The frame reads every Area's board once, for the
-sidebar's counts and the page alike, and runs the one change feed
-(`BoardsProvider` in `src/hooks/useBoard.tsx`). On any page, `C` opens the
+the menu at once. Home and the sidebar share the workspace summary. The
+task board and Activity read the boards their views need.
+On any page, `C` opens the
 composer, `/` puts the cursor in the board's search, `F` opens Focus, `L`
 opens Live and `[` hides or shows the sidebar.
 

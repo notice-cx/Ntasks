@@ -10,6 +10,7 @@ import { AREAS_PATH } from './area-view.ts';
 import { SCOPES, type Principal } from './auth.ts';
 import { backupRoute } from './http/backup.ts';
 import { areaOverviewRoute, goalPlacementRoute } from './http/area-overview.ts';
+import { homeRoute } from './http/home.ts';
 import { createGoalRoute, getGoalRoute, listGoalsRoute, observeGoalRoute, updateGoalRoute } from './http/goals.ts';
 import {
   deliveryRoute,
@@ -109,6 +110,7 @@ type Routes = Readonly<{ GET?: Route; POST?: Route; PATCH?: Route; scope?: strin
 
 /** The routes by path, other than a task's own. */
 const PATHS: Readonly<Record<string, Routes>> = Object.freeze({
+  '/api/home': { GET: homeRoute },
   '/api/tasks': { GET: boardRoute, POST: createRoute },
   [AREAS_PATH]: {
     GET: listAreasRoute,

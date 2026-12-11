@@ -257,3 +257,5 @@ export type {
   GoalGroup,
   GoalPlacement,
 } from './area-overview.ts';
+
+export type { HomeArea, HomeAsk, HomeOutcome, HomePage, HomeProject, HomeRead, HomeTask } from './home.ts';

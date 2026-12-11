@@ -15,7 +15,14 @@
  * selected when it starts, so a call still running after a switch finishes
  * in the workspace it began in.
  */
-import type { AreaOverview, ProjectsPage, ProjectPage, DecisionImpactPage, TaskResolution } from '@ntasks/domain';
+import type {
+  AreaOverview,
+  ProjectsPage,
+  ProjectPage,
+  DecisionImpactPage,
+  HomePage,
+  TaskResolution,
+} from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
 import type { GoalDetail, PlanningCalls } from './planning';
 import {
@@ -103,6 +110,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** Saves the time zone dates are shown in for the person signed in, an IANA name; null uses the browser's. */
   setTimeZone(timeZone: string | null): Promise<Account>;
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
+  /** One workspace read for Home. Null means this server does not offer it. */
+  home?(signal?: AbortSignal): Promise<HomePage | null>;
   projects(signal?: AbortSignal): Promise<readonly TaskProject[]>;
   /** One project's board: unfinished tasks and the last week's closes; with
    * `fields`, only the tasks holding each value. */
@@ -231,13 +240,16 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   setRepository(repository: string, mergesLive: boolean): Promise<{ repository: TaskRepository; moved: string[] }>;
 }
 
+type HomeCalls = Required<Pick<TasksApi, 'home'>>;
+
 /** The calls made in one workspace. */
 type WorkspaceCalls = Omit<
   TasksApi,
   'selectWorkspace' | 'workspaces' | 'account' | 'createWorkspace' | 'renameWorkspace' | 'setTimeZone'
 > &
   AreaCalls &
-  PlanningCalls & { declineGate: NonNullable<TasksApi['declineGate']> };
+  PlanningCalls &
+  HomeCalls & { declineGate: NonNullable<TasksApi['declineGate']> };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -650,7 +662,7 @@ async function writeJson(
 }
 
 /** The Tasks API over HTTP, on the page's own origin. */
-export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls {
+export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls & HomeCalls {
   let selected: string | null = null;
   /** Each workspace's calls, made once, so each keeps its own project list. */
   const scopes = new Map<string | null, WorkspaceCalls>();
@@ -693,6 +705,7 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
       return readAccount(await answerJson(response, 'The time zone was saved, but the answer could not be read.'));
     },
     capabilities: (signal) => scope().capabilities(signal),
+    home: (signal) => scope().home(signal),
     areaOverview: (area, page, signal) => scope().areaOverview(area, page, signal),
     goalDetail: (area, goalId, before, signal) => scope().goalDetail(area, goalId, before, signal),
     areas: (signal) => scope().areas(signal),
@@ -918,6 +931,25 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
 
   return {
     capabilities,
+    async home(signal) {
+      try {
+        const answer = await read<unknown>('/api/home', 'Home', signal);
+        if (
+          !isRecord(answer) ||
+          !Array.isArray(answer.asks) ||
+          !Array.isArray(answer.areas) ||
+          !Array.isArray(answer.outcomes) ||
+          typeof answer.canDecide !== 'boolean' ||
+          typeof answer.canManageAreas !== 'boolean' ||
+          typeof answer.moreAsks !== 'boolean'
+        )
+          throw new UnreadableAnswer('Home could not be read.');
+        return answer as unknown as HomePage;
+      } catch (error) {
+        if (error instanceof ApiError && [404, 405, 501].includes(error.status)) return null;
+        throw error;
+      }
+    },
     async areaOverview(area, page, signal) {
       const id = encodeURIComponent(await areaId(area, signal));
       const query = new URLSearchParams();

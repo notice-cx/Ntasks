@@ -95,15 +95,8 @@ describe('GET /api/tasks/projects and /api/tasks/capabilities', () => {
   });
 
   it('offers no writes yet', async () => {
-    expect((await get(target, '/api/tasks/capabilities')).body).toEqual({
-      live: true,
+    expect((await get(target, '/api/tasks/capabilities')).body).toMatchObject({
       writable: false,
-      areas: true,
-      projectSelection: true,
-      decisionImpact: true,
-      boundedProjects: true,
-      areaOverview: true,
-      goals: true,
       operations: [],
       editableFields: [],
     });

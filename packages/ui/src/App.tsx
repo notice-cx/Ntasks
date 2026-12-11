@@ -15,7 +15,7 @@ import {
 } from 'react-router-dom';
 import { retryRead, type TasksApi } from './api/client';
 import type { TokenSource } from './api/connection';
-import { TasksApiProvider } from './api/context';
+import { TasksApiProvider, useTasksApi } from './api/context';
 import { AppSidebar } from './components/AppSidebar';
 import { PageSkeleton } from './components/surface';
 import { WorkspaceGate } from './components/WorkspaceGate';
@@ -29,11 +29,12 @@ import { useShortcut } from './hooks/useShortcut';
 import { useCapabilities, writesAvailable } from './hooks/useTasks';
 import { useAccount } from './hooks/useWorkspace';
 import { COMPOSE_STATE, SEARCH_STATE } from './lib/page-state';
-import { PathsProvider, usePaths, type AppPaths } from './lib/paths';
+import { appPathname, areaFilter, isHomeLocation, PathsProvider, usePaths, type AppPaths } from './lib/paths';
 import { browserTimeZone, TimeZoneProvider, useGivenTimeZone } from './lib/dates';
 import { TitleProvider, usePageTitle } from './lib/page-title';
 
 // Each page's code arrives when it is first opened, so the first screen loads only its own.
+const HomeRoute = lazy(() => import('./routes/HomeRoute'));
 const TasksBoard = lazy(() => import('./routes/TasksBoard'));
 const TaskRoute = lazy(() => import('./routes/TaskRoute'));
 const FocusRoute = lazy(() => import('./routes/FocusRoute'));
@@ -55,8 +56,9 @@ export function newQueryClient(): QueryClient {
  */
 export function App({
   api,
-  paths,
+  paths: embeddedPaths,
   atSiteRoot = false,
+  homeAtRoot = false,
   signIn,
   queryClient,
   onTitle,
@@ -66,6 +68,7 @@ export function App({
   api: TasksApi;
   paths: AppPaths;
   atSiteRoot?: boolean;
+  homeAtRoot?: boolean;
   signIn?: TokenSource['signIn'];
   queryClient?: QueryClient;
   /** Receives each page's title in place of the document's title (`TitleProvider`). */
@@ -76,6 +79,9 @@ export function App({
   sidebar?: SidebarPlace;
 }) {
   const [client] = useState(() => queryClient ?? newQueryClient());
+  const paths: AppPaths = homeAtRoot
+    ? { ...embeddedPaths, home: '/', isAppPage: (path) => path === '/' || embeddedPaths.isAppPage(path) }
+    : embeddedPaths;
   const routeBase = (path: string) => (atSiteRoot ? path : path.slice(paths.board.length + 1));
   return (
     <QueryClientProvider client={client}>
@@ -88,10 +94,13 @@ export function App({
                 <Routes>
                   <Route element={<WorkspaceGate />}>
                     <Route element={<Shell sidebar={sidebar} />}>
+                      {homeAtRoot ? <Route path="/" element={<HomeRoute />} /> : null}
                       <Route path={atSiteRoot ? paths.board : undefined}>
-                        <Route index element={<TasksBoard />} />
+                        <Route index element={<WorkspaceEntry />} />
                         <Route path="focus" element={<FocusRoute />} />
                         <Route path=":id" element={<TaskRoute />} />
+                        <Route path="activity" element={<LiveRoute />} />
+                        <Route path="activity/recent" element={<ProductivityRoute />} />
                         <Route path="live" element={<LiveRoute />} />
                         <Route path="productivity" element={<ProductivityRoute />} />
                         <Route path="areas" element={<MovedTo page="areas" />} />
@@ -117,7 +126,7 @@ export function App({
                       <Route path={`${routeBase(base)}/:area/tasks`} element={<MovedArea tasks />} />
                     </Route>
                   ))}
-                  {atSiteRoot ? <Route path="*" element={<Navigate to={paths.board} replace />} /> : null}
+                  {atSiteRoot ? <Route path="*" element={<Navigate to={paths.home} replace />} /> : null}
                 </Routes>
                 <AppToaster />
               </GivenTimeZone>
@@ -127,6 +136,13 @@ export function App({
       </LucideProvider>
     </QueryClientProvider>
   );
+}
+
+function WorkspaceEntry() {
+  const paths = usePaths();
+  const location = useLocation();
+  const api = useTasksApi();
+  return api.home && isHomeLocation(paths, location) ? <HomeRoute /> : <TasksBoard />;
 }
 
 /** The time zone the app is given, which the person's own choice does not replace. */
@@ -149,18 +165,35 @@ function AccountTimeZone({ children }: { children: ReactNode }) {
 /**
  * The frame every task page shares: the sidebar, the page, and the keys that
  * work on any of them: `C` for a new task, `/` to search the board, `F` for
- * Focus and `L` for Live. `AppShell` adds `[`, which hides or shows the
+ * Focus and `L` for Activity. `AppShell` adds `[`, which hides or shows the
  * sidebar.
  */
 function Shell({ sidebar }: { sidebar: SidebarPlace }) {
-  const { pathname, search, state } = useLocation();
+  const location = useLocation();
+  const { search, hash, state } = location;
+  const pathname = appPathname(location.pathname);
   const navigate = useNavigate();
   const paths = usePaths();
   const writable = writesAvailable(useCapabilities());
   const area = useMatch(`${paths.areaBase}/:area/*`)?.params.area;
+  const api = useTasksApi();
+  const home = (paths.home !== paths.board || api.home !== undefined) && isHomeLocation(paths, location);
   const queue = area === undefined ? paths.board : paths.areaTasks(area);
-  const board = `${queue}${pathname === queue ? search : ''}`;
+  const board = !home && pathname === queue ? `${queue}${search}` : area ? queue : paths.allTasks;
+  const focusArea = area ?? (pathname === paths.board ? areaFilter(new URLSearchParams(search)) : null);
+  const focus = focusArea === null ? paths.focus : `${paths.focus}?area=${encodeURIComponent(focusArea)}`;
+  const live = pathname === paths.live || pathname === paths.activity;
   const onProject = useMatch(`${paths.areaBase}/:area/projects/:projectId`) !== null;
+  const focusScope = pathname === paths.focus ? areaFilter(new URLSearchParams(search)) : null;
+  const taskId = matchPath(`${paths.board}/:id`, pathname)?.params.id;
+  const directTask = taskId?.includes('-') ? taskId : undefined;
+  const readBoards =
+    !home &&
+    (pathname === paths.board ||
+      pathname === paths.focus ||
+      live ||
+      (area !== undefined && !onProject) ||
+      directTask !== undefined);
   const focusFromProject =
     pathname === paths.focus &&
     typeof state?.returnTo === 'string' &&
@@ -174,12 +207,17 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
   // On Focus itself, F would start it again and drop the decision and project its address names.
   useShortcut(
     'f',
-    () => void navigate(paths.focus, { state: { returnTo: `${pathname}${search}` } }),
+    () => void navigate(focus, { state: { returnTo: `${location.pathname}${search}${hash}` } }),
     pathname !== paths.focus,
   );
-  useShortcut('l', () => void navigate(paths.live), pathname !== paths.live);
+  useShortcut('l', () => void navigate(paths.activity), !live);
   return (
-    <BoardsProvider pollMs={pathname === paths.live ? LIVE_POLL_MS : CHANGE_POLL_MS}>
+    <BoardsProvider
+      readBoards={readBoards}
+      taskId={directTask}
+      areaScope={focusScope}
+      pollMs={live ? LIVE_POLL_MS : CHANGE_POLL_MS}
+    >
       <AccountTimeZone>
         <AppShell sidebar={<AppSidebar />} place={sidebar}>
           <div className="page-arrive">
@@ -228,7 +266,7 @@ function NoPage() {
         title="No page at this address"
         action={
           <Button asChild size="sm">
-            <Link to={paths.board}>Go to Tasks</Link>
+            <Link to={paths.allTasks}>Go to All tasks</Link>
           </Button>
         }
       />

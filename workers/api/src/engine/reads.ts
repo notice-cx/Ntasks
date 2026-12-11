@@ -17,6 +17,7 @@ import {
   type AreaId,
   type AreaOverviewQuery,
   type GoalId,
+  type HomeRead,
   type BoardQuery,
   type BurndownRead,
   type ChangePage,
@@ -83,6 +84,7 @@ import type { Bindable, Database, Statement } from './database.ts';
 import { instant } from './validate.ts';
 import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
+import { readHome } from './home.ts';
 
 /** A project's row with the times its light and dark icons were read, as `AreaRow` holds it. */
 const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at FROM areas p
@@ -165,16 +167,24 @@ blocked(id) AS (
  * person is asked while the work above them waits. The tasks under it stay
  * held, because `blocked` still lists it.
  */
-function readyIf(except?: string): string {
-  return `(t.status = 'open' AND t.type <> 'gate'
-  AND (t.defer_until IS NULL OR t.defer_until <= ?2)
-  AND (p.defer_until IS NULL OR p.defer_until <= ?2)
-  AND (t.id NOT IN (SELECT id FROM blocked)
+function readyIf(except?: string, humanOnly = false): string {
+  const insteadOfParent = `NOT EXISTS (
+    SELECT 1 FROM task_edges e JOIN tasks blocker ON blocker.id = e.depends_on_id
+    WHERE e.task_id = t.id AND ${openBlocker(except)})`;
+  // A query restricted to non-epic human work can omit the ancestor walk.
+  const parentReady = humanOnly
+    ? 'NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = t.parent_id AND p.defer_until > ?2)'
+    : '(p.defer_until IS NULL OR p.defer_until <= ?2)';
+  const unblocked = humanOnly
+    ? insteadOfParent
+    : `(t.id NOT IN (SELECT id FROM blocked)
     OR (t.type <> 'epic'
       AND EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human')
-      AND NOT EXISTS (
-        SELECT 1 FROM task_edges e JOIN tasks blocker ON blocker.id = e.depends_on_id
-        WHERE e.task_id = t.id AND ${openBlocker(except)}))))`;
+      AND ${insteadOfParent}))`;
+  return `(t.status = 'open' AND t.type <> 'gate'
+  AND (t.defer_until IS NULL OR t.defer_until <= ?2)
+  AND ${parentReady}
+  AND ${unblocked})`;
 }
 
 const READY = readyIf();
@@ -764,6 +774,18 @@ export class Reads {
     return readAreaOverview(this.#db, goals, (area, epics) => this.#progressUnder(area, epics), areaId, query);
   }
 
+  home(goals: Goals, areaIds: readonly AreaId[]): Promise<HomeRead> {
+    return readHome(
+      this.#db,
+      goals,
+      areaIds,
+      this.#now(),
+      readyIf(undefined, true),
+      (areaId, taskId) => this.decisionImpact(areaId, taskId, { limit: 3, answered: false }),
+      (epicIds) => this.#progressUnder(areaIds, epicIds),
+    );
+  }
+
   async goalPlacement(areaId: AreaId, taskId: string): Promise<GoalId | null> {
     const row = await this.#db
       .prepare(
@@ -778,18 +800,21 @@ export class Reads {
     return (await this.#progressUnder(areaId, [epicId])).get(epicId) ?? null;
   }
 
-  async #progressUnder(areaId: AreaId, epicIds: readonly string[]): Promise<ReadonlyMap<string, ProjectProgress>> {
+  async #progressUnder(
+    areaId: AreaId | readonly AreaId[],
+    epicIds: readonly string[],
+  ): Promise<ReadonlyMap<string, ProjectProgress>> {
     // Walk the whole tree through the parent index. UNION also stops a parent loop left by an import.
     const { results } = await this.#db
       .prepare(
-        `WITH RECURSIVE subtree(epic_id, id, type, status, resolution) AS (
-           SELECT root.id, root.id, root.type, root.status, root.resolution
+        `WITH RECURSIVE subtree(epic_id, area_id, id, type, status, resolution) AS (
+           SELECT root.id, root.area_id, root.id, root.type, root.status, root.resolution
            FROM ${among('?2')} CROSS JOIN tasks root ON root.id = wanted.id
-           WHERE root.area_id = ?1 AND root.type = 'epic'
+           WHERE root.area_id IN (SELECT value FROM json_each(?1)) AND root.type = 'epic'
            UNION
-           SELECT subtree.epic_id, child.id, child.type, child.status, child.resolution
+           SELECT subtree.epic_id, subtree.area_id, child.id, child.type, child.status, child.resolution
            FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
-           WHERE child.area_id = ?1
+           WHERE child.area_id = subtree.area_id
          ), work AS (
            SELECT epic_id, type IN (${PROVED_TYPES.map((type) => `'${type}'`).join(', ')}) AS delivery, status, resolution
            FROM subtree
@@ -800,7 +825,7 @@ export class Reads {
            count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution IS NOT 'done') AS retired
          FROM work GROUP BY epic_id`,
       )
-      .bind(areaId, JSON.stringify(epicIds))
+      .bind(JSON.stringify(typeof areaId === 'string' ? [areaId] : areaId), JSON.stringify(epicIds))
       .all<ProjectProgress & { epic_id: string }>();
     return new Map(results.map(({ epic_id, ...progress }) => [epic_id, progress]));
   }
@@ -921,7 +946,7 @@ export class Reads {
   async #rootProject(areaId: AreaId, projectId: ProjectId) {
     return this.#db
       .prepare(
-        `SELECT t.id, t.title, t.description, t.status, g.id AS goalId, g.title AS goalTitle
+        `SELECT t.id, t.title, t.description, t.acceptance, t.status, g.id AS goalId, g.title AS goalTitle
          FROM projects p CROSS JOIN tasks t ON t.id = p.root_task_id
          LEFT JOIN goal_placements placement ON placement.root_task_id = t.id
          LEFT JOIN goals g ON g.id = placement.goal_id AND g.area_id = t.area_id

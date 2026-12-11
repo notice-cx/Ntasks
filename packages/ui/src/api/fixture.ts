@@ -26,8 +26,14 @@ import {
   PROVED_TYPES,
   releaseComment,
   TASK_LIMITS,
+  type AreaId,
+  type DecisionImpactPage,
+  type HomeAsk,
+  type HomePage,
+  type HomeProject,
   type TaskResolution,
 } from '@ntasks/domain';
+import { inboxAsk } from '../lib/task-model';
 import { fieldMatches, httpUrl, isCalendarDate } from '../lib/custom-fields';
 import { ApiError, type TasksApi } from './client';
 import {
@@ -180,6 +186,7 @@ export function createFixtureTasksApi({
   readonly state: FixtureSeed;
 } {
   const spaces = given ?? fixtureWorkspaces(now(), seed);
+  const offersHome = spaces.some((item) => item.seed.home !== undefined);
   let selected: string | null = spaces[0]?.workspaceId ?? null;
   /** The time zone the person chose in Settings; null uses the browser's. */
   let timeZone: string | null = null;
@@ -288,6 +295,39 @@ export function createFixtureTasksApi({
         return { ...edge, title: other?.title ?? null, status: other?.status ?? null };
       }),
     };
+  }
+
+  function decisionImpactPage(
+    decision: FixtureTask,
+    answered: boolean,
+    limit: number,
+    after: string | null,
+  ): DecisionImpactPage {
+    const waiting = state.tasks.filter(
+      (task) =>
+        task.project === decision.project &&
+        task.id > (after ?? '') &&
+        task.issueType !== 'gate' &&
+        (task.status === 'open' || task.status === 'blocked' || task.status === 'deferred') &&
+        task.dependencies.some((edge) => edge.type === 'blocks' && edge.id === decision.id),
+    );
+    waiting.sort((left, right) => (left.id < right.id ? -1 : 1));
+    const tasks = waiting.slice(0, limit).map((task) => ({
+      id: task.id,
+      title: task.title,
+      ready: ready(task, answered ? undefined : decision.id),
+    }));
+    return { tasks, next: waiting.length > limit ? (tasks.at(-1)?.id ?? null) : null };
+  }
+
+  function homeProjectFor(task: FixtureTask, project: HomeProject | null | undefined): HomeAsk['project'] {
+    if (!project) return null;
+    let parent = task.parent;
+    while (parent !== null) {
+      if (parent === project.id) return { id: project.id, title: project.title };
+      parent = state.tasks.find((candidate) => candidate.id === parent)?.parent ?? null;
+    }
+    return null;
   }
 
   function epics(key: string): LiveEpic[] {
@@ -695,6 +735,77 @@ export function createFixtureTasksApi({
     return { moved: Object.fromEntries(renamed) };
   }
 
+  async function home(): Promise<HomePage> {
+    const workspace = reach();
+    const available = state.projects.filter((area) => !area.disabled);
+    const areaByKey = new Map(available.map((area) => [area.logicalKey, area]));
+    const asks = state.tasks.flatMap((task): HomeAsk[] => {
+      const area = areaByKey.get(task.project);
+      const kind = inboxAsk(withLinks(task));
+      if (!area || !kind) return [];
+      const recommendation = task.choices?.options.find((option) => option.recommended === true);
+      return [
+        {
+          taskId: task.id,
+          areaKey: task.project,
+          areaName: area.displayName,
+          title: task.title,
+          kind,
+          question: task.choices?.question ?? task.title,
+          context: task.description || null,
+          recommendation: recommendation
+            ? {
+                key: recommendation.key,
+                label: recommendation.label,
+                detail: recommendation.detail ?? null,
+              }
+            : null,
+          impact: task.issueType === 'decision' ? decisionImpactPage(task, false, 3, null).tasks : [],
+          createdAt: task.createdAt ?? task.updatedAt ?? new Date(now()).toISOString(),
+          project: homeProjectFor(task, state.home?.planning?.[task.project]?.project),
+          canDecide: true,
+        },
+      ];
+    });
+    const areas = available.slice(0, 12).map((area) => {
+      const standalone = state.tasks.find(
+        (task) =>
+          task.project === area.logicalKey &&
+          task.parent === null &&
+          task.status === 'in_progress' &&
+          task.issueType !== 'epic' &&
+          task.issueType !== 'gate',
+      );
+      const planning = state.home?.planning?.[area.logicalKey];
+      return {
+        id: area.projectId as AreaId,
+        key: area.logicalKey,
+        name: area.displayName,
+        prefix: area.prefix,
+        iconUrl: area.icon ?? null,
+        darkIconUrl: area.darkIcon ?? null,
+        goal: planning?.goal ?? null,
+        project: planning?.project ?? null,
+        standalone: standalone
+          ? {
+              id: standalone.id,
+              title: standalone.title,
+              status: 'in_progress' as const,
+              assignee: standalone.assignee,
+            }
+          : null,
+      };
+    });
+    return copy({
+      asks: asks.slice(0, 3),
+      moreAsks: asks.length > 3,
+      areas,
+      outcomes: (state.home?.outcomes ?? []).filter((outcome) => areaByKey.has(outcome.areaKey)).slice(0, 3),
+      canDecide: true,
+      canManageAreas: workspace.role === 'owner',
+    });
+  }
+
   return {
     get state() {
       return state;
@@ -752,6 +863,7 @@ export function createFixtureTasksApi({
       workspace.name = workspaceName(name);
       return listed(workspace);
     },
+    ...(offersHome ? { home } : {}),
     async capabilities() {
       reach();
       return {
@@ -969,22 +1081,7 @@ export function createFixtureTasksApi({
       const decision = find(id, key);
       if (decision.issueType !== 'decision') throw new ApiError(`Decision ${id}: not found.`, 404, null);
       if ((decision.status === 'closed') !== answered) return { tasks: [], next: null };
-      const limit = 6;
-      const waiting = state.tasks.filter(
-        (task) =>
-          task.project === decision.project &&
-          task.id > (after ?? '') &&
-          task.issueType !== 'gate' &&
-          (task.status === 'open' || task.status === 'blocked' || task.status === 'deferred') &&
-          task.dependencies.some((edge) => edge.type === 'blocks' && edge.id === decision.id),
-      );
-      waiting.sort((left, right) => (left.id < right.id ? -1 : 1));
-      const tasks = waiting.slice(0, limit).map((task) => ({
-        id: task.id,
-        title: task.title,
-        ready: ready(task, answered ? undefined : decision.id),
-      }));
-      return { tasks, next: waiting.length > limit ? (tasks.at(-1)?.id ?? null) : null };
+      return decisionImpactPage(decision, answered, 6, after);
     },
     async search(text) {
       reach();

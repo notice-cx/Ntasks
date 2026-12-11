@@ -23,6 +23,7 @@ import { ApiError } from '../api/client';
 import type { LiveEpic, LiveTask, ParentContext, TaskActor, TaskChoiceKey, TaskComment, TaskArea } from '../api/types';
 import { AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
 import { EpicBadge } from '../components/EpicBadge';
+import { DecisionImpact } from './tasks/decision-impact';
 import { TaskTimeline, type TimelineEntry } from '../components/TaskTimeline';
 import { TestRun } from '../components/TestRun';
 import { PageSkeleton, ReadFailed } from '../components/surface';
@@ -46,6 +47,7 @@ import {
   useBoards,
   useCapabilities,
   useClaimTask,
+  useDecisionImpact,
   useDisputeTask,
   useCommentOnTask,
   useInboxAnswer,
@@ -294,6 +296,11 @@ function TaskPage({
   const answered = hides(task.id, fetchedAt);
   const ask = answered ? null : inboxAsk(task);
   const choices = ask === 'choose' ? (task.choices ?? null) : null;
+  const showImpact =
+    capabilities.decisionImpact === true &&
+    task.issueType === 'decision' &&
+    (ask === 'choose' || ask === 'answer' || task.choice != null);
+  const impact = useDecisionImpact({ id: task.id, project: key }, showImpact, task.choice != null);
   const gated = ask === 'approve' ? (task.pullRequest ?? null) : null;
   const mergeId = useId();
   const scope = { id: task.id, title: task.title, project: key, proposalVersion: task.proposalVersion ?? null };
@@ -725,6 +732,7 @@ function TaskPage({
               ) : null
             }
           />
+          {showImpact ? <DecisionImpact impact={impact} answered={task.choice != null} /> : null}
           {task.issueType === 'epic' || siblings.some((row) => row.parent === task.id) ? (
             <EpicTasks id={task.id} epic={epic} siblings={siblings} />
           ) : null}

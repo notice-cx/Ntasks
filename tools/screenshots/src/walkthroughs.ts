@@ -66,7 +66,7 @@ const WALKTHROUGHS: readonly Walkthrough[] = [
   {
     // A decision on the docs board, answered by one press, which releases the task that waited on it.
     name: 'decide',
-    address: '/tasks?project=docs',
+    address: '/tasks?view=all&area=docs',
     // Narrow enough that a row, from its id to its Claim, fills a zoomed frame.
     viewport: { width: 1008, height: 567 },
     ready: '[data-task-row="docs-r4s9"] [data-choice-option="a"]',
@@ -103,7 +103,7 @@ const WALKTHROUGHS: readonly Walkthrough[] = [
   {
     // A held task's row names the helper its holder works through; its page shows the work in hand.
     name: 'live-work',
-    address: '/tasks',
+    address: '/tasks?view=all',
     // Below 1024 pixels the task page puts its facts under the title at the column's full width, where the
     // assignee's line has room for its helper.
     viewport: { width: 1008, height: 567 },
@@ -141,9 +141,9 @@ const WALKTHROUGHS: readonly Walkthrough[] = [
     },
   },
   {
-    // Waiting for you lists the work waiting for a merge and a deploy; the Done view shows each stage and a close with no proof.
+    // Follow work waiting to ship to the recorded delivery stages on closed tasks.
     name: 'shipped',
-    address: '/tasks/settings/projects',
+    address: '/tasks/settings/areas',
     // The docs project goes live by a deploy, so its merged work waits for one.
     prepare: async ({ send }, recorder) => {
       const edit = `document.querySelector('button[aria-label="Edit Example docs"]')`;
@@ -155,28 +155,21 @@ const WALKTHROUGHS: readonly Walkthrough[] = [
         expression: `${editor}.querySelector('[data-project-deploys="docs"] input').click(); ${editor}.querySelector('button[type="submit"]').click()`,
       });
       await recorder.waitFor('the docs project to deploy', `${editor} === null`);
-      await send('Runtime.evaluate', { expression: goWithin('/tasks?view=waiting') });
+      await send('Runtime.evaluate', { expression: goWithin('/tasks/activity') });
     },
-    ready: 'section[data-group="delivery-deploy"] [data-task-row]',
+    ready: '[data-live-column="shipping"] [data-board-card]',
     cursor: { x: 720, y: 560 },
-    record: async (recorder) => {
+    record: async (recorder, tab) => {
       await recorder.hold(500);
-      const groups = await recorder.around(
-        'section[data-group="delivery-merge"]',
-        'section[data-group="delivery-deploy"] [data-delivery-stage]',
-      );
+      const card = '[data-live-column="shipping"] [data-board-card]';
       await recorder.move({
-        camera: recorder.frame({ ...groups, width: groups.width * 0.62 }, { margin: 16 }),
-        to: await recorder.point('section[data-group="delivery-deploy"] [data-delivery-stage]', { x: 0.5, y: 1.3 }),
+        camera: recorder.frame(await recorder.box('[data-live-column="shipping"]'), { margin: 16 }),
+        to: await recorder.point(card),
         ms: 1000,
       });
       await recorder.hold(1100);
-      await recorder.move({
-        camera: recorder.wide(),
-        to: await recorder.point({ selector: '[role="group"][aria-label="View"] button', text: 'Done' }),
-        ms: 900,
-      });
-      await recorder.click();
+      await recorder.move({ camera: recorder.wide(), ms: 900 });
+      await tab.send('Runtime.evaluate', { expression: goWithin('/tasks?view=done') });
       await recorder.skipUntil('the Done view', drawn('[data-row-proof]'));
       await recorder.hold(200);
       const rows = await recorder.around('[data-task-row="docs-y5u2"]', '[data-task-row="docs-p3t6"]');

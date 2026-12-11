@@ -458,9 +458,7 @@ it('groups Project and loose work by Goal while showing its measurement separate
 
   fireEvent.click(within(group).getByRole('link', { name: goal.title }));
   expect(await screen.findByRole('heading', { name: 'Success criterion' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'View evidence source' }).getAttribute('href')).toBe(
-    'https://example.com/pilot',
-  );
+  expect(screen.getByRole('link', { name: /evidence source/ }).getAttribute('href')).toBe('https://example.com/pilot');
   expect(
     within(screen.getByRole('navigation', { name: 'Area views' }))
       .getByRole('link', { name: 'Tasks' })

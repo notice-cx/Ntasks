@@ -850,7 +850,7 @@ describe('a task page', () => {
       renderApp('/tasks?view=waiting', api);
       const waiting = await screen.findByRole('region', { name: 'Waiting for you' });
       const row = waiting.querySelector('[data-task-row="web-q8n5"]') as HTMLElement;
-      fireEvent.click(within(row).getByRole('link', { name: 'Review task' }));
+      fireEvent.click(within(row).getByRole('link', { name: /^Update the support address/ }));
       const markDone = await enabledButton('Mark done');
       expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Change the address' }));

@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { Shell } from '../src/shell';
@@ -37,9 +37,59 @@ afterEach(() => {
 });
 
 describe('the web app', () => {
-  it('opens the board at the site root and at any address it does not serve', () => {
-    expect(open('/')).toBe('/tasks');
-    expect(open('/nowhere')).toBe('/tasks');
+  it.each([
+    { hasHome: true, initial: '/nowhere' },
+    { hasHome: false, initial: '/' },
+  ])('opens the workspace at the site root ($hasHome Home support)', async ({ hasHome, initial }) => {
+    vi.stubGlobal('fetch', async (path: string) => {
+      switch (path) {
+        case '/api/workspaces':
+          return Response.json({ workspaces: [{ workspaceId: 'example', name: 'Example', role: 'owner' }] });
+        case '/api/access/me':
+          return Response.json({ name: 'Example Operator', timeZone: 'UTC' });
+        case '/api/tasks/capabilities':
+          return Response.json({ live: true, writable: true });
+        case '/api/home':
+          if (!hasHome) return Response.json({ error: 'not_found' }, { status: 404 });
+          return Response.json({
+            canDecide: true,
+            canManageAreas: true,
+            asks: [],
+            moreAsks: false,
+            areas: [],
+            outcomes: [],
+          });
+        case '/api/tasks/projects':
+          return Response.json({ projects: [] });
+        default:
+          throw new Error(`Unexpected request: ${path}`);
+      }
+    });
+    expect(open(initial)).toBe('/');
+    if (hasHome) {
+      expect(await screen.findByRole('heading', { name: 'Home' })).toBeTruthy();
+      expect(await screen.findByText('Nothing needs your response.')).toBeTruthy();
+    } else {
+      await waitFor(
+        () => {
+          expect(document.querySelector('[data-where]')?.textContent).toBe('/tasks?view=all');
+          expect(screen.queryByRole('link', { name: 'Home' })).toBeNull();
+        },
+        { timeout: 4_000 },
+      );
+    }
+  });
+
+  it.each([
+    '/tasks',
+    '/tasks?view=waiting&project=example.test#top',
+    '/tasks/activity?view=list#top',
+    '/tasks/activity/recent?area=example.test#top',
+    '/tasks/live?view=list#top',
+    '/tasks/productivity?project=example.test#top',
+    '/tasks/focus?task=web-a1',
+  ])('keeps %s as an explicit page', (address) => {
+    expect(open(address)).toBe(address);
   });
 
   it('opens a page at its old address outside /tasks, keeping the query and the fragment', () => {

@@ -115,6 +115,7 @@ export function capabilities({ principal }: ReadContext, url: URL): Response {
     boundedProjects: true,
     areaOverview: true,
     goals: true,
+    home: true,
     operations: writable ? [...WRITE_OPERATIONS, ...(decides ? DECISION_OPERATIONS : [])] : [],
     editableFields: writable ? EDITABLE_FIELDS : [],
   });

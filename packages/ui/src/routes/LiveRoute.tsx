@@ -1,3 +1,4 @@
+import { ActivityNavigation } from './ActivityNavigation';
 import { Activity as ActivityIcon, Bot, GitBranch, GitPullRequest, Layers } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -53,7 +54,7 @@ const VIEWS: readonly { value: LiveView; label: string }[] = [
 ];
 
 /**
- * Live, `<base>/live`. The board shows work in progress, work waiting on a
+ * The Now view in Activity. The board shows work in progress, work waiting on a
  * pull request or a deploy, and work that went live. It moves a card
  * to its new column as it ships. The list shows the tasks in progress grouped by how
  * recently their holder changed or commented on them: Active within the hour,
@@ -108,7 +109,7 @@ export function LiveRoute() {
   const epicOf = (task: BoardTask): EpicSummary | null =>
     task.parent === null ? null : (epics.get(task.project)?.byId.get(task.parent) ?? null);
   const total = ACTIVITIES.reduce((sum, activity) => sum + groups[activity].length, 0);
-  usePageTitle(board.loading ? 'Live' : `Live (${formatInt(total)})`);
+  usePageTitle('Activity');
   const shown = board.readFailure === null && !board.loading && total > 0;
   const views = (
     <Tabs
@@ -206,7 +207,7 @@ export function LiveRoute() {
 
   return (
     <>
-      <TopBar title="Live">
+      <TopBar title="Activity">
         {shown ? (
           <span className="flex items-center gap-4 max-sm:hidden" data-live-summary="">
             {ACTIVITIES.map((activity) => {
@@ -237,6 +238,7 @@ export function LiveRoute() {
         <BarSpacer />
         {views}
       </TopBar>
+      <ActivityNavigation current="now" />
       {view === 'board' && board.readFailure === null && waits.unread.length > 0 ? (
         <ReadBanner
           title="Couldn't read the work waiting for a merge or a deploy in:"

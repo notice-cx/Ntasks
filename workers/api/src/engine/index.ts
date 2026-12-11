@@ -31,6 +31,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
     updateGoal: (areaId, goalId, input, actor, retry) => goals.update(areaId, goalId, input, actor, retry),
     observeGoal: (areaId, goalId, input, actor, retry) => goals.observe(areaId, goalId, input, actor, retry),
     listAreas: () => reads.listAreas(),
+    home: (areaIds) => reads.home(goals, areaIds),
     areaOverview: (areaId, query) => reads.areaOverview(goals, areaId, query),
     goalPlacement: (areaId, taskId) => reads.goalPlacement(areaId, taskId),
     setGoalPlacement: (areaId, taskId, goalId, actor, retry) =>

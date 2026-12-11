@@ -1459,6 +1459,7 @@ misspelt filter fails instead of being ignored.
 
 | Route | Parameters | Answer |
 |---|---|---|
+| `GET /api/home` | none | A workspace summary of the requests, Areas and recent agent work the caller can see ([Home](#home)). |
 | `GET /api/tasks/projects` | none | `{ projects }`: each `projectId`, `logicalKey`, `displayName`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `icon`: the address of the light icon read from its website, such as `/api/tasks/projects/<projectId>/icon?v=20261110120000000`, or null when it has none, and `darkIcon`: the address of the icon it declares for a dark colour scheme, such as `/api/tasks/projects/<projectId>/icon?scheme=dark&v=20261110120000000`, or null |
 | `GET /api/tasks/repositories` | none | `{ repositories }`: each repository whose changes moved a task, by name, as `{ repository, mergesLive }`, with `repository` as owner/name in lowercase ([delivery](#delivery)). It needs `workspace:manage`. |
 | `GET /api/tasks/projects/:projectId/icon` | optionally `scheme`, `light` (the default) or `dark`, and `v`, as `icon` and `darkIcon` give them | The icon's bytes, with the image type the bytes show (`image/svg+xml`, `image/png`, `image/x-icon`, `image/jpeg`, `image/gif` or `image/webp`). An answer to the address `icon` or `darkIcon` gives may be kept for a year, since a new icon has a new address; any other `v` answers with `no-cache`. `404` when the project has no icon for that scheme. |
@@ -1574,6 +1575,21 @@ A task answers its holder's work in hand as `for`, `work`,
 
 A task answers who filed it as `filedBy` and the model they named as
 `filedModel`; each is null on a task imported without them.
+
+### Home
+
+`GET /api/home` reads the enabled Areas the caller can access. It returns
+up to three requests in `asks`, up to twelve Area summaries in `areas` and
+up to three recent agent actions in `outcomes`. `moreAsks` means the queue
+contains another request. Each ask names its Area, its Project when known
+and whether this caller can answer it. `canManageAreas` indicates whether the caller can create the first Area. A decision can include its recorded
+recommendation and a preview of the tasks its answer would release.
+
+An Area summary can carry a Goal and its latest measurement, a Project and
+its task and phase counts, or work in progress outside a Project. Each
+outcome identifies the agent, action and underlying task. When the event
+records a pull request, commit URL or proof link, the response includes it.
+The summary uses the same task, Goal and delivery records as the detail pages.
 
 ### Area overview
 

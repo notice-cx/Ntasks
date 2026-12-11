@@ -150,7 +150,7 @@ function WorkspaceSection({ workspace }: { workspace: Workspace }) {
   return (
     <SettingsSection
       title="Workspace"
-      description="People see the name; agents and the API use the ID."
+      description="People see the workspace name. Agents use its ID."
       icon={<WorkspaceIcon workspaceId={workspace.workspaceId} name={workspace.name} size={32} />}
     >
       <SettingsGroup>

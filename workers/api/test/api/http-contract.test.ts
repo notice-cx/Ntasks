@@ -4,6 +4,7 @@
 // version added. This file sends every recorded route through the Worker as
 // deployed, as the owner of the test workspace signed in to the web app, and
 // compares the answers with the record.
+import type { HomePage } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { hex } from '../../src/access/crypto.ts';
@@ -115,6 +116,14 @@ async function drive(): Promise<readonly Sample[]> {
   const as = (route: string, path: string, json?: Body) => send(samples, owner, route, path, json);
 
   await as('GET /api/version', '/api/version');
+  expect(await as('GET /api/home', '/api/home')).toEqual({
+    asks: [],
+    moreAsks: false,
+    areas: [],
+    outcomes: [],
+    canDecide: false,
+    canManageAreas: true,
+  });
   await as('GET /api/access/me', '/api/access/me');
   await as('PATCH /api/access/me', '/api/access/me', { timeZone: 'America/Los_Angeles' });
   await as('GET /api/access/me', '/api/access/me');
@@ -529,6 +538,106 @@ async function drive(): Promise<readonly Sample[]> {
     .bind('https://agent.example.com', client.clientId)
     .run();
   await keep(samples, 'GET /api/access/me', '/api/access/me', await meWithToken(tokens.access_token));
+  // Home joins a pending choice to the work it releases and preserves actual grant and actor boundaries.
+  await as('PATCH /api/areas/:areaId/overview', overview, { taskId: epic, goalId: sampleGoal });
+  const pending = (
+    await tool(owner, 'create_task', {
+      area: projectId,
+      title: 'Choose how to reuse a meal',
+      type: 'decision',
+      parent: epic,
+      priority: 0,
+      labels: ['human'],
+      description: 'Repeat meals are common in the pilot.',
+      choices: {
+        question: 'How should people reuse a meal?',
+        options: [
+          { key: 'a', label: 'Save repeat meals', detail: 'Avoid entering every ingredient again.', recommended: true },
+          { key: 'b', label: 'Keep manual entry' },
+        ],
+      },
+    })
+  ).id as string;
+  const released = await create({ title: 'Build saved meals', parent: epic });
+  await tool(owner, 'link_tasks', { task: released, to: pending, type: 'blocks' });
+  const independent = await create({ title: 'Improve the meal input label', parent: epic });
+  const standalone = await tool(owner, 'create_task', { area: area.areaId, title: 'Check the archive' });
+  await tool(owner, 'claim_task', { task: standalone.id });
+  const hidden = await tool(owner, 'create_task', {
+    area: area.areaId,
+    title: 'Review archive retention',
+    priority: 0,
+    labels: ['human'],
+  });
+  const proof = 'https://example.com/pilot/report';
+  const agentHeaders = {
+    authorization: `Bearer ${tokens.access_token}`,
+    'content-type': 'application/json',
+    [WORKSPACE_HEADER]: TEST_WORKSPACE.id,
+  };
+  const outcomeTask = await create({ title: 'Summarize the pilot evidence', parent: epic });
+  const reported = await call('/api/mcp', {
+    method: 'POST',
+    headers: agentHeaders,
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'close_task',
+        arguments: {
+          workspace: TEST_WORKSPACE.id,
+          task: outcomeTask,
+          reason: 'Recorded the pilot results.',
+          link: proof,
+          model: 'claude-sonnet-5-5',
+        },
+      },
+    }),
+  });
+  expect(await reported.json()).toMatchObject({ result: { content: expect.any(Array) } });
+  const home = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(home.asks[0]).toMatchObject({
+    taskId: pending,
+    canDecide: true,
+    project: { id: epic },
+    question: 'How should people reuse a meal?',
+    recommendation: { key: 'a', detail: 'Avoid entering every ingredient again.' },
+    impact: [{ id: released, ready: true }],
+  });
+  expect(home.asks[0]!.impact.map(({ id }) => id)).not.toContain(independent);
+  expect(home.asks.map(({ taskId }) => taskId)).toContain(hidden.id);
+  expect(home.areas.find(({ id }) => id === projectId)).toMatchObject({
+    goal: { id: sampleGoal, latestObservation: { value: 26 } },
+    project: { id: epic },
+  });
+  expect(home.areas.find(({ id }) => id === area.areaId)?.standalone).toMatchObject({ id: standalone.id });
+  expect(home.outcomes[0]).toMatchObject({
+    taskId: outcomeTask,
+    kind: 'closed',
+    actor: expect.stringMatching(/^agent:/u),
+    proof: { url: proof },
+  });
+  const agentHome = (await keep(
+    samples,
+    'GET /api/home',
+    '/api/home',
+    await call('/api/home', { headers: agentHeaders }),
+  )) as unknown as HomePage;
+  expect(agentHome.areas.map(({ id }) => id)).toEqual([projectId]);
+  expect(agentHome.asks[0]).toMatchObject({ taskId: pending, canDecide: false });
+  expect(agentHome.asks.map(({ taskId }) => taskId)).not.toContain(hidden.id);
+  expect(agentHome).toMatchObject({ canDecide: false, canManageAreas: false });
+
+  await as('POST /api/tasks/:id/choose', task(pending, '/choose'), inProject({ option: 'a' }));
+  const answeredHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(answeredHome.asks.map(({ taskId }) => taskId)).not.toContain(pending);
+  const { tasks: afterAnswer } = await as(
+    'GET /api/tasks/:id/decision-impact',
+    task(pending, `/decision-impact?project=${projectId}&answered=true`),
+  );
+  expect(afterAnswer).toEqual([{ id: released, title: 'Build saved meals', ready: true }]);
+
   await as('GET /api/access/agents', '/api/access/agents');
   await as('POST /api/access/agents/:id/revoke', `/api/access/agents/${client.clientId}/revoke`, {});
   const service = (body: Body) => as('POST /api/access/services', '/api/access/services', body);
@@ -644,6 +753,13 @@ async function drive(): Promise<readonly Sample[]> {
   const app = { clientId: registered.clientId, redirect: 'https://tower.example.com/tasks/signed-in' };
   const { access_token: appToken } = await connectApp(owner, app);
   await keep(samples, 'GET /api/access/me', '/api/access/me', await meWithToken(appToken));
+  const appHome = await call('/api/home', {
+    headers: { authorization: `Bearer ${appToken}`, [WORKSPACE_HEADER]: TEST_WORKSPACE.id },
+  });
+  expect(await keep(samples, 'GET /api/home', '/api/home', appHome)).toMatchObject({
+    canDecide: true,
+    canManageAreas: false,
+  });
   const picked = (
     await tool(owner, 'create_task', {
       project: projectId,

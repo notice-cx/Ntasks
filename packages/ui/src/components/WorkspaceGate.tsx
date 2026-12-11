@@ -195,7 +195,11 @@ function FirstStep({ create, onCreate }: { create: Creation; onCreate: CreateWor
   if (account.data?.deploymentAdmin) return <CreateWorkspace create={create} onCreate={onCreate} />;
   return (
     <Centered>
-      <EmptyState icon={<Building2 aria-hidden />} title="No workspace" />
+      <EmptyState
+        icon={<Building2 aria-hidden />}
+        title="No workspace"
+        action={<p className="m-0 text-label text-ink-2">Ask a workspace owner to invite you.</p>}
+      />
     </Centered>
   );
 }
