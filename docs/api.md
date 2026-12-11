@@ -1627,8 +1627,10 @@ recommendation and a preview of the tasks its answer would release.
 
 An Area summary can carry a Goal and its latest measurement, a Project and
 its task and phase counts, or work in progress outside a Project. Each
-outcome identifies the agent, action and underlying task. When the event
-records a pull request, commit URL or proof link, the response includes it.
+outcome identifies the agent, action and underlying task. A task closed
+without marking it done includes its `resolution` and the agent's reason.
+For completed work, the response includes a pull request, commit URL or
+proof link when the agent supplied one.
 The summary uses the same task, Goal and delivery records as the detail pages.
 
 ### Area overview

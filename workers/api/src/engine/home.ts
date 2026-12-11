@@ -220,13 +220,12 @@ function outcome(row: OutcomeRow): HomeOutcome | null {
   const changes = JSON.parse(row.changes) as JsonObject;
   const close = object(changes.close);
   const delivered = close?.by === row.actor && close.resolution === 'done' && row.closed_resolution === 'done';
-  const resolution = close?.resolution;
   const retired =
     row.kind === 'closed' &&
     close?.by === row.actor &&
-    resolution === row.closed_resolution &&
-    (resolution === 'wont-do' || resolution === 'no-longer-needed' || resolution === 'duplicate')
-      ? resolution
+    close.resolution === row.closed_resolution &&
+    row.closed_resolution !== 'done'
+      ? row.closed_resolution
       : null;
   let kind: HomeOutcome['kind'];
   let summary: string | null;
