@@ -85,7 +85,7 @@ import type { Bindable, Database, Statement } from './database.ts';
 import { instant } from './validate.ts';
 import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
-import { currentFollowUp } from './maintenance.ts';
+import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
 
 /** An Area's row with the times its light and dark icons were read, as `AreaRow` holds it. */
@@ -308,7 +308,7 @@ wanted(id) AS (
   CROSS JOIN tasks t ON t.id = e.task_id
   WHERE (?6 = 1 OR decision.status <> 'closed')
     AND t.area_id = ?1 AND e.task_id > ?4
-    AND t.status IN ('open', 'blocked', 'deferred') AND t.type <> 'gate'
+    AND t.status IN ${NOT_CLOSED} AND t.type <> 'gate'
   ORDER BY e.task_id LIMIT ?5
 ),
 ${blockedAmong('wanted', PREVIEW_DECISION)},
@@ -516,7 +516,13 @@ export class Reads {
     const tasks = results
       .slice(0, query.limit)
       .flatMap((row) => (row.id === null ? [] : [{ id: row.id, title: row.title, ready: row.ready === 1 }]));
-    return { tasks, next: results.length > query.limit ? (tasks.at(-1)?.id ?? null) : null };
+    const review =
+      query.answered && query.after === undefined ? await decisionReview(this.#db, areaId, taskId) : undefined;
+    return {
+      tasks,
+      next: results.length > query.limit ? (tasks.at(-1)?.id ?? null) : null,
+      ...(review === undefined ? {} : { review }),
+    };
   }
 
   /** The work agent statistics count, with where its change is: in progress
@@ -908,6 +914,8 @@ export class Reads {
     const lastSeq = initial ? await this.latestChange() : undefined;
     const root = initial ? await this.#rootProject(areaId, projectId) : null;
     if (initial ? root === null : !(await this.#projectContains(areaId, projectId, parent))) return null;
+    if (query.cursor !== undefined && query.cursor.split('-')[0] !== projectId.split('-')[0])
+      invalid('The cursor belongs to another Area. Restart paging this Project.');
     const { results } = await this.#db
       .prepare(
         `SELECT child.id, EXISTS (

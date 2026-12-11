@@ -40,15 +40,18 @@ import { newRequestId } from '../lib/request-id';
  * appears and then cannot work is a write the person believes happened. */
 const UNANSWERED: TasksCapabilities = { live: false, writable: false, reason: null };
 
-export function useCapabilities(area?: string): TasksCapabilities {
+export function useCapabilitiesRead() {
   const api = useTasksApi();
-  const { data } = useQuery({
+  return useQuery({
     queryKey: ['tasks-capabilities'],
     queryFn: ({ signal }) => api.capabilities(signal),
     staleTime: Infinity,
     retry: false,
   });
-  return areaCapabilities(data ?? UNANSWERED, area);
+}
+
+export function useCapabilities(area?: string): TasksCapabilities {
+  return areaCapabilities(useCapabilitiesRead().data ?? UNANSWERED, area);
 }
 
 export function areaCapabilities(capabilities: TasksCapabilities, area?: string): TasksCapabilities {
@@ -264,7 +267,7 @@ export function useDecisionImpact(task: { id: string; project: string }, enabled
     getNextPageParam: (page) => page.next,
     enabled: enabled && api.decisionImpact !== undefined,
     retry: false,
-    refetchOnWindowFocus: false,
+    refetchOnWindowFocus: answered,
   });
 }
 

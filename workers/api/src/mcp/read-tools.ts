@@ -467,7 +467,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'get_decision_impact',
     description:
       'Preview the work directly blocked by an open decision and whether it would become ready. ' +
-      'Set answered to true for current readiness after an answer. Continue with next as after.',
+      'Set answered to true for current readiness and the current review, null while pending and absent without a review. Continue with next as after.',
     inputSchema: schema(
       {
         task: TASK,
