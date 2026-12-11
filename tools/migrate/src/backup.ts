@@ -61,7 +61,7 @@ export interface Download {
 }
 
 /** The backup route's address, refusing any address that would send the token unencrypted to another machine. */
-export function backupUrl(api: string): URL {
+export function backupUrl(api: string, format: BackupFormat = BACKUP_FORMAT): URL {
   let base: URL;
   try {
     base = new URL(api);
@@ -71,17 +71,17 @@ export function backupUrl(api: string): URL {
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname);
   if (base.protocol !== 'https:' && !(base.protocol === 'http:' && local))
     throw new BackupRefused(`${api} does not use https. The token is sent only over https, or to this machine.`);
-  return new URL('/api/backup', base.origin);
+  const address = new URL('/api/backup', base.origin);
+  if (format !== LEGACY_BACKUP_FORMAT) address.searchParams.set('format', format);
+  return address;
 }
 
 /** Reads every page of the store's backup, starting again when the store changes during it. */
 export async function downloadBackup(options: DownloadOptions): Promise<Download> {
-  const url = backupUrl(options.api);
   const attempts = options.attempts ?? BACKUP_ATTEMPTS;
   let format: BackupFormat = BACKUP_FORMAT;
   const page = async (token: string | null): Promise<unknown> => {
-    const address = new URL(url);
-    if (format !== LEGACY_BACKUP_FORMAT) address.searchParams.set('format', format);
+    const address = backupUrl(options.api, format);
     if (token !== null) address.searchParams.set('page', token);
     const response = await options.fetch(address, {
       headers: { authorization: `Bearer ${options.token}`, accept: 'application/json' },

@@ -1,7 +1,7 @@
-import { ArrowRight, Check } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/button';
-import { StatusMark } from '../../components/ui/symbols';
+import { ReadFailed } from '../../components/surface';
 import type { useDecisionImpact } from '../../hooks/useTasks';
 import { usePaths } from '../../lib/paths';
 import type { BoardTask } from '../../lib/task-model';
@@ -22,8 +22,8 @@ export function DecisionImpact({
   if (!answered && rows.length === 0 && !impact.isLoading && !impact.isError) return null;
 
   const groups = [
-    { title: answered ? 'Ready now' : 'Ready after answering', ready: true, status: 'open' },
-    { title: 'Still waiting', ready: false, status: 'blocked' },
+    { title: answered ? 'Ready now' : 'Ready after answering', ready: true },
+    { title: 'Still waiting', ready: false },
   ] as const;
   return (
     <section
@@ -55,17 +55,13 @@ export function DecisionImpact({
             <h2 className="m-0 font-semibold text-ink">{group.title}</h2>
             <ul className="m-0 list-none p-0">
               {tasks.map((row) => (
-                <li key={row.id} className="flex min-w-0 items-start gap-2 py-1">
-                  {!answered && group.ready ? (
-                    <ArrowRight aria-hidden className="mt-px shrink-0 text-ink-3" />
-                  ) : answered && group.ready ? (
-                    <Check aria-hidden className="mt-px shrink-0 text-done" />
-                  ) : (
-                    <StatusMark status={group.status} label={null} className="mt-px shrink-0" />
-                  )}
+                <li key={row.id} className="flex h-9 min-w-0 items-center gap-2">
+                  {group.ready && <ArrowRight size={14} aria-hidden className="shrink-0 text-ink-3" />}
+                  <span className="max-w-[35%] truncate text-meta text-ink-3">{row.id}</span>
                   <Link
                     to={paths.task(row.id)}
-                    className="min-w-0 text-ink-2 no-underline underline-offset-3 hover:underline [overflow-wrap:anywhere]"
+                    title={row.title}
+                    className="min-w-0 truncate text-ink-2 no-underline underline-offset-3 hover:underline"
                   >
                     {row.title}
                   </Link>
@@ -76,16 +72,12 @@ export function DecisionImpact({
         );
       })}
       {impact.isError ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="m-0 text-ink-3">Couldn’t load affected tasks.</p>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() => void (impact.isFetchNextPageError ? impact.fetchNextPage() : impact.refetch())}
-          >
-            Retry
-          </Button>
-        </div>
+        <ReadFailed
+          title="Couldn’t load affected tasks"
+          error={impact.error}
+          retrying={impact.isFetching}
+          onRetry={() => void (impact.isFetchNextPageError ? impact.fetchNextPage() : impact.refetch())}
+        />
       ) : null}
       {impact.hasNextPage && !impact.isError ? (
         <Button

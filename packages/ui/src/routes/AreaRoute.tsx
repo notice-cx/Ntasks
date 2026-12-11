@@ -336,7 +336,8 @@ function WaitingForYou({
                   <span className="min-w-0 flex-1">
                     <span className="block text-label font-medium [overflow-wrap:anywhere]">{task.title}</span>
                     <span className="mt-0.5 block text-meta text-ink-3 [overflow-wrap:anywhere]">
-                      {parent ?? task.id}
+                      {task.id}
+                      {parent && ` · ${parent}`}
                     </span>
                   </span>
                   <ArrowRight aria-hidden size={14} className="mt-0.75 shrink-0 text-ink-3 group-hover:text-ink" />

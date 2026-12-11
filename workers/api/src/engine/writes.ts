@@ -2189,7 +2189,9 @@ export class Writes {
     const taskId = current.id;
     const set = write.set;
     const claimsFollowUp =
-      current.metadata.maintenanceReview !== undefined && set.assignee != null && set.assignee !== current.assignee;
+      current.metadata.maintenanceReview !== undefined &&
+      ((set.assignee != null && set.assignee !== current.assignee) ||
+        (set.status === 'in_progress' && current.status !== 'in_progress'));
     if (claimsFollowUp) await this.maintenance.checkFollowUpClaim(taskId);
     const columns: Row = {};
     const changes: Record<string, Json> = {};

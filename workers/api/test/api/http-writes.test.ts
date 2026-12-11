@@ -946,12 +946,22 @@ it('assesses a Goal from sourced results for the agreed population and preserves
     reason: 'Review the revised pilot plan.',
   });
   expect(await current(followUp.taskId)).toMatchObject({ ready: true, assignee: null });
+  await engine.writeTask(
+    project.id,
+    followUp.taskId,
+    { expectedVersion: (await current(followUp.taskId)).version, set: { assignee: WRITER.name } },
+    OWNER,
+  );
   await read(target, 'comment_on_task', { task: followUp.taskId, text: 'The pilot still uses the same cohort.' });
 
+  const beforeRevision = await engine.latestChange();
   expect((await send(target, 'PATCH', detail, { version: 5, criterion: { ...criterion, target: 23 } })).status).toBe(
     200,
   );
   const reconnected = api({ principal: WRITER, now: time.now, engine });
+  expect((await reconnected.engine.listChanges({ after: beforeRevision, limit: 10 })).events).toMatchObject([
+    { taskId: followUp.taskId, kind: 'updated', changes: { ready: false } },
+  ]);
   expect(await read(reconnected, 'list_maintenance_reviews', reviewArea)).toMatchObject({
     reviews: [{ kind: 'goal', goalId: goal.id, by: WRITER.name, revision: 6, criterionVersion: 4 }],
     next: null,
@@ -972,7 +982,7 @@ it('assesses a Goal from sourced results for the agreed population and preserves
     ),
   ).toBe(false);
   expect((await callTool(reconnected, 'claim_task', { task: followUp.taskId })).refused).toContain('was replaced');
-  expect(await current(followUp.taskId)).toMatchObject({ ready: false, assignee: null });
+  expect(await current(followUp.taskId)).toMatchObject({ ready: false, status: 'open', assignee: WRITER.name });
   expect(await engine.listComments(project.id, followUp.taskId)).toMatchObject([
     { text: 'The pilot still uses the same cohort.' },
   ]);
