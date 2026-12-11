@@ -250,6 +250,17 @@ returns `openChildren`: each child that is not closed, with its `id`,
 `title`, `status`, `assignee`, `for` and `lastActivityAt`.
 `get_task_history` records each change of them as `assigneeFor` and `work`.
 
+### Maintenance reviews
+
+Over MCP, call `list_maintenance_reviews` with an `area` to find owner
+answers and Goal criterion changes awaiting review. It returns `reviews`
+and `next`. Pass `next` as `after` to read the next page.
+
+Call `resolve_maintenance_review` with the same `area`, the numeric
+`review` ID, an `outcome` and a `reason` recording the evidence. Reading
+requires read access to the Area. Resolving requires write access.
+[How agents handle each outcome](agents.md#review-changes-when-you-reconnect).
+
 ### Who changed a task
 
 Each change in a task's history records, beside its `actor`, the helper
@@ -1463,13 +1474,14 @@ misspelt filter fails instead of being ignored.
 | `GET /api/tasks/repositories` | none | `{ repositories }`: each repository whose changes moved a task, by name, as `{ repository, mergesLive }`, with `repository` as owner/name in lowercase ([delivery](#delivery)). It needs `workspace:manage`. |
 | `GET /api/tasks/projects/:projectId/icon` | optionally `scheme`, `light` (the default) or `dark`, and `v`, as `icon` and `darkIcon` give them | The icon's bytes, with the image type the bytes show (`image/svg+xml`, `image/png`, `image/x-icon`, `image/jpeg`, `image/gif` or `image/webp`). An answer to the address `icon` or `darkIcon` gives may be kept for a year, since a new icon has a new address; any other `v` answers with `no-cache`. `404` when the project has no icon for that scheme. |
 | `GET /api/areas` | none | `{ areas }` lists the Areas the sender can reach. Each has `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `iconUrl` and `darkIconUrl`. An Area owns its prefix and grants. Existing task reads accept its ID as `area` wherever they take `project`. |
-| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. What the web app may offer: for a sender who holds `tasks:write` and may change some project, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept` and `release`) and the `editableFields` an update may change; for any other sender, `writable: false` and none |
+| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. What the web app may offer: for a sender who holds `tasks:write` and may change some project, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept` and `release`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
 | `GET /api/tasks` | `project`, optionally `status` (comma-separated), `closedDays`, `field.<key>` and `externalLinks=none` | A board: the project's tasks in those statuses and those closed in the last 7 days, the open epics with how many of their children are closed, `closedSince`, and `lastSeq`, the latest change the board reflects. `closedDays` (1 to 56) reaches further back and is taken only with `status=closed`. Each `field.<key>` parameter, such as `field.severity=high`, keeps only the tasks holding that value of the custom field, as `fields` in `list_tasks` does; a number field reads the parameter as a number, and a yes-no field reads `true` or `false`. `externalLinks=none` leaves the tasks' external links unread: each task's `externalLinks` is empty, and `GET /api/tasks/:id` reads them; the web app's board sends it, with `stage` and `activity` too. Each task carries `proposalVersion` while it waits on a person, and null otherwise. |
 | `GET /api/tasks` with `label` | `project` and `label` (one label), optionally `limit` (1 to 200, default 100) and `after` | Every task of the project carrying the label, in every status and closed at any time, ordered by id, with `label` and `next`. `next` is the last task's id when more remain, and null on the last page; ask again with `after` set to it. `status`, `closedDays`, `field.<key>` and `externalLinks` are refused with `label`, and `limit` and `after` without it. |
 | `GET /api/tasks` with `stage` | `project` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the project's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
 | `GET /api/tasks` with `activity` | `project` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the project's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
 | `GET /api/tasks/search` | `q`, 1 to 512 characters, and optionally `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks of every project the sender reaches whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names a project the sender reaches, that task comes first, closed at any time. Each task carries `project`, its project's key; `total` counts every match, and `tasks` holds the first `limit`. |
 | `GET /api/tasks/:id` | `project` | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)) |
+| `GET /api/tasks/:id/decision-impact` | `project`, optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness, including when a relayed answer leaves the decision open. `next` is the id to send as `after` on the next page, or null on the last page. |
 | `GET /api/tasks/:id/history` | `project`, optionally `limit` (1 to 200, default 100) | `{ changes }`, newest first |
 | `GET /api/changes` | optionally `after` (default 0), `limit` (1 to 200, default 100) and `project` | `{ events, lastSeq }` |
 | `GET /api/fields` | `project` | `{ project, fields }`: the project's key and its custom fields, as `list_fields` lists them |
@@ -1573,6 +1585,75 @@ A task answers its holder's work in hand as `for`, `work`,
 
 A task answers who filed it as `filedBy` and the model they named as
 `filedModel`; each is null on a task imported without them.
+
+### Area overview
+
+`GET /api/areas/:areaId/overview` returns `areaId`, `goals`, `nextCursor`,
+`loose`, `lastSeq` and `updatedAt`. Each Goal group contains `goal` and
+`roots`. A page of roots has `items` and `nextCursor`. Its items
+carry their ID, title, type, status, resolution and a Project summary when
+the root is a bounded Project. The initial page includes up to four root
+items per Goal and up to four loose roots.
+
+Use `cursor` to page through the Goal groups. To page through the roots
+assigned to one Goal, set `goalId` to its ID and pass that group's cursor.
+Use `goalId=loose` to page through loose roots. `limit` is at most 100 for
+Goals and 200 for roots, with 12 as the default. `lastSeq` is the latest
+task event recorded in the Area. `updatedAt` is the latest Goal update
+there, or null when the Area has no Goals.
+
+`PATCH /api/areas/:areaId/overview` takes `taskId` and `goalId`. Set `goalId`
+to null to clear the root's placement. The answer has `taskId`, `goalId`,
+`version` and `replayed`. A root and its Goal must be in the same Area.
+Subtasks inherit their root's placement. Work moved under a different root
+inherits that root's Goal. A cross-Area root move clears its old placement.
+
+Agents use `get_area_overview` with `area` and optionally `goal`, `cursor`
+and `limit`. `set_goal_placement` takes `area`, `task` and `goal`. Set
+`goal` to null to clear the placement.
+
+### Bounded Projects
+
+For a designated Project, the board includes `epics[].projectProgress`
+with the same recursive counts as the Project page. The epic's `closed` and
+`total` still count direct children.
+
+A Project belongs to an Area and uses a root epic as its record. Its ID is
+the epic's task ID. The Area's read and write permissions apply.
+
+- `GET /api/areas/:areaId/projects` returns `{ projects, nextCursor }`.
+  Each Project includes `id`, `areaId`, `title`, `status` and `progress`.
+- `GET /api/areas/:areaId/projects/:projectId` returns `children` and
+  `nextCursor`. The children are immediate tasks under the root or the
+  descendant named by `parent`. Each includes `id`, `title`, `type`,
+  `status`, `resolution`, `ready`, `awaitingHuman`, `assignee`, `hasChildren`
+  and `progress`. Phase progress follows the same rule as Project progress.
+  Other children have `progress: null`.
+- Both reads take `limit` from 1 to 200, with 50 as the default.
+  Pass the returned `nextCursor` as `cursor` to continue with the same
+  parent. A null cursor means the last page.
+- The first page without `parent` or `cursor` also returns `project`,
+  with its `description` and overall `progress`. Its `goal` contains `id`
+  and `title` when linked to a Goal, or null. This page includes up to 12
+  pending human requests as `decisions`, each with `id` and `title`,
+  and their full `decisionCount`.
+  `changes` shows up to 20 recent events recorded in the current Area,
+  each with `seq`, `taskId`, `title`, `actor`, `action`, `at` and `choice`.
+  `choice` holds the recorded option, label and person, or null.
+- `POST /api/areas/:areaId/projects` takes `{ epicId }` to adopt a root epic,
+  or `{ title, description? }` to create a root epic and Project together.
+  The answer is `201` with `{ project }`. Use `Idempotency-Key` to retry a
+  creation safely.
+
+Progress has `done`, `total` and `retired`. It counts delivery tasks at
+every depth, including completions outside the board window. `total`
+includes completed and outstanding delivery tasks. `retired` counts delivery
+tasks closed with a resolution other than done.
+
+Agents use `list_bounded_projects` and `create_bounded_project` with
+`area` as an ID, key or prefix. The list takes `cursor` and `limit`.
+Creation takes `epic`, or `title` and an optional `description`. Set
+`include_project` on `get_task` to read `projectSummary` for a root epic.
 
 ### Dropped tasks a task relies on
 
@@ -1778,6 +1859,38 @@ This is the cheapest read the API has. A client that shows a board starts
 from the board's own `lastSeq`, asks for the changes after it, and reloads
 the board only when an event arrives.
 
+## Area Goals
+
+A Goal belongs to one Area and has a numeric success criterion. The
+criterion holds `measure`, `population`, `unit`, `comparison` and
+`target` together. The comparisons `lt`, `lte`, `gt` and `gte` mean
+less than, at most, greater than and at least. For example, a criterion
+can require a median under 30 seconds for pilot participants.
+
+A result names the value, population, unit, evidence source and observation
+time. The Worker records the signed-in author and the time it received
+the result. The population and unit must match the criterion. The latest
+observation for that criterion determines whether the Goal is `met` or
+`missed`. A new criterion is `unassessed` until it receives an observation.
+Closing tasks never changes Goal attainment.
+
+| Route | Request and result |
+|---|---|
+| `GET /api/areas/:areaId/goals` | Lists Goal summaries as `{ goals, next }`. Pass `limit` and then `after=<next>` to page. |
+| `POST /api/areas/:areaId/goals` | Takes `title` and `criterion`. |
+| `GET /api/areas/:areaId/goals/:goalId` | Returns `{ goal }`. Include `history=1` to also get `history` and `next`. Pass `before=<next>` for earlier entries. |
+| `PATCH /api/areas/:areaId/goals/:goalId` | Takes the current Goal `version` and a new `title`, `criterion` or both. |
+| `POST /api/areas/:areaId/goals/:goalId/observations` | Takes the current `version` and `criterionVersion`, numeric `value`, `population`, `unit`, `source` and `observedAt`. |
+
+Writes return `{ goal }` and take the usual `Idempotency-Key` header. Two
+writes using the same Goal version cannot both land. A write that names
+an earlier version returns `409`. Criterion revisions and evidence are
+retained and included in the workspace backup.
+
+Agents use `list_goals`, `get_goal`, `create_goal`, `update_goal` and
+`observe_goal`. The tools accept the Area ID, key or prefix. An observation
+uses `criterion_version` and `observed_at` in the tool arguments.
+
 ## Backing up the whole store
 
 `GET /api/backup` hands out every row the request's workspace's task store
@@ -1793,24 +1906,25 @@ whatever projects the sender was granted. Any other sender gets `403` with
 
 | Request | Answer |
 |---|---|
-| `GET /api/backup` | The first page |
-| `GET /api/backup?page=<next>` | The page after the one whose `next` this is |
-| `GET /api/backup?format=ntasks-backup-v2` | The first page with Area table and column names. Include the same `format` on later requests. |
+| `GET /api/backup?format=ntasks-backup-v3` | The first page of a complete backup, including planning records |
+| `GET /api/backup?format=ntasks-backup-v3&page=<next>` | The page identified by the preceding page's `next` |
 
 Each page is a JSON object:
 
 | Field | Holds |
 |---|---|
-| `format` | `ntasks-backup-v1` by default, or `ntasks-backup-v2` when requested |
+| `format` | `ntasks-backup-v3` |
 | `takenAt` | When the first page was read. Every page holds the store as it stood then. |
 | `migrations` | The names of the store's schema migrations. A backup loads only into a store with exactly these. |
 | `table` | The table the rows are from. The tables come in the order the task store lists them. |
 | `rows` | Rows of that table in primary key order, each with every column |
 | `next` | The token that asks for the next page, or null after the last |
 
-In `ntasks-backup-v1`, the Area table is called `projects` and the Area ID
-column is called `project_id`. The format `ntasks-backup-v2` uses `areas`
-and `area_id`. Both formats carry the actual store migration names.
+Requests without a format or with `ntasks-backup-v1` or `ntasks-backup-v2`
+receive `409` with `backup_format_upgrade_required` before any rows are sent.
+Update the backup tool before upgrading the Worker. The current tool can
+download backups from earlier releases and
+[upgrade existing backup files](../tools/migrate/README.md#back-up-and-restore).
 
 A page holds at most 500 rows, or rows holding about 512 KB of values,
 whichever comes first, so one request stays well inside the free plan's
@@ -1845,7 +1959,7 @@ query.
 
 | Route | Body | Answer |
 |---|---|---|
-| `POST /api/restore` | `migrations`: the names of the store migrations the rows were made with. `format` is `ntasks-backup-v1` by default. Send `ntasks-backup-v2` for Area table and column names. | `{ load }`: the load's id. Refused unless the store holds no row in any table a backup holds, and has exactly these migrations. A load that was waiting is dropped. |
+| `POST /api/restore` | `migrations`: the names of the store migrations the rows were made with. Send `format: "ntasks-backup-v3"` for current files. | `{ load }`: the load's id. Refused unless the store holds no row in any table a backup holds, and has exactly these migrations. A load that was waiting is dropped. |
 | `POST /api/restore/rows` | `load`, `table` and `rows`: 1 to 500 rows of that table, each an object holding exactly the table's columns, as GET /api/backup gives them | `{ table, page, rows }`: the page's number and its rows |
 | `POST /api/restore/commit` | `load` and `counts`: the rows sent for each table | `{ rows, rowsWritten }`: the rows written, and the rows Cloudflare counts as written for them, index entries included |
 | `POST /api/restore/abort` | `load` | `{ aborted: true }`: the waiting load and its pages are gone |

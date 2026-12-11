@@ -3,12 +3,19 @@
  * the board and the task page it changed. Answers to decisions wait in the
  * Undo window (`lib/answer-queue.ts`) before they are sent.
  */
-import { useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
-import type { TasksApi } from '../api/client';
+import { retryRead, type TasksApi } from '../api/client';
 import type {
   CloseOptions,
   FieldFilters,
@@ -33,15 +40,23 @@ import { newRequestId } from '../lib/request-id';
  * appears and then cannot work is a write the person believes happened. */
 const UNANSWERED: TasksCapabilities = { live: false, writable: false, reason: null };
 
-export function useCapabilities(): TasksCapabilities {
+// Goal measurements have their own history outside the task feed. Hidden tabs pause these reads.
+export function planningRefresh({ state }: { state: { error: unknown } }) {
+  return state.error === null || retryRead(0, state.error) ? 3 * 60_000 : false;
+}
+
+export function useCapabilitiesRead() {
   const api = useTasksApi();
-  const { data } = useQuery({
+  return useQuery({
     queryKey: ['tasks-capabilities'],
     queryFn: ({ signal }) => api.capabilities(signal),
     staleTime: Infinity,
     retry: false,
   });
-  return data ?? UNANSWERED;
+}
+
+export function useCapabilities(): TasksCapabilities {
+  return useCapabilitiesRead().data ?? UNANSWERED;
 }
 
 export function writesAvailable(capabilities: TasksCapabilities): boolean {
@@ -226,6 +241,21 @@ export function useTask(id: string, project: string | null) {
     queryFn: ({ signal }) => api.task(id, project as string, signal),
     enabled: project !== null && id !== '',
     staleTime: 15_000,
+  });
+}
+
+/** A page at a time of work directly waiting on a decision, when the server offers it. */
+export function useDecisionImpact(task: { id: string; project: string }, enabled: boolean, answered = false) {
+  const api = useTasksApi();
+  return useInfiniteQuery({
+    queryKey: ['tasks', task.project, 'decision-impact', task.id, answered],
+    queryFn: ({ pageParam, signal }) =>
+      api.decisionImpact!(task.id, task.project, { after: pageParam, answered }, signal),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next,
+    enabled: enabled && api.decisionImpact !== undefined,
+    retry: false,
+    refetchOnWindowFocus: false,
   });
 }
 
@@ -496,14 +526,14 @@ let toastCount = 0;
  * window; the call follows; a refusal comes back in the server's words with
  * a way to open the task.
  */
-export function useInboxAnswer(): (answer: InboxAnswer) => void {
+export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void) => void {
   const api = useTasksApi();
   const queue = useAnswerQueue();
   const refresh = useTaskRefresh();
   const navigate = useNavigate();
   const paths = usePaths();
   return useCallback(
-    (answer: InboxAnswer) => {
+    (answer: InboxAnswer, onConfirmed?: () => void) => {
       const captured = Object.freeze({ ...answer });
       toastCount += 1;
       const toastId = `answer-${toastCount}`;
@@ -520,6 +550,7 @@ export function useInboxAnswer(): (answer: InboxAnswer) => void {
         onSent: () => {
           toast.dismiss(toastId);
           void refresh();
+          onConfirmed?.();
         },
         onFailed: (error) => {
           toast.dismiss(toastId);

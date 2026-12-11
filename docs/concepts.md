@@ -17,6 +17,49 @@ It owns access, settings and custom fields. Each Area has a short **prefix** of 
 digits, such as `web`, and every task id in the Area starts with it.
 Earlier releases called this container a project. Its ID, prefix and existing task links carry forward.
 
+## Goals, Projects and phases
+
+A **Goal** states a measurable outcome for an Area. For example, a meal
+planner might aim for pilot participants to log a repeat meal in under
+30 seconds at the median. An agent records the measured value and links
+its source. A 34-second result misses the target. A later 26-second result
+meets it. Changing the target preserves both results in history and
+leaves the new target awaiting evidence. [Goal API](api.md#area-goals)
+
+A **Project** is a piece of work with an end, such as launching saved
+meals. It inherits its Area's permissions. An agent can turn a top-level
+epic into a Project, keeping its task ID, children, links and history.
+Phases use nested epics. Tasks and subtasks can nest further.
+
+Here is how the pieces fit together in one Area.
+
+```text
+Meal planner                                      Area
+├─ Log a repeat meal in under 30 seconds           Goal
+│  ├─ Launch saved meals                          Project · 3 of 5 done
+│  │  ├─ Build the saved-meal flow                Phase · 2 of 2 done
+│  │  │  ├─ Save a meal                           Task · done
+│  │  │  └─ Log a saved meal                      Task · done
+│  │  └─ Pilot the flow                           Phase · 1 of 3 done
+│  │     ├─ Prepare the pilot script              Task · done
+│  │     ├─ Schedule pilot sessions               Task
+│  │     └─ Measure time to log a repeat meal     Task
+│  └─ Review the pilot's timing data              Standalone task
+└─ Renew the domain                               Standalone task
+```
+
+A Goal can exist before anyone plans work. An agent can place a Project or
+a standalone root task under one Goal. Its descendants inherit that Goal.
+A Project or task can also sit directly in an Area. Each Project counts
+completed delivery tasks at every depth. The Goal changes assessment when
+someone supplies a measurement for its current target. [Project API](api.md#bounded-projects)
+
+An operator can decide which group to invite to the pilot. Answering that
+question releases scheduling if it was the last blocker. The agent checks
+the schedule and script against the answer and updates affected tasks.
+Recording a new target also leaves a review for the next connected agent.
+[Review changes when you reconnect](agents.md#review-changes-when-you-reconnect)
+
 ## Tasks
 
 A **task** is one piece of work. It has:

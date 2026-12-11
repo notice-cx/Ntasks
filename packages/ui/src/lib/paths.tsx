@@ -26,7 +26,9 @@ export interface AppPaths {
   /** Bases in use before Areas were renamed. */
   readonly legacyAreaBases: readonly string[];
   area(key: string): string;
+  boundedProject(key: string, id: string): string;
   areaTasks(key: string): string;
+  areaGoal(key: string, id: string): string;
   /** Whether a path is Settings or one of its tabs. */
   isSettings(pathname: string): boolean;
   task(id: string): string;
@@ -68,7 +70,9 @@ export function appPaths(basePath: string, areaBasePath?: string, legacyProjectB
     areaBase,
     legacyAreaBases,
     area,
+    boundedProject: (key, id) => `${area(key)}/projects/${encodeURIComponent(id)}`,
     areaTasks: (key) => `${area(key)}/tasks`,
+    areaGoal: (key, id) => `${area(key)}/goals/${encodeURIComponent(id)}`,
     isSettings: (pathname) => pathname === under('settings') || pathname.startsWith(`${under('settings')}/`),
     task: (id) => under(encodeURIComponent(id)),
     isAppPage: (pathname) =>

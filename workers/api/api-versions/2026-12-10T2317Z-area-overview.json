@@ -1,0 +1,38 @@
+{
+  "added": "Read Goal groups, bounded Projects and loose root work with GET /api/areas/:areaId/overview. Its PATCH sets or clears a root's primary Goal. Capabilities reports areaOverview.",
+  "shapes": {
+    "areaRootPage": {
+      "items": "array",
+      "items[].id": "string",
+      "items[].title": "string",
+      "items[].type": "string",
+      "items[].status": "string",
+      "items[].resolution": "string|null",
+      "items[].project": "@boundedProject|null",
+      "nextCursor": "string|null",
+      "items[]": "object"
+    }
+  },
+  "routes": {
+    "GET /api/tasks/capabilities": {
+      "areaOverview": "boolean"
+    },
+    "GET /api/areas/:areaId/overview": {
+      "areaId": "string",
+      "goals": "array",
+      "goals[].goal": "@goal",
+      "goals[].roots": "@areaRootPage",
+      "nextCursor": "string|null",
+      "loose": "@areaRootPage|null",
+      "lastSeq": "number",
+      "updatedAt": "string|null",
+      "goals[]": "object"
+    },
+    "PATCH /api/areas/:areaId/overview": {
+      "taskId": "string",
+      "goalId": "string|null",
+      "version": "number",
+      "replayed": "boolean"
+    }
+  }
+}

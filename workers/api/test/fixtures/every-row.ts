@@ -159,6 +159,71 @@ export const TASKS: TaskRow[] = [
 
 /** A row of every kind the store keeps, in every table a backup holds. */
 export const ROWS: BackupRows = {
+  goals: [
+    {
+      id: 'c3333333-0000-4000-8000-00000000000c',
+      area_id: ACME,
+      title: 'Faster filing',
+      version: 3,
+      criterion_version: 2,
+      created_at: AT,
+      updated_at: LATER,
+    },
+  ],
+  goal_criteria: [
+    {
+      goal_id: 'c3333333-0000-4000-8000-00000000000c',
+      criterion_version: 1,
+      version: 1,
+      measure: 'Median filing duration',
+      population: 'Pilot',
+      unit: 'seconds',
+      comparison: 'lt',
+      target: 30,
+      actor: 'owner',
+      recorded_at: AT,
+    },
+    {
+      goal_id: 'c3333333-0000-4000-8000-00000000000c',
+      criterion_version: 2,
+      version: 3,
+      measure: 'Median filing duration',
+      population: 'Pilot',
+      unit: 'seconds',
+      comparison: 'lt',
+      target: 25,
+      actor: 'owner',
+      recorded_at: LATER,
+    },
+  ],
+  maintenance_reviews: [
+    {
+      seq: 1,
+      area_id: ACME,
+      decision_event_seq: null,
+      goal_id: 'c3333333-0000-4000-8000-00000000000c',
+      criterion_version: 2,
+      outcome: 'reviewed',
+      handled_by: 'agent-a',
+      handled_at: LATER,
+      reason: 'Updated the pilot brief for the revised criterion.',
+      follow_up: null,
+    },
+  ],
+  goal_observations: [
+    {
+      goal_id: 'c3333333-0000-4000-8000-00000000000c',
+      criterion_version: 1,
+      version: 2,
+      value: 26,
+      source: 'https://example.com/pilot',
+      observed_at: LATER,
+      actor: 'agent-a',
+      recorded_at: LATER,
+    },
+  ],
+  projects: [{ root_task_id: 'acme-z9' }],
+  goal_placements: [{ root_task_id: 'acme-z9', goal_id: 'c3333333-0000-4000-8000-00000000000c' }],
   areas: [
     { id: ACME, key: 'acme.example.com', name: 'Acme', prefix: 'acme', created_at: AT },
     { id: BETA, key: 'beta.example.com', name: 'Beta', prefix: 'beta', created_at: AT },

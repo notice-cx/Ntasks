@@ -23,12 +23,11 @@ the task's activity. **Reopen and add to Next** is in the same place for
 closed work. A queued task keeps its status and leaves Next when work starts
 or the task closes. Agents see ready Next tasks first when they choose work.
 
-**Areas.** Select an Area in the sidebar to open its Overview. It shows
-each open epic's progress, including work under its open sub-epics, and links
-to the Area's tasks waiting for you or blocked. Work outside epics shows
-open and in-progress tasks that have no open epic. Expand **Closed this week**
-to see recently closed epics. The Area's **Tasks** tab opens its
-status-grouped queue. The workspace's **Tasks** shortcut still opens all Areas.
+**Areas.** Select an Area in the sidebar to open its Overview. It groups
+Projects and standalone work by Goal and shows each Project's progress.
+**Waiting for you** appears when the Area has work that needs your response.
+The Area's **Tasks** tab opens its queue, where you can also see blocked work
+and open the **Epics** view. The workspace's **Tasks** shortcut opens all Areas.
 
 **Epics.** An Epic label appears before an epic's title in the task list and
 above its title on its own page. The epic's **Tasks** section shows its direct

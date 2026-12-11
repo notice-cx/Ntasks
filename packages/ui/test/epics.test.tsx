@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { goalIdOf, isProjectId, type AreaId, type AreaOverview, type Goal } from '@ntasks/domain';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed, type FixtureTask } from '@/api/fixture-data';
 import { byEpic, readEpics, type EpicSummary } from '@/lib/epics';
@@ -290,9 +291,9 @@ describe('the project overview', () => {
     expect(epics.querySelector('[data-project-epic="web-k3m9"] [data-project-epic-progress]')?.textContent).toBe(
       '1 of 4 done',
     );
-    const attention = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(attention).getByRole('link', { name: /Approve sending the new sign-in page/ })).toBeTruthy();
-    expect(within(attention).getByRole('link', { name: /Remove the old sign-in page/ })).toBeTruthy();
+    const waiting = screen.getByRole('region', { name: 'Waiting for you' });
+    expect(within(waiting).getByRole('link', { name: /Approve sending the new sign-in page/ })).toBeTruthy();
+    expect(within(waiting).queryByRole('link', { name: /Remove the old sign-in page/ })).toBeNull();
     fireEvent.click(within(epics).getByRole('link', { name: /Ship the new sign-in page/ }));
     await screen.findByRole('heading', { name: 'Ship the new sign-in page' });
     const children = screen.getByRole('region', { name: 'Tasks' });
@@ -337,4 +338,132 @@ describe('the project overview', () => {
     expect(tasks.getAttribute('href')).toBe('/areas/web/tasks');
     await waitFor(() => expect(document.activeElement?.getAttribute('aria-label')).toBe('Search tasks'));
   });
+});
+
+it('groups Project and loose work by Goal while showing its measurement separately', async () => {
+  const base = createFixtureTasksApi();
+  const criterion = {
+    measure: 'Median repeat-meal logging time',
+    population: 'Pilot participants',
+    unit: 'seconds',
+    comparison: 'lt',
+    target: 30,
+  } as const;
+  const id = goalIdOf('c3333333-0000-4000-8000-000000000001');
+  const projectId = 'web-e1';
+  const areaId = 'a1111111-0000-4000-8000-000000000001' as AreaId;
+  const recordedAt = '2026-11-07T15:00:00.000Z';
+  if (id === null || !isProjectId(projectId)) throw new Error('Invalid planning fixture');
+  const goal: Goal = {
+    id,
+    areaId,
+    title: 'Log repeat meals faster',
+    version: 2,
+    criterionVersion: 1,
+    criterion,
+    attainment: 'met',
+    createdAt: recordedAt,
+    updatedAt: recordedAt,
+    latestObservation: {
+      version: 2,
+      criterionVersion: 1,
+      value: 26,
+      population: criterion.population,
+      unit: criterion.unit,
+      source: 'https://example.com/pilot',
+      observedAt: recordedAt,
+      recordedAt,
+      actor: 'Mara',
+    },
+  };
+  const overview: AreaOverview = {
+    areaId,
+    nextCursor: null,
+    lastSeq: 1,
+    updatedAt: null,
+    goals: [
+      {
+        goal,
+        roots: {
+          nextCursor: 'more-work',
+          items: [
+            {
+              id: projectId,
+              title: 'Launch saved meals',
+              type: 'epic',
+              status: 'open',
+              resolution: null,
+              project: {
+                id: projectId,
+                areaId,
+                title: 'Launch saved meals',
+                status: 'open',
+                progress: { done: 3, total: 5, retired: 0 },
+              },
+            },
+          ],
+        },
+      },
+    ],
+    loose: {
+      nextCursor: null,
+      items: [
+        { id: 'web-e2', title: 'Audit site navigation', type: 'task', status: 'open', resolution: null, project: null },
+      ],
+    },
+  };
+  const more: AreaOverview = {
+    ...overview,
+    loose: null,
+    goals: [
+      {
+        goal,
+        roots: {
+          nextCursor: null,
+          items: [
+            {
+              id: 'web-a3',
+              title: 'Record another pilot run',
+              type: 'task',
+              status: 'open',
+              resolution: null,
+              project: null,
+            },
+          ],
+        },
+      },
+    ],
+  };
+  const api = {
+    ...base,
+    areaOverview: vi.fn(async (_key: string, page?: { cursor?: string }) => (page?.cursor ? more : overview)),
+    goalDetail: async () => ({ goal, history: [], next: null }),
+  };
+  renderApp('/areas/web', api);
+  const group = await screen.findByRole('region', { name: goal.title });
+  expect(within(group).getByText('Target met')).toBeTruthy();
+  expect(within(group).getByText('26 seconds')).toBeTruthy();
+  const project = within(group).getByRole('link', { name: /Launch saved meals/ });
+  expect(project.getAttribute('href')).toBe('/areas/web/projects/web-e1');
+  expect(within(project).getByText('3 of 5 done')).toBeTruthy();
+  expect(screen.getByRole('link', { name: /Audit site navigation/ }).getAttribute('href')).toBe('/tasks/web-e2');
+
+  fireEvent.click(within(group).getByRole('button', { name: 'Show more work' }));
+  expect(await within(group).findByRole('link', { name: /Record another pilot run/ })).toBeTruthy();
+  expect(api.areaOverview).toHaveBeenCalledWith(
+    'web',
+    { goalId: goal.id, cursor: 'more-work' },
+    expect.any(AbortSignal),
+  );
+
+  fireEvent.click(within(group).getByRole('link', { name: goal.title }));
+  expect(await screen.findByRole('heading', { name: 'Success criterion' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'View evidence source' }).getAttribute('href')).toBe(
+    'https://example.com/pilot',
+  );
+  expect(
+    within(screen.getByRole('navigation', { name: 'Area views' }))
+      .getByRole('link', { name: 'Tasks' })
+      .getAttribute('href'),
+  ).toBe('/areas/web/tasks');
 });

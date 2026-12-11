@@ -12,7 +12,14 @@ import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useBoard } from '../hooks/useBoard';
 import { useNow } from '../hooks/useNow';
-import { operationAvailable, useAnswerHides, useCapabilities, useInboxAnswer, verbReason } from '../hooks/useTasks';
+import {
+  operationAvailable,
+  useAnswerHides,
+  useCapabilities,
+  useDecisionImpact,
+  useInboxAnswer,
+  verbReason,
+} from '../hooks/useTasks';
 import { NO_FILTERS } from '../lib/board-read';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { takesOwnKeys } from '../lib/symbols';
@@ -60,6 +67,7 @@ export function FocusRoute() {
   const hides = useAnswerHides();
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
+  const [confirmed, setConfirmed] = useState<BoardTask | null>(null);
 
   const fetchedAt = (task: BoardTask) => board.projects.find((row) => row.key === task.project)?.fetchedAt ?? null;
   const queue = board.inbox.filter((task) => !hides(task.id, fetchedAt(task)));
@@ -128,6 +136,7 @@ export function FocusRoute() {
         nowMs={now}
         onSkip={() => setSkipped((ids) => new Set([...ids, current.id]))}
         onSent={() => setHandled((ids) => new Set([...ids, current.id]))}
+        onConfirmed={() => setConfirmed(current)}
       />
     );
   }
@@ -146,6 +155,7 @@ export function FocusRoute() {
         </Button>
       </TopBar>
       <div className="mx-auto flex w-full max-w-[640px] flex-col gap-4 px-4 py-10 max-sm:py-5" data-tasks-focus="">
+        {confirmed ? <ConfirmedImpact key={confirmed.id} task={confirmed} /> : null}
         {body}
       </div>
     </>
@@ -167,6 +177,7 @@ function FocusDecision({
   nowMs,
   onSkip,
   onSent,
+  onConfirmed,
 }: {
   task: BoardTask;
   projectName: string;
@@ -175,6 +186,7 @@ function FocusDecision({
   nowMs: number;
   onSkip: () => void;
   onSent: () => void;
+  onConfirmed: () => void;
 }) {
   const capabilities = useCapabilities();
   const answer = useInboxAnswer();
@@ -190,7 +202,11 @@ function FocusDecision({
   const mergeId = useId();
   const operation = choices ? 'choose' : steps ? 'step' : isGate(task) ? 'resolve' : 'respond';
   const allowed = writable && operationAvailable(capabilities, operation);
-  const reason = verbReason(capabilities, allowed, UNAVAILABLE);
+  const canReadImpact =
+    capabilities.decisionImpact === true && task.issueType === 'decision' && (ask === 'choose' || ask === 'answer');
+  const impact = useDecisionImpact(task, canReadImpact);
+  const reason =
+    verbReason(capabilities, allowed, UNAVAILABLE) ?? (impact.isLoading ? 'Loading affected tasks.' : null);
   const performedReason = verbReason(
     capabilities,
     writable && operationAvailable(capabilities, 'performed'),
@@ -209,7 +225,10 @@ function FocusDecision({
     const picked = choices.options.find((entry) => entry.key === key);
     if (!picked) return;
     const said = note.trim();
-    answer({ kind: 'choose', ...scope, option: key, label: picked.label, ...(said === '' ? {} : { note: said }) });
+    answer(
+      { kind: 'choose', ...scope, option: key, label: picked.label, ...(said === '' ? {} : { note: said }) },
+      canReadImpact ? onConfirmed : undefined,
+    );
     onSent();
   }
   function approve() {
@@ -220,7 +239,7 @@ function FocusDecision({
   function send() {
     const words = text.trim();
     if (words === '' || reason !== null) return;
-    answer({ kind: 'answer', ...scope, text: words });
+    answer({ kind: 'answer', ...scope, text: words }, canReadImpact ? onConfirmed : undefined);
     onSent();
   }
 
@@ -291,7 +310,9 @@ function FocusDecision({
         <div className="mt-4">
           {choices ? (
             <div className="flex flex-col gap-3" data-focus-options="">
-              <p className="m-0 text-sm font-medium text-ink [overflow-wrap:anywhere]">{choices.question}</p>
+              {choices.question !== task.title ? (
+                <p className="m-0 text-sm font-medium text-ink [overflow-wrap:anywhere]">{choices.question}</p>
+              ) : null}
               <DecisionAnswer
                 choices={choices}
                 value={option}
@@ -300,6 +321,7 @@ function FocusDecision({
                 onNote={setNote}
                 onAnswer={choose}
                 disabledReason={reason}
+                beforeActions={<DecisionImpact impact={impact} answered={false} />}
                 footer={notNow}
               />
             </div>
@@ -378,6 +400,7 @@ function FocusDecision({
                 send();
               }}
             >
+              <DecisionImpact impact={impact} answered={false} />
               <Textarea
                 rows={3}
                 aria-label={`Your answer to ${task.id}`}
@@ -415,6 +438,97 @@ function FocusDecision({
         </p>
       ) : null}
     </>
+  );
+}
+
+/** Only a confirmed write reaches this read. The server reports the work's actual readiness. */
+function ConfirmedImpact({ task }: { task: BoardTask }) {
+  const impact = useDecisionImpact(task, true, true);
+  return <DecisionImpact impact={impact} answered={true} task={task} />;
+}
+
+function DecisionImpact({
+  impact,
+  answered,
+  task,
+}: {
+  impact: ReturnType<typeof useDecisionImpact>;
+  answered: boolean;
+  task?: BoardTask;
+}) {
+  const paths = usePaths();
+  const rows = impact.data?.pages.flatMap((page) => page.tasks) ?? [];
+  if (rows.length === 0 && !impact.isLoading && !impact.isError) return null;
+
+  const groups = [
+    { title: answered ? 'Ready now' : 'Ready after answering', ready: true },
+    { title: 'Still waiting', ready: false },
+  ] as const;
+  return (
+    <section
+      aria-label={answered ? 'Decision result' : 'Work directly waiting on this decision'}
+      aria-live={answered ? 'polite' : undefined}
+      aria-busy={impact.isLoading || undefined}
+      className={cn(
+        'flex flex-col gap-2 rounded-lg px-3 py-2.5 text-label ring-1 ring-inset ring-border',
+        answered && 'bg-background',
+      )}
+    >
+      {task ? (
+        <p className="m-0 text-ink-3">
+          Answered{' '}
+          <Link to={paths.task(task.id)} className="text-ink underline-offset-3 hover:underline">
+            {task.title}
+          </Link>
+        </p>
+      ) : null}
+      {impact.isLoading ? (
+        <p className="m-0 text-ink-3" role="status">
+          Loading affected tasks…
+        </p>
+      ) : null}
+      {groups.map((group) => {
+        const tasks = rows.filter((row) => row.ready === group.ready);
+        return tasks.length === 0 ? null : (
+          <div key={group.title}>
+            <h2 className="m-0 font-semibold text-ink">{group.title}</h2>
+            <ul className="m-0 list-none p-0">
+              {tasks.map((row) => (
+                <li key={row.id} className="flex h-9 min-w-0 items-center gap-2">
+                  <span className="max-w-[35%] truncate text-meta text-ink-3">{row.id}</span>
+                  <Link
+                    to={paths.task(row.id)}
+                    title={row.title}
+                    className="min-w-0 truncate text-ink-2 no-underline underline-offset-3 hover:underline"
+                  >
+                    {row.title}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+      {impact.isError ? (
+        <ReadFailed
+          title="Couldn’t load affected tasks"
+          error={impact.error}
+          retrying={impact.isFetching}
+          onRetry={() => void (impact.isFetchNextPageError ? impact.fetchNextPage() : impact.refetch())}
+        />
+      ) : null}
+      {impact.hasNextPage && !impact.isError ? (
+        <Button
+          type="button"
+          variant="ghost"
+          className="self-start"
+          disabled={impact.isFetching}
+          onClick={() => void impact.fetchNextPage()}
+        >
+          Show more affected tasks
+        </Button>
+      ) : null}
+    </section>
   );
 }
 

@@ -15,8 +15,9 @@
  * selected when it starts, so a call still running after a switch finishes
  * in the workspace it began in.
  */
-import type { TaskResolution } from '@ntasks/domain';
+import type { AreaOverview, ProjectsPage, ProjectPage, DecisionImpactPage, TaskResolution } from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
+import type { GoalDetail, PlanningCalls } from './planning';
 import {
   areaFromProject,
   areaServiceFromLegacy,
@@ -88,7 +89,7 @@ export interface AnswerOptions {
   proposalVersion?: string | null;
 }
 
-export interface TasksApi extends Partial<AreaCalls> {
+export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** The workspace every call after this one is made in; null names none, as a sender who reaches one may. */
   selectWorkspace(workspaceId: string | null): void;
   /** The workspaces this sign-in reaches, with its role in each. */
@@ -109,6 +110,19 @@ export interface TasksApi extends Partial<AreaCalls> {
   /** One project's closed tasks whose change is built or merged, whenever they closed. */
   delivery(project: string, signal?: AbortSignal): Promise<LiveTasksPayload>;
   task(id: string, project: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
+  listProjects?(area: string, cursor?: string, signal?: AbortSignal): Promise<ProjectsPage>;
+  getProject?(
+    area: string,
+    id: string,
+    page: { parent?: string | undefined; cursor?: string | undefined },
+    signal?: AbortSignal,
+  ): Promise<ProjectPage>;
+  decisionImpact?(
+    id: string,
+    project: string,
+    options: { after: string | null; answered: boolean },
+    signal?: AbortSignal,
+  ): Promise<DecisionImpactPage>;
   /** The tasks of every project this sign-in reaches whose id, title, description, acceptance or labels hold
    * every word of `text`, among unfinished tasks and the last week's closes; a task id names its task first,
    * closed at any time. */
@@ -222,7 +236,8 @@ type WorkspaceCalls = Omit<
   TasksApi,
   'selectWorkspace' | 'workspaces' | 'account' | 'createWorkspace' | 'renameWorkspace' | 'setTimeZone'
 > &
-  AreaCalls & { declineGate: NonNullable<TasksApi['declineGate']> };
+  AreaCalls &
+  PlanningCalls & { declineGate: NonNullable<TasksApi['declineGate']> };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -421,6 +436,8 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     live: record.live === true,
     ...(typeof record.writable === 'boolean' ? { writable: record.writable } : {}),
     ...(typeof record.projectSelection === 'boolean' ? { projectSelection: record.projectSelection } : {}),
+    ...(record.boundedProjects === true ? { boundedProjects: true } : {}),
+    ...(typeof record.decisionImpact === 'boolean' ? { decisionImpact: record.decisionImpact } : {}),
     ...(typeof record.areas === 'boolean' ? { areas: record.areas } : {}),
     ...(operations ? { operations } : {}),
     ...(editableFields ? { editableFields } : {}),
@@ -633,7 +650,7 @@ async function writeJson(
 }
 
 /** The Tasks API over HTTP, on the page's own origin. */
-export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls {
+export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls {
   let selected: string | null = null;
   /** Each workspace's calls, made once, so each keeps its own project list. */
   const scopes = new Map<string | null, WorkspaceCalls>();
@@ -676,6 +693,8 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls {
       return readAccount(await answerJson(response, 'The time zone was saved, but the answer could not be read.'));
     },
     capabilities: (signal) => scope().capabilities(signal),
+    areaOverview: (area, page, signal) => scope().areaOverview(area, page, signal),
+    goalDetail: (area, goalId, before, signal) => scope().goalDetail(area, goalId, before, signal),
     areas: (signal) => scope().areas(signal),
     createArea: (area, options) => scope().createArea(area, options),
     updateArea: (area, edit) => scope().updateArea(area, edit),
@@ -686,6 +705,9 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls {
     board: (project, signal, fields) => scope().board(project, signal, fields),
     delivery: (project, signal) => scope().delivery(project, signal),
     task: (id, project, signal) => scope().task(id, project, signal),
+    listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
+    getProject: (area, id, page, signal) => scope().getProject!(area, id, page, signal),
+    decisionImpact: (id, project, options, signal) => scope().decisionImpact!(id, project, options, signal),
     search: (text, signal) => scope().search(text, signal),
     fields: (project, signal) => scope().fields(project, signal),
     changes: (after, signal) => scope().changes(after, signal),
@@ -896,6 +918,19 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
 
   return {
     capabilities,
+    async areaOverview(area, page, signal) {
+      const id = encodeURIComponent(await areaId(area, signal));
+      const query = new URLSearchParams();
+      if (page?.cursor !== undefined) query.set('cursor', page.cursor);
+      if (page?.goalId !== undefined) query.set('goalId', page.goalId);
+      return read<AreaOverview>(`/api/areas/${id}/overview?${query}`, 'The Area overview', signal);
+    },
+    async goalDetail(area, goalId, before, signal) {
+      const id = encodeURIComponent(await areaId(area, signal));
+      const query = new URLSearchParams({ history: '1' });
+      if (before !== undefined) query.set('before', String(before));
+      return read<GoalDetail>(`/api/areas/${id}/goals/${encodeURIComponent(goalId)}?${query}`, 'The Goal', signal);
+    },
     areas: (signal) => until(readCatalog(), signal),
     async projects(signal) {
       return Object.freeze((await until(readCatalog(), signal)).map((area) => Object.freeze(projectFromArea(area))));
@@ -932,6 +967,29 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     async task(id, project, signal) {
       const params = new URLSearchParams(await queryScope(project, signal));
       return read<LiveTaskDetail>(`${taskPath(id)}?${params}`, `Task ${id}`, signal);
+    },
+    async listProjects(area, cursor, signal) {
+      const id = await areaId(area, signal);
+      const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`;
+      return read<ProjectsPage>(`/api/areas/${encodeURIComponent(id)}/projects${query}`, 'Projects', signal);
+    },
+    async getProject(area, id, { parent, cursor }, signal) {
+      const owner = await areaId(area, signal);
+      const params = new URLSearchParams();
+      if (parent !== undefined) params.set('parent', parent);
+      if (cursor !== undefined) params.set('cursor', cursor);
+      const query = params.size > 0 ? `?${params}` : '';
+      return read<ProjectPage>(
+        `/api/areas/${encodeURIComponent(owner)}/projects/${encodeURIComponent(id)}${query}`,
+        'Project',
+        signal,
+      );
+    },
+    async decisionImpact(id, project, { after, answered }, signal) {
+      const params = new URLSearchParams(await queryScope(project, signal));
+      if (after !== null) params.set('after', after);
+      if (answered) params.set('answered', 'true');
+      return read<DecisionImpactPage>(`${taskPath(id)}/decision-impact?${params}`, 'Affected tasks', signal);
     },
     async wins({ project, before, timeZone }, signal) {
       const params = new URLSearchParams(project === undefined ? undefined : await queryScope(project, signal));

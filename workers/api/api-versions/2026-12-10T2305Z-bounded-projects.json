@@ -1,0 +1,70 @@
+{
+  "added": "List, read, create or promote bounded Projects under an Area at `/api/areas/:areaId/projects`. The task board includes projectProgress for designated roots. Capabilities reports `boundedProjects`. The Project detail route includes the `project`, `decisions`, `decisionCount` and `changes` fields on the first page without `parent` or `cursor`.",
+  "shapes": {
+    "projectProgress": {
+      "done": "number",
+      "total": "number",
+      "retired": "number"
+    },
+    "boundedProject": {
+      "id": "string",
+      "areaId": "string",
+      "title": "string",
+      "status": "string",
+      "progress": "@projectProgress"
+    }
+  },
+  "routes": {
+    "GET /api/tasks": {
+      "epics[].projectProgress": "absent|@projectProgress"
+    },
+    "GET /api/tasks/capabilities": {
+      "boundedProjects": "boolean"
+    },
+    "POST /api/areas/:areaId/projects": {
+      "project": "@boundedProject"
+    },
+    "GET /api/areas/:areaId/projects": {
+      "projects": "array",
+      "projects[]": "@boundedProject",
+      "nextCursor": "null|string"
+    },
+    "GET /api/areas/:areaId/projects/:projectId": {
+      "project": "absent|@boundedProject",
+      "project.description": "string",
+      "project.goal": "null|object",
+      "project.goal.id": "string",
+      "project.goal.title": "string",
+      "nextCursor": "null|string",
+      "children": "array",
+      "children[]": "object",
+      "children[].id": "string",
+      "children[].title": "string",
+      "children[].type": "string",
+      "children[].status": "string",
+      "children[].ready": "boolean",
+      "children[].awaitingHuman": "boolean",
+      "children[].hasChildren": "boolean",
+      "children[].assignee": "null|string",
+      "children[].resolution": "null|string",
+      "children[].progress": "@projectProgress|null",
+      "decisions": "absent|array",
+      "decisions[]": "object",
+      "decisions[].id": "string",
+      "decisions[].title": "string",
+      "decisionCount": "absent|number",
+      "changes": "absent|array",
+      "changes[]": "object",
+      "changes[].seq": "number",
+      "changes[].taskId": "string",
+      "changes[].title": "string",
+      "changes[].actor": "string",
+      "changes[].action": "string",
+      "changes[].at": "string",
+      "changes[].choice": "null|object",
+      "changes[].choice.option": "string",
+      "changes[].choice.label": "string",
+      "changes[].choice.by": "string"
+    }
+  }
+}

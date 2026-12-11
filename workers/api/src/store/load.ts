@@ -7,6 +7,7 @@
  * the store never shows part of one, and each request stays small.
  */
 import {
+  AREA_BACKUP_FORMAT,
   BACKUP_TABLES,
   LEGACY_BACKUP_FORMAT,
   backupColumns,
@@ -117,7 +118,8 @@ export function beginLoad(
       load,
       now(),
       by.slice(0, 255),
-      format,
+      // The stored value selects column names. V2 and V3 use the same names on restore.
+      format === LEGACY_BACKUP_FORMAT ? LEGACY_BACKUP_FORMAT : AREA_BACKUP_FORMAT,
     );
   });
   return { ok: true, value: { load } };

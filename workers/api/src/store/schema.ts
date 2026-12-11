@@ -18,6 +18,11 @@ import deliveryRepository from './migrations/0012_delivery_repository.sql';
 import pushedCommits from './migrations/0013_pushed_commits.sql';
 import repositories from './migrations/0014_repositories.sql';
 import areas from './migrations/0015_areas.sql';
+import boundedProjects from './migrations/0016_bounded_projects.sql';
+import goals from './migrations/0017_goals.sql';
+import goalPlacements from './migrations/0018_goal_placements.sql';
+import maintenanceReviews from './migrations/0019_maintenance_reviews.sql';
+import pendingGates from './migrations/0020_pending_gates.sql';
 
 export const MIGRATIONS: readonly { readonly name: string; readonly sql: string }[] = Object.freeze([
   { name: '0001_task_store', sql: taskStore },
@@ -35,6 +40,11 @@ export const MIGRATIONS: readonly { readonly name: string; readonly sql: string 
   { name: '0013_pushed_commits', sql: pushedCommits },
   { name: '0014_repositories', sql: repositories },
   { name: '0015_areas', sql: areas },
+  { name: '0016_bounded_projects', sql: boundedProjects },
+  { name: '0017_goals', sql: goals },
+  { name: '0018_goal_placements', sql: goalPlacements },
+  { name: '0019_maintenance_reviews', sql: maintenanceReviews },
+  { name: '0020_pending_gates', sql: pendingGates },
 ]);
 
 /** Applies every migration the storage lacks, oldest first. */

@@ -144,7 +144,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   // React Router changes the address in a transition, and the browser paints a frame before it runs. A view or an
   // order picked here is shown at once instead, so its rows are drawn in the frame that paints the press.
   const requested = viewOf(params.get('view'));
-  const [asked, showView] = useOptimistic(project && requested === 'epics' ? 'all' : requested);
+  const [asked, showView] = useOptimistic(requested);
   const [sort, showSort] = useOptimistic(addressSort);
   const composing = params.get('new') === '1' || composeRequested(location.state);
   // A filter by custom field narrows the server's read to the tasks holding the value, which would shrink every
@@ -154,7 +154,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const epicsProject = board.projects.length === 1 && board.fieldProject !== null ? (board.projects[0] ?? null) : null;
   const epicsView = asked === 'epics' && epicsProject !== null;
   const view: TaskView = asked === 'epics' ? 'all' : asked;
-  const tabs = epicsProject === null || project ? TABS : [...TABS, EPICS_TAB];
+  const tabs = epicsProject === null ? TABS : [...TABS, EPICS_TAB];
   const tabValue: View = epicsView ? 'epics' : view;
   // One set of views: in the top bar, or below 768 px on a row of its own under it.
   const narrow = useMedia(NARROW);

@@ -4,7 +4,17 @@
 // them, how a retry is answered, and what each refusal says. The rules of a
 // pick and an answer are ported from NoticeOS's
 // scripts/hosted-task-command.test.mjs (choiceSteps and answerSteps).
-import { TASK_LIMITS, WORK_DETAILS, WORK_LIMITS, type Area, type Task, type TaskEngine } from '@ntasks/domain';
+import {
+  TASK_LIMITS,
+  WORK_DETAILS,
+  WORK_LIMITS,
+  type Area,
+  type Task,
+  type TaskEngine,
+  type TaskEvent,
+  type MaintenanceInbox,
+  type MaintenanceReceipt,
+} from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { createEngine } from '../../src/engine/index.ts';
@@ -12,7 +22,7 @@ import { MAINTENANCE } from '../../src/owner-answers.ts';
 import { cachedReads } from '../../src/store/cache.ts';
 import { AGENT, clock, newProject, OTHER, OWNER } from '../engine/helpers.ts';
 import { storeDatabase } from '../store.ts';
-import { api, get, send, WRITER, type TestApi } from './helpers.ts';
+import { api, callTool, get, granted, read, send, WRITER, type TestApi } from './helpers.ts';
 
 /** The owner, signed in to the web app. */
 const PERSON: Principal = Object.freeze({
@@ -153,6 +163,207 @@ describe('who may decide', () => {
   });
 });
 
+describe('answers while an agent is disconnected', () => {
+  it('keeps the different human answers even when both release work in the same way', async () => {
+    const scenarios = [
+      { title: 'Confirm the pilot schedule', answer: 'Keep the existing five-person pilot and schedule it Friday.' },
+      {
+        title: 'Confirm the pilot schedule',
+        answer: 'Start Friday with individual testers only. Move the household pilot into a separate phase.',
+      },
+    ];
+    const prepared = await Promise.all(
+      scenarios.map(async ({ title, answer }) => {
+        const { task: decision } = await task({ title, type: 'decision' });
+        const { task: waiting } = await task({
+          title: 'Schedule the pilot sessions',
+          labels: [],
+          description: 'The pilot includes three individual testers and two household-sharing testers.',
+          links: [{ direction: 'depends-on', taskId: decision.id, type: 'blocks' }],
+        });
+        return { decision, waiting, answer };
+      }),
+    );
+    const lastSeen = await engine.latestChange();
+
+    for (const { decision, answer } of prepared) {
+      const path = `/api/tasks/${decision.id}/respond`;
+      const body = { response: answer };
+      const headers = { 'idempotency-key': `pilot-${decision.id}` };
+      const recorded = await post(path, body, headers);
+      expect(recorded).toMatchObject({ status: 200, body: { task: { status: 'closed', closedBy: 'Person' } } });
+      expect(await post(path, body, headers)).toEqual(recorded);
+    }
+
+    const returning = api({ principal: WRITER, now: time.now });
+    const feed = await get(returning, `/api/changes?after=${lastSeen}&project=${project.id}`);
+    const events = feed.body.events as TaskEvent[];
+    expect(events.filter((event) => event.kind === 'closed').map((event) => event.taskId)).toEqual(
+      prepared.map(({ decision }) => decision.id),
+    );
+    for (const { decision, waiting, answer } of prepared) {
+      expect(events.find((event) => event.taskId === decision.id && event.kind === 'closed')).toMatchObject({
+        actor: 'Person',
+        changes: {
+          status: 'closed',
+          metadata: { [MAINTENANCE]: { action: 'answer', response: answer, permission: 'none' } },
+        },
+      });
+      const linked = await read<{ task: { dependents: { id: string; type: string }[] } }>(returning, 'get_task', {
+        task: decision.id,
+      });
+      expect(linked.task.dependents).toEqual([expect.objectContaining({ id: waiting.id, type: 'blocks' })]);
+      expect(await returning.engine.getTask(project.id, waiting.id)).toMatchObject({ ready: true });
+    }
+    const area = project.id;
+    const first = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { area, limit: 1 });
+    const next = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { area, after: first.next });
+    const [routine, changed] = [...first.reviews, ...next.reviews];
+    expect(routine).toMatchObject({ kind: 'decision', taskId: prepared[0]!.decision.id, answer: prepared[0]!.answer });
+    expect(changed).toMatchObject({ kind: 'decision', taskId: prepared[1]!.decision.id, answer: prepared[1]!.answer });
+    expect(next.next).toBeNull();
+
+    const denied = api({ principal: granted({}), now: time.now });
+    expect((await callTool(denied, 'list_maintenance_reviews', { area })).refused).toContain('no Area');
+    expect(
+      (
+        await callTool(denied, 'resolve_maintenance_review', {
+          area,
+          review: changed!.id,
+          outcome: 'follow_up',
+          reason: 'Try to inspect an Area without a grant.',
+        })
+      ).refused,
+    ).toContain('no Area');
+
+    const routineReceipt = await read<MaintenanceReceipt>(returning, 'resolve_maintenance_review', {
+      area,
+      review: routine!.id,
+      outcome: 'routine',
+      reason: 'The answer keeps the pilot cohort and schedules the existing work.',
+    });
+    expect(routineReceipt).toMatchObject({ outcome: 'routine', taskId: null });
+    const handoff = {
+      area,
+      review: changed!.id,
+      outcome: 'follow_up',
+      reason: 'Review invitations and update the linked schedule for the separate household phase.',
+    };
+    const later = api({
+      principal: { ...WRITER, id: 'agent-reconnected', name: 'agent:pilot-reviewer' },
+      now: time.now,
+    });
+    const [review, concurrent] = await Promise.all([
+      read<MaintenanceReceipt>(returning, 'resolve_maintenance_review', handoff),
+      read<MaintenanceReceipt>(later, 'resolve_maintenance_review', handoff),
+    ]);
+    expect(concurrent).toEqual(review);
+    expect(await read(later, 'resolve_maintenance_review', handoff)).toEqual(review);
+    expect(await read(later, 'list_maintenance_reviews', { area })).toEqual({ reviews: [], next: null });
+
+    const followUp = (await later.engine.listBoard(area, { ready: true, statuses: ['open'] })).filter((work) =>
+      work.title.startsWith('Review work after decision'),
+    );
+    expect(followUp).toEqual([
+      expect.objectContaining({
+        id: review.taskId,
+        assignee: null,
+        dependencies: [expect.objectContaining({ taskId: prepared[1]!.decision.id, type: 'related' })],
+      }),
+    ]);
+    const otherArea = await newProject(engine);
+    const otherAgent = api({ principal: granted({ [otherArea.id]: 'write' }), now: time.now });
+    expect(await read(otherAgent, 'list_maintenance_reviews', { area: otherArea.id })).toEqual({
+      reviews: [],
+      next: null,
+    });
+    expect(
+      (await callTool(otherAgent, 'resolve_maintenance_review', { ...handoff, area: otherArea.id })).refused,
+    ).toContain('no current maintenance review');
+    await read(later, 'claim_task', { task: review.taskId });
+    const scheduling = prepared[1]!.waiting.id;
+    await read(later, 'update_task', {
+      task: scheduling,
+      description: 'Schedule the three individual testers Friday. Household sessions follow separately.',
+    });
+    const history = await read<{ changes: unknown[] }>(later, 'get_task_history', { task: scheduling });
+    expect(history.changes[0]).toMatchObject({
+      actor: 'agent:pilot-reviewer',
+      fields: {
+        description: { new: 'Schedule the three individual testers Friday. Household sessions follow separately.' },
+      },
+    });
+    await read(later, 'close_task', {
+      task: review.taskId,
+      reason: `Updated ${scheduling} for the separate household phase.`,
+      link: `https://example.test/tasks/${scheduling}`,
+    });
+    expect(await later.engine.getTask(area, review.taskId!)).toMatchObject({
+      status: 'closed',
+      close: { by: 'agent:pilot-reviewer' },
+    });
+  });
+
+  it('keeps the human choice on a normal task that returns to ready work', async () => {
+    const author = api({ principal: WRITER, now: time.now });
+    const { id } = await read<{ id: string }>(author, 'create_task', {
+      area: project.id,
+      title: 'Pick the headline',
+      labels: ['human'],
+      choices: {
+        question: 'Which headline?',
+        options: [
+          { key: 'a', label: 'Launch day', recommended: true },
+          { key: 'b', label: 'It is here' },
+        ],
+      },
+    });
+    const path = `/api/tasks/${id}/choose`;
+    const choice = { option: 'a', note: 'Shorter. Hold back the household launch.' };
+    const headers = { 'idempotency-key': 'pick-the-headline' };
+    const recorded = await post(path, choice, headers);
+    expect(recorded).toMatchObject({ status: 200, body: { task: { status: 'open', issueType: 'task', ready: true } } });
+    expect(await post(path, choice, headers)).toEqual(recorded);
+
+    const area = project.id;
+    const returning = api({ principal: WRITER, now: time.now });
+    const inbox = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { area });
+    expect(inbox).toEqual({
+      reviews: [
+        expect.objectContaining({
+          kind: 'decision',
+          taskId: id,
+          by: PERSON.name,
+          owner: PERSON.name,
+          recordedBy: PERSON.name,
+          relayed: false,
+          source: null,
+          proposalVersion: expect.stringMatching(/^[0-9a-f]{32}$/u),
+          question: 'Which headline?',
+          choice: { option: 'a', label: 'Launch day' },
+          answer: choice.note,
+        }),
+      ],
+      next: null,
+    });
+    const handoff = {
+      area,
+      review: inbox.reviews[0]!.id,
+      outcome: 'follow_up',
+      reason: 'Find launch material that still promises household access and update it.',
+    };
+    const outsider = api({ principal: granted({}), now: time.now });
+    expect((await callTool(outsider, 'list_maintenance_reviews', { area })).refused).toContain('no Area');
+    expect((await callTool(outsider, 'resolve_maintenance_review', handoff)).refused).toContain('no Area');
+    const receipt = await read<MaintenanceReceipt>(returning, 'resolve_maintenance_review', handoff);
+    expect(await read(returning, 'resolve_maintenance_review', handoff)).toEqual(receipt);
+    expect(await returning.engine.getTask(area, receipt.taskId!)).toMatchObject({
+      dependencies: [expect.objectContaining({ taskId: id, type: 'related' })],
+    });
+    expect(await read(returning, 'list_maintenance_reviews', { area })).toEqual({ reviews: [], next: null });
+  });
+});
+
 describe('POST /api/tasks/:id/choose', () => {
   it('records the pick, comments it and hands any task but a decision back to ready work', async () => {
     const { task: asked } = await task({ choices: CHOICES });
@@ -195,6 +406,52 @@ describe('POST /api/tasks/:id/choose', () => {
       resolution: 'done',
       closedBy: 'Person',
     });
+  });
+
+  it('previews which direct waiters become ready, then reports readiness after the pick', async () => {
+    const { task: decision } = await task({ type: 'decision', choices: CHOICES });
+    const waits = { direction: 'depends-on', taskId: decision.id, type: 'blocks' } as const;
+    const { task: scheduling } = await task({ title: 'Schedule the pilot sessions', labels: [], links: [waits] });
+    const { task: timing } = await task({ title: 'Test the timing setup', labels: [] });
+    const { task: parent } = await task({
+      title: 'Prepare the pilot',
+      labels: [],
+      links: [{ ...waits, taskId: timing.id }],
+    });
+    const { task: pilotBrief } = await task({
+      title: 'Update the pilot brief',
+      labels: [],
+      parentId: parent.id,
+      links: [waits],
+    });
+    const hiddenProject = await newProject(engine);
+    const { task: hidden } = await engine.createTask(hiddenProject.id, { title: 'Hidden work' }, OWNER);
+    // Exercise the read's project scope even if a legacy store holds a cross-project blocker.
+    await storeDatabase()
+      .prepare("INSERT INTO task_edges (task_id, depends_on_id, type, created_at) VALUES (?1, ?2, 'blocks', ?3)")
+      .bind(hidden.id, decision.id, time.now())
+      .run();
+    const scoped = api({ principal: granted({ [project.id]: 'read' }), now: time.now, engine });
+    const path = `/api/tasks/${decision.id}/decision-impact?project=${project.id}`;
+    const first = await get(scoped, `${path}&limit=1`);
+    const next = await get(scoped, `${path}&after=${String(first.body.next)}`);
+    const expected = [
+      { id: scheduling.id, title: scheduling.title, ready: true },
+      { id: pilotBrief.id, title: pilotBrief.title, ready: false },
+    ].sort((a, b) => a.id.localeCompare(b.id));
+    expect(first).toMatchObject({ status: 200, body: { tasks: expected.slice(0, 1), next: expected[0]!.id } });
+    expect(next).toMatchObject({ status: 200, body: { tasks: expected.slice(1), next: null } });
+    expect(await current(scheduling.id)).toMatchObject({ ready: false });
+    expect(await current(decision.id)).toMatchObject({ status: 'open', choice: null });
+
+    const picked = await post(`/api/tasks/${decision.id}/choose`, { option: 'b' });
+    expect(picked.body.task).toMatchObject({ status: 'closed', choice: { by: 'Person', option: 'b' } });
+    expect(await get(scoped, `${path}&answered=true`)).toMatchObject({
+      status: 200,
+      body: { tasks: expected, next: null },
+    });
+    expect(await current(scheduling.id)).toMatchObject({ ready: true });
+    expect(await current(pilotBrief.id)).toMatchObject({ ready: false });
   });
 
   it('names why it refuses: no options, an option not offered, a closed task, open children or an approval', async () => {

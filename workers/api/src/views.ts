@@ -9,6 +9,7 @@ import {
   activityOf,
   isStalled,
   lacksProof,
+  waitsOnPerson,
   type CustomField,
   type Json,
   type JsonObject,
@@ -40,16 +41,7 @@ function titleOf(task: Task): string {
   return reason ? reason.slice(0, 400) : task.title;
 }
 
-/**
- * Whether a task waits on a person: an open human gate, which a person
- * approves, or a ready task labelled `human` that carries no choice yet,
- * which a person answers. A deferred or closed task waits on nobody.
- */
-export function waitsOnPerson(task: Task): boolean {
-  if (task.status === 'deferred' || task.status === 'closed') return false;
-  if (task.type === 'gate') return (task.awaitType ?? 'human') === 'human';
-  return task.choice === null && task.type !== 'epic' && task.labels.includes('human') && task.ready;
-}
+export { waitsOnPerson };
 
 /**
  * The text an owner's answer is checked against: the task as the owner saw it

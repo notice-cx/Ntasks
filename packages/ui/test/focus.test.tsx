@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { UNDO_WINDOW_MS } from '@/lib/answer-queue';
@@ -49,6 +49,69 @@ describe('focus', () => {
     await waitFor(() => expect(task(api, 'web-g7p2')?.status).toBe('closed'));
     await waitFor(() => expect(task(api, 'docs-r4s9')?.choice?.option).toBe('b'));
     expect(task(api, 'web-d4x1')?.status).toBe('open');
+  });
+
+  it('shows shared impact before Answer and current readiness after the write', async () => {
+    const api = createFixtureTasksApi();
+    const decision = task(api, 'web-d4x1')!;
+    const edge = { id: decision.id, type: 'blocks', title: null, status: null } as const;
+    const scheduling = {
+      ...task(api, 'web-k3m9.3')!,
+      id: 'web-pilot1',
+      title: 'Schedule the pilot sessions',
+      dependencies: [edge],
+    };
+    const brief = {
+      ...task(api, 'web-k3m9.3')!,
+      id: 'web-pilot2',
+      title: 'Update the pilot brief',
+      dependencies: [edge, { ...edge, id: 'web-k3m9.2' }],
+    };
+    api.state.tasks.push(scheduling, brief);
+
+    renderApp(`/tasks/focus?task=${decision.id}`, api);
+    const preview = await screen.findByRole('region', { name: 'Work directly waiting on this decision' });
+    expect(
+      within(preview).getByRole('heading', { name: 'Ready after answering' }).parentElement?.textContent,
+    ).toContain(scheduling.title);
+    expect(within(preview).getByRole('heading', { name: 'Still waiting' }).parentElement?.textContent).toContain(
+      brief.title,
+    );
+    const send = screen.getByRole('button', { name: 'Answer' });
+    expect(preview.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: /Email link and password/ }));
+    fireEvent.click(send);
+    expect(screen.queryByRole('region', { name: 'Decision result' })).toBeNull();
+
+    // The remaining prerequisite can finish while the answer has an Undo window.
+    await api.closeTask('web-k3m9.2', 'web', 'Checked the form with a screen reader.');
+    await act(async () => {
+      vi.advanceTimersByTime(UNDO_WINDOW_MS + 10);
+    });
+    const confirmed = await screen.findByRole('region', { name: 'Decision result' });
+    const readyNow = await within(confirmed).findByRole('heading', { name: 'Ready now' });
+    expect(readyNow.parentElement?.textContent).toContain(scheduling.title);
+    expect(readyNow.parentElement?.textContent).toContain(brief.title);
+    expect(within(confirmed).queryByRole('heading', { name: 'Still waiting' })).toBeNull();
+  });
+
+  it('still answers against a server without the impact read', async () => {
+    const api = createFixtureTasksApi();
+    const impactRead = vi.fn(api.decisionImpact!);
+    renderApp('/tasks/focus?project=docs', {
+      ...api,
+      capabilities: async () => ({ live: true, writable: true, reason: null }),
+      decisionImpact: impactRead,
+    });
+    const choice = await screen.findByRole('radio', { name: /In a separate docs project/ });
+    await waitFor(() => expect((choice as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(choice);
+    fireEvent.click(await enabledButton('Answer'));
+    await act(async () => {
+      vi.advanceTimersByTime(UNDO_WINDOW_MS + 10);
+    });
+    await waitFor(() => expect(task(api, 'docs-r4s9')?.choice?.option).toBe('b'));
+    expect(impactRead).not.toHaveBeenCalled();
   });
 
   it('ends by counting the decisions passed with Not now, and starts over on them', async () => {

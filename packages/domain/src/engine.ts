@@ -14,7 +14,27 @@
  * docs/architecture.md ("Rules every change keeps") are the engine's
  * guarantees, and each method's comment names the ones it relies on.
  */
+import type { AreaOverview, AreaOverviewQuery } from './area-overview.ts';
 import type { BurndownRead } from './burndown.ts';
+import type {
+  CreateGoalInput,
+  Goal,
+  GoalHistoryPage,
+  GoalId,
+  GoalListPage,
+  GoalWriteResult,
+  ObserveGoalInput,
+  UpdateGoalInput,
+} from './goals.ts';
+import type {
+  NewProjectInput,
+  ProjectId,
+  ProjectListQuery,
+  ProjectPage,
+  ProjectQuery,
+  ProjectsPage,
+  ProjectSummary,
+} from './projects.ts';
 import type {
   Area,
   AreaId,
@@ -32,6 +52,7 @@ import type {
   ParentContext,
   IconScheme,
   ProjectIcons,
+  ProjectProgress,
   StoredAreaIcon,
   StoredProjectIcon,
   Task,
@@ -229,6 +250,8 @@ export interface TaskWrite {
   readonly set?: TaskFieldChanges;
   readonly addLabels?: readonly string[];
   readonly removeLabels?: readonly string[];
+  /** An internal marker on a direct or sourced relayed answer to a person's question or choice. */
+  readonly reviewOwnerAnswer?: true;
   /** Merged into the task's metadata; a key set to `null` is removed. */
   readonly metadata?: Readonly<Record<string, Json | null>>;
   /** Links from this task to others. A `blocks` link that would close a loop
@@ -407,6 +430,69 @@ export interface LabelPage {
   readonly tasks: readonly Task[];
   /** The last task's id when more remain; null on the last page. */
   readonly next: string | null;
+}
+
+export interface DecisionImpactQuery {
+  /** 1 to TASK_LIMITS.page. */
+  readonly limit: number;
+  /** Only tasks whose id sorts after this one: the previous page's `next`. */
+  readonly after?: string;
+  /** Read current readiness with every open blocker counted. */
+  readonly answered: boolean;
+}
+
+export interface DecisionImpactPage {
+  readonly tasks: readonly { readonly id: string; readonly title: string; readonly ready: boolean }[];
+  /** The last task's id when more remain; null on the last page. */
+  readonly next: string | null;
+}
+
+/** A recorded answer or criterion revision for a returning agent to inspect. */
+export type MaintenanceReview =
+  | {
+      readonly id: number;
+      readonly kind: 'decision';
+      readonly taskId: string;
+      readonly revision: number;
+      readonly by: string;
+      readonly at: string;
+      readonly question: string;
+      readonly answer: string;
+      readonly owner: string;
+      readonly recordedBy: string;
+      readonly relayed: boolean;
+      readonly source: string | null;
+      readonly proposalVersion: string;
+      readonly choice?: { readonly option: string; readonly label: string };
+    }
+  | {
+      readonly id: number;
+      readonly kind: 'goal';
+      readonly goalId: GoalId;
+      readonly revision: number;
+      readonly criterionVersion: number;
+      readonly by: string;
+      readonly at: string;
+    };
+
+export interface MaintenanceInbox {
+  readonly reviews: readonly MaintenanceReview[];
+  readonly next: number | null;
+}
+
+export const MAINTENANCE_OUTCOMES = ['routine', 'reviewed', 'follow_up'] as const;
+export type MaintenanceOutcome = (typeof MAINTENANCE_OUTCOMES)[number];
+
+export interface MaintenanceDisposition {
+  readonly outcome: MaintenanceOutcome;
+  readonly reason: string;
+}
+
+export interface MaintenanceReceipt extends MaintenanceDisposition {
+  readonly id: number;
+  readonly by: string;
+  readonly at: string;
+  readonly taskId: string | null;
 }
 
 export interface ChangePage {
@@ -593,7 +679,45 @@ export interface LegacyAreaMethods {
 }
 
 export interface TaskEngine extends LegacyAreaMethods {
+  maintenanceInbox(areaId: AreaId, options: { after: number; limit: number }): Promise<MaintenanceInbox>;
+  resolveMaintenance(
+    areaId: AreaId,
+    id: number,
+    disposition: MaintenanceDisposition,
+    actor: Actor,
+  ): Promise<MaintenanceReceipt>;
   listAreas(): Promise<readonly Area[]>;
+  areaOverview(areaId: AreaId, query: AreaOverviewQuery): Promise<AreaOverview>;
+  goalPlacement(areaId: AreaId, taskId: string): Promise<GoalId | null>;
+  setGoalPlacement(
+    areaId: AreaId,
+    taskId: string,
+    goalId: GoalId | null,
+    actor: Actor,
+    retry?: Retry,
+  ): Promise<WriteResult>;
+  listGoals(areaId: AreaId, page: { readonly limit: number; readonly after?: GoalId }): Promise<GoalListPage>;
+  goal(areaId: AreaId, goalId: GoalId): Promise<Goal | null>;
+  goalHistory(
+    areaId: AreaId,
+    goalId: GoalId,
+    page: { readonly limit: number; readonly before?: number },
+  ): Promise<GoalHistoryPage>;
+  createGoal(areaId: AreaId, input: CreateGoalInput, actor: Actor, retry?: Retry): Promise<GoalWriteResult>;
+  updateGoal(
+    areaId: AreaId,
+    goalId: GoalId,
+    input: UpdateGoalInput,
+    actor: Actor,
+    retry?: Retry,
+  ): Promise<GoalWriteResult>;
+  observeGoal(
+    areaId: AreaId,
+    goalId: GoalId,
+    input: ObserveGoalInput,
+    actor: Actor,
+    retry?: Retry,
+  ): Promise<GoalWriteResult>;
   area(areaId: AreaId): Promise<Area | null>;
   createArea(input: CreateAreaInput): Promise<Area>;
   updateArea(areaId: AreaId, change: AreaChange): Promise<Area>;
@@ -627,6 +751,14 @@ export interface TaskEngine extends LegacyAreaMethods {
    * round trip and not paged. Ready work is worked out on the server (rule 5). */
   listBoard(projectId: string | null, query: BoardQuery): Promise<readonly Task[]>;
   listEpics(projectId: string): Promise<readonly EpicProgress[]>;
+  /** Work in this project directly waiting on its decision, using the same readiness rule as the board. */
+  decisionImpact(projectId: string, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
+  /** Delivery work at every depth. An epic outside the area or one that does not exist has no summary. */
+  projectProgress(areaId: AreaId, epicId: string): Promise<ProjectProgress | null>;
+  listBoundedProjects(areaId: AreaId, query: ProjectListQuery): Promise<ProjectsPage>;
+  boundedProject(areaId: AreaId, projectId: ProjectId, query: ProjectQuery): Promise<ProjectPage | null>;
+  boundedProjectSummary(areaId: AreaId, projectId: ProjectId): Promise<ProjectSummary | null>;
+  createBoundedProject(areaId: AreaId, input: NewProjectInput, actor: Actor, retry?: Retry): Promise<WriteResult>;
   /** Every task of the project carrying the label, in every status and closed
    * of any age, by id. Its cost follows the tasks carrying the label, not the
    * project's size. */

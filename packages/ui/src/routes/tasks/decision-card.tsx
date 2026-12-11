@@ -34,6 +34,7 @@ export function DecisionAnswer({
   onNote,
   onAnswer,
   disabledReason = null,
+  beforeActions,
   footer,
 }: {
   choices: TaskChoices;
@@ -44,6 +45,7 @@ export function DecisionAnswer({
   onAnswer: (key: TaskChoiceKey) => void;
   /** Why this sign-in cannot answer, shown as a tip and read with each option; null when it can. */
   disabledReason?: string | null;
+  beforeActions?: ReactNode;
   footer?: ReactNode;
 }) {
   const reasonId = useId();
@@ -74,6 +76,7 @@ export function DecisionAnswer({
         disabled={disabled}
         describedBy={disabledReason ? reasonId : undefined}
       />
+      {beforeActions}
       <div className="flex items-center gap-2 max-sm:flex-wrap">
         <Input
           aria-label="Note"

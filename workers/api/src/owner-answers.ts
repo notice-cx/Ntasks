@@ -297,6 +297,7 @@ class Draft {
   comment: string | undefined;
   close: TaskWrite['close'];
   reopen = false;
+  reviewOwnerAnswer = false;
   readonly others = new Map<string, Draft>();
 
   constructor(readonly task: Task) {}
@@ -328,6 +329,7 @@ class Draft {
       ...(this.comment === undefined ? {} : { comment: this.comment }),
       ...(this.close === undefined ? {} : { close: this.close }),
       ...(this.reopen ? { reopen: true as const } : {}),
+      ...(this.reviewOwnerAnswer ? { reviewOwnerAnswer: true as const } : {}),
     };
   }
 
@@ -509,6 +511,7 @@ function recordDirect(
   const gate = draft.task.type === 'gate';
   const performed = answer.outcome === 'owner-performed';
   const declined = answer.outcome === 'declined';
+  if (!gate && !performed && !declined) draft.reviewOwnerAnswer = true;
   draft.metadata[MAINTENANCE] = {
     action: performed ? 'owner_performed' : declined ? 'declined' : 'answer',
     taskId: draft.task.id,
@@ -1242,6 +1245,8 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       'events already contains 64 recorded dispositions. Keep the history and request owner review before adding another.',
     );
   if (!same) {
+    const reviewOwner = op.action === 'answer' && !gate ? input.person : null;
+    draft.reviewOwnerAnswer = reviewOwner !== null;
     // The owner's words are kept as `response`, the name NoticeOS's record gave them.
     const { quote, ...fields } = op;
     draft.metadata[MAINTENANCE] = {
@@ -1252,6 +1257,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       ...(ownerAnswer ? askedAndAnswered(task, op.option, quote) : {}),
       events: withPrevious(previous),
       ...(ownerAnswer ? { verification: 'agent-recorded', answerMode: 'relayed' } : {}),
+      ...(reviewOwner === null ? {} : { owner: reviewOwner }),
       ...(ownerAnswer && gate
         ? { outcome: declined ? 'declined' : performed ? 'owner-performed' : 'approved', approved: !declined }
         : {}),

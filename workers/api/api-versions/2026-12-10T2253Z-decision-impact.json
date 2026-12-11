@@ -1,0 +1,16 @@
+{
+  "added": "Decision impact for directly waiting work before and after an answer, advertised by `GET /api/tasks/capabilities`",
+  "routes": {
+    "GET /api/tasks/capabilities": {
+      "decisionImpact": "boolean"
+    },
+    "GET /api/tasks/:id/decision-impact": {
+      "tasks": "array",
+      "tasks[]": "object",
+      "tasks[].id": "string",
+      "tasks[].title": "string",
+      "tasks[].ready": "boolean",
+      "next": "null|string"
+    }
+  }
+}

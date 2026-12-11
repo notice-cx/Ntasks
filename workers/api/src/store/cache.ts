@@ -99,6 +99,13 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
   return Object.freeze({
     ...engine,
     listAreas,
+    areaOverview: (areaId, query) =>
+      cached(JSON.stringify(['area-overview', areaId, query]), () => engine.areaOverview(areaId, query)),
+    setGoalPlacement: writes(engine.setGoalPlacement),
+    createGoal: writes(engine.createGoal),
+    updateGoal: writes(engine.updateGoal),
+    observeGoal: writes(engine.observeGoal),
+    resolveMaintenance: writes(engine.resolveMaintenance),
     listProjects: listAreas,
     formerIds: (taskIds) => cached(JSON.stringify(['former-ids', taskIds]), () => engine.formerIds(taskIds)),
     listUnder: (projectId, taskIds, limit) =>
@@ -106,6 +113,23 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     listBoard: (projectId, query) =>
       cached(JSON.stringify(['board', projectId, query]), () => engine.listBoard(projectId, query)),
     listEpics: (projectId) => cached(JSON.stringify(['epics', projectId]), () => engine.listEpics(projectId)),
+    decisionImpact: (projectId, taskId, query) =>
+      cached(JSON.stringify(['decision-impact', projectId, taskId, query]), () =>
+        engine.decisionImpact(projectId, taskId, query),
+      ),
+    projectProgress: (areaId, epicId) =>
+      cached(JSON.stringify(['project-progress', areaId, epicId]), () => engine.projectProgress(areaId, epicId)),
+    listBoundedProjects: (areaId, query) =>
+      cached(JSON.stringify(['bounded-projects', areaId, query]), () => engine.listBoundedProjects(areaId, query)),
+    boundedProject: (areaId, projectId, query) =>
+      cached(JSON.stringify(['bounded-project', areaId, projectId, query]), () =>
+        engine.boundedProject(areaId, projectId, query),
+      ),
+    boundedProjectSummary: (areaId, projectId) =>
+      cached(JSON.stringify(['bounded-project-summary', areaId, projectId]), () =>
+        engine.boundedProjectSummary(areaId, projectId),
+      ),
+    createBoundedProject: writes(engine.createBoundedProject),
     listLabelled: (projectId, query) =>
       cached(JSON.stringify(['labelled', projectId, query]), () => engine.listLabelled(projectId, query)),
     listExternalLinks: (taskIds) =>

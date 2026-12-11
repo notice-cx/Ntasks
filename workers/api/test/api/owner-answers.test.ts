@@ -2,7 +2,14 @@
 // it does with evidence: what counts as the owner's authority. An answer is
 // recorded as the option the agent names on the proposal version the owner
 // saw, with the owner's words as a quote; nothing reads the quote.
-import { TASK_LIMITS, type Area, type Task, type TaskComment, type TaskEngine } from '@ntasks/domain';
+import {
+  TASK_LIMITS,
+  type Area,
+  type MaintenanceInbox,
+  type Task,
+  type TaskComment,
+  type TaskEngine,
+} from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { disputeWrite, MAINTENANCE } from '../../src/owner-answers.ts';
@@ -187,11 +194,51 @@ describe('an owner answer an agent relays', () => {
     const quote = 'Use a two-column layout with the summary first';
     const done = await answered(project, task.id, { ...RELAY, quote });
     expect(done).toMatchObject({ status: 'open', labels: [], choice: null, answer: { option: null, quote } });
+    const scope = { area: project.id };
+    const earlier = await read<MaintenanceInbox>(agent, 'list_maintenance_reviews', scope);
+    expect(earlier.reviews).toMatchObject([{ taskId: task.id, relayed: true, answer: quote, source: RELAY.source }]);
+
+    const latest = await current(project, task.id);
+    await engine.writeTask(
+      project.id,
+      task.id,
+      { expectedVersion: latest.version, addLabels: ['human'] },
+      ENGINE_OWNER,
+    );
+    const newAnswer = 'Use one column and reserve the summary for the handout.';
+    const newSource = 'claude-code:session/revised-layout';
+    await answered(project, task.id, { ...RELAY, source: newSource, quote: newAnswer });
+    expect((await current(project, task.id)).metadata.noticeos_maintenance).toMatchObject({
+      events: [expect.objectContaining({ response: quote, source: RELAY.source })],
+    });
+    const returning = api({ principal: { ...AGENT, name: 'agent:returning' }, now: time.now, engine });
+    expect(await read(returning, 'list_maintenance_reviews', scope)).toEqual({
+      reviews: [expect.objectContaining({ taskId: task.id, answer: newAnswer, source: newSource })],
+      next: null,
+    });
+    expect(
+      (
+        await callTool(returning, 'resolve_maintenance_review', {
+          ...scope,
+          review: earlier.reviews[0]!.id,
+          outcome: 'follow_up',
+          reason: 'Check the earlier layout.',
+        })
+      ).refused,
+    ).toContain('no current maintenance review');
   });
 
   it('leaves a decision open for its implementation evidence and keeps unrelated blockers', async () => {
     const project = await newProject(engine);
     const { task: decision } = await make(project, 'Pick the layout', { type: 'decision', labels: ['human'], choices });
+    const { task: scheduling } = await make(project, 'Schedule the pilot', {
+      links: [{ direction: 'depends-on', taskId: decision.id, type: 'blocks' }],
+    });
+    const impact = `/api/tasks/${decision.id}/decision-impact?project=${project.id}`;
+    expect((await get(person, impact)).body).toEqual({
+      tasks: [{ id: scheduling.id, title: scheduling.title, ready: true }],
+      next: null,
+    });
     const { task: blocker } = await make(project, 'Prepare the data');
     const { task: work } = await make(project, 'Build the layout', {
       labels: ['human'],
@@ -201,6 +248,10 @@ describe('an owner answer an agent relays', () => {
 
     const decided = await answered(project, decision.id, { ...RELAY, option: 'a', quote: 'A' });
     expect(decided).toMatchObject({ status: 'open', awaitingHuman: false });
+    expect((await get(person, `${impact}&answered=true`)).body).toEqual({
+      tasks: [{ id: scheduling.id, title: scheduling.title, ready: false }],
+      next: null,
+    });
     const built = await answered(project, work.id, { ...RELAY, option: 'a', quote: 'A' });
     expect(built).toMatchObject({ awaitingHuman: false, ready: false });
     expect((await current(project, work.id)).dependencies.map((link) => link.taskId)).toEqual([blocker.id]);
@@ -276,13 +327,77 @@ describe('an owner answer an agent relays', () => {
 
   it('answers a retry with the same key once', async () => {
     const project = await newProject(engine);
-    const { task } = await make(project, 'Build the layout', { labels: ['human'], choices });
-    const fields = { ...RELAY, option: 'a', quote: 'A', idempotency_key: 'relayed-answer-retry-0001' };
+    const { task } = await make(project, 'Choose the launch layout', { type: 'decision', labels: ['human'], choices });
+    const { task: notes } = await make(project, 'Collect feedback');
+    const scope = { area: project.id };
+    const shown = await versionOf(project, task.id);
+    // An imported answer record and a plain comment are not a new structured relay.
+    await engine.writeTask(
+      project.id,
+      notes.id,
+      {
+        expectedVersion: notes.version,
+        metadata: {
+          [MAINTENANCE]: {
+            action: 'answer',
+            verification: 'agent-recorded',
+            answerMode: 'relayed',
+            permission: 'none',
+            owner: OWNER,
+            source: RELAY.source,
+            response: 'A',
+            proposalVersion: shown,
+          },
+        },
+      },
+      ENGINE_OWNER,
+    );
+    await read(agent, 'comment_on_task', { task: notes.id, text: 'Owner chose A. Quote: A. Source: our discussion.' });
+    expect(await read(agent, 'list_maintenance_reviews', scope)).toEqual({ reviews: [], next: null });
+    const fields = {
+      ...RELAY,
+      option: 'a',
+      quote: 'Use the compact layout. Move the wide layout to the next release.',
+      proposal_version: shown,
+      idempotency_key: 'relayed-answer-retry-0001',
+    };
     const first = await reconcile(project, task.id, fields);
     const again = await reconcile(project, task.id, fields);
     expect(first.value).toMatchObject({ replayed: false, task: { awaitingHuman: false, choice: { option: 'a' } } });
     expect(again.value).toMatchObject({ replayed: true, task: { awaitingHuman: false, choice: { option: 'a' } } });
     expect(await comments(project, task.id)).toHaveLength(1);
+    expect((await current(project, task.id)).metadata.noticeos_maintenance).toMatchObject({ permission: 'none' });
+
+    const returning = api({ principal: { ...AGENT, name: 'agent:returning' }, now: time.now, engine });
+    const inbox = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', scope);
+    expect(inbox).toEqual({
+      reviews: [
+        expect.objectContaining({
+          taskId: task.id,
+          owner: OWNER,
+          recordedBy: AGENT.name,
+          relayed: true,
+          source: RELAY.source,
+          proposalVersion: shown,
+          answer: fields.quote,
+          choice: { option: 'a', label: 'Compact layout' },
+        }),
+      ],
+      next: null,
+    });
+    const disposition = {
+      ...scope,
+      review: inbox.reviews[0]!.id,
+      outcome: 'follow_up',
+      reason: 'Revise launch scope.',
+    };
+    const firstReview = await read<{ taskId: string }>(returning, 'resolve_maintenance_review', disposition);
+    expect(await read(returning, 'resolve_maintenance_review', disposition)).toEqual(firstReview);
+    expect(await current(project, firstReview.taskId)).toMatchObject({
+      dependencies: [expect.objectContaining({ taskId: task.id, type: 'related' })],
+    });
+    expect((await reconcile(project, task.id, fields)).value).toMatchObject({ replayed: true });
+    expect(await read(returning, 'list_maintenance_reviews', scope)).toEqual({ reviews: [], next: null });
   });
 });
 
@@ -719,6 +834,8 @@ describe('relayed approvals and their disputes', () => {
     await answered(project, gate.id, relay);
     // The waiting task's own approval is answered; the implementation is free to go.
     expect((await current(project, photos.id)).ready).toBe(true);
+    const area = { area: project.id };
+    expect(await read(agent, 'list_maintenance_reviews', area)).toEqual({ reviews: [], next: null });
     time.advance(5);
 
     const disputed = await send(person, 'POST', `/api/tasks/${gate.id}/dispute`, { projectId: project.id });
@@ -732,6 +849,7 @@ describe('relayed approvals and their disputes', () => {
     });
     expect((await comments(project, photos.id)).at(-1)!.text).toMatch(new RegExp(`disputed approval ${gate.id}`, 'u'));
     expect((await current(project, photos.id)).ready).toBe(false);
+    expect(await read(agent, 'list_maintenance_reviews', area)).toEqual({ reviews: [], next: null });
     expect(await refusedWith(project, gate.id, relay)).toMatch(/^refused: source: /u);
     // A second dispute changes nothing.
     const again = await send(person, 'POST', `/api/tasks/${gate.id}/dispute`, { projectId: project.id });

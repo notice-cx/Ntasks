@@ -841,13 +841,12 @@ Text 3.
 ### Area overview and epic detail
 
 Area links in the sidebar open `/areas/<key>`. The Area
-name and icon sit above the Overview and Tasks links. Overview gives open
-epics a card each, with their status breakdown, done count and changes this
-week. Needs attention links to specific tasks waiting for you or blocked.
-On narrow screens it sits above the epic cards. Work outside epics previews
-open and in-progress tasks in no open epic. Tasks opens the Area's
-board at `/areas/<key>/tasks` with the same status groups and
-filters as the workspace board.
+name and icon sit above the Overview and Tasks links. Overview groups Projects
+and standalone work by Goal, then shows work without a Goal. **Waiting for you**
+links to requests a person needs to answer. On narrow screens it sits above
+the work list. The section is hidden when nobody needs to respond. Tasks opens
+the Area's board at `/areas/<key>/tasks`, which has the same status groups and
+filters as the workspace board and includes the **Epics** view.
 
 In the task list, a neutral badge with the Layers icon and the word Epic
 appears before the title, including on phones. The epic page repeats the

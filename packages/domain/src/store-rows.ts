@@ -8,15 +8,21 @@
 /** The tables that hold tasks, in an order their foreign keys accept. */
 export const STORE_TABLES = [
   'areas',
+  'goals',
+  'goal_criteria',
+  'goal_observations',
   // Before tasks: a task loaded at merged or live adds its repository, which must not take the loaded row's place.
   'repositories',
   'custom_fields',
   'tasks',
+  'projects',
+  'goal_placements',
   'task_labels',
   'task_edges',
   'task_external_links',
   'task_comments',
   'task_events',
+  'maintenance_reviews',
   'task_aliases',
 ] as const;
 export type StoreTable = (typeof STORE_TABLES)[number];
@@ -172,9 +178,63 @@ export interface EventRow {
 }
 
 /** Every row of the tables that hold tasks. A task's parent and the task it duplicates come before it. */
+interface GoalRow {
+  readonly id: string;
+  readonly area_id: string;
+  readonly title: string;
+  readonly version: number;
+  readonly criterion_version: number;
+  readonly created_at: string;
+  readonly updated_at: string;
+}
+
+interface GoalCriterionRow {
+  readonly goal_id: string;
+  readonly criterion_version: number;
+  readonly version: number;
+  readonly measure: string;
+  readonly population: string;
+  readonly unit: string;
+  readonly comparison: string;
+  readonly target: number;
+  readonly actor: string;
+  readonly recorded_at: string;
+}
+
+interface GoalObservationRow {
+  readonly goal_id: string;
+  readonly version: number;
+  readonly criterion_version: number;
+  readonly value: number;
+  readonly source: string;
+  readonly observed_at: string;
+  readonly actor: string;
+  readonly recorded_at: string;
+}
+
+interface MaintenanceReviewRow {
+  readonly seq: number;
+  readonly area_id: string;
+  readonly decision_event_seq: number | null;
+  readonly goal_id: string | null;
+  readonly criterion_version: number | null;
+  readonly outcome: string | null;
+  readonly handled_by: string | null;
+  readonly handled_at: string | null;
+  readonly reason: string | null;
+  readonly follow_up: string | null;
+}
+
 export interface StoreRows {
+  readonly maintenance_reviews?: readonly MaintenanceReviewRow[];
+  readonly goals?: readonly GoalRow[];
+  readonly goal_criteria?: readonly GoalCriterionRow[];
+  readonly goal_observations?: readonly GoalObservationRow[];
+
   readonly areas: readonly AreaRow[];
   readonly tasks: readonly TaskRow[];
+  readonly projects?: readonly { readonly root_task_id: string }[];
+  readonly goal_placements?: readonly { readonly root_task_id: string; readonly goal_id: string }[];
   readonly task_labels: readonly LabelRow[];
   readonly task_edges: readonly EdgeRow[];
   /** Left out, an import writes none. */
@@ -193,6 +253,29 @@ type RowOf<T extends StoreTable> = NonNullable<StoreRows[T]>[number];
 
 /** Each table's columns, in the order the statements below name them. */
 export const STORE_COLUMNS: { readonly [T in StoreTable]: readonly (keyof RowOf<T> & string)[] } = Object.freeze({
+  goals: ['id', 'area_id', 'title', 'version', 'criterion_version', 'created_at', 'updated_at'],
+  goal_criteria: [
+    'goal_id',
+    'criterion_version',
+    'version',
+    'measure',
+    'population',
+    'unit',
+    'comparison',
+    'target',
+    'actor',
+    'recorded_at',
+  ],
+  goal_observations: [
+    'goal_id',
+    'version',
+    'criterion_version',
+    'value',
+    'source',
+    'observed_at',
+    'actor',
+    'recorded_at',
+  ],
   areas: ['id', 'key', 'name', 'prefix', 'created_at', 'deploys', 'disabled_at', 'website_url'],
   tasks: [
     'id',
@@ -261,20 +344,40 @@ export const STORE_COLUMNS: { readonly [T in StoreTable]: readonly (keyof RowOf<
     'actor_for',
     'session',
   ],
+  maintenance_reviews: [
+    'seq',
+    'area_id',
+    'decision_event_seq',
+    'goal_id',
+    'criterion_version',
+    'outcome',
+    'handled_by',
+    'handled_at',
+    'reason',
+    'follow_up',
+  ],
   task_aliases: ['alias', 'task_id'],
+  projects: ['root_task_id'],
+  goal_placements: ['root_task_id', 'goal_id'],
   repositories: ['name', 'merges_live'],
 });
 
 /** The order a table's rows are read back in: its primary key, which storeKey gives as columns. */
 const STORE_ORDER: { readonly [T in StoreTable]: string } = Object.freeze({
   areas: 'id',
+  goals: 'id',
+  goal_criteria: 'goal_id, criterion_version',
+  goal_observations: 'goal_id, version',
   tasks: 'id',
+  projects: 'root_task_id',
+  goal_placements: 'root_task_id',
   task_labels: 'task_id, label',
   task_edges: 'task_id, depends_on_id',
   task_external_links: 'task_id, url',
   custom_fields: 'area_id, key',
   task_comments: 'id',
   task_events: 'seq',
+  maintenance_reviews: 'seq',
   task_aliases: 'alias',
   repositories: 'name',
 });

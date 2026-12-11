@@ -448,6 +448,19 @@ export interface Task {
   readonly startedAt: string | null;
 }
 
+/**
+ * Whether a task waits on a person: an open human gate, which a person
+ * approves, or a ready task labelled `human` that carries no choice yet,
+ * which a person answers. A deferred or closed task waits on nobody.
+ */
+export function waitsOnPerson(
+  task: Pick<Task, 'status' | 'type' | 'awaitType' | 'choice' | 'labels' | 'ready'>,
+): boolean {
+  if (task.status === 'deferred' || task.status === 'closed') return false;
+  if (task.type === 'gate') return (task.awaitType ?? 'human') === 'human';
+  return task.choice === null && task.type !== 'epic' && task.labels.includes('human') && task.ready;
+}
+
 export interface TaskComment {
   readonly id: string;
   readonly taskId: string;
@@ -523,6 +536,16 @@ export interface EpicProgress {
   readonly closedChildren: number;
   /** Open, with every child closed. */
   readonly eligibleForClose: boolean;
+  readonly projectProgress?: ProjectProgress;
+}
+
+/** Delivery work at every depth under a Project's epic or one of its phases. */
+export interface ProjectProgress {
+  readonly done: number;
+  /** Tasks closed as done and tasks still open. */
+  readonly total: number;
+  /** Delivery tasks closed with a resolution other than done. */
+  readonly retired: number;
 }
 
 /** The types whose close as done shows what proves it: a commit, a pull

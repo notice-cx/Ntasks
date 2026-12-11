@@ -64,6 +64,7 @@ export {
   TEST_LIMITS,
   TEST_RESULTS,
   TOUCHES_LIMITS,
+  waitsOnPerson,
   WORK_DETAILS,
   WORK_LIMITS,
 } from './task.ts';
@@ -90,6 +91,7 @@ export type {
   ProjectIcon,
   ProjectIcons,
   ProjectIconType,
+  ProjectProgress,
   StepMark,
   StoredAreaIcon,
   StoredProjectIcon,
@@ -110,7 +112,14 @@ export type {
   TestResult,
   WorkDetail,
 } from './task.ts';
-export { GUARD_REFUSALS, guardRefusalOf, IDEMPOTENCY_KEY, TASK_REFUSALS, TaskRefused } from './engine.ts';
+export {
+  GUARD_REFUSALS,
+  guardRefusalOf,
+  IDEMPOTENCY_KEY,
+  MAINTENANCE_OUTCOMES,
+  TASK_REFUSALS,
+  TaskRefused,
+} from './engine.ts';
 export type {
   ActionRequest,
   Actor,
@@ -123,6 +132,8 @@ export type {
   CreateAreaInput,
   CreateProjectInput,
   CreateTaskInput,
+  DecisionImpactPage,
+  DecisionImpactQuery,
   DefineFieldInput,
   DeliveryMove,
   DeliveryOptions,
@@ -131,6 +142,11 @@ export type {
   FormerId,
   LabelPage,
   LabelQuery,
+  MaintenanceDisposition,
+  MaintenanceInbox,
+  MaintenanceOutcome,
+  MaintenanceReceipt,
+  MaintenanceReview,
   MovedId,
   MoveResult,
   NewExternalLink,
@@ -171,6 +187,7 @@ export type {
   TaskRow,
 } from './store-rows.ts';
 export {
+  AREA_BACKUP_FORMAT,
   AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
   BACKUP_TABLES,
@@ -182,7 +199,7 @@ export {
   backupSelectSql,
   backupTableOf,
   collectBackup,
-  collectLegacyBackup,
+  collectHistoricalBackup,
   fromLegacyBackupRow,
   isBackupFormat,
   isBackupTable,
@@ -202,3 +219,42 @@ export type {
 } from './backup.ts';
 export { LOAD_PAGE, LoadRefused, sendLoad } from './load.ts';
 export type { LoadPost, LoadResult } from './load.ts';
+export { GOAL_COMPARISONS, goalAttainment, goalIdOf } from './goals.ts';
+export type {
+  CreateGoalInput,
+  Goal,
+  GoalAttainment,
+  GoalComparison,
+  GoalCriterion,
+  GoalHistoryEntry,
+  GoalHistoryPage,
+  GoalId,
+  GoalListPage,
+  GoalObservation,
+  GoalWriteResult,
+  ObserveGoalInput,
+  UpdateGoalInput,
+} from './goals.ts';
+
+export {
+  isProjectId,
+  type NewProjectInput,
+  type ProjectActivity,
+  type ProjectChild,
+  type ProjectDetail,
+  type ProjectId,
+  type ProjectListQuery,
+  type ProjectPage,
+  type ProjectQuery,
+  type ProjectsPage,
+  type ProjectSummary,
+} from './projects.ts';
+
+export type {
+  AreaOverview,
+  AreaOverviewQuery,
+  AreaRoot,
+  AreaRootsPage,
+  GoalGroup,
+  GoalPlacement,
+} from './area-overview.ts';
