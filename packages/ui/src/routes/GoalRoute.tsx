@@ -33,7 +33,7 @@ export default function GoalRoute() {
     retry: retryRead,
     refetchInterval: planningRefresh,
   });
-  const goal = read.data?.pages[0]?.goal;
+  const goal = read.isRefetchError ? undefined : read.data?.pages[0]?.goal;
   usePageTitle(goal?.title ?? 'Goal', area.name);
   const back = (
     <Link
