@@ -25,12 +25,25 @@ const SOURCES = `FROM maintenance_reviews r
   LEFT JOIN tasks task ON task.id = e.task_id
   LEFT JOIN goals goal ON goal.id = r.goal_id
   LEFT JOIN goal_criteria c ON c.goal_id = r.goal_id AND c.criterion_version = r.criterion_version`;
-const CURRENT = `(
-  (task.area_id = r.area_id AND task.type <> 'gate'
+function currentSource(area: string): string {
+  return `(
+  (task.area_id = ${area} AND task.type <> 'gate'
     AND (task.type <> 'decision' OR task.status = 'closed' OR NOT (${DIRECT}))
     AND ${OWNER_ANSWER} AND json_extract(task.metadata, '$.noticeos_maintenance') = ${ANSWER})
-  OR (goal.area_id = r.area_id AND c.criterion_version = goal.criterion_version)
+  OR (goal.area_id = ${area} AND c.criterion_version = goal.criterion_version)
 )`;
+}
+
+const CURRENT = currentSource('r.area_id');
+
+/** Retain the handoff and its history after a new answer or criterion replaces it. */
+export function currentFollowUp(task: string): string {
+  return `NOT EXISTS (SELECT 1 ${SOURCES}
+    WHERE r.seq = json_extract(${task}.metadata, '$.maintenanceReview.id')
+      AND r.follow_up = ${task}.id AND ${currentSource(`${task}.area_id`)} IS NOT TRUE)`;
+}
+
+const CLAIMABLE_FOLLOW_UP = `SELECT ${currentFollowUp('work')} AS current FROM tasks work WHERE work.id = ?1`;
 const FIELDS = `r.seq AS id, task.id AS taskId, r.goal_id AS goalId, r.criterion_version AS criterionVersion,
   coalesce(e.seq, c.version) AS revision, coalesce(e.actor, c.actor) AS by, coalesce(e.at, c.recorded_at) AS at,
   json_extract(${ANSWER}, '$.question') AS question, json_extract(${ANSWER}, '$.option') AS option,
@@ -118,6 +131,21 @@ export function criterionReview(db: Database, areaId: string, goalId: string, cr
 
 export class MaintenanceReviews {
   constructor(private readonly db: Database) {}
+
+  async checkFollowUpClaim(taskId: string): Promise<void> {
+    const row = await this.db.prepare(CLAIMABLE_FOLLOW_UP).bind(taskId).first<{ current: number }>();
+    if (row?.current === 0)
+      throw new TaskRefused(
+        'invalid',
+        'The answer or Goal criterion for this follow-up was replaced. Check the current maintenance review.',
+      );
+  }
+
+  guardFollowUpClaim(taskId: string): Statement {
+    return this.db
+      .prepare(`INSERT INTO write_guard (ok, refusal) VALUES ((${CLAIMABLE_FOLLOW_UP}), 'version_conflict')`)
+      .bind(taskId);
+  }
 
   async list(areaId: string, { after, limit }: { after: number; limit: number }): Promise<MaintenanceInbox> {
     if (

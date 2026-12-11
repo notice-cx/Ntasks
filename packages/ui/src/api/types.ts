@@ -5,7 +5,7 @@
  * Statuses, types and link types stay strings here: a value this build has
  * never seen is drawn as itself instead of breaking the page.
  */
-import type { TaskPlanningContext, TaskResolution, TaskStep, TaskWork } from '@ntasks/domain';
+import type { ProjectProgress, TaskPlanningContext, TaskResolution, TaskStep, TaskWork } from '@ntasks/domain';
 
 export type { StepMark, StepMarking, TaskStep } from '@ntasks/domain';
 
@@ -238,6 +238,7 @@ export interface LiveEpic {
   closed: number;
   /** Open, with every child closed. */
   eligibleForClose: boolean;
+  projectProgress?: ProjectProgress;
 }
 
 /** A person the API names, for a task field that holds their id. */
@@ -484,6 +485,9 @@ export interface TasksCapabilities {
   boundedProjects?: boolean;
   /** The server accepts canonical Area routes and task scope. */
   areas?: boolean;
+  areaSearch?: boolean;
+  /** Area keys where this scoped credential can write. */
+  writableAreas?: readonly string[];
   /** The write operations offered; absent means all of them. */
   operations?: readonly string[];
   /** The fields an update may change; absent means all of them. */

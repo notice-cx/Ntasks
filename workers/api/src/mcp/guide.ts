@@ -166,8 +166,8 @@ function guideBody(offered: readonly string[]): string {
     ...(offered.includes('list_maintenance_reviews')
       ? [
           MAINTENANCE_START,
-          'Use get_task for the answered task and the work directly affected by its answer. Use get_goal for the current criterion and its history. Decide from the evidence whether the work still fits. A recorded answer gives only the scope of that answer.',
-          'Use resolve_maintenance_review with routine when the existing plan still applies. Use reviewed after recording the results and evidence on the affected tasks. When a material change needs another session, use follow_up with what the next agent needs to do. Ntasks files one unassigned task, visible in ready work.',
+          '- Use get_task for the answered task and the tasks it links to. For a Goal, use get_goal with history: true to compare criteria, and get_area_overview with area and goal to find the work pursuing it. Read more of that work with roots.nextCursor as cursor and the same goal. Use the evidence to decide whether the work still fits.',
+          '- Use resolve_maintenance_review with routine when the existing plan still applies, or reviewed after recording changes and evidence on work you already hold. For other changes, resolve with follow_up before editing. Ntasks files one unassigned task. Use claim_task on the returned task before doing the review. If another agent holds it, coordinate with that agent. Re-read the answer or criterion before applying changes, and close the follow-up with the evidence.',
         ]
       : ['- If the review needs another session, create or reuse one unassigned follow-up linked to the decision.']),
     '',

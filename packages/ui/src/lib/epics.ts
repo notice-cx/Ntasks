@@ -5,6 +5,7 @@
  * out here from the board's read and never written to the epic, as Live's
  * Stalled is not.
  */
+import type { ProjectProgress } from '@ntasks/domain';
 import type { BoardArea } from './board-read';
 import { statusMarkFor, type StatusMark } from './symbols';
 import type { BoardTask } from './task-model';
@@ -42,6 +43,7 @@ export interface EpicSummary {
   open: OpenTally;
   /** Its tasks and its sub-epics' tasks, closed and in all, ever; null when the server sent no counts. */
   progress: { done: number; total: number } | null;
+  project?: { area: string; progress: ProjectProgress };
   /** Its tasks and its sub-epics' tasks closed since the board's `since`. */
   doneThisWeek: number;
   /** The latest change to it, its tasks or its sub-epics, as far as the board's read shows. */
@@ -191,6 +193,10 @@ export function readEpics(
       createdAt: epic.createdAt,
       parent,
       ...partial,
+      progress: counted?.projectProgress ?? progress,
+      ...(counted?.projectProgress === undefined
+        ? {}
+        : { project: { area: epic.project, progress: counted.projectProgress } }),
       lastChangedAt,
       subEpics: subs,
       state: epicState(partial),

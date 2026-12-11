@@ -144,6 +144,15 @@ interface AreaRow {
 }
 type Phase = Pick<HomeTask, 'id' | 'title' | 'status'>;
 
+function standaloneAt(status: 'in_progress' | 'open' | 'blocked') {
+  // The index orders this status by priority and age. Its rowid breaks ties
+  // without sorting a busy Area's backlog before taking one root.
+  return `(SELECT json_object('id', t.id, 'title', t.title, 'status', t.status, 'assignee', t.assignee)
+    FROM tasks t INDEXED BY tasks_by_area_status WHERE t.area_id = shown.id
+      AND t.status = '${status}' AND t.parent_id IS NULL AND t.type NOT IN ('gate', 'decision')
+    ORDER BY t.priority, t.created_at, t.rowid LIMIT 1)`;
+}
+
 const AREAS = `WITH shown AS MATERIALIZED (
   SELECT a.id, a.key, a.name, a.prefix FROM json_each(?1) scope CROSS JOIN areas a ON a.id = scope.value
 ), selected_projects AS MATERIALIZED (
@@ -168,11 +177,8 @@ const AREAS = `WITH shown AS MATERIALIZED (
       WHERE t.parent_id = p.id AND t.area_id = shown.id AND t.type = 'epic'
       ORDER BY t.id LIMIT 2
     )) AS phases,
-    CASE WHEN p.id IS NULL THEN (
-      SELECT json_object('id', t.id, 'title', t.title, 'status', t.status, 'assignee', t.assignee)
-      FROM tasks t INDEXED BY tasks_by_area_status WHERE t.area_id = shown.id
-        AND t.status = 'in_progress' AND t.parent_id IS NULL AND t.type <> 'gate'
-      ORDER BY t.priority, t.created_at, t.id LIMIT 1
+    CASE WHEN p.id IS NULL THEN coalesce(
+      ${standaloneAt('in_progress')}, ${standaloneAt('open')}, ${standaloneAt('blocked')}
     ) END AS standalone
   FROM shown LEFT JOIN selected_projects p ON p.area_id = shown.id
 )

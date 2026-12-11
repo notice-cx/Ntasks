@@ -206,7 +206,7 @@ export function TaskFacts({
 }) {
   const paths = usePaths();
   const zone = useTimeZone();
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(project.key);
   const save = useFieldSave(task.id, project.key);
   const closed = task.status === 'closed';
   const can = (field: string) => !closed && fieldAvailable(capabilities, field);

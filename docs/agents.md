@@ -200,13 +200,20 @@ answers and option choices recorded in the web app or relayed with
 Relayed answers identify the owner, recording agent, source and proposal
 version. The inbox starts tracking these changes when the feature is
 enabled. Use `get_task` to read the answered task and its linked work. For a
-Goal, use `get_goal` with history to compare the recorded criteria.
+Goal, use `get_goal` with `history: true` to compare the recorded criteria.
+Call `get_area_overview` with the Area and Goal ID to find the work pursuing
+that Goal. Use `roots.nextCursor` as `cursor` with the same Area and Goal to
+read the next page.
 
 Call `resolve_maintenance_review` with the evidence. Use `routine` when the
-existing plan still applies or `reviewed` once you have recorded the work on
-the affected tasks. Use `follow_up` if the review needs another session.
-Ntasks files one unassigned task in ready work. Other sessions that resolve
-the same review receive the recorded result.
+existing plan still applies, or `reviewed` once you have recorded changes and
+evidence on work you already hold. For other changes, use `follow_up` before
+editing. Ntasks files one unassigned task. Use `claim_task` on the returned
+task before doing the review, and coordinate with its holder if another agent
+claimed it. Re-read the answer or criterion before applying changes. Close
+the follow-up with the evidence. Other sessions that resolve the same review
+receive the recorded result. A superseded follow-up stays in the task history
+and leaves ready work.
 
 ## Working on a task
 

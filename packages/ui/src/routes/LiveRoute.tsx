@@ -266,7 +266,10 @@ function EpicLine({ epic }: { epic: EpicSummary }) {
     <Row tint={epic.mark} data-live-epic={epic.id}>
       <Layers aria-hidden size={14} className="shrink-0 text-ink-3" />
       <RowId>{epic.id}</RowId>
-      <RowTitle to={paths.task(epic.id)} className="text-ink-2 max-sm:flex-1">
+      <RowTitle
+        to={epic.project ? paths.boundedProject(epic.project.area, epic.id) : paths.task(epic.id)}
+        className="text-ink-2 max-sm:flex-1"
+      >
         {epic.title}
       </RowTitle>
       <RowSpacer className="max-sm:hidden" />

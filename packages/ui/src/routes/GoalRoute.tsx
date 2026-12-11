@@ -3,6 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Target } from 'lucide-react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, retryRead } from '../api/client';
+import { planningRefresh } from '../hooks/useOperatorHome';
 import { useTasksApi } from '../api/context';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
@@ -30,6 +31,7 @@ export default function GoalRoute() {
     getNextPageParam: (page) => page.next ?? undefined,
     enabled: api.goalDetail !== undefined,
     retry: retryRead,
+    refetchInterval: planningRefresh,
   });
   const goal = read.data?.pages[0]?.goal;
   usePageTitle(goal?.title ?? 'Goal', area.name);

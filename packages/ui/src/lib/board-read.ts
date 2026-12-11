@@ -4,7 +4,7 @@
  * filters keep. A project whose read failed is named as such and counted as
  * missing, never as empty.
  */
-import { actorKey } from '@ntasks/domain';
+import { actorKey, type ProjectProgress } from '@ntasks/domain';
 import type { FieldFilters, FoundTask, LiveTask, LiveTasksPayload, TaskArea } from '../api/types';
 import { STATUS_MARKS, statusMarkFor, type StatusMark } from './symbols';
 import {
@@ -29,6 +29,18 @@ export interface BoardFilters {
   assignee: string;
   /** Values of the custom fields of the one project in view, by field key; the server keeps only the tasks holding them. */
   fields: FieldFilters;
+}
+
+export function boardFiltersOf(params: URLSearchParams, area: string | null): BoardFilters {
+  return {
+    q: params.get('q') ?? '',
+    project: area ?? 'all',
+    status: params.get('status') ?? 'all',
+    priority: params.get('priority') ?? 'all',
+    label: params.get('label') ?? '',
+    assignee: params.get('assignee') ?? 'all',
+    fields: fieldFiltersOf(params),
+  };
 }
 
 export const NO_FILTERS: BoardFilters = {
@@ -94,7 +106,7 @@ export interface BoardArea {
   held: Set<string>;
   epicNames: Map<string, string>;
   /** Each epic's children, closed and in all, when the server could read them. */
-  epicProgress: Map<string, { closed: number; total: number }>;
+  epicProgress: Map<string, { closed: number; total: number; projectProgress?: ProjectProgress }>;
   /** The earliest close `tasks` holds; null when the read named none. */
   closedSince: string | null;
 }
@@ -166,7 +178,9 @@ function readProject(project: TaskArea, read: AreaRead | undefined): BoardArea {
       ...(payload.epics ?? []).map((epic) => [epic.id, epic.title] as const),
       ...tasks.filter((task) => task.issueType === 'epic').map((task) => [task.id, task.title] as const),
     ]),
-    epicProgress: new Map((payload.epics ?? []).map((epic) => [epic.id, { closed: epic.closed, total: epic.total }])),
+    epicProgress: new Map(
+      (payload.epics ?? []).map(({ id, closed, total, projectProgress }) => [id, { closed, total, projectProgress }]),
+    ),
     closedSince: payload.closedSince ?? null,
   };
 }

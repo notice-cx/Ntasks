@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  AREA_BACKUP_FORMAT,
   AREA_STORAGE_MIGRATION,
   BACKUP_FORMAT,
   BACKUP_TABLES,
@@ -15,6 +16,7 @@ import {
   backupPageSql,
   legacyBackupPage,
   type BackupFile,
+  type BackupFormat,
   type BackupPage,
   type BackupRow,
   type BackupRows,
@@ -23,8 +25,9 @@ import {
 } from '@ntasks/domain';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main, type Io } from '../src/cli.ts';
-import { openLocalStore, storeMigrations, type LocalStore } from '../src/local-store.ts';
+import { migrateLocalStore, openLocalStore, storeMigrations, type LocalStore } from '../src/local-store.ts';
 import { verifyBackup } from '../src/verify.ts';
+import { scenario } from './scenario.ts';
 
 const API = 'https://ntasks.test';
 const TOKEN = 'ntasks_service.00000000-0000-4000-8000-000000000001.synthetic-secret';
@@ -233,18 +236,14 @@ function backupRoute(
   options: {
     readonly rows: number;
     readonly changes?: number;
-    readonly legacy?: boolean;
+    readonly olderFormat?: Exclude<BackupFormat, typeof BACKUP_FORMAT>;
+    readonly upgradeOnNext?: boolean;
     readonly refusal?: { readonly at: 'first' | 'next'; readonly detail: string };
   },
 ) {
   let changes = options.changes ?? 0;
   const requests: string[] = [];
-  const tables = options.legacy
-    ? BACKUP_TABLES.filter(
-        (table) =>
-          table !== 'projects' && table !== 'goals' && !table.startsWith('goal_') && table !== 'maintenance_reviews',
-      )
-    : BACKUP_TABLES;
+  let { olderFormat } = options;
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
     requests.push(`${url.pathname}${url.search}`);
@@ -253,14 +252,27 @@ function backupRoute(
     if (new Headers(init?.headers).get('authorization') !== `Bearer ${TOKEN}`)
       return Response.json({ error: 'invalid_token' }, { status: 401 });
     const token = url.searchParams.get('page');
+    if (token !== null && olderFormat && options.upgradeOnNext) {
+      olderFormat = undefined;
+      return Response.json({ error: 'backup_format_upgrade_required' }, { status: 409 });
+    }
     if (options.refusal?.at === (token === null ? 'first' : 'next'))
       return Response.json({ error: 'invalid_request', detail: options.refusal.detail }, { status: 400 });
-    if (options.legacy && url.searchParams.has('format'))
+    const format = url.searchParams.get('format');
+    if (olderFormat === LEGACY_BACKUP_FORMAT && format !== null)
       return Response.json({ error: 'invalid_request', detail: FORMAT_DECLINED }, { status: 400 });
+    if (olderFormat === AREA_BACKUP_FORMAT && format !== AREA_BACKUP_FORMAT)
+      return Response.json({ error: 'invalid_request', detail: 'unknown backup format' }, { status: 400 });
     if (token !== null && changes > 0) {
       changes -= 1;
       return Response.json({ error: 'store_changed', detail: 'start again' }, { status: 409 });
     }
+    const tables = olderFormat
+      ? BACKUP_TABLES.filter(
+          (table) =>
+            table !== 'projects' && table !== 'goals' && !table.startsWith('goal_') && table !== 'maintenance_reviews',
+        )
+      : BACKUP_TABLES;
     const { table, after }: Position =
       token === null
         ? { table: tables[0]!, after: null }
@@ -280,12 +292,16 @@ function backupRoute(
     const page: BackupPage = {
       format: BACKUP_FORMAT,
       takenAt: AT,
-      migrations: options.legacy ? migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION)) : migrations,
+      migrations: olderFormat
+        ? migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION) + Number(olderFormat === AREA_BACKUP_FORMAT))
+        : migrations,
       table,
       rows,
       next: next === null ? null : Buffer.from(JSON.stringify(next)).toString('base64url'),
     };
-    return Response.json(options.legacy ? legacyBackupPage(page) : page);
+    return Response.json(
+      olderFormat === LEGACY_BACKUP_FORMAT ? legacyBackupPage(page) : { ...page, format: olderFormat ?? BACKUP_FORMAT },
+    );
   };
   return { fetch: fetch as typeof globalThis.fetch, requests };
 }
@@ -348,7 +364,7 @@ describe('a backup through the command line', () => {
     expect(verified.out).toContain('0 differences.');
   });
 
-  it.each([LEGACY_BACKUP_FORMAT, BACKUP_FORMAT])(
+  it.each([LEGACY_BACKUP_FORMAT, AREA_BACKUP_FORMAT] as const)(
     'upgrades an earlier %s backup with task aliases and receipts',
     async (format) => {
       const legacy = format === LEGACY_BACKUP_FORMAT;
@@ -391,29 +407,62 @@ describe('a backup through the command line', () => {
     },
   );
 
-  it('falls back to an earlier Worker and restores its Areas, task aliases and receipts', async () => {
-    source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");
-    const migrations = storeMigrations();
-    const route = backupRoute(source.raw, { rows: 2, legacy: true });
-    const taken = await backup(route);
-    expect(taken.code).toBe(0);
-    expect(taken.err).toEqual([]);
-    expect(route.requests[0]).toBe(`/api/backup?format=${BACKUP_FORMAT}`);
-    expect(route.requests[1]).toBe('/api/backup');
-    expect(route.requests.slice(2).every((request) => request.startsWith('/api/backup?page='))).toBe(true);
-    expect(route.requests.length).toBeGreaterThan(3);
-    const restored = path.join(folder, 'restored.sqlite');
-    const run = io();
-    expect(await main(['restore', '--from', taken.file, '--store', restored], run.io)).toBe(0);
-    expect(run.out).toContain('0 differences.');
-    const copy = await openLocalStore(restored, { create: false });
-    try {
-      expect(copy.migrations()).toEqual(migrations);
-      for (const table of BACKUP_TABLES) expect(copy.read(table), table).toEqual(source.read(table));
-    } finally {
-      copy.close();
-    }
-  });
+  it.each([LEGACY_BACKUP_FORMAT, AREA_BACKUP_FORMAT] as const)(
+    'downloads %s from an earlier Worker and restores its Areas, task aliases and receipts',
+    async (olderFormat) => {
+      source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");
+      const migrations = storeMigrations();
+      const route = backupRoute(source.raw, { rows: 2, olderFormat });
+      const taken = await backup(route);
+      expect(taken.code).toBe(0);
+      expect(taken.err).toEqual([]);
+      expect(route.requests[0]).toBe(`/api/backup?format=${BACKUP_FORMAT}`);
+      const legacy = olderFormat === LEGACY_BACKUP_FORMAT;
+      const historicalPath = legacy ? '/api/backup' : `/api/backup?format=${AREA_BACKUP_FORMAT}`;
+      expect(route.requests[1]).toBe(historicalPath);
+      expect(
+        route.requests.slice(2).every((request) => request.startsWith(historicalPath + (legacy ? '?' : '&') + 'page=')),
+      ).toBe(true);
+      expect(route.requests.length).toBeGreaterThan(3);
+
+      const older = path.join(folder, 'older.sqlite');
+      const db = new DatabaseSync(older);
+      try {
+        migrateLocalStore(db, migrations.slice(0, migrations.indexOf(AREA_STORAGE_MIGRATION)));
+        db.prepare('INSERT INTO projects (id, key, name, prefix, created_at) VALUES (?, ?, ?, ?, ?)').run(
+          ACME,
+          'acme.example.com',
+          'Acme',
+          'acme',
+          AT,
+        );
+      } finally {
+        db.close();
+      }
+      const exported = path.join(folder, 'export.json');
+      await writeFile(exported, JSON.stringify(scenario()));
+      const original = await readFile(older);
+      for (const from of [taken.file, exported]) {
+        const verify = io();
+        expect(await main(['verify', '--from', from, '--store', older], verify.io)).toBe(1);
+        expect(verify.err.join('\n')).toContain(`expects through ${migrations.at(-1)}`);
+      }
+      expect(await readFile(older)).toEqual(original);
+
+      const restored = path.join(folder, 'restored.sqlite');
+      const run = io();
+      expect(await main(['restore', '--from', taken.file, '--store', restored], run.io)).toBe(0);
+      expect(run.out).toContain('0 differences.');
+      expect(await main(['verify', '--from', taken.file, '--store', restored], io().io)).toBe(0);
+      const copy = await openLocalStore(restored, { create: false });
+      try {
+        expect(copy.migrations()).toEqual(migrations);
+        for (const table of BACKUP_TABLES) expect(copy.read(table), table).toEqual(source.read(table));
+      } finally {
+        copy.close();
+      }
+    },
+  );
 
   it.each([
     { at: 'first', detail: 'unknown parameter trace; this route takes page', requests: 1 },
@@ -428,10 +477,24 @@ describe('a backup through the command line', () => {
     expect(route.requests.every((request) => request.includes(`format=${BACKUP_FORMAT}`))).toBe(true);
   });
 
+  it('restarts in the current format when the Worker upgrades between pages', async () => {
+    const route = backupRoute(source.raw, { rows: 2, olderFormat: AREA_BACKUP_FORMAT, upgradeOnNext: true });
+    const taken = await backup(route);
+    expect(taken.code).toBe(0);
+    expect(taken.err).toEqual(['The store changed during attempt 1. Starting again.']);
+    expect(route.requests.slice(0, 2)).toEqual([
+      `/api/backup?format=${BACKUP_FORMAT}`,
+      `/api/backup?format=${AREA_BACKUP_FORMAT}`,
+    ]);
+    expect(route.requests[2]).toMatch(new RegExp(`^/api/backup\\?format=${AREA_BACKUP_FORMAT}&page=`));
+    expect(route.requests[3]).toBe(`/api/backup?format=${BACKUP_FORMAT}`);
+    expect(JSON.parse(await readFile(taken.file, 'utf8'))).toMatchObject({ format: BACKUP_FORMAT });
+  });
+
   it('starts again when the store changes during a backup, and gives up after three tries', async () => {
     const once = await backup(backupRoute(source.raw, { rows: 500, changes: 1 }));
     expect(once.code).toBe(0);
-    expect(once.err).toEqual(['The store was written to during attempt 1; starting again.']);
+    expect(once.err).toEqual(['The store changed during attempt 1. Starting again.']);
 
     const always = await backup(backupRoute(source.raw, { rows: 500, changes: 3 }), path.join(folder, 'never.json'));
     expect(always.code).toBe(1);
@@ -522,6 +585,11 @@ describe('a backup through the command line', () => {
       ),
     );
     expect(existsSync(target)).toBe(false);
+
+    expect(await main(['restore', '--from', taken.file, '--store', target], io().io)).toBe(0);
+    const verify = io();
+    expect(await main(['verify', '--from', newer, '--store', target], verify.io)).toBe(1);
+    expect(verify.err[0]).toContain('Restore it with the version of Ntasks it was taken from.');
 
     await writeFile(target, '');
     expect(await main(['restore', '--from', taken.file, '--store', target], io().io)).toBe(1);

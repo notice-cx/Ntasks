@@ -287,7 +287,7 @@ function TaskPage({
   const key = project.key;
   const paths = usePaths();
   const projectRoot = planning?.project?.id === task.id;
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(key);
   const hides = useAnswerHides();
   const answer = useInboxAnswer();
   const accept = useAcceptTask();
@@ -313,11 +313,12 @@ function TaskPage({
   const answered = hides(task.id, fetchedAt);
   const ask = answered ? null : inboxAsk(task);
   const choices = ask === 'choose' ? (task.choices ?? null) : null;
+  const hasAnswer = task.answer != null ? task.answer.disputedBy == null : task.choice != null;
   const showImpact =
     capabilities.decisionImpact === true &&
     task.issueType === 'decision' &&
-    (ask === 'choose' || ask === 'answer' || task.choice != null);
-  const impact = useDecisionImpact({ id: task.id, project: key }, showImpact, task.choice != null);
+    (ask === 'choose' || ask === 'answer' || hasAnswer);
+  const impact = useDecisionImpact({ id: task.id, project: key }, showImpact, hasAnswer);
   const gated = ask === 'approve' ? (task.pullRequest ?? null) : null;
   const mergeId = useId();
   const scope = { id: task.id, title: task.title, project: key, proposalVersion: task.proposalVersion ?? null };
@@ -770,7 +771,7 @@ function TaskPage({
               ) : null
             }
           />
-          {showImpact ? <DecisionImpact impact={impact} answered={task.choice != null} /> : null}
+          {showImpact ? <DecisionImpact impact={impact} answered={hasAnswer} /> : null}
           {task.issueType === 'epic' || siblings.some((row) => row.parent === task.id) ? (
             <EpicTasks id={task.id} epic={epic} siblings={siblings} />
           ) : null}
@@ -987,7 +988,7 @@ function TaskText({
   onTicking: (ticking: boolean) => void;
   decision: ReactNode;
 }) {
-  const capabilities = useCapabilities();
+  const capabilities = useCapabilities(project);
   const save = useFieldSave(task.id, project);
   const closed = task.status === 'closed';
   const [shown, setShown] = useState<string | null>(null);
@@ -1763,7 +1764,7 @@ function Activity({
 }
 
 function CommentBox({ id, project }: { id: string; project: string }) {
-  const writable = operationAvailable(useCapabilities(), 'comment');
+  const writable = operationAvailable(useCapabilities(project), 'comment');
   const comment = useCommentOnTask();
   const retryKey = useRetryKey();
   const [text, setText] = useState('');

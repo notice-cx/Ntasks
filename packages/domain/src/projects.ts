@@ -76,6 +76,8 @@ export interface ProjectsPage {
 }
 
 export interface ProjectPage {
+  /** Task feed position before reading the first page. */
+  readonly lastSeq?: number;
   /** The Project header is present on the first page without a parent or cursor. */
   readonly project?: ProjectDetail;
   readonly children: readonly ProjectChild[];

@@ -536,6 +536,7 @@ export interface EpicProgress {
   readonly closedChildren: number;
   /** Open, with every child closed. */
   readonly eligibleForClose: boolean;
+  readonly projectProgress?: ProjectProgress;
 }
 
 /** Delivery work at every depth under a Project's epic or one of its phases. */

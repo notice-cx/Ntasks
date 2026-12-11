@@ -4,7 +4,7 @@
 // version added. This file sends every recorded route through the Worker as
 // deployed, as the owner of the test workspace signed in to the web app, and
 // compares the answers with the record.
-import type { HomePage } from '@ntasks/domain';
+import { BACKUP_FORMAT, type HomePage } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { hex } from '../../src/access/crypto.ts';
@@ -522,7 +522,8 @@ async function drive(): Promise<readonly Sample[]> {
   await as('GET /api/tasks/burndown', `/api/tasks/burndown?project=${projectId}&timeZone=America/Los_Angeles`);
   let next: unknown = null;
   do {
-    next = (await as('GET /api/backup', next === null ? '/api/backup' : `/api/backup?page=${String(next)}`)).next;
+    const backup = `/api/backup?format=${BACKUP_FORMAT}`;
+    next = (await as('GET /api/backup', next === null ? backup : `${backup}&page=${String(next)}`)).next;
   } while (next !== null);
 
   const { workspace } = (await as('POST /api/workspaces', '/api/workspaces', { name: 'Second' })) as {
@@ -633,6 +634,13 @@ async function drive(): Promise<readonly Sample[]> {
     actor: expect.stringMatching(/^agent:/u),
     proof: { url: proof },
   });
+  const scoped = await keep(
+    samples,
+    'GET /api/tasks/capabilities',
+    '/api/tasks/capabilities',
+    await call('/api/tasks/capabilities', { headers: agentHeaders }),
+  );
+  expect(scoped.writableAreas).toEqual(['contract.example.com']);
   const agentHome = (await keep(
     samples,
     'GET /api/home',

@@ -247,6 +247,28 @@ describe('the Epics tab', () => {
     expect(await screen.findByRole('heading', { name: 'Rebuild the account settings' })).toBeTruthy();
   });
 
+  it('links a designated Project and displays its stored delivery progress', async () => {
+    const api = createFixtureTasksApi({ seed: epicSeed() });
+    renderApp('/tasks?area=web&view=epics', {
+      ...api,
+      board: async (...args) => {
+        const board = await api.board(...args);
+        return {
+          ...board,
+          epics:
+            board.epics?.map((entry) =>
+              entry.id === 'web-e5' ? { ...entry, projectProgress: { done: 3, total: 5, retired: 1 } } : entry,
+            ) ?? null,
+        };
+      },
+    });
+    const link = await screen.findByRole('link', { name: 'Rebuild the account settings' });
+    expect(link.getAttribute('href')).toBe('/areas/web/projects/web-e5');
+    const row = link.closest<HTMLElement>('[data-epic-row]')!;
+    expect(within(row).getByLabelText('3 of 5 done')).toBeTruthy();
+    expect(within(row).getByText('1 retired')).toBeTruthy();
+  });
+
   it('narrows to the epics whose id or title holds the search, sub-epics included', async () => {
     renderApp('/tasks?project=web&view=epics&q=billing', createFixtureTasksApi({ seed: epicSeed() }));
     expect(await epicRows('Waiting for you')).toEqual(['web-e5.1']);

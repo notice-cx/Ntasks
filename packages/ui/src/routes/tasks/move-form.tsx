@@ -4,7 +4,15 @@ import { toast } from 'sonner';
 import type { LiveTask, TaskArea } from '../../api/types';
 import { Button } from '../../components/ui/button';
 import { Field, Select } from '../../components/ui/field';
-import { useBoards, useMoveTasks, useRetryKey, useTaskAreas } from '../../hooks/useTasks';
+import {
+  areaCapabilities,
+  useCapabilities,
+  writesAvailable,
+  useBoards,
+  useMoveTasks,
+  useRetryKey,
+  useTaskAreas,
+} from '../../hooks/useTasks';
 import { usePaths } from '../../lib/paths';
 
 type ParentRow = Pick<LiveTask, 'id' | 'title' | 'status' | 'parent'>;
@@ -42,6 +50,7 @@ export function MoveForm({
   const own = project.key;
   const here = task.parent ?? '';
   const catalog = useTaskAreas();
+  const capabilities = useCapabilities();
   const navigate = useNavigate();
   const paths = usePaths();
   const move = useMoveTasks();
@@ -51,7 +60,9 @@ export function MoveForm({
   const [board] = useBoards([destination]);
 
   // A disabled Area takes no tasks; the task's own stays listed so the form can show where it is.
-  const projects = (catalog.data ?? [project]).filter((row) => row.key === own || row.disabled !== true);
+  const projects = (catalog.data ?? [project]).filter(
+    (row) => row.key === own || (row.disabled !== true && writesAvailable(areaCapabilities(capabilities, row.key))),
+  );
   const chosen = projects.find((row) => row.key === destination) ?? project;
   const parents = possibleParents(board?.data?.tasks ?? [], task.id);
   // The task's own parent, when the board's read does not list it among the open tasks.

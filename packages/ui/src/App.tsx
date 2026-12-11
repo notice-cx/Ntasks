@@ -174,8 +174,8 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
   const pathname = appPathname(location.pathname);
   const navigate = useNavigate();
   const paths = usePaths();
-  const canCreate = operationAvailable(useCapabilities(), 'create');
   const area = useMatch(`${paths.areaBase}/:area/*`)?.params.area;
+  const canCreate = operationAvailable(useCapabilities(area), 'create');
   const api = useTasksApi();
   const home = (paths.home !== paths.board || api.home !== undefined) && isHomeLocation(paths, location);
   const queue = area === undefined ? paths.board : paths.areaTasks(area);
