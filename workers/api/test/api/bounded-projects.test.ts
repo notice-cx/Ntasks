@@ -151,14 +151,25 @@ describe('bounded Projects', () => {
       target,
       'POST',
       listing(from),
-      { title: 'Plan the release' },
+      { title: 'Plan the release', acceptance: '- [ ] Verify the release date.' },
       { 'Idempotency-Key': 'new-project-1' },
     );
     const initial = created.body.project as ProjectSummary;
     expect(created.status).toBe(201);
+    expect((await target.engine.getTask(from.id, initial.id))?.acceptance).toBe('- [ ] Verify the release date.');
+    expect((await send(target, 'POST', listing(from), { epicId: initial.id, acceptance: 'Overwrite' })).status).toBe(
+      400,
+    );
     expect(
-      (await send(target, 'POST', listing(from), { title: 'Plan the release' }, { 'Idempotency-Key': 'new-project-1' }))
-        .body,
+      (
+        await send(
+          target,
+          'POST',
+          listing(from),
+          { title: 'Plan the release', acceptance: '- [ ] Verify the release date.' },
+          { 'Idempotency-Key': 'new-project-1' },
+        )
+      ).body,
     ).toEqual(created.body);
     const phase = await task(target, from, { title: 'Publish the release', type: 'epic', parentId: initial.id });
     const decision = await task(target, from, {

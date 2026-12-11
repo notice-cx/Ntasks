@@ -84,7 +84,7 @@ export const GOAL_TOOLS: readonly TaskTool[] = [
   {
     name: 'create_goal',
     description:
-      'Record an agreed numeric success criterion in an Area. A new Goal has no assessment until you record evidence.',
+      'Use get_task_template with type goal. Reuse an existing Goal or record an agreed numeric success criterion. A new Goal has no assessment until you record evidence.',
     scope: SCOPES.write,
     annotations: WRITE,
     inputSchema: schema({ area: AREA, title: TEXT, criterion: CRITERION, ...WRITE_ARGUMENTS }, [

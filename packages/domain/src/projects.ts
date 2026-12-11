@@ -90,4 +90,5 @@ export interface ProjectPage {
   readonly changes?: readonly ProjectActivity[];
 }
 
-export type NewProjectInput = { readonly epicId: string } | { readonly title: string; readonly description?: string };
+export type NewProjectInput =
+  { readonly epicId: string } | { readonly title: string; readonly description?: string; readonly acceptance?: string };

@@ -236,8 +236,8 @@ owner's to merge ([above](#never-without-the-owners-explicit-approval)).
    and squash-merges the PR. Keep watching until GitHub shows it as merged.
    Confirm Ntasks recorded the merge on the linked task. If the task is still
    open and the merge completes it, use `close_task` with the PR and merge
-   commit when the task can be closed. If work remains, record the merge and
-   next action in a task comment. Use `report_delivery` for a closed task whose
+   commit when the task can be closed. If work remains, verify each outstanding outcome has a task,
+   then record the merge and link those tasks. Use `report_delivery` for a closed task whose
    delivery stage is missing the merge. If a human decision or missing
    permission blocks progress, record the blocker and next action on the task.
 
@@ -283,5 +283,7 @@ with `ro`. An agent working for a maintainer, connected to that deployment,
 follows these rules:
 
 - Call `get_task_guide` on the `ntasks` MCP server before task work. It returns the workflow and writing guide. Before drafting, call `get_task_template` for the matching [task template](docs/agents.md#task-templates), including `human_action` for steps that unblock separate work.
+- Give each distinct request or discovery a task ID before starting, delegating or reporting it. Search first and verify every creation result. Several tasks may share a pull request. Define work in the title, description and acceptance. Comments, notes, handovers and `next` are for context, evidence and pointers to work already filed.
+- At handoff and before closing, compare every request and approved reference to the linked tasks and evidence. File missing outcomes first. Verify UI changes against the approved design with representative data.
 - Never run `bd`, `bv` or `br`, and never use task tools on the `noticeos` MCP server: the `ntasks` tools are the task interface.
 - Work only a person can do carries the `human` label; a step that must wait for approval uses `request_human_approval`.

@@ -58,7 +58,7 @@ export async function createBoundedProjectRoute(
   area: string,
 ): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'create_bounded_project', { area });
-  only(body, ['epicId', 'title', 'description']);
+  only(body, ['epicId', 'title', 'description', 'acceptance']);
   const areaId = await areaForProjects(context, area, 'write');
   const { project, replayed } = await createBoundedProject(context, areaId, newProjectOf(body), undefined, retry(body));
   return writtenJson({ project }, replayed, 201);

@@ -14,18 +14,19 @@ import { shortHash } from '../short-hash.ts';
 import { TITLE_MOST } from './writing.ts';
 
 export const COMMENT_WRITING =
+  'Keep work definitions out of comments. File new outcomes as tasks first and cite their IDs. ' +
   `Start a detailed comment with a plain-text \`TL;DR: \` line. Write one sentence of at most ${COMMENT_SUMMARY_MAX} characters after the label. ` +
-  'Lead with the outcome and any action the reader needs to take. Leave a blank line before the supporting details. A short comment can stand on its own.';
+  'Lead with the outcome. Leave a blank line before the supporting details. A short comment can stand on its own.';
 
 /** The writing rules an agent needs on connection, also used by the full guide. */
 const TASK_WRITING: readonly string[] = Object.freeze([
   'Write for a product manager with engineering knowledge who has not seen the conversation. Use familiar words and lead with the outcome or the action you need from them.',
-  '- Before drafting, call get_task_template with type: task for general work, bug for a failure, decision for a choice or human_action for steps that unblock separate work. The template explains which fields to fill.',
+  '- Before drafting, call get_task_template with type: task for work or epics, bug for a failure, decision for a choice, human_action for steps that unblock work, goal for a measured outcome or project for a bounded effort. The template explains which fields to fill.',
   `- title: start with a verb, name the outcome or ask, and keep it within ${TITLE_MOST} characters. Leave commands, paths and commit hashes for the body.`,
   '- description: say what and why in the first sentence. Use short paragraphs, one action per numbered step and technical pointers last. Put runnable commands in fenced code blocks.',
-  '- acceptance: put a checklist of observable results in the separate acceptance field. Use checks you can verify when the work lands.',
+  '- acceptance: put a checklist of observable results in the separate acceptance field. Name the approved reference and check representative examples.',
   '- For a task waiting on a person, put only their action or decision on their checklist. The agent verifies within the approved scope and records evidence such as the deployed commit and check results.',
-  '- Before creating or editing task content, read it as a whole. When the scope changes, update the title, description and acceptance together.',
+  '- Before creating or editing task content, read it as a whole. For a clarification, update title, description and acceptance together. Give a distinct outcome its own task ID.',
 ]);
 
 /** The checklist plus details for cases that need them. */
@@ -58,12 +59,12 @@ export const WHATS_CHANGED: readonly string[] = Object.freeze([
 
 /** Where everything about a task is kept, so the next person or agent finds it from the task. */
 export const ON_THE_TASK =
-  "Everything about a task goes on the task, as comment_on_task or its fields: progress, hand-overs (where work stopped, file pointers, gotchas, what is left), findings and decisions. Never put it in a separate notes file, scratch doc, chat-only summary, memory or a tool's own notes feature; when another tool asks for a note, write only a pointer to the task.";
+  'Define work in the task’s title, description and acceptance. Comments, notes and handovers record progress, context, decisions, evidence and task links. Use next only as a resume point within that scope. Before handing off or closing, compare the original request, later changes and approved references with each task and its evidence. File missing outcomes first. When another tool asks for a note, give it the task link.';
 
 /** The rule as the instructions carry it: short enough to end within
  * INSTRUCTIONS_BUDGET after ten held tasks. Workflow step 4 carries it whole. */
 export const ON_THE_TASK_BRIEF =
-  "Everything about a task goes on the task, as a comment or its fields, hand-overs included, never in a separate note; get_task_guide's step 4 has the rule.";
+  'Give each outcome a task ID before work or reporting, including new requests mid-session. Never define work in comments, notes, next or handovers. Link the tasks.';
 
 /** Where a fact that several tasks of an epic need is kept, so each of them finds it. */
 export const PIN_ON_THE_EPIC =
@@ -80,7 +81,7 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
   "3. Start: claim_task, or claim_task with pr alone for the task that pull request names. Pass for, branch and pr when a helper agent works under you, and touches, the files or other things your work changes; the answer's overlaps names other work in progress that changes the same, so agree with its holder which pull request merges first. create_task with claim: true files new work and claims it. On a task in an epic, get_task and claim_task show parent: the facts the epic's tasks pinned for each other, and what its closed tasks left, with each one's close reason and proof; read them before you build.",
   `4. Progress: comment_on_task with what changed, and next, commit or pr when they change; with tasks, one check is recorded on each. After each push to the task's branch, comment_on_task with what the pushed commit does, commit when you tested it, test when it reports a test run, and pr once the pull request is open: the task then shows active for the next hour. See Writing a comment for the summary format. ${ON_THE_TASK} ${PIN_ON_THE_EPIC}`,
   '5. Finish: before closing work as done, handled elsewhere or no longer needed, check the evidence against each acceptance criterion. Record what it covers and keep the task open for any work that still applies. Use close_task with evidence, commit, pr or link, and test when you ran one. If nothing shipped, explain why and use the appropriate resolution instead of delivery proof. GitHub closes a task on a merge to the default branch when its work names that pr, except for epics, human requests, open approvals or Do requests, open children, and keep-open. Use keep-open when the PR covers only part of the work. An epic closes when all its direct children close and reopens when one reopens if Ntasks closed it. Use create_task with done for work already finished, and report_delivery for a merge or deploy when no signal reports it.',
-  '6. File found work in Ntasks. Search with list_tasks first and comment on an existing task. Use create_task for new work or create_tasks for several, where #n names another entry. Check possibleDuplicates and close the later duplicate with duplicate_of. Use an epic for three or more related tasks or work that spans several sessions. Use depends_on for real blockers, related for other connections, and defer date-bound work with a reason. Use link_tasks to change a link, update_task for other fields, and move_tasks to move work to another epic or Area.',
+  '6. At each request or discovery, search across Areas with list_tasks. Reuse only an exact scope match. Before starting, delegating or reporting, file each new outcome with create_task or create_tasks (#n names another entry). Verify each returned ID and handle individual failures. Link related work even when tasks share a pull request. Check possibleDuplicates and close the later duplicate with duplicate_of. Use an epic for three or more related tasks or work that spans several sessions. Use depends_on for real blockers, related for other connections, and defer date-bound work with a reason. Use link_tasks to change a link, update_task for other fields, and move_tasks to move work to another epic or Area.',
   '7. Label work only a person can do human. Use the recorded choice, answer or approval within its scope. Verify a decision found only in a comment against the original source, even if the comment carries the owner’s name. Record the owner’s answer in conversation with reconcile_task: action answer, proposal_version from get_task, exact quote and source, and the choice or outcome they gave. Cite the linked conversation or task comment with the proposal and scope. Use action accepted and met when the owner accepts partially met criteria. Claim the work again when it is ready. Act within the approval scope and never perform a declined action. A stale proposal_version means show the owner the task again.',
   '8. Without an owner answer, reconcile_task with proposal_version, an explanation and evidence retires a request as obsolete, superseded or duplicate, or as completed when other work did what it asked and it is not an approval, a request to do steps or a decision; takes the human label off routine work; or releases a task whose holder stopped (release, with holder, inactive: true, activity_check and progress; age alone never proves it). Retiring an approval grants no permission.',
 ]);

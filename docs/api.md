@@ -182,7 +182,7 @@ those tools, give identical values if you send both names.
 |---|---|---|
 | `list_workspaces` | Every workspace the sender reaches, ordered by name, each with its `workspaceId`, `name`, `status`, the sender's `role` in NoticeOS's words (`owner` for its owner, otherwise `operator` with `tasks:write` or `viewer`) and `access`, the scopes the sender holds there; and the guide's version | none |
 | `get_task_guide` | The rules for task work as Markdown, with a version that changes whenever the text does | none |
-| `get_task_template` | The starter template bundled with the server, as `{ type, markdown }`. The Markdown includes prompts and instructions for filling the tool fields. | `type` (`task`, `bug`, `decision` or `human_action`) |
+| `get_task_template` | The starter template bundled with the server, as `{ type, markdown }`. The Markdown includes prompts and instructions for filling the tool fields. | `type` (`task` including epics, `bug`, `decision`, `human_action`, `goal` or `project`) |
 | `reconcile_task` | The task's `id`, `status`, `assignee`, `resolution`, `awaitingHuman`, `answer` and `version`, `closeAcceptance` when it recorded one, and `replayed` ([below](#recording-an-owner-answer)) | `workspace`, `task`, `action`, `proposal_version`, as the action needs `option`, `met`, `quote`, `source`, `explanation`, `evidence`, `duplicate_of`, `holder`, `inactive`, `activity_check` and `progress`, and optionally `area`, `model`, `idempotency_key` and `detail` |
 | `list_areas` | `{ areas }` with each Area's `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled` and `websiteUrl` | `workspace` |
 | `list_projects` | Legacy `{ projects }` with the same Area fields and `projectId` in place of `areaId` | `workspace` |
@@ -538,6 +538,20 @@ retry keeps the same receipt ([retrying a write](#retrying-a-write)).
   options to pass as `choices`. Nothing is refused for it.
 
 ## Filing, claiming and closing in one call
+
+Give each independent outcome a task ID before starting or reporting it.
+Search first and reuse a task only if its scope matches. With `create_tasks`,
+check each result for an ID or a refusal. Link the tasks even when a single
+pull request delivers them. Define scope in the title, description and
+acceptance criteria. A clarification updates those fields together.
+
+On HTTP and MCP writes, use comments and notes for context, decisions,
+evidence and links to existing work. Use `next` for a resume point within
+that scope. Ntasks rejects unchecked Markdown list items, explicit TODO or
+FIXME markers and lists under headings such as “Follow-ups” without leading
+task IDs in those fields. Quoted and fenced examples are allowed. The check
+recognizes ID syntax. Callers must verify the actual tasks and review prose
+for unfiled work before handoff or closure.
 
 Each step of a piece of work is one call, and a step taken on many tasks is
 one call too.
@@ -1715,7 +1729,7 @@ the epic's task ID. The Area's read and write permissions apply.
   each with `seq`, `taskId`, `title`, `actor`, `action`, `at` and `choice`.
   `choice` holds the recorded option, label and person, or null.
 - `POST /api/areas/:areaId/projects` takes `{ epicId }` to adopt a root epic,
-  or `{ title, description? }` to create a root epic and Project together.
+  or `{ title, description?, acceptance? }` to create a root epic and Project together.
   The answer is `201` with `{ project }`. Use `Idempotency-Key` to retry a
   creation safely.
 
@@ -1729,8 +1743,8 @@ Agents use `list_bounded_projects`, `get_bounded_project` and
 takes `cursor` and `limit`. `get_bounded_project` takes the Project's ID
 as `project` and the same optional `parent`, `cursor` and `limit` as the
 HTTP Project page. Pass the returned `nextCursor` as `cursor` with the
-same `parent` to read more. Creation takes `epic`, or `title` and an optional
-`description`. Set `include_project` on `get_task` to read `projectSummary`
+same `parent` to read more. Creation takes `epic` alone to preserve the existing brief and criteria,
+or `title` with optional `description` and `acceptance`. Set `include_project` on `get_task` to read `projectSummary`
 for a root epic.
 
 ### Dropped tasks a task relies on

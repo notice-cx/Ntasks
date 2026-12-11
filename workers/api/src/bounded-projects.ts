@@ -59,13 +59,20 @@ export async function readBoundedProject(
 
 export function newProjectOf(args: Args): NewProjectInput {
   if (args.epicId !== undefined) {
-    if (args.title !== undefined || args.description !== undefined)
-      return refuse('give an epicId to promote, or a title and description for a new Project');
+    if (args.title !== undefined || args.description !== undefined || args.acceptance !== undefined)
+      return refuse(
+        'give an epicId to promote on its own, or a title with description and acceptance for a new Project',
+      );
     return { epicId: taskArg(args, 'epicId') };
   }
   const title = textArg(args, 'title', TASK_LIMITS.title, true)!;
   const description = textArg(args, 'description', TASK_LIMITS.description, false, true);
-  return { title, ...(description === undefined ? {} : { description }) };
+  const acceptance = textArg(args, 'acceptance', TASK_LIMITS.acceptance, false, true);
+  return {
+    title,
+    ...(description === undefined ? {} : { description }),
+    ...(acceptance === undefined ? {} : { acceptance }),
+  };
 }
 
 export async function createBoundedProject(

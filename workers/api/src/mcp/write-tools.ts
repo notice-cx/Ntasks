@@ -192,7 +192,7 @@ const WORK = Object.freeze({
     type: 'string',
     maxLength: WORK_LIMITS.next,
     description:
-      'The next step, in one line. Each of these replaces the value before it, and closing or releasing the task clears them.',
+      'A resume point within existing scope. File new work separately. Each of these replaces the value before it, and closing or releasing the task clears them.',
   },
   touches: {
     type: 'array',
@@ -345,7 +345,7 @@ const CARD = Object.freeze({
 const NOTES = Object.freeze({
   type: 'string',
   maxLength: TASK_LIMITS.notes,
-  description: 'Notes kept while working on it, such as progress and findings, in Markdown.',
+  description: 'Context and evidence in Markdown. File each new outcome separately and link its task ID.',
 });
 const DESIGN = Object.freeze({
   type: 'string',
@@ -1373,7 +1373,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'create_task',
     description:
-      'Create a task in an Area. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
+      'Create one task per distinct outcome, even when several share a pull request. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
       BEFORE_ASK +
       'claim: true files it claimed by you, and done files finished work closed. ' +
       "The answer's possibleDuplicates names open tasks whose titles share most words with it, and lint the sections it still lacks. " +
@@ -1595,7 +1595,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'comment_on_task',
     description:
-      `Add a comment to a task, or the same comment to up to ${MANY} with tasks, such as one check that covers them all. ` +
+      `Record progress, evidence or a decision. File new work as tasks before linking their IDs. Add a comment to a task, or the same comment to up to ${MANY} with tasks, such as one check that covers them all. ` +
       "pin: true pins it: a comment pinned on an epic shows on each of the epic's tasks when one is read or claimed, " +
       'so pin there the facts its other tasks need. unpin takes pinned comments of the task off, such as ones this corrects. ' +
       'With touches, the answer lists in overlaps the other tasks in progress that change the same files.',
