@@ -678,7 +678,9 @@ async function drive(): Promise<readonly Sample[]> {
     task(retired),
     inProject({ next: { queued: true, reopen: true, note: 'Recheck the regular review agenda.' } }),
   );
+  await as('PATCH /api/areas/:areaId/overview', overview, { taskId: epic, goalId: null });
   const answeredHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(answeredHome.areas.find(({ id }) => id === projectId)).toMatchObject({ goal: null, project: { id: epic } });
   expect(answeredHome.asks.map(({ taskId }) => taskId)).not.toContain(pending);
   expect(answeredHome.outcomes.map(({ taskId }) => taskId)).not.toContain(retired);
   await as(
