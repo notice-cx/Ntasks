@@ -124,6 +124,7 @@ export type {
   Actor,
   ApprovalRequest,
   BoardQuery,
+  ReadyTaskPageQuery,
   ChangePage,
   CommentPins,
   CommentResult,

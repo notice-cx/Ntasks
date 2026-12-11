@@ -471,7 +471,16 @@ export async function createTask(
   const retry = await retryOf(context.principal, retryRequest);
   try {
     const result = await context.engine.createTask(project.id, input, actorOf(context.principal, model), retry);
-    return { project, result };
+    const { reusedApproval, ...answer } = result;
+    const visible = (gate: Task) => mayReachArea(context.principal, gate.areaId);
+    return {
+      project,
+      result: {
+        ...answer,
+        created: answer.created.filter(visible),
+        ...(reusedApproval !== undefined && visible(reusedApproval) ? { reusedApproval } : {}),
+      },
+    };
   } catch (error) {
     throw fromEngine(error, { keyed: retry !== undefined });
   }
@@ -537,6 +546,20 @@ function assignment(task: Task, change: TaskChange, actor: Actor): void {
         `refused: ${task.id} is held by ${holder}. Choose another task, or reach ${holder} with comment_on_task.`,
         `${task.id} is held by ${holder}.`,
       );
+    // Helpers can share a signed-in actor. Changing an active assignment is an explicit handoff, not a second claim.
+    if (
+      task.status === 'in_progress' &&
+      holder === actor.name &&
+      ((change.assigneeFor !== undefined && task.assigneeFor !== null && change.assigneeFor !== task.assigneeFor) ||
+        (change.work?.session !== undefined &&
+          task.work.session !== undefined &&
+          change.work.session !== task.work.session))
+    ) {
+      throw refused(
+        `refused: ${task.id} is in progress for another helper or session under ${holder}. Check get_task and coordinate a handoff with the holder before changing its work details.`,
+        `Another helper or session is working on ${task.id}.`,
+      );
+    }
     if (task.status === 'blocked' || task.status === 'deferred' || (task.status === 'in_progress' && holder === null)) {
       const blockers = openBlockers(task);
       throw refused(
@@ -1045,6 +1068,11 @@ export async function closeTask(
       );
     }
     const gates = await openGates(context, project, current);
+    if (gates.some((gate) => !mayReachArea(context.principal, gate.areaId)))
+      throw refused(
+        `refused: ${id} still waits on a request you cannot read.`,
+        `${id} still waits on a request you cannot read.`,
+      );
     if (gates.length > 0 && gates.every((gate) => gate.steps !== null)) {
       const named = listed(gates.map((gate) => gate.id));
       throw refused(
@@ -1119,6 +1147,8 @@ async function keptByMerge(
   const never = neverClosedByMerge(task);
   if (never !== null) return never;
   const gates = await openGates(context, project, task);
+  if (gates.some((gate) => !mayReachArea(context.principal, gate.areaId)))
+    return 'it still waits on a request you cannot read';
   if (gates.length > 0) return `it waits on ${listed(gates.map((gate) => gate.id))}, still open`;
   const children = await context.engine.listBoard(project.id, { statuses: OPEN_STATUSES, parentId: task.id });
   if (children.length > 0) return `it has open tasks under it: ${listed(children.map((child) => child.id))}`;
@@ -1413,7 +1443,7 @@ export async function linkTasks(
 /** Opens an approval the task waits on, or returns the open one already
  * asking the same thing, so a repeated request never asks a person twice. A
  * request with a title asks the same only of an approval with that title, and
- * one that names a pull request only of an approval that gates it. */
+ * its optional pull request must match in either direction. */
 export async function requestApproval(
   context: WriteContext,
   namedArea: string,
@@ -1429,19 +1459,22 @@ export async function requestApproval(
     const open = (await openGates(context, project, task)).find(
       (gate) =>
         gate.awaitType === 'human' &&
-        asksAlike(gate.description, request.reason) &&
+        gate.steps === null &&
+        (request.pullRequest !== undefined && request.title !== undefined
+          ? gate.description === request.reason
+          : asksAlike(gate.description, request.reason)) &&
         (request.title === undefined || gate.title === request.title) &&
-        (request.pullRequest === undefined || gatedPullRequest(gate) === request.pullRequest),
+        gatedPullRequest(gate) === (request.pullRequest ?? null),
     );
-    if (open !== undefined) return { gate: open, created: false };
+    if (open !== undefined) return { gate: readableRequest(context, open), created: false };
     try {
-      const { created } = await context.engine.writeTask(
+      const { created, reusedApproval } = await context.engine.writeTask(
         project.id,
         task.id,
         { expectedVersion: task.version, requestApproval: request },
         actor,
       );
-      return { gate: created[0]!, created: true };
+      return { gate: readableRequest(context, reusedApproval ?? created[0]!), created: reusedApproval === undefined };
     } catch (error) {
       if (!(error instanceof TaskRefused) || error.refusal !== 'version_conflict') throw fromEngine(error);
       task = await taskOf(context, project, task.id);
@@ -1450,12 +1483,19 @@ export async function requestApproval(
   throw unavailable(false);
 }
 
-/** Whether an open gate already asks for these steps: the same title and the same steps in order. */
+/** A gate left in another Area after a move can still block the task. */
+function readableRequest({ principal }: Reader, gate: Task): Task {
+  if (!mayReachArea(principal, gate.areaId)) throw new Refused('not_found', 'refused: this request is unavailable.');
+  return gate;
+}
+
+/** Whether an open gate already asks for the same context and steps. */
 function asksForSteps(gate: Task, request: ActionRequest): boolean {
   const steps = gate.steps;
   return (
     steps !== null &&
     gate.title === request.title &&
+    gate.description === request.context &&
     steps.length === request.steps.length &&
     steps.every(
       (step, index) =>
@@ -1480,7 +1520,7 @@ export async function requestAction(
   for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
     if (task.status === 'closed') throw closedRefusal(task.id);
     const open = (await openGates(context, project, task)).find((gate) => asksForSteps(gate, request));
-    if (open !== undefined) return { gate: open, created: false };
+    if (open !== undefined) return { gate: readableRequest(context, open), created: false };
     try {
       const { created } = await context.engine.writeTask(
         project.id,

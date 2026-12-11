@@ -19,7 +19,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
   const now = options.now ?? (() => new Date().toISOString());
   const goals = new Goals(db, now);
   const reads = new Reads(db, now);
-  const maintenance = new MaintenanceReviews(db);
+  const maintenance = new MaintenanceReviews(db, now);
   const writes = new Writes(db, reads, { now, newKey: options.newKey ?? (() => randomKey()) }, maintenance);
   return {
     maintenanceInbox: (areaId, page) => maintenance.list(areaId, page),
@@ -53,6 +53,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
     findTasks: (areaId, taskIds) => reads.findTasks(areaId, taskIds),
     listUnder: (areaId, taskIds, limit) => reads.listUnder(areaId, taskIds, limit),
     listBoard: (areaId, query) => reads.listBoard(areaId, query),
+    readyTaskPage: (scope, query) => reads.readyTaskPage(scope, query),
     listLabelled: (areaId, query) => reads.listLabelled(areaId, query),
     listExternalLinks: (taskIds) => reads.listExternalLinks(taskIds),
     listFields: (areaId) => reads.listFields(areaId),

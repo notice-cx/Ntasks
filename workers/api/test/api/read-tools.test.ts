@@ -24,6 +24,7 @@ import {
 } from '../../src/mcp/guide.ts';
 import { MCP_TOOLS, taskServer } from '../../src/mcp/server.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
+import { storeDatabase } from '../store.ts';
 import type { Principal } from '../../src/auth.ts';
 import taskMarkdown from '../../../../skills/ntasks/templates/task.md';
 import bugMarkdown from '../../../../skills/ntasks/templates/bug.md';
@@ -558,6 +559,10 @@ describe('list_tasks', () => {
 
   it('narrows by readiness, status, assignee, labels, type, parent and words', async () => {
     expect(idsOf(await listed({ ready: true }))).toEqual([ids.blocker, ids.epic, ids.child]);
+    const next = await listed({ ready: true, limit: 1, offset: 1 });
+    expect(idsOf(next)).toEqual([ids.epic]);
+    expect(next).toMatchObject({ total: 3, nextOffset: 2 });
+    expect(await listed({ ready: true, offset: 3 })).toMatchObject({ tasks: [], total: 3, nextOffset: null });
     expect(idsOf(await listed({ status: ['closed'] }))).toEqual([ids.closed]);
     expect(idsOf(await listed({ assignee: 'me' }))).toEqual([ids.bug]);
     expect(idsOf(await listed({ labels: ['docs', 'human'] }))).toEqual([ids.blocker]);
@@ -568,6 +573,43 @@ describe('list_tasks', () => {
       idsOf(await listed({ created_after: '2026-11-06T12:03:00Z', created_before: '2026-11-06T12:04:00Z' })),
     ).toEqual([ids.blocked]);
     expect(idsOf(await listed({ created_after: '2028-02-29' }))).toEqual([]);
+  });
+
+  it('keeps inherited blockers on imported work when only its Area is readable', async () => {
+    const visible = await newProject(engine);
+    const hidden = await newProject(engine);
+    const blocker = (await engine.createTask(hidden.id, { title: 'Decide the import scope' }, OWNER)).task;
+    const parent = (
+      await engine.createTask(
+        hidden.id,
+        {
+          title: 'Run the old import',
+          type: 'epic',
+          links: [{ direction: 'depends-on', taskId: blocker.id, type: 'blocks' }],
+        },
+        OWNER,
+      )
+    ).task;
+    const child = (await engine.createTask(visible.id, { title: 'Verify imported children' }, OWNER)).task;
+    // Old imports may connect a child to a parent in another Area.
+    await storeDatabase()
+      .prepare('UPDATE tasks SET parent_id = ?, version = version + 1 WHERE id = ?')
+      .bind(parent.id, child.id)
+      .run();
+    const scoped = api({ principal: grantedOnly(visible.id), now: time.now });
+    const query = { ready: true, limit: 1 };
+    const paged = await read<Listed>(scoped, 'list_tasks', query);
+    expect(paged).toMatchObject({ tasks: [], total: 0, nextOffset: null });
+    expect(paged).toEqual(await read(scoped, 'list_tasks', { ...query, sort: 'priority' }));
+    await engine.writeTask(
+      hidden.id,
+      blocker.id,
+      { expectedVersion: blocker.version, close: { reason: 'Scope agreed.', resolution: 'done' } },
+      OWNER,
+    );
+    const released = await read<Listed>(scoped, 'list_tasks', query);
+    expect(idsOf(released)).toEqual([child.id]);
+    expect(released.total).toBe(1);
   });
 
   it('gives each ready task when it last changed, and its estimate when it has one', async () => {

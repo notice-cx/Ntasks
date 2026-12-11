@@ -1212,17 +1212,22 @@ function newApprovalArg(args: Args): ApprovalRequest | undefined {
 const APPROVAL_FORM =
   'Pass title and description in place of reason: the title names the action, and the description holds the rest in Markdown.';
 
+const BEFORE_ASK =
+  'Check existing requests, who holds the work, prior answers and completion evidence first. Ask only for the remaining decision, permission or action. ';
+
 const REQUEST_HUMAN_APPROVAL: TaskTool = Object.freeze({
   name: 'request_human_approval',
   description:
-    'Ask a person to approve an action before a task proceeds. This opens a gate, a separate item ' +
+    'Ask a person to approve an action before a task proceeds. ' +
+    BEFORE_ASK +
+    'This opens a gate, a separate item ' +
     'that holds the task out of ready work until the owner approves its scope. Pass title and description; ' +
     'reason, one text whose first line becomes the title, still works. The description starts with the ask and where ' +
     'to answer it, such as "You: press Approve on this task to let the agent merge <the pull request\'s link>", in plain ' +
     'words without internal terms. An approval that gates a pull request names it as pr: Approve turns on its ' +
     'auto-merge, and every answer is posted on it as a comment. Record an existing answer with reconcile_task. ' +
-    'To ask without holding the task, comment on it instead. Asking again with the same title and description, ' +
-    'or the same reason, returns the open request.',
+    'A repeat on this task must match the request and pr. Across tasks in one Area, reuse the same explicit title, ' +
+    'description and pr for the same scope to share one open approval.',
   inputSchema: schema(
     {
       project: PROJECT,
@@ -1285,11 +1290,12 @@ const REQUEST_HUMAN_ACTION: TaskTool = Object.freeze({
   name: 'request_human_action',
   description:
     'Ask a person to do steps that only they can do, such as running a command on their own machine or changing a setting in an admin console, before a task proceeds. ' +
+    BEFORE_ASK +
     'This creates a separate request when the waiting task has its own deliverable. Put only the actions the person needs to take in their steps. Ask for a specific result only when you need it and only they can access it. ' +
     'The person ticks each step in the web app as they do it, can leave a note on a step or say where they are stuck, ' +
     'and the final tick closes the request and removes it as a blocker. Verify within the approved scope and record the evidence on the waiting task before continuing. ' +
     'Read get_task_template with type human_action to draft the request. ' +
-    'Use request_human_approval instead when you will do the action and need permission. Asking again with the same title and steps returns the open request.',
+    'Use request_human_approval instead when you will do the action and need permission. The same title, context and steps return the open request on this task.',
   inputSchema: schema(
     {
       project: PROJECT,
@@ -1368,6 +1374,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'create_task',
     description:
       'Create a task in an Area. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
+      BEFORE_ASK +
       'claim: true files it claimed by you, and done files finished work closed. ' +
       "The answer's possibleDuplicates names open tasks whose titles share most words with it, and lint the sections it still lacks. " +
       'create_tasks files many in one call.',
@@ -1388,7 +1395,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const open = await openTasksOf(context, named.id);
       const { project, result } = await createTask(context, named.id, task, model, retry);
       const id = result.task.id;
-      const gate = result.created[0];
+      const gate = result.reusedApproval ?? result.created[0];
       return {
         ...(await written(context, detail, result.task, filedShown(result.task), result.replayed)),
         ...(gate === undefined ? {} : approvalOf(id, gate)),
@@ -1491,7 +1498,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           filed.set(index, {
             task: result.task,
             replayed: result.replayed,
-            gate: result.created[0],
+            gate: result.reusedApproval ?? result.created[0],
             done: task.done !== undefined,
           });
         } catch (error) {
@@ -1546,7 +1553,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'claim_task',
     description:
-      'Assign an open task to yourself and start it. Fails if someone else holds it. ' +
+      'Assign an open task to yourself and start it. When workers share an account, name your helper (for) or session. A claim cannot replace a different holder, named helper or session. ' +
       'Without task, pr names it: the open task whose work details or pull-request link name that pull request. ' +
       "A task in an epic answers parent as get_task does: the epic's pinned comments and its most recently closed tasks. " +
       'With touches, overlaps lists the other tasks in progress that change the same files: agree with their holders which ' +

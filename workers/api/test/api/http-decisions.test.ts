@@ -9,6 +9,7 @@ import {
   WORK_DETAILS,
   WORK_LIMITS,
   type Area,
+  type Goal,
   type Task,
   type TaskEngine,
   type TaskEvent,
@@ -20,6 +21,7 @@ import { SCOPES, type Principal } from '../../src/auth.ts';
 import { createEngine } from '../../src/engine/index.ts';
 import { MAINTENANCE } from '../../src/owner-answers.ts';
 import { cachedReads } from '../../src/store/cache.ts';
+import { newMeter } from '../../src/store/sqlite.ts';
 import { AGENT, clock, newProject, OTHER, OWNER } from '../engine/helpers.ts';
 import { storeDatabase } from '../store.ts';
 import { api, callTool, get, granted, read, send, WRITER, type TestApi } from './helpers.ts';
@@ -361,6 +363,148 @@ describe('answers while an agent is disconnected', () => {
       dependencies: [expect.objectContaining({ taskId: id, type: 'related' })],
     });
     expect(await read(returning, 'list_maintenance_reviews', { area })).toEqual({ reviews: [], next: null });
+  });
+
+  it('pages through current reviews in all readable Areas by one cursor', async () => {
+    const [earlierArea, privateArea, laterArea] = await Promise.all([
+      newProject(engine),
+      newProject(engine),
+      newProject(engine),
+    ]);
+    const criterion = {
+      measure: 'Median onboarding time',
+      population: 'Example pilot participants',
+      unit: 'seconds',
+      comparison: 'lt' as const,
+      target: 40,
+    };
+    const create = async (area: Area) =>
+      (await engine.createGoal(area.id, { title: 'Quicker onboarding', criterion }, OWNER)).goal;
+    const change = async (goal: Goal, target: number) =>
+      (
+        await engine.updateGoal(
+          goal.areaId,
+          goal.id,
+          { version: goal.version, criterion: { ...goal.criterion, target } },
+          OWNER,
+        )
+      ).goal;
+    const stale = await change(await create(earlierArea), 35);
+    await change(await create(privateArea), 34);
+    const firstGoal = await change(await create(laterArea), 33);
+    const secondGoal = await change(stale, 30);
+
+    const returning = api({ engine, principal: granted({ [earlierArea.id]: 'read', [laterArea.id]: 'write' }) });
+    const first = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { limit: 1 });
+    expect(first.reviews).toEqual([
+      expect.objectContaining({
+        areaId: laterArea.id,
+        goalId: firstGoal.id,
+        criterionVersion: firstGoal.criterionVersion,
+      }),
+    ]);
+    expect(first.next).toBe(first.reviews[0]?.id);
+    const second = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { after: first.next, limit: 1 });
+    expect(second.reviews).toEqual([
+      expect.objectContaining({
+        areaId: earlierArea.id,
+        goalId: secondGoal.id,
+        criterionVersion: secondGoal.criterionVersion,
+      }),
+    ]);
+    expect(second.next).toBeNull();
+
+    const scoped = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { area: earlierArea.prefix });
+    const { areaId, ...review } = second.reviews[0]!;
+    expect(areaId).toBe(earlierArea.id);
+    expect(scoped).toEqual({ reviews: [review], next: null });
+    expect(await read(returning, 'list_maintenance_reviews', { after: review.id })).toEqual({
+      reviews: [],
+      next: null,
+    });
+  });
+
+  it('offers an old task to recheck only when there are no pending reviews', async () => {
+    const localTime = clock('2026-09-01T12:00:00.000Z');
+    const local = createEngine(storeDatabase(), { now: localTime.now });
+    const [area, archived, privateArea] = await Promise.all([newProject(local), newProject(local), newProject(local)]);
+    const { task: recent } = await local.createTask(area.id, { title: 'Recently discussed work' }, OWNER);
+    const { task: candidate } = await local.createTask(
+      area.id,
+      { title: 'Recheck an old task', dueAt: '2026-09-15T12:00:00.000Z' },
+      OWNER,
+    );
+    await local.createTask(area.id, { title: 'A person must do this', labels: ['human'] }, OWNER);
+    await local.createTask(area.id, { title: 'Already claimed', claim: true }, AGENT);
+    await local.createTask(area.id, { title: 'Scheduled work', dueAt: '2026-12-01T12:00:00.000Z' }, OWNER);
+    await local.createTask(
+      area.id,
+      { title: 'Waiting on a gate', requestApproval: { reason: 'Approve a separate action.' } },
+      OWNER,
+    );
+    await local.createTask(archived.id, { title: 'Work in an archived Area' }, OWNER);
+    await local.createTask(privateArea.id, { title: 'Work outside this grant' }, OWNER);
+
+    const principal = granted({ [area.id]: 'write', [archived.id]: 'read' });
+    const writer = api({ engine: local, now: localTime.now, principal });
+    const evidence = { task: candidate.id, text: 'Recorded the latest design check.' };
+    localTime.advance(24 * 60);
+    const evidenceAt = localTime.now();
+    const firstComment = await read<{ commentId: string }>(writer, 'comment_on_task', evidence);
+    localTime.advance(45 * 24 * 60);
+    await local.addComment(area.id, recent.id, 'Confirmed this work is still needed today.', AGENT);
+    await local.updateArea(archived.id, { disabled: true });
+    const { task: decision } = await local.createTask(
+      area.id,
+      { title: 'Choose the new direction', type: 'decision', labels: ['human'], choices: CHOICES },
+      OWNER,
+    );
+    const owner = api({ engine: local, principal: PERSON, now: localTime.now });
+    expect(
+      (await send(owner, 'POST', `/api/tasks/${decision.id}/choose`, { projectId: area.id, option: 'a' })).status,
+    ).toBe(200);
+
+    const meter = newMeter();
+    const agent = api({ meter, now: localTime.now, principal });
+    const waiting = await read<MaintenanceInbox>(agent, 'list_maintenance_reviews', {});
+    expect(waiting.reviews).toEqual([expect.objectContaining({ taskId: decision.id })]);
+    expect(waiting).not.toHaveProperty('recheck');
+    expect(meter).toMatchObject({ statements: 1, rowsWritten: 0 });
+    await local.resolveMaintenance(
+      area.id,
+      waiting.reviews[0]!.id,
+      {
+        outcome: 'routine',
+        reason: 'The current plan already covers the answer.',
+      },
+      AGENT,
+    );
+
+    Object.assign(meter, newMeter());
+    const fallback = await read<MaintenanceInbox>(agent, 'list_maintenance_reviews', {});
+    expect(fallback).toEqual({
+      reviews: [],
+      next: null,
+      recheck: { taskId: candidate.id, areaId: area.id, title: candidate.title, lastActivityAt: evidenceAt },
+    });
+    expect(meter).toMatchObject({ statements: 2, rowsWritten: 0 });
+    Object.assign(meter, newMeter());
+    expect(await read(agent, 'list_maintenance_reviews', { after: waiting.reviews[0]!.id })).toEqual({
+      reviews: [],
+      next: null,
+    });
+    expect(meter).toMatchObject({ statements: 1, rowsWritten: 0 });
+
+    const recheckComment = await read<{ commentId: string; replayed: boolean }>(writer, 'comment_on_task', evidence);
+    expect(recheckComment).toMatchObject({ replayed: false });
+    expect(recheckComment.commentId).not.toBe(firstComment.commentId);
+    expect(await read(writer, 'comment_on_task', evidence)).toMatchObject({
+      commentId: recheckComment.commentId,
+      replayed: true,
+    });
+    Object.assign(meter, newMeter());
+    expect(await read(agent, 'list_maintenance_reviews', {})).toEqual({ reviews: [], next: null });
+    expect(meter).toMatchObject({ statements: 2, rowsWritten: 0 });
   });
 });
 

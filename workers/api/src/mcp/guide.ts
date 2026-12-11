@@ -42,7 +42,7 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
   '- A recorded choice stays tied to the version the owner saw. Once they choose, `update_task` refuses changes to the choices. File a new request if you need the owner to decide on a different action or scope.',
   '- For a decision, use the human label and pass the question and two to six options as choices. Key them a through f in order and mark exactly one recommended. Give each option a short label and its consequence. Put the reason for your recommendation in that option’s detail.',
   "- For approval, use request_human_approval or create_task's approval field with the action as title. Use ## Why this needs you, ## What the agent will do (with exact commands), ## What it changes, ## How we'll confirm and ## If you decline. For a merge, pass pr and leave auto-merge off. Approval turns it on and Ntasks posts the answer on the pull request.",
-  '- Put small independent fixes in one pull request when they can safely ship together under the same approval. Ask once for the combined scope.',
+  '- Put small independent fixes in one pull request when they can safely ship together under the same approval. Ask once for the combined scope. Reuse the same title, description and pr on each task in the Area that needs that exact permission.',
   '- Keep one task labelled human when a person’s steps are the whole job. Put their steps in the description. When they mark their work done, the agent can verify and record the result on that task. Ask the person for a specific result only when the agent needs it and only the person can access it.',
   "- When a person's steps unblock a separate deliverable, use the human_action template and call request_human_action on the task with that deliverable. Use ## What it changes and ## How we'll confirm in context. Each action goes in steps, with any runnable command in command. The final tick closes the request and removes it as a blocker. Check the result and record the evidence before continuing the linked work.",
   '- Production access, including reads, spending, external messages, destructive actions and material business or policy commitments require explicit owner approval for that action. Routine work within the authorized scope belongs to agents.',
@@ -86,7 +86,7 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
 ]);
 
 const MAINTENANCE_START =
-  'Before choosing new work, use list_areas and list_maintenance_reviews to catch owner answers and Goal changes in the Areas you work in. Pass next as after to continue the review list.';
+  'Before choosing new work, call list_maintenance_reviews in the workspace without area. Each review names its areaId. Pass next as after for more reviews. If reviews is empty, check the suggested recheck task when present, then choose ready work.';
 
 export const TASK_GUIDE_TOOL = 'get_task_guide';
 
@@ -183,6 +183,7 @@ function guideBody(offered: readonly string[]): string {
           MAINTENANCE_START,
           '- Use get_task for the answered task and the tasks it links to. For a Goal, use get_goal with history: true to compare criteria, and get_area_overview with area and goal to find the work pursuing it. Read more of that work with roots.nextCursor as cursor and the same goal. Use the evidence to decide whether the work still fits.',
           '- Use resolve_maintenance_review with routine when the existing plan still applies, or reviewed after recording changes and evidence on work you already hold. For other changes, resolve with follow_up before editing. Ntasks files one unassigned task. Use claim_task on the returned task before doing the review. If another agent holds it, coordinate with that agent. Re-read the answer or criterion before applying changes, and close the follow-up with the evidence.',
+          '- A recheck can suggest one task that has had no activity for more than 30 days. Read it against the current code, design, architecture and latest decisions. Check for recent activity and another holder before acting. If it still applies, comment with specific evidence. Correct the brief if it drifted. Retire or close it with proof when appropriate. Ask a person only about material uncertainty that remains. Age just selects what to inspect.',
         ]
       : ['- If the review needs another session, create or reuse one unassigned follow-up linked to the decision.']),
     '',

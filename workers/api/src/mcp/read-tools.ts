@@ -6,6 +6,7 @@
  * runs (server.ts).
  */
 import {
+  addDays,
   ACTIVITIES,
   canQueueNext,
   DELIVERY_STAGES,
@@ -20,6 +21,7 @@ import {
   TASK_SORTS,
   TASK_STATUSES,
   taskComparator,
+  type Area,
   type Task,
   type TaskEngine,
   type TaskStatus,
@@ -275,7 +277,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const sort = choiceArg(args, 'sort', TASK_SORTS);
       const direction = choiceArg(args, 'direction', SORT_DIRECTIONS);
       const ready = booleanArg(args, 'ready');
-      // The board is read whole, for its total, and most urgent first; another order sorts that read, and a page is cut from it.
+      // Custom ordering needs the whole result. The store pages the default ready list before loading details.
       const compare =
         sort === undefined && direction === undefined ? null : taskComparator(sort ?? 'priority', direction);
       const inNext = (task: Task) => task.assignee === null && task.labels.includes(NEXT_LABEL) && canQueueNext(task);
@@ -358,6 +360,12 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const links = await linksSeenBy(context);
       const readAt = now();
       const summary = (task: Task) => mcpSummary(links.task(task), readAt);
+      const withAreas = (tasks: readonly Task[], areas: readonly Area[]) => {
+        const where = new Map(
+          areas.map((area) => [area.id, { project: area.key, projectId: area.id, projectName: area.name }]),
+        );
+        return tasks.map((task) => ({ id: task.id, ...where.get(task.areaId), ...summary(task) }));
+      };
       // Activity depends on the time of the read, so it narrows the board after it is read, never in the cached read.
       const kept = (tasks: readonly Task[]) => {
         const grouped = byActivity(
@@ -367,6 +375,42 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         );
         return { tasks: grouped.tasks, ...(activityCounted ? { activities: grouped.activities } : {}) };
       };
+      if (
+        ready === true &&
+        compare === null &&
+        activity === undefined &&
+        !stalledOnly &&
+        stage === undefined &&
+        closedDays !== null
+      ) {
+        const area = args.project === undefined ? null : await namedAreaOf(context, projectArg(args));
+        if (args.fields !== undefined && area === null)
+          refuse('invalid arguments: fields (name an Area to filter by its custom fields)');
+        const fields =
+          area === null || args.fields === undefined
+            ? undefined
+            : await fieldFiltersOf(context, area, args.fields, 'fields.');
+        const areas = area === null ? reachable(principal, await engine.listAreas()) : [area];
+        const page = statuses.includes('open')
+          ? await engine.readyTaskPage(area?.id ?? (principal.areas === 'all' ? null : areas.map(({ id }) => id)), {
+              ...filters,
+              ...(fields === undefined ? {} : { fields }),
+              limit,
+              offset,
+            })
+          : { tasks: [], total: 0 };
+        const { tasks, activities } = kept(page.tasks);
+        return {
+          ...(area === null ? {} : { project: area.key }),
+          readAt,
+          closedSince: addDays(new Date(readAt).toISOString().slice(0, 10), -closedDays),
+          total: page.total,
+          ...stageCounts(tasks),
+          ...(activities === undefined ? {} : { activities }),
+          tasks: area === null ? withAreas(tasks, areas) : tasks.map(summary),
+          nextOffset: nextOf(tasks.length, page.total),
+        };
+      }
       if (args.project !== undefined) {
         const project = await namedAreaOf(context, projectArg(args));
         const fields =
@@ -399,12 +443,6 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       ]);
       const reached = new Set<string>(reachable(principal, projects).map((project) => project.id));
       const found = { ...everything, ...kept(everything.tasks.filter((task) => reached.has(task.areaId))) };
-      const where = new Map<string, { project: string; projectId: string; projectName: string }>(
-        projects.map((project) => [
-          project.id,
-          { project: project.key, projectId: project.id, projectName: project.name },
-        ]),
-      );
       const page = await withExternalLinks(engine, ordered(found.tasks).slice(offset, offset + limit));
       return {
         readAt: found.readAt,
@@ -412,7 +450,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         total: found.tasks.length,
         ...stageCounts(found.tasks),
         ...(found.activities === undefined ? {} : { activities: found.activities }),
-        tasks: page.map((task) => ({ id: task.id, ...where.get(task.areaId), ...summary(task) })),
+        tasks: withAreas(page, projects),
         nextOffset: nextOf(page.length, found.tasks.length),
       };
     },
@@ -422,7 +460,8 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
     description:
       `Read one task with its comments, or up to ${MANY} with tasks. ` +
       "One task in an epic also shows parent: the epic's pinned comments, facts its other tasks left for this one, " +
-      'and its most recently closed tasks, each with its close reason and proof. Set include_project for the bounded Project summary.',
+      'and its most recently closed tasks, each with its close reason and proof. A single task also shows its inherited ' +
+      'Project and Goal when present. Set include_project for the bounded Project summary.',
     inputSchema: schema({
       project: PROJECT,
       task: TASK,
@@ -546,8 +585,13 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
 async function oneTask(context: ToolContext, args: Args, taskId: string, alone: boolean) {
   const { engine } = context;
   const project = await namedAreaOf(context, await projectFor(context, args, taskId));
-  const [task, comments, links, parent] = await Promise.all([
-    taskOf(context, project, taskId),
+  const taskWithPlanning = async () =>
+    (alone ? await engine.taskDetail(project.id, taskId) : null) ?? {
+      task: await taskOf(context, project, taskId),
+      planning: null,
+    };
+  const [{ task, planning }, comments, links, parent] = await Promise.all([
+    taskWithPlanning(),
     engine.listComments(project.id, taskId),
     linksSeenBy(context),
     alone ? engine.parentContext(project.id, taskId) : null,
@@ -563,6 +607,7 @@ async function oneTask(context: ToolContext, args: Args, taskId: string, alone: 
   return {
     project: project.key,
     task: mcpTask(links.task(task), context.now()),
+    ...(planning === null ? {} : { planning }),
     ...(parent === null ? {} : { parent: parentView(parent) }),
     ...(children === null ? {} : { openChildren: children.map(childView) }),
     ...(booleanArg(args, 'include_project') === true && task.type === 'epic' && isProjectId(task.id)

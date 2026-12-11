@@ -89,13 +89,45 @@ const DERIVED_NEW_TASK_HOURS = 24;
 /**
  * Whether a derived key's record no longer answers, as SQL on a write_receipts
  * row. The record carries its own rule: a task its write left (`$.left`) has
- * moved from the version it was left at, or a record of new tasks
+ * moved from the version it was left at (linking waiters leaves an approval's
+ * scope and state intact), or a record of new tasks
  * (`$.newTask`) is older than ?dayAgo. Every lookup reads the same rule.
  */
 const STALE = (dayAgo: string) => `((json_extract(result, '$.newTask') = 1 AND created_at < ${dayAgo}) OR EXISTS (
   SELECT 1 FROM json_each(write_receipts.result, '$.left') AS l
   WHERE json_extract(l.value, '$.version') IS NOT (
-    SELECT version FROM tasks WHERE id = json_extract(l.value, '$.taskId') AND area_id = write_receipts.area_id)))`;
+    SELECT version FROM tasks WHERE id = json_extract(l.value, '$.taskId') AND area_id = write_receipts.area_id)
+  AND NOT EXISTS (
+    SELECT 1 FROM tasks gate
+    WHERE gate.id = json_extract(l.value, '$.taskId') AND gate.area_id = write_receipts.area_id AND gate.type = 'gate'
+      AND gate.version > json_extract(l.value, '$.version')
+      AND gate.version - json_extract(l.value, '$.version') = (
+        SELECT count(*) FROM task_events event
+        WHERE event.task_id = gate.id AND event.area_id = gate.area_id
+          AND event.version > json_extract(l.value, '$.version') AND event.version <= gate.version
+          AND json_extract(event.changes, '$.approvalWaiterLinked') = 1))))`;
+
+/** All waiters an answer may need to update, including tasks moved to another Area. */
+const APPROVAL_WAITERS = `SELECT count(*) FROM task_edges edge
+  JOIN tasks waiter ON waiter.id = edge.task_id
+  WHERE edge.depends_on_id = gate.id AND edge.type = 'blocks' AND waiter.status <> 'closed'`;
+
+const MATCHING_APPROVAL = `SELECT gate.id, gate.version, (${APPROVAL_WAITERS}) AS waiters
+  FROM tasks gate INDEXED BY tasks_pending_gates_by_area
+  WHERE gate.area_id = ?1 AND gate.type = 'gate' AND gate.status IN ('open', 'in_progress', 'blocked')
+    AND gate.await_type = 'human' AND gate.steps IS NULL AND gate.id <> ?2
+    AND gate.title = ?3 AND gate.description = ?4
+    AND EXISTS (SELECT 1 FROM task_external_links link
+      WHERE link.task_id = gate.id AND link.kind = 'pull-request' AND link.url = ?5)
+    AND NOT EXISTS (SELECT 1 FROM task_external_links link
+      WHERE link.task_id = gate.id AND link.kind = 'pull-request' AND link.url <> ?5)`;
+
+interface GateWrite {
+  readonly id: string;
+  readonly reused: boolean;
+  readonly statements: readonly Statement[];
+}
+
 /** How many times a write tries again, with a new task id or a fresh read,
  * after another write took its id or changed a task it also changes. */
 const ATTEMPTS = 5;
@@ -611,28 +643,98 @@ export class Writes {
     );
   }
 
-  /** The gate a write opens: an approval, or a request that a person do steps. */
-  #opened(
-    gateId: string,
-    taskId: string,
-    areaId: AreaId,
-    priority: number,
-    write: Pick<check.CheckedWrite, 'requestApproval' | 'requestAction'>,
+  /** Reuse only an exact pending approval in the same Area. The batch checks the choice again before committing. */
+  async #approval(
+    area: Area,
+    task: Pick<Task, 'id' | 'priority' | 'dependencies'>,
+    request: check.CheckedApproval,
     actor: Actor,
     at: string,
-  ): Statement[] {
-    if (write.requestApproval !== null)
-      return this.#gate(gateId, taskId, areaId, priority, write.requestApproval, actor, at);
-    const { title, context, steps } = write.requestAction!;
-    return this.#request(
-      gateId,
-      taskId,
-      areaId,
-      priority,
-      { title, description: context, steps, link: null },
-      actor,
-      at,
-    );
+  ): Promise<GateWrite> {
+    const { title, reason, pullRequest } = request;
+    const match =
+      title !== null && pullRequest !== null && githubPullOf(pullRequest) !== null
+        ? [area.id, task.id, title, reason, pullRequest]
+        : null;
+    const open =
+      match === null
+        ? null
+        : await this.#db
+            .prepare(`${MATCHING_APPROVAL} ORDER BY gate.created_at, gate.id LIMIT 1`)
+            .bind(...match)
+            .first<{ id: string; version: number; waiters: number }>();
+    if (open === null) {
+      const id = `${area.prefix}-${this.#newKey()}`;
+      return {
+        id,
+        reused: false,
+        statements: [
+          ...(match === null
+            ? []
+            : [
+                this.#db
+                  .prepare(
+                    `INSERT INTO write_guard (ok, refusal)
+                    SELECT NOT EXISTS (${MATCHING_APPROVAL}), 'version_conflict'`,
+                  )
+                  .bind(...match),
+              ]),
+          ...this.#gate(id, task.id, area.id, task.priority, request, actor, at),
+        ],
+      };
+    }
+    const alreadyWaits = task.dependencies.some((link) => link.taskId === open.id && link.type === 'blocks');
+    if (!alreadyWaits && open.waiters >= TASK_LIMITS.others)
+      refuse('invalid', `This approval already has ${TASK_LIMITS.others} open tasks waiting on it.`);
+    const guard = this.#db
+      .prepare(
+        `INSERT INTO write_guard (ok, refusal) SELECT EXISTS (
+          SELECT 1 FROM tasks gate WHERE id = ?1 AND area_id = ?2 AND version = ?3
+            AND (?4 OR (${APPROVAL_WAITERS}) < ?5)
+        ), 'version_conflict'`,
+      )
+      .bind(open.id, area.id, open.version, alreadyWaits, TASK_LIMITS.others);
+    return {
+      id: open.id,
+      reused: true,
+      statements: alreadyWaits
+        ? [guard]
+        : [
+            guard,
+            this.#db.prepare('UPDATE tasks SET version = version + 1, updated_at = ?2 WHERE id = ?1').bind(open.id, at),
+            // A decision prepared before this waiter linked must reread its waiting tasks.
+            this.#event({ id: open.id, areaId: area.id }, open.version + 1, 'updated', actor, at, {
+              approvalWaiterLinked: true,
+            }),
+            this.#waitFor(task.id, open.id, actor, at),
+            this.#noBlockingLoop(open.id, task.id),
+          ],
+    };
+  }
+
+  /** The gate for a request that a person do steps. */
+  #actionGate(
+    area: Area,
+    taskId: string,
+    priority: number,
+    { title, context, steps }: check.CheckedAction,
+    actor: Actor,
+    at: string,
+  ): GateWrite {
+    const id = `${area.prefix}-${this.#newKey()}`;
+    return {
+      id,
+      reused: false,
+      statements: this.#request(
+        id,
+        taskId,
+        area.id,
+        priority,
+        { title, description: context, steps, link: null },
+        actor,
+        at,
+      ),
+    };
   }
 
   /** A new request to a person: the gate task, its created event, its link
@@ -706,14 +808,18 @@ export class Writes {
         filedModel: actor.model ?? null,
       }),
       ...(link === null ? [] : [this.#externalLink(gateId, link, actor, at)]),
-      this.#insert('task_edges', {
-        task_id: taskId,
-        depends_on_id: gateId,
-        type: 'blocks',
-        created_at: at,
-        created_by: actor.name,
-      }),
+      this.#waitFor(taskId, gateId, actor, at),
     ];
+  }
+
+  #waitFor(taskId: string, gateId: string, actor: Actor, at: string): Statement {
+    return this.#db
+      .prepare(
+        `INSERT INTO task_edges (task_id, depends_on_id, type, created_at, created_by)
+        VALUES (?1, ?2, 'blocks', ?3, ?4)
+        ON CONFLICT (task_id, depends_on_id) DO UPDATE SET type = 'blocks'`,
+      )
+      .bind(taskId, gateId, at, actor.name);
   }
 
   #cutoff(hours = RECEIPT_DAYS * 24): string {
@@ -819,12 +925,15 @@ export class Writes {
     created: readonly string[],
     replayed: boolean,
     epics: readonly string[] = [],
+    reusedApproval?: string,
   ): Promise<WriteResult> {
-    const tasks = (await this.#reads.taskRows(areaId, [taskId, ...created, ...epics])).map(toTask);
+    const approvals = reusedApproval === undefined ? [] : [reusedApproval];
+    const tasks = (await this.#reads.taskRows(areaId, [taskId, ...created, ...epics, ...approvals])).map(toTask);
     const found = (id: string) => tasks.find((candidate) => candidate.id === id) ?? refuse('not_found');
     return {
       task: found(taskId),
       created: created.map(found),
+      ...(reusedApproval === undefined ? {} : { reusedApproval: found(reusedApproval) }),
       ...(epics.length === 0 ? {} : { epics: epics.map(found) }),
       replayed,
     };
@@ -834,13 +943,16 @@ export class Writes {
   async #recordedResult(recorded: Record<string, Json>, taskId: string): Promise<WriteResult> {
     const epics = Array.isArray(recorded.epics) ? (recorded.epics as string[]) : [];
     const created = recorded.created as string[];
-    const tasks = await this.#tasksNow([taskId, ...created, ...epics]);
-    const byId = new Map([taskId, ...created, ...epics].map((id, index) => [id, tasks[index]]));
+    const approvalId = typeof recorded.reusedApproval === 'string' ? recorded.reusedApproval : undefined;
+    const ids = [taskId, ...created, ...epics, ...(approvalId === undefined ? [] : [approvalId])];
+    const tasks = await this.#tasksNow(ids);
+    const byId = new Map(ids.map((id, index) => [id, tasks[index]]));
     const found = (id: string) => byId.get(id) ?? refuse('not_found');
     const task = found(taskId);
     const result: WriteResult = {
       task,
       created: created.map(found),
+      ...(approvalId === undefined ? {} : { reusedApproval: found(approvalId) }),
       ...(epics.length === 0 ? {} : { epics: epics.map(found) }),
       replayed: true,
     };
@@ -1576,11 +1688,21 @@ export class Writes {
       if (others.length !== changedOthers.length)
         refuse('not_found', 'A task this new one blocks is not in this Area.');
       const id = fields.parentId === null ? `${area.prefix}-${this.#newKey()}` : await this.#childId(fields.parentId);
-      const gateId = fields.requestApproval === null ? null : `${area.prefix}-${this.#newKey()}`;
-      const created = gateId === null ? [] : [gateId];
       const at = this.#now();
+      const gate =
+        fields.requestApproval === null
+          ? null
+          : await this.#approval(
+              area,
+              { id, priority: fields.priority, dependencies: [] },
+              fields.requestApproval,
+              actor,
+              at,
+            );
+      const created = gate === null || gate.reused ? [] : [gate.id];
+      const reusedApproval = gate?.reused ? gate.id : undefined;
       const dependencies = new Map<string, DependencyType>();
-      if (gateId !== null) dependencies.set(gateId, 'blocks');
+      if (gate !== null) dependencies.set(gate.id, 'blocks');
       // Checked on every attempt: a field retired since the last one takes no value.
       const values = new Map<string, FieldValue>();
       if (fields.fields !== null) {
@@ -1634,11 +1756,10 @@ export class Writes {
         ...fields.externalLinks.map((link) => this.#externalLink(id, link, actor, at)),
         ...(values.size === 0 ? [] : [this.#noneRetired(areaId, [...values.keys()])]),
       ];
-      if (gateId !== null && fields.requestApproval !== null) {
-        statements.push(...this.#gate(gateId, id, areaId, fields.priority, fields.requestApproval, actor, at));
-      }
+      if (gate !== null) statements.push(...gate.statements);
       for (const link of fields.links) {
         if (link.taskId === id) refuse('invalid', 'A task cannot link to itself.');
+        if (link.direction === 'depends-on' && link.taskId === gate?.id) continue;
         const [from, to] = link.direction === 'depends-on' ? [id, link.taskId] : [link.taskId, id];
         if (link.direction === 'depends-on') dependencies.set(link.taskId, link.type);
         statements.push(
@@ -1712,15 +1833,20 @@ export class Writes {
         ...this.#receipt(
           retry,
           areaId,
-          { taskId: id, created, ...(epics.length === 0 ? {} : { epics }) },
+          {
+            taskId: id,
+            created,
+            ...(reusedApproval === undefined ? {} : { reusedApproval }),
+            ...(epics.length === 0 ? {} : { epics }),
+          },
           at,
-          [id, ...created],
+          gate === null ? [id] : [id, gate.id],
           true,
         ),
       );
       try {
         await this.#db.batch(statements);
-        return await this.#result(areaId, id, created, false, epics);
+        return await this.#result(areaId, id, created, false, epics, reusedApproval);
       } catch (error) {
         if (guardRefusalOf(messageOf(error)) === 'version_conflict') {
           if (review !== undefined) refuse('version_conflict', 'The maintenance review changed.');
@@ -1844,29 +1970,35 @@ export class Writes {
     const beside = await Promise.all(others.map(({ plan }) => plan.statements(null, written)));
 
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
-      const opens = write.requestApproval !== null || write.requestAction !== null;
-      const gateId = opens ? `${area.prefix}-${this.#newKey()}` : null;
+      const gate =
+        write.requestApproval !== null
+          ? await this.#approval(area, current, write.requestApproval, actor, at)
+          : write.requestAction === null
+            ? null
+            : this.#actionGate(area, taskId, current.priority, write.requestAction, actor, at);
+      const reusedApproval = gate?.reused ? gate.id : undefined;
       const recorded = {
         taskId,
-        created: gateId === null ? [] : [gateId],
+        created: gate === null || gate.reused ? [] : [gate.id],
+        ...(reusedApproval === undefined ? {} : { reusedApproval }),
         ...(commentId === null ? {} : { commentId }),
         ...(epics.length === 0 ? {} : { epics }),
       };
       const statements: Statement[] = [
         ...this.#staleReceipt(retry),
-        ...(await change.statements(gateId, written)),
+        ...(await change.statements(gate, written)),
         ...(writeInput.reviewOwnerAnswer === true ? ownerAnswerReview(this.#db, areaId, taskId, row.version + 1) : []),
         ...beside.flat(),
         ...settled,
         ...this.#receipt(retry, areaId, recorded, at, [
           taskId,
-          ...recorded.created,
+          ...(gate === null ? [] : [gate.id]),
           ...write.others.map((other) => other.taskId),
         ]),
       ];
       try {
         await this.#db.batch(statements);
-        const result = await this.#result(areaId, taskId, recorded.created, false, epics);
+        const result = await this.#result(areaId, taskId, recorded.created, false, epics, reusedApproval);
         if (commentId === null || write.comment === null) return result;
         const comment: TaskComment = {
           id: commentId,
@@ -2179,7 +2311,7 @@ export class Writes {
     commentId: string | null,
   ): Promise<{
     commentOnly: boolean;
-    statements: (gateId: string | null, written: ReadonlySet<string>) => Promise<Statement[]>;
+    statements: (gate: GateWrite | null, written: ReadonlySet<string>) => Promise<Statement[]>;
   }> {
     const taskId = current.id;
     const set = write.set;
@@ -2452,7 +2584,7 @@ export class Writes {
       removeLinks.length === 0 &&
       addExternal.length === 0 &&
       removeExternal.length === 0;
-    const statements = async (gateId: string | null, written: ReadonlySet<string>): Promise<Statement[]> => {
+    const statements = async (gate: GateWrite | null, written: ReadonlySet<string>): Promise<Statement[]> => {
       const comment = (version: number): Statement[] => {
         if (write.comment === null || commentId === null) return [];
         return this.#comment(current, version, commentId, write.comment, write.pins, write.test, actor, at, through);
@@ -2485,8 +2617,8 @@ export class Writes {
           taskLinks.set(naming, 'related');
         }
       }
-      if (gateId !== null) taskLinks.set(gateId, 'blocks');
-      if (gateId !== null || added.length > 0 || removeLinks.length > 0) changes.dependencies = linkList(taskLinks);
+      if (gate !== null) taskLinks.set(gate.id, 'blocks');
+      if (gate !== null || added.length > 0 || removeLinks.length > 0) changes.dependencies = linkList(taskLinks);
       const version = current.version + 1;
       const assignments = Object.keys(columns).map((column, index) => `${column} = ?${index + 1}`);
       const values = Object.values(columns);
@@ -2503,7 +2635,7 @@ export class Writes {
       if (set.parentId !== undefined && set.parentId !== null && set.parentId !== current.parentId) {
         statements.push(this.#noParentLoop(set.parentId, taskId));
       }
-      if (gateId !== null) statements.push(...this.#opened(gateId, taskId, areaId, current.priority, write, actor, at));
+      if (gate !== null) statements.push(...gate.statements);
       for (const label of removeLabels) {
         statements.push(
           this.#db.prepare('DELETE FROM task_labels WHERE task_id = ?1 AND label = ?2').bind(taskId, label),
@@ -2511,11 +2643,13 @@ export class Writes {
       }
       for (const label of addLabels) statements.push(this.#insert('task_labels', { task_id: taskId, label }));
       for (const id of removeLinks) {
+        if (id === gate?.id) continue;
         statements.push(
           this.#db.prepare('DELETE FROM task_edges WHERE task_id = ?1 AND depends_on_id = ?2').bind(taskId, id),
         );
       }
       for (const link of added) {
+        if (link.taskId === gate?.id) continue;
         statements.push(
           this.#db
             .prepare(

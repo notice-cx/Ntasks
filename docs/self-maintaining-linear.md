@@ -3,13 +3,14 @@
 Ntasks aims to be a **self-maintaining Linear**. You should be able to give
 your agents an outcome and spend your time on the decisions that shape it.
 Planning the next task, finding out what shipped and clearing obsolete
-requests are jobs a connected agent can do. When you answer a decision or change a Goal’s target, Ntasks records a review. The next agent working in the Area can update the affected tasks and leave proof. [How agents resume the work](agents.md#review-changes-when-you-reconnect)
+requests are jobs a connected agent can do. When you answer a decision or change a Goal’s target, Ntasks records a review. A connected agent can update the affected tasks and leave proof. [How agents resume the work](agents.md#review-changes-when-you-reconnect)
 
 ## What your agents can take off your plate
 
 | Work you can hand over | What an agent can do today |
 |---|---|
 | Turn an agreed outcome into work | Read the existing tasks first. Break the remaining work into tasks with observable results, link the ones that depend on each other, then claim the next ready task within the agreed priorities. [Ready work](concepts.md#ready-work) |
+| Check whether old work still applies | When there are no pending reviews, a connected agent can check a task after 30 days of inactivity. It compares the brief with the current implementation and decisions, updates changed assumptions and records the evidence. |
 | Pick up a quiet project | Read the last holder’s next step, comments and pull request. Check what happened to the work. If the holder stopped, preserve their progress and record how that was verified before releasing the claim. Elapsed time alone is a reason to investigate. [Claiming a task](concepts.md#claiming-a-task) |
 | Check what actually shipped | Compare the result with the task’s acceptance criteria. Close completed work with proof, and keep unfinished work visible. Where GitHub is connected, its merge and deployment signals distinguish a merged change from one that is live. [Where a change is](concepts.md#where-a-change-is) |
 | Clear requests that no longer need you | Return routine work to agents. Retire a duplicate or superseded request with evidence. A duplicate approval must cover the same action and scope as the one it points to. Retiring it grants no permission. [Maintaining a request](api.md#recording-an-owner-answer) |

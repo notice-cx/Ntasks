@@ -188,9 +188,9 @@ those tools, give identical values if you send both names.
 | `list_projects` | Legacy `{ projects }` with the same Area fields and `projectId` in place of `areaId` | `workspace` |
 | `get_agent_stats` | Agent statistics: `readAt`, `projects` (how many Areas were read), `broken` (always empty because one store answers for every Area of a workspace) and `stats` ([below](#agent-statistics)) | `workspace`, and optionally `area` (without it, every Area the sender can reach) |
 | `list_tasks` | Tasks most urgent first, or in the order `sort` names: every open one and those closed in the last 7 days, as summaries, a page at a time | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
-| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). With `tasks`, `tasks`: the same for each, without `parent`, or `{ id, error }` for one it cannot read | `workspace`, `task` or `tasks` (1 to 50 task ids), and optionally `area` |
+| `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). A single read includes `planning` when the task belongs to a Project or Goal. With `tasks`, `tasks`: the same for each, without `parent` or `planning`, or `{ id, error }` for one it cannot read | `workspace`, `task` or `tasks` (1 to 50 task ids), and optionally `area` |
 | `get_decision_impact` | The work directly blocked by a decision as `{ tasks: [{ id, title, ready }], next }`. The preview treats the decision as closed. With `answered: true`, the same read reports current readiness, including when a relayed answer leaves the decision open. Use `next` as `after` on the next page. | `workspace`, `task`, and optionally `area`, `after`, `limit` (1 to 200, default 6) and `answered` |
-| `list_maintenance_reviews` | A page of pending owner answers and Goal criterion revisions as `{ reviews, next }`. Use `next` as `after` on the next page. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect). | `workspace`, `area`, and optionally `after` and `limit` (1 to 200, default 10) |
+| `list_maintenance_reviews` | A page of pending owner answers and Goal criterion revisions as `{ reviews, next }`, with a possible `recheck` on an empty first page. Use `next` as `after` on the next page. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect). | `workspace`, and optionally `area`, `after` and `limit` (1 to 200, default 10) |
 | `resolve_maintenance_review` | The recorded `id`, `outcome`, `reason`, `by`, `at` and `taskId`. The `follow_up` outcome files one unassigned task and returns its ID. Repeating a resolution returns the existing result. | `workspace`, `area`, `review`, `outcome` (`routine`, `reviewed` or `follow_up`) and `reason` |
 | `get_task_history` | The task's changes newest first, each field with its old and new value, or whole versions with `snapshots` | `workspace`, `task`, and optionally `area`, `limit` (1 to 200, default 50) and `snapshots` |
 | `create_task` | The new task's `id`, `status` and `version`, `assignee`, `resolution` and `delivery` when it was filed claimed or done, `replayed`, the approval it opened if any, `lint` when it finds something, `possibleDuplicates` when it finds some ([below](#filing-claiming-and-closing-in-one-call)), and `warnings` when a link was left out, a text cites something a reader cannot check, or work done has no proof | `workspace`, `title`, and optionally `area`, `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimate_minutes`, `depends_on`, `blocks`, `related`, `discovered_from`, `duplicates`, `supersedes`, `external_links`, `fields`, `approval` (an object with `title`, `description` and optionally `pr`, as `request_human_approval` takes them, or one text of at most 400 characters, its first line the title), `choices`, `card`, `change_class`, `metadata`, `claim`, `done`, `model`, `idempotency_key` and `detail` |
@@ -200,7 +200,7 @@ those tools, give identical values if you send both names.
 | `comment_on_task` | The `task` and the comment's `commentId`, `pinned: true` when it pinned it, `overlaps` as `claim_task` answers it, and `replayed`; with `detail: "full"`, the whole comment. With `tasks`, `results`: the same for each, or `{ task, error }` | `workspace`, `task` or `tasks` (1 to 50 task ids), `text`, and optionally `area`, `pin`, `unpin` (with `task` only), `test` ([a test run](#a-test-run)), `model`, `for`, `session`, `worktree`, `branch`, `pr`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
 | `link_tasks` | `{ task, to, type }`, and `replaced`, the link it replaced, when there was another; or `{ task, to, removed: true }` | `workspace`, `task`, `to`, `type` or `remove: true`, and optionally `area` and `model` ([below](#linking-two-tasks)) |
 | `request_human_approval` | The approval the task now waits on, as `{ id, status, title, reason }` and `pr` when it gates a pull request, `created`: whether this call opened it, and `lint` with advice when its title or description breaks the [rules for writing a task](concepts.md#writing-a-task) | `workspace`, `task`, either `title` (one line of at most 70 characters) and `description` (Markdown, at most 2,048 characters) or `reason` (at most 400 characters, its first line the title), and optionally `pr` (the GitHub pull request it gates, [below](#an-approval-that-gates-a-pull-request)), `area` and `model` |
-| `request_human_action` | The request the task now waits on, as `request` with its `id`, `status`, `title` and number of `steps`, `created`: whether this call opened it, and `lint` with advice when its title breaks the [rules for writing a task](concepts.md#writing-a-task) or a step's text holds a command. Asking again with the same title and steps returns the open one | `workspace`, `task`, `title` (one line of at most 70 characters), `context` (Markdown: what doing the steps changes and how the agent will confirm the result), `steps` (1 to 20, each with `text` and optionally `command`), and optionally `area` and `model` |
+| `request_human_action` | The request the task now waits on, as `request` with its `id`, `status`, `title` and number of `steps`, `created`: whether this call opened it, and `lint` with advice when its title breaks the [rules for writing a task](concepts.md#writing-a-task) or a step's text holds a command. Asking again on that task with the same title, context and steps returns the open one | `workspace`, `task`, `title` (one line of at most 70 characters), `context` (Markdown: what doing the steps changes and how the agent will confirm the result), `steps` (1 to 20, each with `text` and optionally `command`), and optionally `area` and `model` |
 | `close_task` | The task's `id`, `status` (now `closed`), `resolution`, `delivery` when the close records one, and `version`, `replayed`, `closedEpics` when the close also closed epics whose last open task it was (each `{ id, resolution }`), `unblocked`, and `warnings` when the reason cites something a reader cannot check or work done has no proof. With `tasks` or `with_children`, `results`: the same for each task closed, or `{ id, error }`, then `closedEpics`, `unblocked` and `warnings` | `workspace`, `task` or `tasks` (1 to 50 task ids), `reason`, and optionally `area`, `resolution` (`done` when left out), `duplicate_of`, `commit`, `pr`, `link`, `with_children`, `test` ([a test run](#a-test-run)), `model`, `idempotency_key` and `detail` |
 | `move_tasks` | `tasks`: each task named, after the move, as `{ id, parent, version }`, or as `get_task` shows it with `detail: "full"`; `moved`: each task whose id changed, old id to new; `fieldsKept` when a task kept field values its new Area does not define, by its new id; `epics` when the move closed or reopened epics, each `{ id, status, resolution }`; and `replayed` | `workspace`, `task` or `tasks` (1 to 50 task ids), and `area`, `parent` or both, and optionally `with_children`, `model`, `idempotency_key` and `detail` ([below](#moving-tasks)) |
 | `report_delivery` | `{ moved }`: each task the signal moved, as `{ id, stage }` ([below](#delivery)) | `workspace`, `stage`, at least one of `pull_requests`, `commits` and `tasks`, `repository` with `pull_requests` or `commits`, and optionally `model` |
@@ -263,11 +263,20 @@ returns `openChildren`: each child that is not closed, with its `id`,
 
 ### Maintenance reviews
 
-Over MCP, call `list_maintenance_reviews` with an `area` to find owner
-answers and Goal criterion changes awaiting review. It returns `reviews`
-and `next`. Pass `next` as `after` to read the next page.
+Over MCP, `list_maintenance_reviews` returns pending owner answers and Goal
+criterion changes in order of receipt. Without `area` it reads across
+accessible Areas and includes `areaId` on each review. With `area` it returns
+reviews for that Area only. Pass `next` as `after` with the same scope for
+the next page.
 
-Call `resolve_maintenance_review` with the same `area`, the numeric
+An empty first page can include `recheck` with `taskId`, `areaId`, `title` and
+`lastActivityAt`. It suggests one unassigned open task, bug, feature or
+chore with no change, comment or recorded activity for more than 30 days.
+It skips archived Areas, work in Next, human requests, future schedules
+and work waiting on an approval or a person's steps. Read the task with
+`get_task`. A suggestion has no review ID and writes nothing.
+
+For a pending review, call `resolve_maintenance_review` with its `area`, the numeric
 `review` ID, an `outcome` and a `reason` recording the evidence. Reading
 requires read access to the Area. Resolving requires write access.
 [How agents handle each outcome](agents.md#review-changes-when-you-reconnect).
@@ -460,7 +469,9 @@ retry keeps the same receipt ([retrying a write](#retrying-a-write)).
 
 - **A claim** takes an open task. It is refused when someone else holds the
   task, when the task is closed, and when its status is `blocked`, `deferred`
-  or `in_progress` with nobody holding it.
+  or `in_progress` with nobody holding it. On an active claim, a different
+  supplied helper (`for`) or `session` conflicts with an existing one,
+  including when two helpers share the same sign-in.
 - **A close** is refused when someone else holds the task, when an approval it
   waits on is still open, when it has children that are not closed, and when
   the task is a person's decision: an approval, or a task labelled `human`.
@@ -485,11 +496,14 @@ retry keeps the same receipt ([retrying a write](#retrying-a-write)).
   with a line that starts `Reason:` and has text after it is refused: an
   approval imported from Beads asks only what follows that label, and every
   answer reads it so. A `Reason:` line with nothing after it leaves the
-  approval asking its whole description. A request that names a pull
-  request as `pr` asks the same only of an approval that gates that pull
-  request; one that names a URL other than a GitHub pull request's is refused.
-  `create_task`, and each entry of `create_tasks`, opens an approval with
-  the task from `approval`: `{ title, description, pr }`, checked as
+  approval asking its whole description. The `pr` must match, including
+  when omitted. A supplied URL must name a GitHub pull request. Different
+  tasks in the same Area can share one open approval when the normalized
+  `pr`, explicit `title` and entire `description` match. Attaching a task
+  changes the approval task's version. The proposal and its scope stay
+  the same. Each task waits for the same answer.
+  `create_task` and each entry of `create_tasks` can open or reuse an
+  approval from `approval`: `{ title, description, pr }`, checked as
   `request_human_approval` checks them, or one text whose first line is the
   title. Its answer has the approval and `replayed`, not `created`, and its
   `lint` advises on that approval as `request_human_approval` does, each

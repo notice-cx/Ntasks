@@ -409,6 +409,12 @@ export interface BoardQuery extends TaskFilters {
   readonly withoutExternalLinks?: true;
 }
 
+/** A page of ready tasks, with unassigned Next work first and urgency within each group. */
+export interface ReadyTaskPageQuery extends Omit<TaskFilters, 'ready'> {
+  readonly limit: number;
+  readonly offset: number;
+}
+
 /** One task's links to pages outside Ntasks, ordered by URL. */
 export interface TaskExternalLinks {
   readonly taskId: string;
@@ -474,8 +480,15 @@ export type MaintenanceReview =
     };
 
 export interface MaintenanceInbox {
-  readonly reviews: readonly MaintenanceReview[];
+  /** Workspace-wide reviews name their Area. An Area-scoped reply already carries the Area in its request. */
+  readonly reviews: readonly (MaintenanceReview & { readonly areaId?: AreaId })[];
   readonly next: number | null;
+  readonly recheck?: {
+    readonly taskId: string;
+    readonly areaId: AreaId;
+    readonly title: string;
+    readonly lastActivityAt: string;
+  };
 }
 
 export const MAINTENANCE_OUTCOMES = ['routine', 'reviewed', 'follow_up'] as const;
@@ -639,6 +652,8 @@ export interface WriteResult {
   readonly task: Task;
   /** Tasks the write made as well, such as the gate of a requested approval. */
   readonly created: readonly Task[];
+  /** The existing open approval the write linked to instead of opening another. */
+  readonly reusedApproval?: Task;
   /** The comment the write added to `task`, when it added one. */
   readonly comment?: TaskComment;
   /** The epics the write closed or reopened on its own, deepest first, when it changed any (STATE-22). */
@@ -668,7 +683,10 @@ export interface CommentResult {
 }
 
 export interface TaskEngine {
-  maintenanceInbox(areaId: AreaId, options: { after: number; limit: number }): Promise<MaintenanceInbox>;
+  maintenanceInbox(
+    area: AreaId | readonly AreaId[],
+    options: { after: number; limit: number },
+  ): Promise<MaintenanceInbox>;
   resolveMaintenance(
     areaId: AreaId,
     id: number,
@@ -741,6 +759,11 @@ export interface TaskEngine {
    * every task it matches, most urgent first (priority, then oldest), in one
    * round trip and not paged. Ready work is worked out on the server (rule 5). */
   listBoard(areaId: AreaId | null, query: BoardQuery): Promise<readonly Task[]>;
+  /** An Area ID scopes the board. An array limits a workspace-wide result to readable Areas. */
+  readyTaskPage(
+    scope: AreaId | readonly AreaId[] | null,
+    query: ReadyTaskPageQuery,
+  ): Promise<{ readonly tasks: readonly Task[]; readonly total: number }>;
   listEpics(areaId: AreaId): Promise<readonly EpicProgress[]>;
   /** Work in this Area directly waiting on its decision, using the same readiness rule as the board. */
   decisionImpact(areaId: AreaId, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;

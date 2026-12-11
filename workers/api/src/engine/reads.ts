@@ -6,12 +6,15 @@
 // history, and returns a task with its labels and links in the same
 // statement. test/api/read-cost.test.ts holds each read to a budget.
 import {
+  canQueueNext,
   isDeliveryStage,
   isTaskStatus,
   isTaskType,
+  NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
   PROVED_TYPES,
   TASK_LIMITS,
+  TASK_TYPES,
   TaskRefused,
   waitsOnPerson,
   type AreaId,
@@ -22,6 +25,7 @@ import {
   type BoardQuery,
   type BurndownRead,
   type ChangePage,
+  type ReadyTaskPageQuery,
   type CustomField,
   type DecisionImpactPage,
   type DecisionImpactQuery,
@@ -96,12 +100,14 @@ const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at
 /** The statuses of a task that is not closed, which the (area_id, status) index reaches. */
 const NOT_CLOSED = `('open', 'in_progress', 'blocked', 'deferred')`;
 
-/** The Areas a statement reads: Area ?1, or every Area. Either way
+/** The Areas a statement reads: Area ?1, the IDs in JSON array ?1, or every Area. Either way
  * the (area_id, …) indexes reach the rows. */
-type Scope = 'area' | 'every';
+type Scope = 'area' | 'selected' | 'every';
 
 function inScope(column: string, scope: Scope): string {
-  return scope === 'area' ? `${column} = ?1` : `${column} IN (SELECT id FROM areas)`;
+  if (scope === 'area') return `${column} = ?1`;
+  if (scope === 'selected') return `${column} IN (SELECT value FROM json_each(?1))`;
+  return `${column} IN (SELECT id FROM areas)`;
 }
 
 /** An edge onto an open blocker, optionally treating the previewed decision as closed. */
@@ -134,15 +140,16 @@ function among(param: string): string {
 }
 
 /**
- * The same predicate for only the wanted tasks of Area ?1, worked upwards:
+ * The same predicate for only the wanted tasks in scope, worked upwards:
  * such a task is blocked when it, or an ancestor reached through parents that
  * are not closed, has a `blocks` link onto a task that is not closed.
  * test/engine/ready.test.ts checks that both forms give every task the same
  * answer.
  */
-function blockedAmong(wanted: string, except?: string): string {
+function blockedAmong(wanted: string, except?: string, scope: Scope = 'area'): string {
   return `chain(task_id, ancestor_id) AS (
-  SELECT t.id, t.id FROM ${wanted} CROSS JOIN tasks t ON t.id = wanted.id WHERE t.area_id = ?1 AND t.status <> 'closed'
+  SELECT t.id, t.id FROM ${wanted} CROSS JOIN tasks t ON t.id = wanted.id
+  WHERE ${inScope('t.area_id', scope)} AND t.status <> 'closed'
   UNION
   SELECT chain.task_id, parent.id FROM chain
     JOIN tasks child ON child.id = chain.ancestor_id
@@ -205,7 +212,7 @@ const EXTERNAL_LINKS = `(SELECT json_group_array(json_object('url', x.url, 'titl
 /** A task's columns with what the engine computes for it (TaskRow), its
  * external links left out. Each subquery reaches its rows through the task's
  * own index entries. */
-const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${LAST_ACTIVITY} AS last_activity_at,
+const TASK_FACTS = `${LAST_ACTIVITY} AS last_activity_at,
   (SELECT count(*) FROM task_comments m WHERE m.task_id = t.id) AS comment_count,
   (SELECT json_group_array(l.label) FROM task_labels l WHERE l.task_id = t.id) AS labels_json,
   (SELECT json_group_array(json_object('id', e.depends_on_id, 'type', e.type, 'title', o.title, 'status', o.status,
@@ -215,8 +222,8 @@ const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${LAST_ACTIVITY} AS last_
        'resolution', o.resolution, 'closedAt', o.closed_at))
      FROM task_edges e JOIN tasks o ON o.id = e.task_id WHERE e.depends_on_id = t.id) AS dependents_json`;
 
-const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS},
-  ${EXTERNAL_LINKS} AS external_links_json`;
+const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${TASK_FACTS}`;
+const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS}, ${EXTERNAL_LINKS} AS external_links_json`;
 
 /** Follow the stored parent links in this Area. UNION terminates a cycle imported from an older store. */
 const TASK_PLANNING = `(
@@ -270,6 +277,10 @@ const PROJECT_TASK_COLUMNS = `t.id, t.title, t.type, t.status, t.assignee, t.awa
   ${READY} AS ready, EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human') AS human`;
 
 const ORDER = 'ORDER BY t.priority, t.created_at, t.id';
+
+const NEXT_TYPES = TASK_TYPES.filter((type) => canQueueNext({ type, labels: [] }))
+  .map((type) => `'${type}'`)
+  .join(', ');
 
 /**
  * The tasks of Area ?1 carrying label ?3, after id ?4, at most ?5 of them,
@@ -371,8 +382,8 @@ function stageList(stages: unknown): string {
 class Query {
   readonly args: Bindable[];
   readonly where: string[] = [];
-  constructor(areaId: AreaId | null, now: string) {
-    this.args = [areaId, now];
+  constructor(areaScope: string | null, now: string) {
+    this.args = [areaScope, now];
   }
   param(value: Bindable): string {
     this.args.push(value);
@@ -749,6 +760,52 @@ export class Reads {
     if (statements.length === 0) return [];
     const results = await this.#db.batch<TaskRow>(statements);
     return results.flatMap((result) => result.results.map(toTask)).sort(byUrgency);
+  }
+
+  /** Count and order the matching IDs before reading their details. Even an empty page returns the total. */
+  async readyTaskPage(
+    areaScope: AreaId | readonly AreaId[] | null,
+    query: ReadyTaskPageQuery,
+  ): Promise<{ tasks: Task[]; total: number }> {
+    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page)
+      invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
+    if (!Number.isSafeInteger(query.offset) || query.offset < 0) invalid('offset must be a non-negative whole number');
+    if (Array.isArray(areaScope) && areaScope.length === 0) return { tasks: [], total: 0 };
+    const scope: Scope = areaScope === null ? 'every' : typeof areaScope === 'string' ? 'area' : 'selected';
+    const statement = new Query(
+      areaScope === null || typeof areaScope === 'string' ? areaScope : JSON.stringify(areaScope),
+      this.#now(),
+    );
+    // A workspace-wide read keeps ancestor blocking across Areas. Older imports can cross Areas here.
+    const blocked =
+      scope === 'selected'
+        ? `wanted AS (SELECT id FROM tasks WHERE ${inScope('area_id', scope)} AND status = 'open'),
+           ${blockedAmong('wanted', undefined, scope)}`
+        : blockedIn(scope);
+    filter(statement, { ...query, ready: true });
+    const limit = statement.param(query.limit);
+    const offset = statement.param(query.offset);
+    const { results } = await this.#db
+      .prepare(
+        `WITH RECURSIVE ${blocked},
+         matched AS MATERIALIZED (
+           SELECT t.id, t.priority, t.created_at,
+             CASE WHEN t.assignee IS NULL AND t.type IN (${NEXT_TYPES})
+               AND EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = '${NEXT_LABEL}')
+               AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human')
+             THEN 1 ELSE 0 END AS next_work
+           FROM tasks t LEFT JOIN tasks p ON p.id = t.parent_id
+           WHERE ${inScope('t.area_id', scope)} AND ${statement.where.join(' AND ')}
+         ), page AS MATERIALIZED (
+           SELECT * FROM matched ORDER BY next_work DESC, priority, created_at, id LIMIT ${limit} OFFSET ${offset}
+         ), counts AS (SELECT count(*) AS total FROM matched)
+         SELECT counts.total, t.*, 1 AS ready, ${TASK_FACTS}, ${EXTERNAL_LINKS} AS external_links_json
+         FROM counts LEFT JOIN page ON 1 LEFT JOIN tasks t ON t.id = page.id
+         ORDER BY page.next_work DESC, page.priority, page.created_at, page.id`,
+      )
+      .bind(...statement.args)
+      .all<(TaskRow & { total: number }) | { id: null; total: number }>();
+    return { tasks: results.flatMap((row) => (row.id === null ? [] : [toTask(row)])), total: results[0]?.total ?? 0 };
   }
 
   async listLabelled(areaId: AreaId, query: LabelQuery): Promise<LabelPage> {

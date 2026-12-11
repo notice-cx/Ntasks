@@ -30,7 +30,7 @@ export function PlanningRequest({ area, goal }: { area: string; goal?: Goal }) {
 
   const brief = goal
     ? `Review this Goal against its current criterion and evidence. Check the linked work and flag any decision that needs my judgment.`
-    : 'Review existing work in this Area first. Reuse relevant tasks and Projects. Link work to an agreed Goal when it fits. Ask me about unresolved tradeoffs or missing success criteria.';
+    : 'Check prior decisions and work already underway. Reuse relevant tasks and Projects. Link work to an agreed Goal when it fits. Ask me only about unresolved tradeoffs or missing success criteria.';
   return (
     <form
       className="grid min-w-0 gap-3 rounded-lg border border-border bg-surface p-4"

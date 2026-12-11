@@ -112,6 +112,8 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
       cached(JSON.stringify(['under', areaId, taskIds, limit]), () => engine.listUnder(areaId, taskIds, limit)),
     listBoard: (areaId, query) =>
       cached(JSON.stringify(['board', areaId, query]), () => engine.listBoard(areaId, query)),
+    readyTaskPage: (scope, query) =>
+      cached(JSON.stringify(['ready-task-page', scope, query]), () => engine.readyTaskPage(scope, query)),
     listEpics: (areaId) => cached(JSON.stringify(['epics', areaId]), () => engine.listEpics(areaId)),
     decisionImpact: (areaId, taskId, query) =>
       cached(JSON.stringify(['decision-impact', areaId, taskId, query]), () =>

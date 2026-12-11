@@ -193,7 +193,7 @@ const BUDGETS: Record<string, { readonly statements: number; readonly rowsRead: 
   'HTTP label read, 12 tasks in the largest project': { statements: 2, rowsRead: 300 },
   'HTTP label read, a page of 200 in the largest project': { statements: 2, rowsRead: 3_500 },
   list_projects: { statements: 1, rowsRead: 20 },
-  'list_tasks ready, every project': { statements: 3, rowsRead: 10_000 },
+  'list_tasks ready, every project': { statements: 2, rowsRead: 8_000 },
   'list_tasks, every project': { statements: 4, rowsRead: 16_000 },
   'list_tasks search, every project': { statements: 4, rowsRead: 22_000 },
   'HTTP search, every project': { statements: 4, rowsRead: 22_000 },
@@ -332,6 +332,21 @@ describe('the cost of each read', () => {
     expect(every.total).toBe(open + RECENTLY_CLOSED * SIZES.length);
     const stats = await read<{ projects: number; stats: { week: number } }>(target, 'get_agent_stats');
     expect(stats).toMatchObject({ projects: SIZES.length, stats: { week: RECENTLY_CLOSED * SIZES.length } });
+  });
+
+  it('counts only readable ready work and materializes only the requested page', async () => {
+    const scopedArea = seeded[1]!;
+    const scoped = api({ now: () => NOW, meter, principal: grantedOnly(scopedArea.id) });
+    const args = { ready: true, limit: 5 };
+    // An explicit sort keeps the whole-board path. None of these fixtures is in Next.
+    const reference = await read(scoped, 'list_tasks', { ...args, sort: 'priority' });
+    const fallback = await costOf(() => read(scoped, 'list_tasks', { ...args, sort: 'priority' }));
+    const paged = await costOf(async () => {
+      expect(await read(scoped, 'list_tasks', args)).toEqual(reference);
+    });
+    console.log(JSON.stringify({ 'list_tasks ready with one Area grant': { paged, fallback } }));
+    expect(paged.rowsRead).toBeLessThan(fallback.rowsRead / 2);
+    expect(paged.statements).toBeLessThanOrEqual(3);
   });
 
   it('finds the tasks a delivery signal names through their indexes: the cost follows those tasks, not the project', async () => {
