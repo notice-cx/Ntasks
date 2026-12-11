@@ -7,7 +7,7 @@
       "writableAreas[]": "string"
     },
     "GET /api/areas/:areaId/projects/:projectId": {
-      "lastSeq": "number"
+      "lastSeq": "absent|number"
     }
   }
 }
