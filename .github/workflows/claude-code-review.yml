@@ -69,7 +69,8 @@ jobs:
             Write evidence in GitHub Markdown. Start each point with a top-level
             bullet and a short bold label, then explain the behavior and impact.
             Use inline backticks for paths, line numbers and identifiers.
-            For approval, give one to three short bullets on the highest-risk checks.
+            For approval, give at most three bullets on the highest-risk checks.
+            Keep each bullet to one or two sentences.
             For changes, lead with each blocker and how to reproduce it. For an
             incomplete review, lead with the gap. The publisher adds the verdict
             and commit link. Omit repeated summaries, raw HTML, links, mentions,
@@ -122,7 +123,10 @@ jobs:
 
             // Allow Markdown emphasis and lists without publishing model-supplied
             // mentions, embedded images or HTML from the pull request.
-            const details = evidence.replace(/[@<\[]/g, c => `&#${c.charCodeAt(0)};`);
+            // GitHub already treats inline code literally, including character references.
+            const details = evidence.replace(/(?<![\\`])`[^`\n]+`(?!`)|[`@<\[]/g, part =>
+              part.length > 1 ? part : `&#${part.charCodeAt(0)};`
+            );
             const commit = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/commit/${pr.head.sha}`;
             core.info(title);
             await github.rest.pulls.createReview({
