@@ -1,7 +1,8 @@
+export * from './rules.ts';
 export { isTaskId } from './task-id.ts';
 export { canQueueNext, NEXT_LABEL } from './next.ts';
 export { markdownParts } from './markdown.ts';
-export { missingProjectSections, missingSections, requiredSections } from './lint.ts';
+export { missingBriefSections, missingProjectSections, missingSections, requiredSections } from './lint.ts';
 export { markedStep } from './steps.ts';
 export {
   byDefaultOrder,

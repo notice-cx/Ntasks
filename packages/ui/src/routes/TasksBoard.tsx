@@ -29,6 +29,7 @@ import type { FieldFilters, LiveTask, TaskField } from '../api/types';
 import { useBoard, type Board } from '../hooks/useBoard';
 import { useMedia } from '../hooks/useMedia';
 import { useNow } from '../hooks/useNow';
+import { useCanManageRules } from '../hooks/useRules';
 import {
   operationAvailable,
   READ_ONLY,
@@ -137,6 +138,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const location = useLocation();
   const paths = usePaths();
   const hasHome = useTasksApi().home !== undefined;
+  const canManageRules = useCanManageRules();
   const navigate = useNavigate();
   const capabilities = useCapabilities(project?.key ?? areaFilter(params) ?? undefined);
   const writable = writesAvailable(capabilities);
@@ -430,6 +432,17 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
         onPick={setParam}
         onClear={clearFilters}
       />
+      {waiting && canManageRules ? (
+        <div className="flex justify-end border-b border-border px-4 py-1.5 sm:px-6">
+          <Button variant="ghost" asChild>
+            <Link
+              to={`${paths.rules}?write=1${filters.project === 'all' ? '' : '&area=' + encodeURIComponent(filters.project)}`}
+            >
+              Set a rule
+            </Link>
+          </Button>
+        </div>
+      ) : null}
       {capabilities.live && !writable ? (
         <p className="m-0 border-b border-border px-5.5 py-2 text-label text-ink-2" data-tasks-readonly="">
           {READ_ONLY}

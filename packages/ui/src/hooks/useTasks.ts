@@ -237,7 +237,12 @@ export function useAreaFields(project: string | null) {
   });
 }
 
-export function useTask(id: string, project: string | null, followFormer = false) {
+export function useTask(
+  id: string,
+  project: string | null,
+  followFormer = false,
+  refetchInterval: number | false = false,
+) {
   const api = useTasksApi();
   const client = useQueryClient();
   const supported = project !== null || (followFormer && api.formerTask !== undefined);
@@ -252,6 +257,7 @@ export function useTask(id: string, project: string | null, followFormer = false
     },
     enabled: supported && id !== '',
     staleTime: 15_000,
+    refetchInterval,
   });
   return { ...read, supported };
 }

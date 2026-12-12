@@ -107,9 +107,12 @@ the host gets their token
 
 Every request goes to `apiOrigin` with `credentials: 'same-origin'`, so the
 browser sends no cookie to another origin. Besides `authorization` it sends
-`content-type`, `idempotency-key` on writes and `x-ntasks-workspace`, which
+`content-type`, `idempotency-key` on writes that accept it and `x-ntasks-workspace`, which
 an Ntasks allows from the origin of a connected app's redirect address
 ([Calls from the app's page](../../docs/sign-in.md#calls-from-the-apps-page)).
+
+Rule writes reject `idempotency-key`. Edits name the version the owner read.
+If a save loses its response, read the list or rule again before retrying.
 
 ### The API version
 

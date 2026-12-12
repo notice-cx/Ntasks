@@ -40,6 +40,7 @@ const TaskRoute = lazy(() => import('./routes/TaskRoute'));
 const FocusRoute = lazy(() => import('./routes/FocusRoute'));
 const LiveRoute = lazy(() => import('./routes/LiveRoute'));
 const RecentActivityRoute = lazy(() => import('./routes/RecentActivityRoute'));
+const RulesRoute = lazy(() => import('./routes/RulesRoute'));
 const SettingsRoute = lazy(() => import('./routes/SettingsRoute'));
 const ProjectWorkRoute = lazy(() => import('./routes/ProjectWorkRoute'));
 const AreaRoute = lazy(() => import('./routes/AreaRoute'));
@@ -101,6 +102,7 @@ export function App({
                         <Route path=":id" element={<TaskRoute />} />
                         <Route path="activity" element={<LiveRoute />} />
                         <Route path="activity/recent" element={<RecentActivityRoute />} />
+                        <Route path="rules/:ruleId?" element={<RulesRoute />} />
                         <Route path="live" element={<LiveRoute />} />
                         <Route path="productivity" element={<MovedTo page="activityRecent" />} />
                         <Route path="areas" element={<MovedTo page="areas" />} />

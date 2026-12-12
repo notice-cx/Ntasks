@@ -53,6 +53,10 @@ const INLINE_COMMENT = /<!--.*?-->/gu;
 
 /** Only the ordered section structure can be checked from the brief. */
 export function missingProjectSections(description: string): string[] {
+  return missingBriefSections(description, PROJECT_SECTIONS);
+}
+
+export function missingBriefSections(description: string, headings: readonly string[]): string[] {
   const sections: string[] = [];
   let section: string | undefined;
   for (const source of markdownParts(description, { skipComments: true }).prose) {
@@ -75,7 +79,7 @@ export function missingProjectSections(description: string): string[] {
   }
 
   let previous = -1;
-  return PROJECT_SECTIONS.filter((heading) => {
+  return headings.filter((heading) => {
     const position = sections.indexOf(heading.slice(3).toLowerCase(), previous + 1);
     if (position < 0) return true;
     previous = position;
