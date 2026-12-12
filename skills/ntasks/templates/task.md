@@ -2,9 +2,11 @@
 type: task
 ---
 
-<!-- For an epic, use type: epic and describe the phase or group. Create a
-child task for each independent outcome. Keep approved references and
-constraints on the brief. Comments and notes contain no work assignments. -->
+<!-- Set parent for each deliverable required by the original outcome.
+For example, put required fixes under the audit. When scope grows, use
+update_task with promote_to_epic: true and move_tasks for existing findings.
+Use discovered_from and the independent label for an unrelated standalone
+finding. Read progress from the children. Keep task details on those tasks. -->
 
 <!-- Replace bracketed prompts and omit sections the work does not need. Use the frontmatter as task fields, the first heading as title, the body as description and the Acceptance checklist as the separate acceptance field. If a person's steps are the whole job, keep one task labelled human. Put only their actions in their checklist. Describe any agent checks under How we'll confirm. After the person finishes, the agent verifies within the approved scope and records the evidence on the task. Ask for a specific result only when the agent needs it and only the person can access it. When their steps unblock a separate deliverable, use get_task_template with type human_action for that request. -->
 

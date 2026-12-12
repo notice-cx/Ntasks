@@ -3,6 +3,9 @@ type: decision
 labels: [human]
 ---
 
+<!-- Set parent when this decision belongs to a larger outcome. Use
+depends_on for a task that must wait for this answer. -->
+
 <!-- For a choice a person must make. Replace bracketed prompts; omit optional sections. Use the frontmatter as task fields and the first heading as title. Pass the question and Options as structured choices, with exactly one recommendation, rather than repeating the options in description. Put Acceptance in the separate acceptance field and the remaining body in description. -->
 
 # Choose [the specific outcome or direction]

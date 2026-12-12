@@ -592,6 +592,9 @@ criterion on a close as `done`. It MUST match the evidence to the current
 criteria and record it in the same transaction as the close. A person's
 acceptance as done follows [STATE-15](#state-15).
 
+A server can also check [discovered work](#ext-5) before closing delivery
+work as done.
+
 **STATE-8.** <a id="state-8"></a>Setting a status on a closed task reopens
 it. The reopen clears the close, its link and its delivery from the task;
 its history keeps them ([INV-9](#inv-9)).
@@ -624,7 +627,8 @@ acceptance includes one more condition: the epic has no outstanding
 criteria. These rules apply to any sender and to changes from a verified
 merge ([STATE-18](#state-18)) or a recorded answer. Two concurrent changes
 that close the last two open children of an eligible epic MUST still leave
-it closed. The close:
+it closed. A server that checks [discovered work](#ext-5) also applies that
+rule before closing the epic. The close:
 
 - MUST record the actor the server records its own changes under as its
   closer, never the sender of the change ([AUTH-2](#auth-2)), with a reason
@@ -687,8 +691,9 @@ A server that checks acceptance MUST leave a task with outstanding criteria
 in progress, with its holder and work in hand, and record the pull request
 and merge commit when it keeps a task open for that reason. Repeating a
 report for an unchanged task MUST preserve the original close or evidence
-as a single record. A verified merge can close eligible work while another
-sender holds it.
+as a single record. A server that checks [discovered work](#ext-5) applies
+that check to verified merges. A verified merge can close eligible work
+while another sender holds it.
 
 ### 4.5 Approvals
 
@@ -1130,7 +1135,8 @@ through the Area's write permission. Promotion preserves task identity,
 history and dependencies. A Project's description records its outcome.
 Any separate verification belongs on a child task, with its evidence.
 When the last open child closes and every descendant is closed, Ntasks
-closes the Project unless it is labelled `keep-open`. A Project reopens
+closes the Project unless it is labelled `keep-open` or has a pending
+[scope decision on discovered work](#ext-5). A Project reopens
 when open work returns under it, including after a manual close. Other
 epics follow the [core epic rules](#state-22). Ordinary
 tasks can still be filed directly in the Area.
@@ -1147,6 +1153,30 @@ assessment uses a sourced observation for its current success criterion.
 A criterion revision retains the earlier observations. Clients can use
 the core task operations without adopting the planning extension.
 [Goals](../docs/api.md#area-goals) and [Area overview](../docs/api.md#area-overview)
+
+### 8.5 Optional follow-up placement
+
+**EXT-5.** <a id="ext-5"></a>A server MAY check discovered work before closing
+its source. An unclassified finding is an open task whose `discovered-from`
+link names a source in the same Area, with no parent and no `independent`
+label. While any such finding remains, a server that checks discovered work
+MUST refuse to close ordinary delivery work as `done`, including acceptance
+as done and a verified merge. It MUST leave an epic open when it would
+otherwise close automatically. Explicit retirements and answers to a
+decision or approval follow their own rules.
+
+Ntasks includes the parent on every successful MCP create answer, as
+`null` for standalone work. A filing warning groups unclassified findings
+by source. A first-page maintenance suggestion can name a closed source
+with multiple unclassified findings. [Filing discovered work](../docs/api.md#filing-discovered-work)
+and [Maintenance reviews](../docs/api.md#maintenance-reviews)
+
+**EXT-6.** <a id="ext-6"></a>A server MAY let a sender promote an open
+task, bug, feature or chore into an epic. A promotion MUST preserve its
+identity, placement, children, links, status, claim, evidence and history.
+Human requests and tasks with choices are ineligible. Ntasks accepts
+`promote_to_epic: true` on MCP `update_task` and `promoteToEpic: true` on
+HTTP `PATCH /api/tasks/:id`.
 
 ## 9. Versioning
 

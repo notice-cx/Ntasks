@@ -509,6 +509,7 @@ export interface TaskChange extends WorkArgs {
   /** Take the task: the sender becomes its assignee and it moves to in progress.
    * Its helper and work details, if given, are the claim's. */
   readonly claim?: true;
+  readonly promoteToEpic?: true;
   /** On a closed task, any status opens it again. */
   readonly status?: Exclude<TaskStatus, 'closed'>;
   readonly priority?: number;
@@ -612,6 +613,21 @@ function linksOf(change: TaskChange): { readonly taskId: string; readonly type: 
 
 /** The write that makes `change` to `task` as it stands, or null when it changes nothing. */
 function planChange(context: WriteContext, task: Task, change: TaskChange, actor: Actor): TaskWrite | null {
+  if (change.promoteToEpic) {
+    if (task.status === 'closed') throw closedRefusal(task.id);
+    if (
+      task.type === 'decision' ||
+      isDecision(task) ||
+      task.choices !== null ||
+      task.choice !== null ||
+      change.addLabels?.includes('human') ||
+      change.choices != null
+    )
+      throw refused(
+        `refused: ${task.id} is a decision or human request, or this edit would make it one. Promote ordinary work to an epic.`,
+        'Only an ordinary task can become an epic.',
+      );
+  }
   // The values that differ from the task's, change.fields having been checked against the project's fields.
   const setFields = Object.fromEntries(
     Object.entries(change.fields ?? {}).filter(([key, value]) =>
@@ -650,6 +666,7 @@ function planChange(context: WriteContext, task: Task, change: TaskChange, actor
   const put = (field: string, value: unknown, current: unknown) => {
     if (value !== undefined && !same(value, current)) set[field] = value;
   };
+  if (change.promoteToEpic) put('type', 'epic', task.type);
   put('title', change.title, task.title);
   put('description', change.description, task.description);
   put('acceptance', change.acceptance, task.acceptance);
@@ -1251,6 +1268,7 @@ export interface MergeCloses {
 }
 
 const MERGE_NEEDS_ACCEPTANCE = 'its acceptance criteria still need to be verified';
+const MERGE_NEEDS_SCOPE = 'its open discoveries still need a parent or the independent label';
 
 /** Why no merge ever closes this task, whatever its pull request, or null when one may. */
 export function neverClosedByMerge(task: Pick<Task, 'type' | 'labels'>): string | null {
@@ -1273,6 +1291,11 @@ async function keptByMerge(
   const never = neverClosedByMerge(task);
   if (never !== null) return never;
   if (hasOutstandingAcceptance(task.acceptance)) return MERGE_NEEDS_ACCEPTANCE;
+  if (
+    task.dependents.some((edge) => edge.type === 'discovered-from') &&
+    (await context.engine.unclassifiedDiscoveryIds(project.id, task.id, 1)).length
+  )
+    return MERGE_NEEDS_SCOPE;
   const gates = await openGates(context, project, task);
   if (gates.some((gate) => !mayReachArea(context.principal, gate.areaId)))
     return 'it still waits on a request you cannot read';
@@ -1347,17 +1370,19 @@ export async function closeMerged(
       at,
       ...(head !== undefined && COMMIT_SHA.test(head) ? { headCommit: head } : {}),
     };
-    const evidence =
-      `GitHub reported that ${pullRequest} merged as ${mergeCommit}. ` +
-      'Check all outstanding acceptance criteria and record the evidence before closing this task.';
+    const evidence = `GitHub reported that ${pullRequest} merged as ${mergeCommit}. `;
     const outcome: { why: string | null } = { why: null };
     try {
       await changing(context, project, task, actor, undefined, async (current) => {
         outcome.why = await keptByMerge(context, project, current, pullRequest);
-        if (outcome.why === MERGE_NEEDS_ACCEPTANCE) {
+        if (outcome.why === MERGE_NEEDS_ACCEPTANCE || outcome.why === MERGE_NEEDS_SCOPE) {
           return {
             expectedVersion: current.version,
-            comment: evidence,
+            comment:
+              evidence +
+              (outcome.why === MERGE_NEEDS_SCOPE
+                ? 'The task remains open because its discoveries need a parent or the independent label.'
+                : 'Check all outstanding acceptance criteria and record the evidence before closing this task.'),
             githubMerge: observation,
           };
         }
@@ -1374,7 +1399,7 @@ export async function closeMerged(
           ...(shipped === null ? {} : { metadata: { [NOTICEOS_METADATA.cardShipped]: shipped } }),
         };
       });
-      if (outcome.why === MERGE_NEEDS_ACCEPTANCE) observed = true;
+      if (outcome.why === MERGE_NEEDS_ACCEPTANCE || outcome.why === MERGE_NEEDS_SCOPE) observed = true;
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       outcome.why = error.detail;

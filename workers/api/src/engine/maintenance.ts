@@ -11,9 +11,11 @@ import {
   type Goal,
   type GoalId,
   type Json,
+  type TaskEngine,
 } from '@ntasks/domain';
 import { retirementReviewReason } from '../approval-review.ts';
 import type { Database, Statement } from './database.ts';
+import { unclassifiedDiscovery } from './discoveries.ts';
 import type { Reads } from './reads.ts';
 
 const ANSWER = "json_extract(e.changes, '$.metadata.noticeos_maintenance')";
@@ -50,6 +52,17 @@ const APPROVAL_PAGE = `WITH picked AS MATERIALIZED (
 )
 SELECT t.id AS taskId, t.area_id AS areaId, json_extract(t.metadata, '$.noticeos_maintenance') AS record
 FROM picked CROSS JOIN tasks t ON t.id = picked.id ORDER BY picked.id`;
+
+// Start from open findings so the read does not grow with the closed history.
+const DISCOVERY_REVIEW = `SELECT source.id AS taskId, source.area_id AS areaId, count(*) AS count
+FROM json_each(?1) allowed
+CROSS JOIN areas a ON a.id = allowed.value AND a.disabled_at IS NULL
+CROSS JOIN tasks finding INDEXED BY tasks_by_area_status ON finding.area_id = a.id
+CROSS JOIN task_edges edge ON edge.task_id = finding.id
+CROSS JOIN tasks source ON source.id = edge.depends_on_id AND source.area_id = a.id
+WHERE ${unclassifiedDiscovery('finding', 'edge')} AND source.status = 'closed'
+GROUP BY source.id, source.area_id HAVING count(*) > 1
+ORDER BY source.id LIMIT 1`;
 
 function currentAnswer(area: string): string {
   return `(task.area_id = ${area} AND task.type <> 'gate'
@@ -248,7 +261,7 @@ export class MaintenanceReviews {
 
   async list(
     area: AreaId | readonly AreaId[],
-    { after, limit, afterApproval }: { after: number; limit: number; afterApproval?: string },
+    { after, limit, afterApproval, includeDiscoveryReview }: Parameters<TaskEngine['maintenanceInbox']>[1],
   ): Promise<MaintenanceInbox> {
     if (
       !Number.isSafeInteger(after) ||
@@ -264,6 +277,13 @@ export class MaintenanceReviews {
     const areas = workspace ? area : [area];
     const conflicts = after === 0 ? await this.conflicts(areas, afterApproval ?? '', Math.min(limit, 10)) : {};
     if (afterApproval !== undefined) return { reviews: [], next: null, ...conflicts };
+    const unclassifiedDiscoveries =
+      includeDiscoveryReview && after === 0
+        ? await this.db
+            .prepare(DISCOVERY_REVIEW)
+            .bind(JSON.stringify(areas))
+            .first<NonNullable<MaintenanceInbox['unclassifiedDiscoveries']>>()
+        : null;
     const { results } = await this.db
       .prepare(workspace ? WORKSPACE_PAGE : `SELECT ${FIELDS} ${pendingIn('?1')}`)
       .bind(workspace ? JSON.stringify(area) : area, after, limit + 1)
@@ -273,7 +293,7 @@ export class MaintenanceReviews {
       return workspace ? { ...review, areaId: row.areaId } : review;
     });
     const next = results.length > limit ? (reviews.at(-1)?.id ?? null) : null;
-    const inbox = { reviews, next, ...conflicts };
+    const inbox = { reviews, next, ...conflicts, ...(unclassifiedDiscoveries ? { unclassifiedDiscoveries } : {}) };
     if (after > 0 || reviews.length > 0) return inbox;
     const recheck = await this.reads.recheck(areas);
     return recheck === null ? inbox : { ...inbox, recheck };

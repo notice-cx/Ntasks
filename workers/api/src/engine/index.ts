@@ -72,6 +72,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
     findTasks: (areaId, taskIds) => reads.findTasks(areaId, taskIds),
     listUnder: (areaId, taskIds, limit) => reads.listUnder(areaId, taskIds, limit),
     openDescendantIds: (areaId, taskId, limit) => reads.openDescendantIds(areaId, taskId, limit),
+    unclassifiedDiscoveryIds: (areaId, taskId, limit) => reads.unclassifiedDiscoveryIds(areaId, taskId, limit),
     listBoard: (areaId, query) => reads.listBoard(areaId, query),
     readyTaskPage: (scope, query) => reads.readyTaskPage(scope, query),
     listLabelled: (areaId, query) => reads.listLabelled(areaId, query),
