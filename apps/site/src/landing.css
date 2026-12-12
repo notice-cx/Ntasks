@@ -431,6 +431,8 @@ dialog summary {
   color: #c4cbdd;
 }
 dialog p {
+  max-width: 68ch;
+  margin-inline: auto;
   padding-bottom: 16px;
   font-size: 15px;
 }

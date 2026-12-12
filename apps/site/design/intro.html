@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="utf-8" />
-    <title>Ntasks introduction · 26 seconds</title>
+    <title>Ntasks product tour · 1:13</title>
     <link rel="stylesheet" href="../src/tokens.css" />
     <style>
       @font-face {
@@ -21,8 +21,8 @@
         overflow: hidden;
         background: #0b0e14;
         color: #f5f7ff;
-        font: 450 2.15vw/1.35 var(--font-sans);
-        letter-spacing: -.02em;
+        font: 450 2.04vw/1.35 var(--font-sans);
+        letter-spacing: -.018em;
       }
       section {
         position: absolute;
@@ -30,68 +30,88 @@
         display: grid;
         justify-items: center;
         align-content: center;
-        gap: 3.4vw;
+        padding-bottom: 4.75vw;
+        gap: 3.05vw;
       }
       .panorama {
         background: center / 100% 100% no-repeat url('../src/images/ridgeline.webp');
         align-content: start;
-        padding-top: 9vw;
+        padding-top: 8.25vw;
+        gap: 2.6vw;
       }
       .brand {
         display: flex;
         align-items: center;
         font: 570 4vw var(--font-wordmark);
-        gap: 1.25vw;
+        gap: 1.1vw;
         letter-spacing: -.042em;
       }
       .mark { width: 3.65vw; height: 3.65vw; }
       h1, h2, p { margin: 0; }
       h1, h2 { font-weight: 560; letter-spacing: -.038em; text-align: center; line-height: 1.05; }
-      h1 { font-size: 5.65vw; }
-      h2 { font-size: 4.55vw; }
+      h1 { font-size: 5vw; }
+      h2 { font-size: 4.35vw; }
       b { font-weight: 570; }
       .blue, em { color: #b4c9ff; font-style: normal; }
       .amber { color: #f2bc63; }
       .green { color: #59d29c; }
+      .muted { color: #b5bed1; }
       .sheet {
         border: 1px solid #384359;
         border-radius: 1.4vw;
-        width: 73vw;
+        width: 74vw;
         background: #151922;
-        padding: 2.5vw 3vw;
+        padding: 2.4vw 3vw;
       }
-      .sheet > p:first-child { font-size: 1.65vw; font-weight: 550; margin-bottom: 1.25vw; }
-      .big { font-size: 2.9vw; letter-spacing: -.035em; }
+      .sheet > p:first-child, .small { font-size: 1.74vw; font-weight: 510; }
+      .sheet > p:first-child { margin-bottom: 1vw; }
+      .big { font-size: 2.7vw; letter-spacing: -.03em; }
       .row { display: flex; align-items: center; justify-content: space-between; gap: 2vw; }
-      .line { border-top: 1px solid #374155; padding: 1.6vw 0; }
-      .muted { color: #b5bed1; }
-      .track { height: .65vw; margin: 1.85vw 0; background: #323947; border-radius: .4vw; overflow: hidden; }
+      .line { border-top: 1px solid #374155; padding: 1.4vw 0; }
+      .line:last-child { padding-bottom: 0; }
+      .big + .line { margin-top: 1.55vw; }
+      .track { height: .62vw; margin: 1.7vw 0; background: #323947; border-radius: .4vw; overflow: hidden; }
       .bar { height: 100%; width: 40%; background: #59d29c; transform-origin: left; }
-      .option { margin: 2vw 0; border: 1px solid #7188f8; padding: 1.1vw; background: #1c2543; border-radius: .7vw; }
-      .action { background: #405cea; border-radius: .65vw; padding: .8vw 1.6vw; color: white; }
-      .pointer { width: 3.4vw; height: 3.4vw; position: absolute; top: 72%; left: 26%; }
+      .option { border: 1px solid #485065; padding: .89vw 1.2vw; border-radius: .65vw; margin-top: .8vw; }
+      .selected { border-color: #8298ff; background: #1c2543; margin-top: 1.55vw; }
+      .answer { position: relative; margin-top: 1.55vw; }
+      .action { background: #405cea; border-radius: .65vw; padding: .75vw 1.6vw; color: white; }
+      .pointer { width: 3.3vw; height: 3.3vw; position: absolute; top: 56%; left: 9vw; }
       .status { display: grid; text-align: right; }
       .status > * { grid-area: 1/1; }
-      .status span { color: #ff9e9e; }
+      .blocked { color: #ff9e9e; }
       .pipeline { display: flex; margin-top: 3vw; gap: 1vw; align-items: center; }
       .pipeline i { height: .2vw; flex: 1; background: #5b6989; transform-origin: left; }
       .pipeline span { font-size: 2.4vw; }
-      .final { font-size: 3vw; letter-spacing: -.04em; }
+      .metric { display: flex; align-items: baseline; gap: 1.5vw; padding: 1.3vw 0; }
+      .metric b { font-size: 5.45vw; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+      .final { font-size: 2.65vw; letter-spacing: -.03em; }
     </style>
   </head>
   <body>
     <section class="panorama">
       <div class="brand"><!--mark-->Ntasks</div>
-      <h1>One project.<br /><em>Multiple AI agents.</em></h1>
+      <h1>Project management<br /><em>for agent teams.</em></h1>
+      <p class="muted">Open source · Self-hosted</p>
     </section>
     <section>
-      <h2>You set the goal.</h2>
+      <h2>You set the <em>goal.</em></h2>
       <div class="sheet">
-        <p class="blue">Goal</p>
-        <b class="big">Get testers signed in under 30 seconds</b>
-        <p class="muted">Current median &nbsp; 34 seconds</p>
+        <p class="blue">Goal &nbsp; / &nbsp; Atlas</p>
+        <b class="big">Help returning testers sign in faster</b>
+        <div class="metric"><b>34 seconds</b><span class="muted">Current median</span></div>
+        <div class="row line"><span>Target</span><b>Under 30 seconds</b></div>
+      </div>
+    </section>
+    <section>
+      <h2>Agents share <em>one task list.</em></h2>
+      <div class="sheet">
+        <p class="blue">Project</p>
+        <div class="row"><b class="big">Launch passwordless sign-in</b><span class="muted">2 of 5 done</span></div>
         <div class="track"><div class="bar"></div></div>
-        <div class="row"><b>Launch passwordless sign-in</b><span class="muted">2 of 5 done</span></div>
+        <div class="row line">Test screen reader support<span class="blue">Claude Code</span></div>
+        <div class="row line">Build the sign-in form<span class="blocked">Blocked</span></div>
+        <div class="row line">Write the tester guide<span class="blocked">Blocked</span></div>
       </div>
     </section>
     <section>
@@ -99,19 +119,40 @@
       <div class="sheet">
         <p class="amber">Waiting for you</p>
         <b class="big">How should testers sign in?</b>
-        <div class="row option"><b>◉ &nbsp; Email links only</b><span class="blue">Recommended</span></div>
-        <div class="row"><span class="action">Answer →</span><span class="muted">Unblocks 2 tasks</span></div>
+        <div class="row option selected"><b>◉ &nbsp; Email links only</b><span class="blue small">Recommended</span></div>
+        <div class="row option">○ &nbsp; Email links and codes</div>
+        <div class="row answer">
+          <span class="action">Answer →</span><span class="muted">Unblocks 2 tasks</span>
+          <svg class="pointer" viewBox="0 0 32 32"><path d="M3 2 26 19 16 20 11 29Z" stroke="#060b14" stroke-width="2" stroke-linejoin="round" fill="white" /></svg>
+        </div>
       </div>
-      <svg class="pointer" viewBox="0 0 32 32"><path d="M3 2 26 19 16 20 11 29Z" stroke="#060b14" stroke-width="2" stroke-linejoin="round" fill="white" /></svg>
     </section>
     <section>
-      <h2>Agents pick up the work.</h2>
+      <h2>One answer. <em>Two tasks ready.</em></h2>
       <div class="sheet">
-        <p class="green">✓ &nbsp; You chose email links</p>
-        <div class="row line">Build the sign-in form<div class="status"><span>Blocked</span><em>Ready</em><b>Codex</b></div></div>
-        <div class="row line">Write the tester guide<div class="status"><span>Blocked</span><em>Ready</em><b>Claude Code</b></div></div>
+        <p class="green">✓ &nbsp; You chose email links only</p>
+        <div class="row line">Build the sign-in form<div class="status"><span class="blocked">Blocked</span><em>Ready</em><b>Codex</b></div></div>
+        <div class="row line">Write the tester guide<div class="status"><span class="blocked">Blocked</span><em>Ready</em><b>Claude Code</b></div></div>
       </div>
       <p class="muted">Your answer stays with the tasks.</p>
+    </section>
+    <section>
+      <h2>Plans change. <em>Agents tidy up.</em></h2>
+      <div class="sheet">
+        <p class="blue">Backlog review</p>
+        <b class="big">Add a code entry screen</b>
+        <div class="row line">Your decision<span class="muted">Email links only</span></div>
+        <div class="row line">Task status<div class="status"><span class="amber">Open</span><span class="muted">Retired</span></div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Set a <em>standing rule.</em></h2>
+      <div class="sheet">
+        <p class="blue">Rules &nbsp; / &nbsp; Duplicate tasks</p>
+        <b class="big">Agents can close duplicates once they link the original task.</b>
+        <div class="row line">Applies to<span class="muted">Atlas</span></div>
+        <div class="row line">Agent review<div class="status"><span class="amber">Draft</span><span class="green">✓ &nbsp; Active</span></div></div>
+      </div>
     </section>
     <section>
       <h2>See what actually <em>shipped.</em></h2>
@@ -120,45 +161,66 @@
         <b class="big">Build the sign-in form</b>
         <div class="pipeline"><span>✓ Built</span><i></i><span>✓ Merged</span><i></i><span class="green">✓ Live</span></div>
       </div>
-      <p class="muted">GitHub confirms the change is live.</p>
+      <p class="muted">GitHub confirms the deployment.</p>
+    </section>
+    <section>
+      <h2>Did sign-in <em>get faster?</em></h2>
+      <div class="sheet">
+        <p class="blue">Goal &nbsp; / &nbsp; Atlas</p>
+        <b class="big">Help returning testers sign in faster</b>
+        <div class="metric"><div class="status"><b>34 seconds</b><b class="green">24 seconds</b></div><span class="muted">Median sign-in time</span></div>
+        <div class="row line">Target &nbsp; · &nbsp; Under 30 seconds<span class="green">✓ &nbsp; Goal reached</span></div>
+      </div>
     </section>
     <section class="panorama">
       <div class="brand"><!--mark-->Ntasks</div>
-      <h1>Project management<br /><em>for agent teams.</em></h1>
+      <h1>Connect your <em>agents.</em></h1>
       <p class="final">ntasks.notice.cx</p>
     </section>
     <script>
-      // Seconds from the start of the film. Each scene leaves before the next enters.
-      const times = [0, 3, 8, 13, 18, 23];
-      const reveal = { opacity: [0, 1], transform: ['translateY(2vw)', 'translateY(0)'] };
+      const times = [0, 5, 12.5, 20, 30, 37.5, 45, 52.5, 60, 67.5];
+      const reveal = { opacity: [0, 1], transform: ['translateY(1.2vw)', 'translateY(0)'] };
       function cue(element, frames, start, seconds, fill = 'both') {
         element.animate(frames, {
           delay: start * 1000, duration: seconds * 1000, fill, easing: 'cubic-bezier(.25,.7,.25,1)',
         });
       }
-      document.querySelectorAll('section').forEach((scene, index) => {
+      function showEach(selector, start, delay) {
+        document.querySelectorAll(selector).forEach((el, i) => cue(el, reveal, start + i * delay, .52));
+      }
+      const scenes = document.querySelectorAll('section');
+      scenes.forEach((scene, index) => {
         const next = times[index + 1];
-        if (index) cue(scene, { opacity: [0, 1] }, times[index], .32);
-        if (next) cue(scene, { opacity: [1, 0] }, next - .35, .35, 'forwards');
-        Array.from(scene.children).forEach((element, i) => {
-          if (!element.matches('.pointer')) cue(element, reveal, times[index] + i * .18, .65);
-        });
+        if (index) cue(scene, { opacity: [0, 1] }, times[index], .3);
+        if (next) cue(scene, { opacity: [1, 0] }, next - .28, .28, 'forwards');
+        Array.from(scene.children).forEach((el, i) => cue(el, reveal, times[index] + i * .19, .6));
       });
-      cue(document.querySelector('.bar'), { transform: ['scaleX(0)', 'scaleX(1)'] }, 3.8, 1);
+      showEach('section:nth-of-type(2) .metric, section:nth-of-type(2) .line', 7.25, .98);
+      cue(document.querySelector('.bar'), { transform: ['scaleX(0)', 'scaleX(1)'] }, 13.6, 1);
+      showEach('section:nth-of-type(3) .line', 14.15, .54);
+      showEach('.option', 21.1, .32);
       cue(document.querySelector('.pointer'), {
-        opacity: [0, 1, 1], transform: ['translate(32vw,12vw)', 'translate(17vw,3vw)', 'translate(0,0)'],
-      }, 10.6, 1.2);
-      cue(document.querySelector('.action'), { transform: ['scale(1)', 'scale(.93)', 'scale(1)'] }, 11.83, .35);
-      document.querySelectorAll('.status').forEach((row, i) => {
-        const [blocked, ready, owner] = row.children;
-        const start = 13.9 + i * .22;
-        cue(blocked, { opacity: [1, 0] }, start, .2);
-        cue(ready, { opacity: [0, 1, 1, 0] }, start + .2, 1.5);
-        cue(owner, reveal, start + 1.7, .5);
-      });
+        opacity: [0, 1, 1], transform: ['translate(30vw,3vw)', 'translate(16vw,-1vw)', 'translate(0,0)'],
+      }, 27.35, 1.22);
+      cue(document.querySelector('.action'), { transform: ['scale(1)', 'scale(.93)', 'scale(1)'] }, 28.58, .35);
+      function change(status, start) {
+        cue(status.firstElementChild, { opacity: [1, 0] }, start, .2);
+        cue(status.lastElementChild, reveal, start + .2, .55);
+      }
+      const [form, guide, request, rule, reading] = document.querySelectorAll('.status');
+      for (const [row, start, claim] of [[form, 30.95, 32.9], [guide, 31.15, 34.7]]) {
+        cue(row.firstElementChild, { opacity: [1, 0] }, start, .2);
+        cue(row.children[1], { opacity: [0, 1] }, start + .2, .28);
+        cue(row.children[1], { opacity: [1, 0] }, claim - .22, .22, 'forwards');
+        cue(row.lastElementChild, reveal, claim, .48);
+      }
+      change(request, 42.85);
+      change(rule, 50.5);
       Array.from(document.querySelector('.pipeline').children).forEach((part, i) => {
-        cue(part, part.matches('i') ? { transform: ['scaleX(0)', 'scaleX(1)'] } : reveal, 18.5 + i * .6, .6);
+        cue(part, part.matches('i') ? { transform: ['scaleX(0)', 'scaleX(1)'] } : reveal, 53.35 + i * 1.16, .55);
       });
+      change(reading, 63.3);
+      cue(scenes[8].querySelector('.line span'), reveal, 64.65, .6);
     </script>
   </body>
 </html>

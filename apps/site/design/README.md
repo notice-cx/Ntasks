@@ -2,18 +2,22 @@
 
 The landing page shows Goals, Projects and Live. Social cards show Home.
 The app captures come from the example workspace via `pnpm screenshots`.
-The mountain illustration in `src/images/ridgeline.webp` was generated with OpenAI image generation.
+The Yosemite Valley illustration in `src/images/ridgeline.webp` was generated with OpenAI image generation.
 
 ## Intro video
 
 Run `pnpm --filter @ntasks/site run dev:landing` and open `/design/intro.html`
 at 1280 × 720 with a device scale of 1. Wait for the fonts and illustration
 to load. Pause the animations returned by `document.getAnimations()`. For each
-frame from 0 through 779, set every animation’s `currentTime` to the frame
+frame from 0 through 2189, set every animation’s `currentTime` to the frame
 number times 1000 / 30 milliseconds and capture the viewport. Encode at
-30 fps as H.264 with yuv420p, fast start and no audio in
-`public/ntasks-intro.mp4`. The landing page links to the film, with a text
-description in the video dialog.
+30 fps as H.264 with yuv420p and fast start. The 73-second film uses
+a stereo AAC mix of local Kokoro narration (af_heart) and an original
+instrumental score at 96 bpm. The sign-in times are example data.
+
+Keep `public/ntasks-intro.mp4`, the English captions in
+`public/ntasks-intro.vtt` and the transcript in `index.html` in sync.
+The browser loads the film when the visitor presses **Watch intro**.
 
 ## Social cards
 
