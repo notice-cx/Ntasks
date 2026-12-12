@@ -1051,12 +1051,11 @@ async function reviseWork(task: Task, op: TaskMaintenance): Promise<TaskWrite> {
       .map((c) => c.text);
   if (JSON.stringify(verified(task.acceptance)) !== JSON.stringify(verified(acceptance)))
     refuse('Keep verified criteria unchanged. Record completion separately with its evidence.');
-  const changes = revisedAcceptance(task, acceptance, op.checks);
   const decision = `Scope revised for proposal ${op.proposalVersion}. No permission granted.\nQuote: ${op.quote}\nSource: ${op.source}`;
   return {
     expectedVersion: task.version,
     set: { description, acceptance },
-    comment: changes ? `${decision}\n\n${changes}` : decision,
+    comment: revisedAcceptance(task, acceptance, op.checks, decision + '\n\n') ?? decision,
   };
 }
 

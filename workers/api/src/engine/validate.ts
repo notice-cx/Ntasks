@@ -75,15 +75,21 @@ export function keepOpenWorkInTasks(field: 'notes' | 'comment' | 'next', text: s
 
     const item = /^(?:[-+*]|\d{1,9}[.)])[ \t]+(.+)$/u.exec(content)?.[1];
     const label = (item ?? content).replace(/^#{1,6}[ \t]+/u, '').replace(/\*\*|__/gu, '');
-    // A scope-change declaration belongs on the work. Never infer an answer from prose.
-    if (
-      /^(?:TL;DR:\s*)?(?:scope changed?\s*(?:[:.]|$)|(?:the )?owner (?:expanded|changed|narrowed|replaced) (?:the )?(?:[\w-]+ ){0,3}(?:scope|authorization)\b)/iu.test(
+    // A report about a saved change can cite the task. A declaration alone cannot change scope.
+    const scope =
+      /^(?:TL;DR:\s*)?(?:scope changed?\s*(?:[:.]|$)|(?:the )?owner (?:expanded|changed|narrowed|replaced) (?:the )?(?:[\w-]+ ){0,3}(?:scope|authorization)\b)/iu.exec(
         label,
-      )
+      );
+    if (
+      scope &&
+      !label
+        .slice(scope[0].length)
+        .split(/[^a-zA-Z0-9.-]+/u)
+        .some((word) => isTaskId(word.replace(/\.$/u, '')))
     )
       invalid(
         field +
-          ' declares a scope change. Use reconcile_task action revise with the source, updated description and unchecked acceptance. File a separate task for a new outcome.',
+          ' declares a scope change. Use reconcile_task action revise for changed work or file a separate task for a new outcome. Cite the task ID when reporting a saved change.',
       );
     if ((item && /^\[[ \t]\](?:[ \t]|$)/u.test(item)) || /^(?:TODO|FIXME)(?:\([^)]+\))?[ \t]*(?::|$)/iu.test(label))
       reject();

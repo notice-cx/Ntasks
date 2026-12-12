@@ -2025,6 +2025,8 @@ describe("a task's notes, design and estimate", () => {
     expect(await engine.listComments(project.id, saved.id)).toHaveLength(0);
 
     const notes = [
+      `TL;DR: Scope changed: see ${saved.id}; the revised brief is saved.`,
+      '',
       'Decided to keep the existing export.',
       '> A quoted checklist',
       '> Scope change: include all formats.',

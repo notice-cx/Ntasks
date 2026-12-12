@@ -550,7 +550,9 @@ On HTTP and MCP writes, use comments and notes for context, decisions,
 evidence and links to existing work. Use `next` for a resume point within
 that scope. Ntasks rejects unchecked Markdown list items, explicit TODO or
 FIXME markers and lists under headings such as “Follow-ups” without leading
-task IDs in those fields. Quoted and fenced examples are allowed. The check
+task IDs in those fields. Explicit scope declarations such as “Scope changed”
+followed by a colon must cite the task ID on the same line. Record the
+revision on the task first. Quoted and fenced examples are allowed. The check
 recognizes ID syntax. Callers must verify the actual tasks and review prose
 for unfiled work before handoff or closure.
 

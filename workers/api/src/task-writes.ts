@@ -1058,10 +1058,21 @@ export function proofWarning(taskId: string, takes: string): string {
   return `${taskId} is done without proof; ${takes} takes commit, pr or link, a URL that shows the work.`;
 }
 
-export function revisedAcceptance(task: Task, acceptance: string | undefined, checks?: readonly AcceptanceCheck[]) {
+export function revisedAcceptance(
+  task: Task,
+  acceptance: string | undefined,
+  checks?: readonly AcceptanceCheck[],
+  prefix = '',
+) {
   if (acceptance === undefined || acceptance === task.acceptance)
     return checks?.length ? checkedAcceptance(task.id, [], checks, 'revision') : undefined;
-  return checkedAcceptance(task.id, changedOutstandingCriteria(task.acceptance, acceptance), checks, 'revision');
+  return checkedAcceptance(
+    task.id,
+    changedOutstandingCriteria(task.acceptance, acceptance),
+    checks,
+    'revision',
+    prefix,
+  );
 }
 
 /** The evidence comment shares the write, so changing the criteria forces the check to run again. */
@@ -1070,6 +1081,7 @@ function checkedAcceptance(
   criteria: readonly { readonly number: number; readonly text: string }[],
   checks: readonly AcceptanceCheck[] = [],
   use: 'close' | 'revision' = 'close',
+  prefix = '',
 ): string | undefined {
   const revision = use === 'revision';
   if (criteria.length === 0) {
@@ -1106,7 +1118,7 @@ function checkedAcceptance(
         return `Criterion ${number}${showText ? `: ${text}` : ''}\n${quoted}`;
       })
       .join('\n\n');
-  const label = revision ? 'Revised acceptance criteria' : 'Verified acceptance criteria';
+  const label = prefix + (revision ? 'Revised acceptance criteria' : 'Verified acceptance criteria');
   const full = `${label}\n\n${details(true)}`;
   if (full.length <= TASK_LIMITS.comment) return full;
   const brief = `${label} by number ${revision ? 'before the edit' : 'at close'}\n\n${details(false)}`;
