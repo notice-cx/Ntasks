@@ -55,6 +55,20 @@ interface Shot {
   workerPage?: (pages: WorkerPages) => Response;
 }
 
+const agent = {
+  personName: 'Example Owner',
+  client: { name: 'Example Agent', clientId: 'example-agent', uri: 'https://agent.example.com' },
+  access: 'write',
+} as const;
+const workspace = {
+  id: '0f6c2a52-6d1e-4c39-9a57-2f1b8e4d7a10',
+  name: 'Example',
+  areas: [
+    { id: 'p-web', key: 'web', name: 'Example web app' },
+    { id: 'p-docs', key: 'docs', name: 'Example docs' },
+  ],
+};
+
 // The desktop shots are 1100 pixels wide, so the README's 800-pixel pictures keep their text readable.
 const SHOTS: readonly Shot[] = [
   // Home leads the README and public site on desktop and phone.
@@ -139,22 +153,24 @@ const SHOTS: readonly Shot[] = [
     ready: 'main h1',
     workerPage: (pages) =>
       pages.agentAccessPage({
-        personName: 'Example Owner',
-        client: { name: 'Example Agent', uri: 'https://agent.example.com' },
-        returnsTo: 'https://agent.example.com',
-        access: 'write',
-        workspaces: [
-          {
-            id: '0f6c2a52-6d1e-4c39-9a57-2f1b8e4d7a10',
-            name: 'Example',
-            areas: [
-              { id: 'p-web', key: 'web', name: 'Example web app' },
-              { id: 'p-docs', key: 'docs', name: 'Example docs' },
-            ],
-          },
-        ],
+        ...agent,
+        returnsTo: agent.client.uri,
+        workspaces: [workspace],
         oauthQuery: 'client_id=example',
         error: null,
+      }),
+  },
+  {
+    name: 'agent-area-review',
+    address: '/',
+    width: 560,
+    height: 700,
+    scale: 1.5,
+    ready: 'main h1',
+    workerPage: (pages) =>
+      pages.agentAreaReviewPage({
+        ...agent,
+        workspace: { ...workspace, areas: workspace.areas.filter((area) => area.key === 'docs') },
       }),
   },
   // docs/design.md shows it 800 pixels wide, as the README shows the desktop shots.
