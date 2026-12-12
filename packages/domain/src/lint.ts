@@ -7,6 +7,7 @@
  * and `LintIssue` and `ValidateTemplate` in internal/validation/template.go,
  * as of Beads v1.3.1.
  */
+import { markdownParts } from './markdown.ts';
 import type { TaskType } from './task.ts';
 
 /** The acceptance field, as lint names it when a type expects it and it is blank. */
@@ -44,4 +45,46 @@ export function missingSections(task: {
       ? task.acceptance.trim() === ''
       : !description.includes(part.replace(/^#+\s*/u, '').toLowerCase()),
   );
+}
+
+const PROJECT_SECTIONS = ['## Purpose', '## Scope', '## Execution'] as const;
+const HEADING = /^ {0,3}(#{1,6})(?:[ \t]+(.*)|$)/u;
+const INLINE_COMMENT = /<!--.*?-->/gu;
+
+/** Only the ordered section structure can be checked from the brief. */
+export function missingProjectSections(description: string): string[] {
+  const sections: string[] = [];
+  let section: string | undefined;
+  let inComment = false;
+  for (const source of markdownParts(description).prose) {
+    if (inComment || /^ {0,3}<!--/u.test(source)) {
+      inComment = !source.includes('-->');
+      continue;
+    }
+
+    const heading = HEADING.exec(source);
+    if (heading !== null) {
+      const [, level, title = ''] = heading;
+      if (level === '#') section = undefined;
+      if (level === '##')
+        section = title
+          .replace(/[ \t]+#+[ \t]*$/u, '')
+          .replace(INLINE_COMMENT, '')
+          .trim()
+          .toLowerCase();
+      continue;
+    }
+    if (section !== undefined && source.replace(INLINE_COMMENT, '').trim() !== '') {
+      sections.push(section);
+      section = undefined;
+    }
+  }
+
+  let previous = -1;
+  return PROJECT_SECTIONS.filter((heading) => {
+    const position = sections.indexOf(heading.slice(3).toLowerCase(), previous + 1);
+    if (position < 0) return true;
+    previous = position;
+    return false;
+  });
 }

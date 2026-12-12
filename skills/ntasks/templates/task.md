@@ -26,4 +26,4 @@ constraints on the brief. Comments and notes contain no work assignments. -->
 
 ## Acceptance
 
-- [ ] [An observable result that can be checked when the work lands.]
+- [ ] [Name the required result, reference and scope. What observation would show the result is missing?]

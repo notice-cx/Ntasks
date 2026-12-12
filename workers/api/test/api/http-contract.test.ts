@@ -459,10 +459,9 @@ async function drive(): Promise<readonly Sample[]> {
   await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1`);
   await as('GET /api/areas/:areaId/goals/:goalId', `${goal}?history=1&limit=1`);
 
-  const planned = idOf(
-    await tool(owner, 'create_bounded_project', { area: projectId, title: 'Meal improvements' }),
-    'project',
-  );
+  const madeProject = await tool(owner, 'create_bounded_project', { area: projectId, title: 'Meal improvements' });
+  expect(madeProject.lint).toEqual({ missing: ['## Purpose', '## Scope', '## Execution'] });
+  const planned = idOf(madeProject, 'project');
   await as('PATCH /api/areas/:areaId/overview', overview, { taskId: planned, goalId: sampleGoal });
   const linkedProject = await as(
     'GET /api/areas/:areaId/projects/:projectId',

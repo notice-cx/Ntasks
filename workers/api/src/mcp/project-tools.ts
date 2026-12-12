@@ -1,4 +1,4 @@
-import { isProjectId, TASK_LIMITS } from '@ntasks/domain';
+import { isProjectId, missingProjectSections, TASK_LIMITS } from '@ntasks/domain';
 import { SCOPES } from '../auth.ts';
 import { booleanArg, integerArg, modelArg, taskArg, textArg } from '../args.ts';
 import {
@@ -42,7 +42,7 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
     name: 'get_bounded_project',
     description:
       'Read a Project with its progress, Goal, pending decisions, recent changes and a page of direct children. Open work comes first, then closed work by newest closure. ' +
-      'Set parent to a child phase or task to read its children. Continue that page with nextCursor.',
+      'The first page reports missing, empty or out-of-order brief sections in lint.missing. Set parent to a child phase or task to read its children. Continue that page with nextCursor.',
     inputSchema: schema(
       {
         area: AREA,
@@ -65,19 +65,23 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
       const parent = args.parent === undefined ? undefined : taskArg(args, 'parent');
       const includeClosed = booleanArg(args, 'include_closed');
       const reference = await projectReference(context, namedArea, project, true);
-      return readBoundedProject(context, reference, {
+      const page = await readBoundedProject(context, reference, {
         limit,
         ...(cursor === undefined ? {} : { cursor }),
         ...(parent === undefined ? {} : { parent }),
         ...(includeClosed === undefined ? {} : { includeClosed }),
       });
+      return page.project === undefined
+        ? page
+        : { ...page, lint: { missing: missingProjectSections(page.project.description) } };
     },
   },
   {
     name: 'create_bounded_project',
     description:
       'Use get_task_template with type project. Pass an existing epic alone to keep its tasks and history, or give a title and a short Markdown description. ' +
-      'Open the description with the user outcome. Add the scope and references the work needs. File deliverables and any separate verification as child tasks, with evidence on the task that requires it.',
+      'Use ## Purpose, ## Scope and ## Execution in that order. lint.missing reports sections that are missing, empty or out of order. ' +
+      'File deliverables and any separate verification as child tasks, with evidence on the task that requires it.',
     inputSchema: schema(
       {
         area: AREA,
@@ -95,13 +99,14 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
     async run(context, args) {
       const area = await areaForProjects(context, textArg(args, 'area', 255, true)!, 'write', true);
       const input = newProjectOf({ ...args, epicId: args.epic });
-      return createBoundedProject(
+      const { project, description, replayed } = await createBoundedProject(
         context,
         area,
         input,
         modelArg(args),
         await retryRequest(context, 'create_bounded_project', args),
       );
+      return { project, replayed, lint: { missing: missingProjectSections(description) } };
     },
   },
 ];

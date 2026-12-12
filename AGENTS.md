@@ -295,4 +295,7 @@ follows these rules:
 - Give each distinct request or discovery a task ID before starting, delegating or reporting it. Search first and verify every creation result. Several tasks may share a pull request. Define work in the title, description and acceptance. Comments, notes, handovers and `next` are for context, evidence and pointers to work already filed.
 - At handoff and before closing, compare every request and approved reference to the linked tasks and evidence. File missing outcomes first. Verify UI changes against the approved design with representative data.
 - Never run `bd`, `bv` or `br`, and never use task tools on the `noticeos` MCP server: the `ntasks` tools are the task interface.
+- Before reporting completion, follow the guide's evidence rules. Name
+  the standard, check the result it describes and report the coverage.
+  Keep required outcomes open until verified.
 - Work only a person can do carries the `human` label; a step that must wait for approval uses `request_human_approval`.

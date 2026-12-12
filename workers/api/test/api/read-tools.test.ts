@@ -3,6 +3,7 @@
 // returns. Names, arguments and result fields are NoticeOS's task tools'.
 import {
   PARENT_CONTEXT_LIMITS,
+  missingProjectSections,
   requiredSections,
   TASK_TYPES,
   type HeldTask,
@@ -256,6 +257,8 @@ describe('list_workspaces and get_task_guide', () => {
 
   it('come from a guide that asks for each part lint finds missing', () => {
     const rules = TASK_QUALITY.join('\n');
+    for (const heading of missingProjectSections('')) expect(rules).toContain(heading);
+    expect(missingProjectSections(projectMarkdown)).toEqual([]);
     for (const type of TASK_TYPES)
       for (const part of requiredSections(type)) {
         if (part === 'acceptance') expect(rules, type).toMatch(/^- acceptance: /mu);

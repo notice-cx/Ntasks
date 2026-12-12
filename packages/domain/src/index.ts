@@ -1,6 +1,7 @@
 export { isTaskId } from './task-id.ts';
 export { canQueueNext, NEXT_LABEL } from './next.ts';
-export { missingSections, requiredSections } from './lint.ts';
+export { markdownParts } from './markdown.ts';
+export { missingProjectSections, missingSections, requiredSections } from './lint.ts';
 export { markedStep } from './steps.ts';
 export {
   byDefaultOrder,
