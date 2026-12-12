@@ -97,6 +97,8 @@ These are the checks CI runs. Run the ones the change reaches before pushing.
 
 ## Conventions
 
+Use [UI smells](.claude/skills/ui-smells/SKILL.md) with the [design system](docs/design.md) for mockups, UI changes and copy. Compare the rendered flow with the agreed design on desktop and phone before accepting it.
+
 Use the [enforce-in-code skill](.claude/skills/enforce-in-code/SKILL.md) when a mistake recurs or when adding or pruning tests. It explains when one local check is enough.
 
 - **TypeScript strict, ES modules only.** Every workspace extends
@@ -240,6 +242,13 @@ owner's to merge ([above](#never-without-the-owners-explicit-approval)).
    then record the merge and link those tasks. Use `report_delivery` for a closed task whose
    delivery stage is missing the merge. If a human decision or missing
    permission blocks progress, record the blocker and next action on the task.
+
+Before opening a pull request, read the diff and check `git diff --stat`
+against its base. Group adjacent changes that a reviewer can verify as one
+outcome. Split independent features and large batches of generated images
+from implementation changes. Keep a behavior, its tests and the contract
+it changes together. If a reviewer reports partial coverage, identify what
+they skipped and get that work reviewed before treating it as approved.
 
 The maintainers' agents share CodeRabbit's review allowance. Collect every
 fix known for a pull request into one commit and one push. A nit or a Docstring Coverage

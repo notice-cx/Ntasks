@@ -21,6 +21,12 @@ making it. A one-off mistake usually needs only the fix and local verification.
   a rule, shorten the old instruction. Remove duplicate implementations as
   callers move to the shared one.
 
+When a check catches misuse, its message should point to the supported
+operation. Verify it once against the original failure and a legitimate
+example. For a visual rule, inspect the rendered result with
+[UI smells](../ui-smells/SKILL.md). Keep judgment about the hierarchy and
+the person’s next action in that review.
+
 ## Decide which tests belong in the recurring suite
 
 Keep a recurring test when you can name a plausible change that would break

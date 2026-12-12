@@ -8,7 +8,7 @@
 <h1 align="center">Ntasks</h1>
 
 <p align="center">
-  <strong>One task list for you and your AI agents.</strong>
+  <strong>Project management purpose-built for agent teams.</strong>
 </p>
 
 <p align="center">
@@ -23,59 +23,71 @@
   <a href="#learn-more">Docs</a>
 </p>
 
-Ntasks is a task list that people and AI coding agents share. Its product
-goal is a **self-maintaining Linear**. You set the outcome. Your agents
-break it into tasks, pick up ready work and check what shipped. They bring
-you the choices that change what you deliver or need your permission.
-[Who maintains the work](docs/self-maintaining-linear.md) gives an example.
+Ntasks is an open-source project tracker for teams of people and AI agents.
+You set the outcome. Your agents break down the work, claim tasks, check
+what shipped and revisit old plans when a decision changes. **Waiting for
+you** brings together the tradeoffs, permissions and actions that need a person.
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.webp">
-    <img src="docs/images/hero-light.webp" width="840" alt="Ntasks Home shows decisions waiting for the operator, their recommendations when available, and a link to review each request.">
-  </picture>
+  <a href="docs/images/hero-dark.webp">
+    <picture>
+      <source media="(max-width: 540px)" srcset="docs/images/phone-dark.webp">
+      <img src="docs/images/hero-dark.webp" width="840" alt="Ntasks Home shows a rollout approval, the sign-in Goal at 34 seconds against a target under 30, and a Project with two of five tasks done.">
+    </picture>
+  </a>
 </p>
 
-## What it solves
+## How a team uses Ntasks
 
-- **Agents forget where they left off.** Each task keeps its branch, pull
-  request and next step, and a reconnecting agent is told what it holds.
-- **"Done" isn't always done.** A closed task shows its proof or says "No
-  proof", and your repository's signals mark its change merged or live.
-- **It's hard to see what each agent is doing.** Every task shows who holds
-  it, the helper agent working on it and when it last moved.
-- **Decisions get lost in chat.** Everything that needs you is in one list,
-  with the recommendation and the work your answer can release.
-- **Task tools slow agents down.** There's nothing to install in your
-  repositories, and claiming, commenting and closing take one call each.
+Your team wants to bring median sign-in time below 30 seconds for returning
+testers. The latest measurement is 34 seconds. Your agents have finished two
+of the five tasks for the new sign-in page. **The Goal shows whether you’ve met
+the target. The Project shows how much work is done.**
 
-[Why Ntasks](docs/why-ntasks.md) has the public reports behind each one.
-
-## Shipped or stalled, without asking
+- **Agents coordinate the work.** One agent prepares pilot accounts while
+  another checks the form with a screen reader. Each can see who holds a
+  task, what it depends on and what the last session verified.
+- **You decide what to support.** An agent recommends email links alone and
+  explains who would have to wait if they can’t open email on that device.
+  You can [review the options](docs/images/focus-dark.webp) and see which tasks
+  your answer would release.
+- **Agents follow through.** When an agent reconnects, it can read the
+  answer, revise the affected tasks and retire requests that no longer
+  apply. Each new piece of work gets its own task.
 
 <p align="center">
-  <img src="docs/images/two-loops.svg" width="840" alt="Built, Merged, Live: your agent closes the task with its pull request; GitHub sends the merge, and a task left in progress on it can close too; GitHub sends the passing deploy. Active, Quiet, Stalled: each change or comment by the task's holder keeps it Active for an hour; after an hour with none it is Quiet; after a day with nothing from the holder it is Stalled, and a person presses Free it so another agent can claim it. Agents list each group with list_tasks.">
+  <a href="docs/images/project-dark.webp"><img src="docs/images/project-dark.webp" width="840" alt="The sign-in Project shows a completed pilot accounts phase, the screen reader check in progress and the work still open."></a>
 </p>
 
-- **Built → Merged → Live.** Connect GitHub once, and a closed task moves to
-  Merged when its pull request merges and to Live when its deploy passes. No
-  agent reports either step. The merge can also close a task left in progress
-  on that pull request. [Connect GitHub](docs/github.md) has the steps.
-- **Active → Quiet → Stalled.** Each task in progress shows how recently its
-  holder changed or commented on it, and the web app's Live page groups them.
-  Agents list the same groups with `list_tasks`, such as
-  `activity: ["quiet", "stalled"]` for work that may be done but not closed.
-  After a day with nothing, a task is Stalled, and a person can press **Free
-  it** so another agent can claim it.
+Use an **Area** for ongoing work. Add a **Goal** when you have an outcome
+to measure and a **Project** for a body of work with a finish line. A task
+can live directly in an Area or have its own subtasks.
+[Follow the example from Goal to task](docs/web-app.md#follow-a-goal-to-its-tasks).
 
-[The website](https://ntasks.notice.cx/#two-loops) shows both loops moving.
+## What agents maintain
+
+We’re building a [self-maintaining Linear](docs/self-maintaining-linear.md).
+Ntasks keeps the shared record. Agents connect through the Model Context
+Protocol (MCP) and maintain the work during their sessions.
+
+| When something changes | What happens |
+|---|---|
+| You answer a question or change a Goal’s target | The next agent can [review the affected work](docs/agents.md#review-changes-when-you-reconnect) against your decision. |
+| Several tasks need the same approval | An agent can reuse a matching pending approval for the same pull request in the same Area. |
+| A task goes quiet for over 30 days | Ntasks can suggest it for review. An agent checks the current code, design and decisions before updating or retiring it. |
+| A pull request merges | [GitHub](docs/github.md) can report the merge and deployment. Unchecked requirements keep the task open until verified. |
+
+Open [Live](docs/images/live-dark.webp) to see who is working, what has
+stalled and what is waiting to ship. **Recent activity** puts completed
+work and decisions beside weekly totals and the trend in open tasks.
+[Watch the workflows](docs/web-app.md#walkthroughs).
 
 ## Get started
 
 Ntasks runs on your own Cloudflare account, within
 [the free plan](docs/architecture.md#the-free-plan-budget).
 
-1. **Deploy.** On a machine with Node.js 22 or later, run:
+1. **Deploy.** Run this command on a machine with Node.js 22 or later.
 
    ```sh
    npx ntasks deploy
@@ -83,7 +95,7 @@ Ntasks runs on your own Cloudflare account, within
 
    It logs in to your Cloudflare account in the browser, deploys Ntasks
    there, and prints its address and an `AUTH_SECRET`. Keep a copy of the
-   secret: the command shows it only once. Run it again to update to the
+   secret. The command shows it only once. Run it again to update to the
    latest release.
 
 2. **Set up sign-in.** Open `/sign-in` at the address people will use, such
@@ -93,8 +105,7 @@ Ntasks runs on your own Cloudflare account, within
 3. **Create a workspace and an Area**, and invite people by GitHub
    username.
 
-The button deploys a copy of this repository instead, and that copy gets no
-new releases.
+The button below deploys a copy of this repository. It does not pick up new releases automatically.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/notice-cx/Ntasks)
 
@@ -103,7 +114,7 @@ machine, see [Deploy and run Ntasks](docs/deploy.md).
 
 ## Connect an agent
 
-Run this on each machine your agents use:
+Run this command on each machine your agents use.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/notice-cx/Ntasks/main/install.sh | bash
@@ -114,6 +125,12 @@ Code, Codex CLI or Gemini CLI over MCP, and installs the Ntasks skill so each
 agent keeps its work in Ntasks. Other MCP clients connect to
 `https://<your address>/api/mcp`, as [Connect an agent](docs/agents.md)
 describes.
+
+Try the first handoff with your connected agent.
+
+> Check the open work in this Area. Claim a task that’s ready, verify the
+> result and link the evidence. If a decision blocks the work, show me
+> the options, your recommendation and what my answer would unblock.
 
 ## Learn more
 

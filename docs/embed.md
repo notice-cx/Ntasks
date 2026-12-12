@@ -2,7 +2,7 @@
 
 The npm package [`@notice-cx/ntasks-ui`](../packages/ui/README.md) holds the web app's
 pages as one React component, `NtasksApp`. Another site renders it inside one
-of its own pages. Home, the decision queue, Area planning, tasks, Live, Productivity and Settings
+of its own pages. Home, the decision queue, Area planning, tasks, Live, Recent activity and Settings
 use addresses the host picks. The person’s access determines which data and actions are available. The Worker's
 own web app ([`apps/web`](../apps/web/README.md)) renders the same component
 on the Worker's origin.

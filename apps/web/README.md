@@ -11,7 +11,7 @@ returns `index.html`, and the page shows the app.
 | Address | Shows |
 |---|---|
 | `/` | Home, with the work waiting on the operator, Area progress and recent agent actions |
-| `/tasks` and its task views | The task inventory, decision queue, individual tasks, Live, Recent activity, Productivity and Settings |
+| `/tasks` and its task views | The task inventory, decision queue, individual tasks, Live, Recent activity and Settings |
 | `/areas/<key>` and `/areas/<key>/tasks` | The Area overview and its task list. Goals and bounded Projects open under `/areas/<key>/goals/<id>` and `/areas/<key>/projects/<id>`. |
 | `/design` | The design system’s gallery, available without workspace access. |
 | `/live`, `/projects`, `/areas`, `/members`, `/settings` | Saved shortcuts open the corresponding page under `/tasks` with the query and fragment. Older `/projects/<key>` links still open the Area. |

@@ -13,14 +13,15 @@ the agent’s recommendation when one was recorded and the work your answer can
 release. An Area can contain a Goal, a Project or standalone work. A Goal
 shows its measured result and target. A Project shows completed work by phase.
 
-**All tasks.** Waiting for you, answered on each row, then Next and the
-rest of the tasks by status. A subtle background tint matches the status of each row.
+**All tasks.** Answer requests under Waiting for you. Queued tasks appear
+under Next, and the rest are grouped by status. Registered Projects link to
+their overview and show how many delivery tasks are done.
 The Sort menu orders each group by priority, creation, last change,
 close or title, either way, and the address keeps the order.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/board-dark.webp">
-  <img src="images/board-light.webp" width="800" alt="The Tasks board with a Sidebar button, a site icon beside Example web app, and Settings and Source code at the bottom of the sidebar. Waiting for you appears above the grouped tasks.">
+  <img src="images/board-light.webp" width="800" alt="All tasks shows Waiting for you above the task status groups. The sign-in Project appears in Open with two of five tasks done.">
 </picture>
 
 **Next.** Use the list button on a task row to add or remove it. In the task
@@ -30,7 +31,10 @@ closed work. A queued task keeps its status and leaves Next when work starts
 or the task closes. Agents see ready Next tasks first when they choose work.
 
 **Areas.** Select an Area in the sidebar to open its Overview. It groups
-Projects and standalone work by Goal and shows each Project's progress.
+Projects and standalone work by Goal. With no Goal set, active Projects
+appear first. Open a Project to see progress by phase, the tasks a decision
+blocks and recent changes. Completed phases stay visible. Use **Show done**
+to reveal finished tasks. Project descriptions and criteria support Markdown.
 **Waiting for you** appears when the Area has work that needs your response.
 The Area's **Tasks** tab opens its queue, where you can also see blocked work
 and open the **Epics** view. The workspace's **All tasks** shortcut opens all Areas.
@@ -41,11 +45,43 @@ working session. Open the task to follow its progress. From a Goal,
 **Ask an agent to review this Goal** queues a check of the current
 criterion, its evidence and the work that contributes to it.
 
-**Epics.** An Epic label appears before an epic's title in the task list and
-above its title on its own page. The epic's **Tasks** section shows its direct
+### Follow a Goal to its tasks
+
+In the invented **Example web app** Area, the Goal is to bring the median
+sign-in time below 30 seconds for returning testers. The pilot measured
+34 seconds and recorded the baseline as evidence. Open **Ship the new
+sign-in page** from the Goal to see the work that contributes to it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/goal-dark.webp">
+  <img src="images/goal-light.webp" width="800" alt="The sign-in Goal shows a 34-second pilot result against a target below 30 seconds, an evidence link, and the sign-in Project.">
+</picture>
+
+The Project shows two of five delivery tasks done. **Prepare pilot accounts**
+is a completed phase and appears in green. Open **Check the sign-in form
+with a screen reader** to see the individual task, its work in progress and
+its acceptance criteria.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/project-dark.webp">
+  <img src="images/project-light.webp" width="800" alt="The sign-in Project shows two of five tasks done, a green completed phase, and the screen-reader task in progress.">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/project-task-dark.webp">
+  <img src="images/project-task-light.webp" width="800" alt="The screen-reader task shows its place under the sign-in Project, its acceptance criteria, and the agent working on it.">
+</picture>
+
+Run `pnpm --filter @notice-cx/ntasks-ui exec vite --mode fixture` and open
+`/areas/web` to follow the example in the app. Regenerate the pictures with
+`pnpm screenshots goal project project-task`.
+
+**Epics.** The task list labels an ordinary epic as Epic. Its task page
+also shows the Epic label. The epic's **Tasks** section shows its direct
 children with their statuses and counts older closes in the progress bar.
-Open a child epic to see its own tasks. An epic closes itself when its last
-task closes ([Epics](concepts.md#epics)). Links to the Epics tab on an
+Open a child epic to see its own tasks. Completed tasks start folded.
+An epic closes with its last child when its own criteria have been verified
+([Epics](concepts.md#epics)). Links to the Epics tab on an
 Area-filtered Tasks board still open that grouped list.
 
 **Task page.** Markdown text, Done when, activity and the task's facts.
@@ -76,15 +112,17 @@ prefix, and the address with its old id opens its page under the new id.
 </picture>
 
 **Waiting for you.** Open a request to review it in Focus. A decision shows
-the recommendation and the tasks that can start after an answer. Choosing an
-option records the answer. The confirmation links to work that is now ready.
+the recommendation and the tasks that can start after an answer. Select an
+option and choose **Answer**. The confirmation links to work that is now ready.
+Use **Previous request** and **Next request** to review other requests within
+the same filters.
 Open the decision again to see whether an agent has reviewed your answer.
 A completed review shows who checked it, their reason and a link to any
 follow-up in the same Area.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.webp">
-  <img src="images/focus-light.webp" width="800" alt="Focus on the decision web-d4x1: three options keyed A, B and C, a Note field, Not now and Answer.">
+  <img src="images/focus-light.webp" width="800" alt="The sign-in decision has three options, one recommended, with a Note field, Not now, Answer and links to adjacent requests.">
 </picture>
 
 **Live.** Open it under Activity to see In progress, Waiting to ship and Live. A task
@@ -97,8 +135,8 @@ holds it, whose name and model show on hover. Cards use a subtle status tint.
 In progress cards have a stronger blue tint while Active, a softer one while
 Quiet, and a faint one with a dashed outline once Stalled. A column
 shows its latest cards and **Show N more** for the rest; the Live column
-covers the last **24 hours** or **7 days**, and the counts at the top open
-the List. While the page is open it checks for
+covers the last **24 hours** or **7 days**. The board summarizes activity
+when work is in progress. While the page is open it checks for
 changes every 5 seconds. **List** shows the tasks in progress grouped as
 Active, Quiet and Stalled, each under its epic with the epic's progress bar.
 A stalled task's page shows where its work stopped and **Free it**, which
@@ -109,21 +147,19 @@ hands it back for another agent to claim, keeping that record as a comment.
   <img src="images/live-light.webp" width="800" alt="The Live board shows a quiet and a stalled task in In progress, two tasks waiting for a merge in Waiting to ship, and two in Live. The Live column has 24 hours and 7 days buttons.">
 </picture>
 
-**Recent activity.** Open the record behind a decision, delivery or
-completion. A finished Project opens its overview. Activity is grouped by day. **Show the 7 days
-before** reads an earlier week, up to eight weeks.
-
-**Productivity.** See changes shipped, decisions answered, Projects and epics
-finished, and approvals recorded over the last seven days. The eight-week chart shows how
-many tasks were open, created, or closed each day. Filter either historical
-view by Area. **Open recent activity** keeps that Area selected and opens the
-outcomes behind the totals.
+**Recent activity.** See the last seven days of deliveries, decisions,
+finished Projects and epics, and approvals. The eight-week chart shows how
+many tasks were open, created or closed each day. Filter by Area to update
+the charts and the dated activity together. Open a result for its supporting
+task or evidence. A finished Project opens its overview. **Show the 7 days
+before** reads an earlier week, up to eight weeks. Old Productivity links
+open Recent activity with the same filter.
 
 **Phone.**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/phone-dark.webp">
-  <img src="images/phone-light.webp" width="320" alt="Home on a phone with requests for the operator and a link to review each one.">
+  <img src="images/phone-light.webp" width="320" alt="Home on a phone shows the leading request, a Review request button, and the Goal and Project in the Example web app Area.">
 </picture>
 
 **Sign-in and agent approval.** Pages the Worker serves itself.
@@ -134,7 +170,7 @@ outcomes behind the totals.
 </picture>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/agent-access-dark.webp">
-  <img src="images/agent-access-light.webp" width="380" alt="The agent approval page: the agent's name and address, the access it asks for, the account, where the answer returns to, an Area checklist, Deny and Allow.">
+  <img src="images/agent-access-light.webp" width="380" alt="The agent approval page shows the agent, requested access, account, return address and Area checklist, with Deny and Allow buttons.">
 </picture>
 
 ## Walkthroughs
