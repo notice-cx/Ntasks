@@ -1,0 +1,126 @@
+import type { Actor } from './engine.ts';
+import type { AreaId } from './task.ts';
+
+export const RULE_ACTIONS = [
+  'dismiss_stale_review',
+  'retire_duplicate',
+  'database_migration',
+  'production_access',
+  'release',
+  'guidance',
+] as const;
+export type RuleAction = (typeof RULE_ACTIONS)[number];
+export const RULE_EFFECTS = ['allow', 'ask', 'deny'] as const;
+export type RuleEffect = (typeof RULE_EFFECTS)[number];
+export interface RuleAccess {
+  readonly read: readonly AreaId[];
+  readonly write: readonly AreaId[];
+  readonly manage: boolean;
+  readonly agent: boolean;
+}
+export interface CreateRuleInput {
+  readonly instruction: string;
+  readonly areaIds: readonly AreaId[];
+  readonly action: RuleAction;
+  readonly effect: RuleEffect;
+  readonly repository?: string;
+}
+export type ChangeRuleInput = { readonly version: number } & (
+  | { readonly operation: 'edit'; readonly draft: CreateRuleInput }
+  | { readonly operation: 'pause' | 'resume' | 'remove' }
+);
+export interface ReviewRuleInput {
+  readonly version: number;
+  readonly summary: string;
+  readonly evidence: string;
+  readonly adaptations: readonly { areaId: AreaId; details: string }[];
+}
+export interface RuleEvent {
+  readonly version: number;
+  readonly at: string;
+  readonly actor: string;
+  readonly kind: 'draft' | 'activated' | 'paused' | 'removed' | 'confirmed' | 'blocked' | 'unconfirmed';
+  readonly detail: string;
+}
+export interface Rule extends CreateRuleInput {
+  readonly id: string;
+  readonly version: number;
+  readonly status: 'draft' | 'active' | 'paused' | 'removed';
+  readonly taskId: string;
+  readonly author: string;
+  readonly updatedAt: string;
+  readonly summary: string | null;
+  readonly evidence: string | null;
+  readonly adaptations: ReviewRuleInput['adaptations'];
+  readonly reviewer: string | null;
+  readonly history: readonly RuleEvent[];
+  readonly previous?: { version: number; instruction: string; summary: string };
+}
+export interface CheckRulesInput {
+  readonly areaId: AreaId;
+  readonly action: RuleAction;
+  readonly repository?: string;
+}
+export interface DismissReviewInput {
+  readonly areaId: AreaId;
+  readonly ruleId: string;
+  readonly version: number;
+  readonly repository: string;
+  readonly pullRequest: number;
+  readonly reviewId: number;
+  readonly headCommit: string;
+  readonly taskId: string;
+}
+export interface RuleCheck {
+  readonly outcome: 'allow' | 'ask' | 'deny' | 'none' | 'confirmed' | 'blocked' | 'unconfirmed';
+  readonly detail: string;
+  readonly matches: readonly { id: string; version: number; effect: RuleEffect; summary: string; details: string }[];
+}
+export interface RuleEngine {
+  ruleActivity(scope: RuleAccess, limit: number): Promise<{ ruleId: string; event: RuleEvent }[]>;
+  listRules(scope: RuleAccess): Promise<readonly Rule[]>;
+  rule(scope: RuleAccess, id: string): Promise<Rule | null>;
+  createRule(scope: RuleAccess, input: CreateRuleInput, actor: Actor): Promise<Rule>;
+  changeRule(scope: RuleAccess, id: string, input: ChangeRuleInput, actor: Actor): Promise<Rule>;
+  reviewRule(scope: RuleAccess, id: string, input: ReviewRuleInput, actor: Actor): Promise<Rule>;
+  checkRules(scope: RuleAccess, input: CheckRulesInput): Promise<RuleCheck>;
+  dismissReview(scope: RuleAccess, input: DismissReviewInput, actor: Actor): Promise<RuleCheck>;
+}
+export const RULE_CATALOG: readonly { action: RuleAction; title: string; instruction: string; effect: RuleEffect }[] = [
+  {
+    action: 'database_migration',
+    title: 'Database migrations',
+    instruction:
+      'Ask me before applying a database migration or merging a change that runs one. Identify the database, data impact, recovery plan and verification.',
+    effect: 'ask',
+  },
+  {
+    action: 'production_access',
+    title: 'Production access',
+    instruction:
+      'Ask me before reading or changing production. Name the environment, exact action, impact and verification.',
+    effect: 'ask',
+  },
+  {
+    action: 'release',
+    title: 'Publishing releases',
+    instruction:
+      'Leave release merges and publishing to the owner. Agents may prepare release notes and verify builds locally.',
+    effect: 'deny',
+  },
+  {
+    action: 'dismiss_stale_review',
+    title: 'Outdated CodeRabbit reviews',
+    instruction:
+      'Allow agents to dismiss an outdated CodeRabbit review only when all threads are resolved, checks pass and a reviewer with write access or the Claude review workflow approved the current commit. Merge permissions stay unchanged.',
+    effect: 'allow',
+  },
+  {
+    action: 'retire_duplicate',
+    title: 'Duplicate tasks',
+    instruction:
+      'Ask me before retiring a duplicate. Show the original task, the evidence that they cover the same work and what depends on it.',
+    effect: 'ask',
+  },
+  { action: 'guidance', title: 'Custom instruction', instruction: '', effect: 'ask' },
+];

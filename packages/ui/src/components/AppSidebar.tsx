@@ -1,4 +1,4 @@
-import { Activity, History, House, List, Plus, Search, Settings } from 'lucide-react';
+import { Activity, History, House, List, Plus, Search, Settings, ShieldCheck } from 'lucide-react';
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { AreaIcon } from './AreaIcon';
 import { Count } from './ui/badge';
@@ -7,7 +7,7 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './ui/me
 import { NavItem, NavSection, Sidebar, SidebarHeader, SidebarSpacer, WorkspaceButton } from './ui/shell';
 import { GitHubMark, StatusMark, WorkspaceIcon } from './ui/symbols';
 import { useOperatorHome, useVisibleHomeAsks } from '../hooks/useOperatorHome';
-import { useTaskAreas } from '../hooks/useTasks';
+import { useCapabilities, useTaskAreas } from '../hooks/useTasks';
 import { useAccount, useWorkspace } from '../hooks/useWorkspace';
 import { NEW_WORKSPACE_STATE, SEARCH_STATE, SOURCE_URL } from '../lib/page-state';
 import { appPathname, areaFilter, isHomeLocation, usePaths } from '../lib/paths';
@@ -22,7 +22,7 @@ function WorkspaceSwitcher({ admin }: { admin: boolean }) {
   const path = appPathname(pathname);
   const sameInEvery =
     isHomeLocation(paths, location) ||
-    [paths.activity, paths.activityRecent, paths.live].includes(path) ||
+    [paths.activity, paths.activityRecent, paths.live, paths.rules].includes(path) ||
     paths.isSettings(path);
   return (
     <Menu>
@@ -81,6 +81,8 @@ export function AppSidebar() {
   const scope = onBoard || onFocus ? areaFilter(params) : null;
   const onLive = pathname === paths.live || pathname === paths.activity;
   const onRecent = pathname === paths.activityRecent;
+  const onRules = pathname === paths.rules || pathname.startsWith(`${paths.rules}/`);
+  const hasRules = useCapabilities().rules === true;
   const activityArea = onRecent ? areaFilter(params) : null;
   const activityScope = activityArea ? `?${new URLSearchParams({ area: activityArea })}` : '';
   const taskId = matchPath(`${paths.board}/:id`, pathname)?.params.id;
@@ -146,6 +148,11 @@ export function AppSidebar() {
           <Link to={`${paths.activityRecent}${activityScope}`}>Recent activity</Link>
         </NavItem>
       </NavSection>
+      {hasRules ? (
+        <NavItem asChild icon={<ShieldCheck aria-hidden />} active={onRules}>
+          <Link to={paths.rules}>Rules</Link>
+        </NavItem>
+      ) : null}
       {areas.length > 0 ? (
         <NavSection title="Areas">
           {areas.map((area) => (

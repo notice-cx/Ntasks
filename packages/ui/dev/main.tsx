@@ -6,7 +6,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { fixtureSeed } from '../src/api/fixture-data';
+import { fixtureRule, fixtureSeed } from '../src/api/fixture-data';
 import { createFixtureTasksApi } from '../src/fixture';
 import { DesignGallery, NtasksApp } from '../src/index';
 // The built stylesheet imports these itself (vite.config.ts).
@@ -16,7 +16,12 @@ import '@fontsource-variable/jetbrains-mono/wght.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('index.html has no #root element.');
 
-const api = createFixtureTasksApi({ seed: fixtureSeed(Date.now(), true) });
+const now = Date.now();
+const seed = fixtureSeed(now, true);
+const reviewed = fixtureRule(now);
+seed.rules = [reviewed.rule];
+seed.tasks.push(reviewed.task);
+const api = createFixtureTasksApi({ seed, rules: true });
 
 createRoot(root).render(
   <StrictMode>

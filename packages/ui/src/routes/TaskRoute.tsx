@@ -317,6 +317,7 @@ function TaskPage({
   const paths = usePaths();
   const projectRoot = planning?.project?.id === task.id || epic?.projectProgress !== undefined;
   const capabilities = useCapabilities(key);
+  const reviewRuleId = task.metadata?.ruleId;
   const hides = useAnswerHides();
   const answer = useInboxAnswer();
   const accept = useAcceptTask();
@@ -680,6 +681,13 @@ function TaskPage({
             <h1 className="m-0 text-task-title text-ink [overflow-wrap:anywhere] max-sm:text-page-title">
               <LinkedText text={task.title} />
             </h1>
+            {capabilities.rules === true &&
+            typeof reviewRuleId === 'string' &&
+            /^rule-[1-9][0-9]{0,14}$/u.test(reviewRuleId) ? (
+              <Button variant="ghost" size="sm" asChild className="-ms-2">
+                <Link to={paths.rule(reviewRuleId)}>Open rule · {reviewRuleId}</Link>
+              </Button>
+            ) : null}
           </div>
           {gated ? <AutoMergeNote pullRequest={gated} id={mergeId} /> : null}
           {ask === 'approve' && askReason ? <p className="m-0 text-label text-ink-2">{askReason}</p> : null}

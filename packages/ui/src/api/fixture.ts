@@ -29,11 +29,14 @@ import {
   releaseComment,
   returnsToAgentsAfterGate,
   TASK_LIMITS,
+  RULE_CATALOG,
   type AreaId,
+  type CreateRuleInput,
   type DecisionImpactPage,
   type HomeAsk,
   type HomePage,
   type HomeProject,
+  type Rule,
   type TaskResolution,
 } from '@ntasks/domain';
 import { inboxAsk } from '../lib/task-model';
@@ -176,6 +179,8 @@ export interface FixtureOptions {
   deploymentAdmin?: boolean;
   /** Fails every call, as a server that cannot be reached would. */
   unreachable?: boolean;
+  /** Offers the workspace Rules pages in the fixture app. */
+  rules?: boolean;
 }
 
 export function createFixtureTasksApi({
@@ -184,6 +189,7 @@ export function createFixtureTasksApi({
   workspaces: given,
   deploymentAdmin = false,
   unreachable = false,
+  rules: offersRules = false,
 }: FixtureOptions = {}): TasksApi & {
   /** The selected workspace's data as it stands, for tests to read back what a press wrote. */
   readonly state: FixtureSeed;
@@ -976,7 +982,69 @@ export function createFixtureTasksApi({
     },
   };
 
-  return {
+  function knownRule(seed: FixtureSeed, id: string): Rule {
+    const rule = seed.rules?.find((rule) => rule.id === id);
+    if (!rule) throw new ApiError('Rule not found.', 404, 'not_found');
+    return rule;
+  }
+
+  async function draftRule(input: CreateRuleInput, previous?: Rule): Promise<Rule> {
+    const current = owned().seed;
+    const project = current.projects.find(
+      (project) => project.projectId === input.areaIds[0] && project.disabled !== true,
+    );
+    if (project === undefined) throw new ApiError('Choose an enabled Area.', 400, 'invalid_request');
+    const entries = (current.rules ??= []);
+    const id = previous?.id ?? `rule-${entries.length + 1}`;
+    const version = previous === undefined ? 1 : previous.version + 1;
+    const at = new Date(now()).toISOString();
+    const title = RULE_CATALOG.find((entry) => entry.action === input.action)?.title ?? 'Instruction';
+    const work = {
+      title: `Review rule: ${title}`,
+      description: input.instruction,
+      acceptance: 'Record the rule’s scope, Area details and evidence.',
+    };
+    let taskId: string;
+    if (previous?.status === 'draft') {
+      if (previous.areaIds[0] !== input.areaIds[0])
+        throw new ApiError('Keep the Area that holds the open review first.', 400, 'invalid_request');
+      taskId = previous.taskId;
+      await api.updateTask(taskId, project.logicalKey, work);
+    } else {
+      const added = await api.createTask({ ...work, project: project.logicalKey, metadata: { ruleId: id } });
+      taskId = added.id;
+    }
+    const lastApproved = previous?.summary
+      ? (previous.previous ?? {
+          version: previous.version,
+          summary: previous.summary,
+          instruction: previous.instruction,
+        })
+      : previous?.previous;
+    const rule: Rule = {
+      ...input,
+      id,
+      version,
+      taskId,
+      status: 'draft',
+      updatedAt: at,
+      author: FIXTURE_ACTOR,
+      summary: null,
+      evidence: null,
+      reviewer: null,
+      adaptations: [],
+      ...(lastApproved ? { previous: lastApproved } : {}),
+      history: [
+        { version, at, actor: FIXTURE_ACTOR, kind: 'draft', detail: `Review requested for ${title}.` },
+        ...(previous?.history ?? []),
+      ],
+    };
+    if (previous) entries.splice(entries.indexOf(previous), 1, rule);
+    else entries.push(rule);
+    return copy(rule);
+  }
+
+  const api: TasksApi & { readonly state: FixtureSeed } = {
     get state() {
       return state;
     },
@@ -993,7 +1061,12 @@ export function createFixtureTasksApi({
     },
     async account() {
       reachServer();
-      return { name: FIXTURE_ACTOR, deploymentAdmin, timeZone };
+      return {
+        name: FIXTURE_ACTOR,
+        ...(offersRules ? { session: 'browser' as const } : {}),
+        deploymentAdmin,
+        timeZone,
+      };
     },
     async setTimeZone(zone) {
       reachServer();
@@ -1005,7 +1078,12 @@ export function createFixtureTasksApi({
           'timeZone',
         );
       timeZone = zone;
-      return { name: FIXTURE_ACTOR, deploymentAdmin, timeZone };
+      return {
+        name: FIXTURE_ACTOR,
+        ...(offersRules ? { session: 'browser' as const } : {}),
+        deploymentAdmin,
+        timeZone,
+      };
     },
     async createWorkspace(name, options) {
       reachServer();
@@ -1035,6 +1113,56 @@ export function createFixtureTasksApi({
     },
     ...(offersHome ? { home } : {}),
     ...(offersPlanning ? planning : {}),
+    ...(offersRules
+      ? {
+          async rules() {
+            return (reach().seed.rules ?? [])
+              .filter((rule) => rule.status !== 'removed')
+              .map((rule) => ({ ...rule, history: [] }));
+          },
+          async ruleActivity() {
+            return copy(
+              (reach().seed.rules ?? [])
+                .flatMap((rule) => rule.history.map((event) => ({ ruleId: rule.id, event })))
+                .sort((left, right) => right.event.at.localeCompare(left.event.at))
+                .slice(0, 30),
+            );
+          },
+          async rule(id) {
+            return copy(knownRule(reach().seed, id));
+          },
+          createRule: (input) => draftRule(input),
+          async changeRule(id, change) {
+            const data = owned().seed;
+            const previous = knownRule(data, id);
+            if (previous.version !== change.version || previous.status === 'removed')
+              throw new ApiError('This rule has changed. Open the current version and try again.', 409, 'conflict');
+            if (change.operation === 'edit') return draftRule(change.draft, previous);
+            if (change.operation === 'resume') return draftRule(previous, previous);
+            const status = change.operation === 'remove' ? 'removed' : 'paused';
+            const at = new Date(now()).toISOString();
+            const rule: Rule = {
+              ...previous,
+              status,
+              version: previous.version + 1,
+              updatedAt: at,
+              history: [
+                {
+                  version: previous.version + 1,
+                  at,
+                  actor: FIXTURE_ACTOR,
+                  kind: status,
+                  detail: status === 'removed' ? 'The owner removed this rule.' : 'The owner paused this rule.',
+                },
+                ...previous.history,
+              ],
+            };
+            const entries = data.rules!;
+            entries.splice(entries.indexOf(previous), 1, rule);
+            return copy(rule);
+          },
+        }
+      : {}),
     async capabilities() {
       reach();
       return {
@@ -1045,6 +1173,7 @@ export function createFixtureTasksApi({
         ...(offersPlanning ? { boundedProjects: true, projectTaskVisibility: true } : {}),
         operations: FIXTURE_OPERATIONS,
         reason: null,
+        ...(offersRules ? { rules: true } : {}),
       };
     },
     async projects() {
@@ -1914,6 +2043,7 @@ export function createFixtureTasksApi({
       return { repository: { repository: name, mergesLive }, moved };
     },
   };
+  return api;
 }
 
 /** The GitHub connection as the Worker shows it: where GitHub sends, the app, and never a secret. */

@@ -1,3 +1,4 @@
+import type { AreaId } from '@ntasks/domain';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
@@ -69,6 +70,27 @@ describe('which failed reads are tried again', () => {
 });
 
 describe('the HTTP Tasks API client', () => {
+  it('makes Rules writes in the selected workspace without the task retry header', async () => {
+    const { api, sent } = server((request) =>
+      request.headers.has('idempotency-key')
+        ? new Response(null, { status: 400 })
+        : Response.json({ rule: { id: 'rule-1', history: [] } }),
+    );
+    api.selectWorkspace('workspace-1');
+    await api.createRule({
+      instruction: 'Ask before changing the production database.',
+      action: 'database_migration',
+      effect: 'ask',
+      areaIds: ['p-web' as AreaId],
+    });
+    await api.changeRule('rule-1', { operation: 'pause', version: 1 });
+    expect(sent.map((request) => [request.method, request.url, request.headers.get(WORKSPACE_HEADER)])).toEqual([
+      ['POST', '/api/rules', 'workspace-1'],
+      ['PATCH', '/api/rules/rule-1', 'workspace-1'],
+    ]);
+    expect(sent[1]?.body).toEqual({ operation: 'pause', version: 1 });
+  });
+
   it('reads a board and a task by the project id the project list gives', async () => {
     const { api, sent } = server(() => Response.json({ project: 'web', tasks: [] }));
     await expect(api.areas()).resolves.toEqual([

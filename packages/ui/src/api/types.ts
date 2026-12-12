@@ -503,6 +503,8 @@ export interface TaskCreated {
 
 /** What this sign-in may do. */
 export interface TasksCapabilities {
+  /** The workspace's Rules pages are available. */
+  rules?: boolean;
   live: boolean;
   writable?: boolean;
   /** Every read and write names its project. */
