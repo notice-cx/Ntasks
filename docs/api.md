@@ -1804,8 +1804,10 @@ file a child task that depends on the relevant work and close it with evidence.
 On MCP, `create_bounded_project` (including promotion) and the initial
 `get_bounded_project` response that includes `project` return
 `lint.missing`. It lists missing, empty or out-of-order sections.
-An empty array means the headings and body text passed the format check.
-It says nothing about accuracy or readability. Continuation pages omit
+The format check looks for the headings and at least one letter or
+number in each section outside fenced examples and comment blocks.
+An empty array reports a format match. It says nothing about accuracy
+or readability. Continuation pages omit
 the check. On a Project edit, `update_task` reports gaps in its usual
 advice. Read the Project back for an explicit result. This advice does
 not block writes or change how a Project closes.

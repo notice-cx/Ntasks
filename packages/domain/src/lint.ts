@@ -55,13 +55,7 @@ const INLINE_COMMENT = /<!--.*?-->/gu;
 export function missingProjectSections(description: string): string[] {
   const sections: string[] = [];
   let section: string | undefined;
-  let inComment = false;
-  for (const source of markdownParts(description).prose) {
-    if (inComment || /^ {0,3}<!--/u.test(source)) {
-      inComment = !source.includes('-->');
-      continue;
-    }
-
+  for (const source of markdownParts(description, { skipComments: true }).prose) {
     const heading = HEADING.exec(source);
     if (heading !== null) {
       const [, level, title = ''] = heading;
@@ -74,7 +68,7 @@ export function missingProjectSections(description: string): string[] {
           .toLowerCase();
       continue;
     }
-    if (section !== undefined && source.replace(INLINE_COMMENT, '').trim() !== '') {
+    if (section !== undefined && /[\p{L}\p{N}]/u.test(source.replace(INLINE_COMMENT, ''))) {
       sections.push(section);
       section = undefined;
     }

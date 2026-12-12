@@ -36,6 +36,9 @@ describe('missingProjectSections', () => {
     expect(
       missingProjectSections(
         [
+          '<!--',
+          '~~~text',
+          '-->',
           '## PURPOSE ##',
           'Find repeat meals faster.',
           '## Scope',
@@ -67,6 +70,7 @@ describe('missingProjectSections', () => {
           '~~~',
           '## Execution',
           '<!-- Add a pilot plan here. -->',
+          '---',
           '## Another section',
           'A visible paragraph under another heading.',
         ].join('\n'),
