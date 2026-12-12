@@ -66,8 +66,15 @@ jobs:
             and redundant test requests. A specific input or prior state is valid evidence.
 
             List only the changed paths you reviewed in files, exactly as in files.json.
-            In evidence, briefly describe the behavior you traced, file references,
-            and any findings or gaps.
+            Write evidence in GitHub Markdown. Start each point with a top-level
+            bullet and a short bold label, then explain the behavior and impact.
+            Use inline backticks for paths, line numbers and identifiers.
+            For approval, give at most three bullets on the highest-risk checks.
+            Keep each bullet to one or two sentences.
+            For changes, lead with each blocker and how to reproduce it. For an
+            incomplete review, lead with the gap. The publisher adds the verdict
+            and commit link. Omit repeated summaries, raw HTML, links, mentions,
+            fenced code and indented paragraphs.
             Return changes for confirmed blockers, incomplete for missing context or
             partial coverage, and approve only after reviewing the entire change
             without blockers. Verify the behavior independently of CI or other reviews.
@@ -103,7 +110,7 @@ jobs:
             let event = 'COMMENT';
             let title = 'Claude review incomplete';
             if (!evidence) {
-              evidence = 'No review evidence was returned.';
+              evidence = '- **Missing evidence.** Claude returned no review details.';
             } else if (review.verdict === 'changes') {
               event = 'REQUEST_CHANGES';
               title = 'Claude requested changes';
@@ -111,11 +118,18 @@ jobs:
               event = 'APPROVE';
               title = 'Claude approved';
             } else if (review.verdict === 'approve') {
-              evidence = 'The reviewed paths differ from the changed files. ' + evidence;
+              evidence = '- **Incomplete coverage.** The reviewed paths differ from the changed files.\n\n' + evidence;
             }
 
+            // Allow Markdown emphasis and lists without publishing model-supplied
+            // mentions, embedded images or HTML from the pull request.
+            // GitHub already treats inline code literally, including character references.
+            const details = evidence.replace(/(?<![\\`])`[^`\n]+`(?!`)|[`@<\[]/g, part =>
+              part.length > 1 ? part : `&#${part.charCodeAt(0)};`
+            );
+            const commit = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/commit/${pr.head.sha}`;
             core.info(title);
             await github.rest.pulls.createReview({
               ...target, commit_id: pr.head.sha, event,
-              body: `${title} ${pr.head.sha}.\n\n${evidence.replace(/^/gm, '    ')}`,
+              body: `### ${title} · [\`${pr.head.sha.slice(0, 7)}\`](${commit})\n\n${details}`,
             });
