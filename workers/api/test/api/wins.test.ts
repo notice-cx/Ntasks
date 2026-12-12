@@ -398,7 +398,8 @@ describe('GET /api/tasks/wins', () => {
          INSERT INTO tasks (id, area_id, type, status, priority, title, created_at, updated_at, closed_at,
            resolution, closed_by, close_link)
          SELECT ?2 || '-evidence' || n, ?1, 'task', 'closed', 2, 'Completed example task', at, at, at,
-           'done', CASE WHEN n < 18 THEN 'agent:claude' ELSE 'Person' END, 'https://example.com/evidence'
+           'done', CASE WHEN n < 9 THEN 'Claude Sonnet' WHEN n < 18 THEN 'agent:claude' ELSE 'Claude Smith' END,
+           'https://example.com/evidence'
          FROM closures`,
       )
       .bind(evidenceArea.id, evidenceArea.prefix)
@@ -411,6 +412,7 @@ describe('GET /api/tasks/wins', () => {
       ...Array(8).fill('2026-11-14T08:01:00.000Z'),
       ...Array(8).fill('2026-11-14T07:59:00.000Z'),
     ]);
+    expect(inPacific.results.at(-1)?.by).toBe('Claude Sonnet');
     expect(inPacific.totals).toEqual(inUtc.totals);
   });
 });

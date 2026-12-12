@@ -154,6 +154,47 @@ interface RecordedGitHubMerge extends PushedCommit {
 
 type ObservedGitHubMerge = NonNullable<TaskWrite['githubMerge']> & { readonly workCommit?: string };
 
+export interface OpenGitHubMerge {
+  readonly seq: number;
+  readonly taskId: string;
+  readonly areaId: AreaId;
+  readonly merge: NonNullable<TaskWrite['githubMerge']>;
+}
+
+export interface OpenGitHubDeploy {
+  readonly repository: string;
+  readonly mergeCommit: string;
+  readonly mergedAt: string;
+  readonly updatedAt: string;
+  readonly position: string;
+}
+
+const GITHUB_PULL_PREFIX = 'https://github.com/';
+
+const OPEN_GITHUB_MERGES = `WITH observations AS (
+  SELECT e.seq, t.id AS task_id, t.area_id, e.at AS observed_at,
+    json_extract(e.changes, '$.githubMerge') AS merge,
+    substr(json_extract(e.changes, '$.githubMerge.pullRequest'), ${GITHUB_PULL_PREFIX.length + 1}) AS pull_path,
+    json_extract(e.changes, '$.githubMerge.commit') AS merge_commit,
+    json_extract(e.changes, '$.githubMerge.at') AS merged_at
+  FROM json_each(?1) areas
+  CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+    ON t.area_id = areas.value AND t.status IN ('open', 'in_progress', 'blocked', 'deferred')
+  CROSS JOIN task_events e INDEXED BY task_events_by_actor
+    ON e.task_id = t.id AND e.actor = ?2 AND e.kind = 'updated'
+  WHERE json_type(e.changes, '$.githubMerge') = 'object'
+    AND json_extract(e.changes, '$.githubMerge.deployedAt') IS NULL
+    AND NOT EXISTS (
+      SELECT 1 FROM task_events deployed INDEXED BY task_events_by_actor
+      WHERE deployed.task_id = e.task_id AND deployed.actor = e.actor AND deployed.seq > e.seq
+        AND json_extract(deployed.changes, '$.githubMerge.pullRequest') = json_extract(e.changes, '$.githubMerge.pullRequest')
+        AND json_extract(deployed.changes, '$.githubMerge.deployedAt') IS NOT NULL
+    )
+), pending AS (
+  SELECT *, substr(pull_path, 1, instr(pull_path, '/pull/') - 1) AS repository
+  FROM observations
+)`;
+
 /** Where a task closed with a commit starts: at built, or where the push that brought its commit in left it. */
 function pushedStage(pushed: PushedCommit | null): DeliveryStage {
   if (pushed === null) return 'built';
@@ -1540,6 +1581,79 @@ export class Writes {
     return row === null
       ? null
       : { repository: row.repository, head: row.head, pushedAt: row.pushed_at, mergesLive: row.merges_live === 1 };
+  }
+
+  /** A page of open tasks awaiting a deployment of these exact commits. The trusted
+   * event is committed with the merge comment, so a partial webhook retry cannot miss it. */
+  async openGitHubMerges(
+    areaIds: readonly AreaId[],
+    repository: string,
+    commits: readonly string[],
+    after: number,
+  ): Promise<OpenGitHubMerge[]> {
+    const { results } = await this.#db
+      .prepare(
+        `${OPEN_GITHUB_MERGES}
+         SELECT seq, task_id, area_id, merge FROM pending
+         WHERE repository = ?3 AND merge_commit IN (SELECT value FROM json_each(?4)) AND seq > ?5
+         ORDER BY seq LIMIT ?6`,
+      )
+      .bind(
+        JSON.stringify(areaIds),
+        GITHUB_DELIVERY_ACTOR,
+        repository,
+        JSON.stringify(commits),
+        after,
+        TASK_LIMITS.page,
+      )
+      .all<{ seq: number; task_id: string; area_id: AreaId; merge: string }>();
+    return results.map(({ seq, task_id, area_id, merge }) => ({
+      seq,
+      taskId: task_id,
+      areaId: area_id,
+      merge: JSON.parse(merge) as OpenGitHubMerge['merge'],
+    }));
+  }
+
+  /** Pending deploys in the order the GitHub alarm scans commits. */
+  async openGitHubDeploys(
+    areaIds: readonly AreaId[],
+    owners: readonly string[],
+    observedSince: string,
+    scan: { readonly next: string; readonly since: string } | undefined,
+    limit: number,
+  ): Promise<{ changes: OpenGitHubDeploy[]; rescan: boolean }> {
+    const sql = `${OPEN_GITHUB_MERGES}, commits AS (
+      SELECT repository, merge_commit, max(merged_at) AS merged_at, max(observed_at) AS observed_at
+      FROM pending WHERE observed_at >= ?4
+        AND substr(repository, 1, instr(repository, '/') - 1) IN (SELECT value FROM json_each(?3))
+      GROUP BY repository, merge_commit
+    ), positions AS (
+      SELECT *, merged_at || ' ' || repository || ' ' || merge_commit AS position FROM commits
+    )`;
+    const areas = JSON.stringify(areaIds);
+    const accounts = JSON.stringify(owners);
+    const { results } = await this.#db
+      .prepare(`${sql} SELECT * FROM positions WHERE ?5 IS NULL OR position <= ?5 ORDER BY position DESC LIMIT ?6`)
+      .bind(areas, GITHUB_DELIVERY_ACTOR, accounts, observedSince, scan?.next ?? null, limit)
+      .all<{ repository: string; merge_commit: string; merged_at: string; observed_at: string; position: string }>();
+    const newer =
+      scan === undefined
+        ? null
+        : await this.#db
+            .prepare(`${sql} SELECT 1 FROM positions WHERE position > ?5 AND observed_at > ?6 LIMIT 1`)
+            .bind(areas, GITHUB_DELIVERY_ACTOR, accounts, observedSince, scan.next, scan.since)
+            .first();
+    return {
+      changes: results.map(({ repository, merge_commit, merged_at, observed_at, position }) => ({
+        repository,
+        mergeCommit: merge_commit,
+        mergedAt: merged_at,
+        updatedAt: observed_at,
+        position,
+      })),
+      rescan: newer !== null,
+    };
   }
 
   /** A merge GitHub reported while this task still needed acceptance evidence. */

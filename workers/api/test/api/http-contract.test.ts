@@ -740,6 +740,26 @@ async function drive(): Promise<readonly Sample[]> {
   );
   const reopenedHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
   expect(reopenedHome.outcomes.map(({ taskId }) => taskId)).not.toContain(outcomeTask);
+  const replacementPr = 'https://github.com/example/launch/pull/33';
+  await as(
+    'PATCH /api/tasks/:id',
+    task(publish),
+    inProject({ next: { queued: true, reopen: true, note: 'Replace the pilot page.' } }),
+  );
+  await as(
+    'POST /api/tasks/:id/close',
+    task(publish, '/close'),
+    inProject({ reason: 'Replaced the pilot page.', pullRequest: replacementPr }),
+  );
+  await as('POST /api/delivery', '/api/delivery', {
+    repository: 'example/launch',
+    stage: 'merged',
+    pullRequests: [replacementPr],
+  });
+  const replacedHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  const originalOutcome = replacedHome.outcomes.find(({ taskId }) => taskId === publish);
+  expect(originalOutcome).toMatchObject({ proof: { url: publishPr } });
+  expect(originalOutcome?.deliveryStage).toBeUndefined();
   const { tasks: afterAnswer } = await as(
     'GET /api/tasks/:id/decision-impact',
     task(pending, `/decision-impact?project=${projectId}&answered=true`),

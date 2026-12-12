@@ -1,5 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { FIXTURE_ACTOR } from '@/api/fixture-data';
@@ -320,6 +320,39 @@ describe('a task page', () => {
     expect(changes[0]?.checks).toEqual(
       session === 'connected' ? [{ criterion, evidence: 'Opened the new link in a separate browser.' }] : undefined,
     );
+  });
+
+  it('keeps matching evidence when Done when changes during a close', async () => {
+    const api = createFixtureTasksApi();
+    const entry = task(api, 'web-b2r6')!;
+    entry.acceptance = '- [ ] Open the reset form\n- [ ] Check the old link';
+    const closeTask = vi.fn(api.closeTask);
+    const { queryClient } = renderApp(`/tasks/${entry.id}`, {
+      ...api,
+      capabilities: async () => ({ ...(await api.capabilities()), acceptanceChecks: true }),
+      closeTask,
+    });
+
+    fireEvent.click(await enabledButton('Close'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Done' }));
+    const evidence = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Open the reset form' });
+    fireEvent.change(evidence, { target: { value: 'Opened from the email.' } });
+    entry.acceptance = '- [ ] Check the new link\n- [ ] Open the reset form';
+    await act(() => queryClient.invalidateQueries({ queryKey: ['task', 'web', entry.id] }));
+
+    const newEvidence = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Check the new link' });
+    expect(newEvidence.value).toBe('');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Open the reset form' }).value).toBe(
+      'Opened from the email.',
+    );
+    expect(screen.queryByRole('textbox', { name: 'Check the old link' })).toBeNull();
+    fireEvent.change(newEvidence, { target: { value: 'Followed the new link.' } });
+    fireEvent.click(await enabledButton('Close task'));
+    await waitFor(() => expect(entry.status).toBe('closed'));
+    expect(closeTask.mock.calls[0]?.[3]?.checks).toEqual([
+      { criterion: 'Check the new link', evidence: 'Followed the new link.' },
+      { criterion: 'Open the reset form', evidence: 'Opened from the email.' },
+    ]);
   });
 
   it('claims, comments, ticks Done when and closes with its evidence', async () => {

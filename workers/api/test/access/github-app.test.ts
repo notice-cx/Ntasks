@@ -1082,13 +1082,13 @@ describe('work waiting for a merge GitHub already made', () => {
     expect((await taskOf(projectId, kept)).status).toBe('in_progress');
   });
 
-  it('keeps deploy proof for recovered merges and checks an already-merged late close for missed deploys', async () => {
+  it('recovers missed production deploys while acceptance holds a task open and after a late close', async () => {
     const owner = await connected();
     const projectId = await deployingProject(owner);
     const mine = newInstallation();
-    const mergeTime = ago(120_000);
+    const mergeTime = ago(25 * 60 * 60_000);
     const deployedAt = ago(30_000);
-    const numbers = [57, 58];
+    const numbers = [57, 58, 59];
     const ids = await heldNaming(projectId, numbers, [], '- [ ] Verify on a phone.');
     const commits = numbers.map(() => newCommit());
     for (const [index, number] of numbers.entries()) {
@@ -1099,28 +1099,40 @@ describe('work waiting for a merge GitHub already made', () => {
         mergedAt: mergeTime,
       });
     }
+    github.checkRuns.set(commits[1]!, [
+      {
+        name: 'Workers Builds: site',
+        conclusion: 'success',
+        branch: 'preview',
+        startedAt: ago(60_000),
+        completedAt: deployedAt,
+      },
+    ]);
     await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID, 'example'));
     expect(await runDurableObjectAlarm(store())).toBe(true);
     expect((await taskOf(projectId, ids[0]!)).status).toBe('in_progress');
+    expect(github.checkReads).toContain(commits[1]);
+    const comments = (id: string) =>
+      runInDurableObject(store(), (instance: TaskStore) => instance.tasks.listComments(projectId, id));
+    expect(await comments(ids[1]!)).toHaveLength(1);
     await deliver('deployment_status', {
       installation: { id: mine },
       repository,
       deployment_status: { state: 'success', created_at: deployedAt },
       deployment: { environment: 'Production', sha: commits[0] },
     });
-    github.deployments.set(commits[1]!, [
-      {
-        id: 58,
-        environment: 'Production',
-        production: true,
-        createdAt: ago(60_000),
-        finishedAt: deployedAt,
-        state: 'SUCCESS',
-      },
-    ]);
+    const production = {
+      id: 58,
+      environment: 'Production',
+      production: true,
+      createdAt: ago(60_000),
+      finishedAt: deployedAt,
+      state: 'SUCCESS' as const,
+    };
+    github.deployments.set(commits[1]!, [production]);
 
-    for (const id of ids) {
-      await runInDurableObject(store(), (instance: TaskStore) =>
+    const closeAfterVerification = (id: string) =>
+      runInDurableObject(store(), (instance: TaskStore) =>
         closeTask(
           {
             engine: instance.tasks,
@@ -1141,19 +1153,29 @@ describe('work waiting for a merge GitHub already made', () => {
           undefined,
         ),
       );
-    }
+    await closeAfterVerification(ids[2]!);
+    expect((await taskOf(projectId, ids[2]!)).delivery?.stage).toBe('merged');
+    github.deployments.set(commits[2]!, [{ ...production, id: 59 }]);
+    expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect((await taskOf(projectId, ids[1]!)).status).toBe('in_progress');
+    expect(await comments(ids[1]!)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining('deployed while') })]),
+    );
+    expect((await taskOf(projectId, ids[2]!)).delivery).toMatchObject({ stage: 'live', liveAt: deployedAt });
+
+    await closeAfterVerification(ids[0]!);
+    await closeAfterVerification(ids[1]!);
     expect((await taskOf(projectId, ids[0]!)).delivery).toMatchObject({
       stage: 'live',
       mergeCommit: commits[0],
       mergedAt: mergeTime,
     });
     expect((await taskOf(projectId, ids[1]!)).delivery).toMatchObject({
-      stage: 'merged',
+      stage: 'live',
       mergeCommit: commits[1],
       mergedAt: mergeTime,
+      liveAt: deployedAt,
     });
-    expect(await runDurableObjectAlarm(store())).toBe(true);
-    expect((await taskOf(projectId, ids[1]!)).delivery).toMatchObject({ stage: 'live', liveAt: deployedAt });
   });
 
   it('asks GitHub at most 45 times when more work in progress names a pull request than one check reads', async () => {

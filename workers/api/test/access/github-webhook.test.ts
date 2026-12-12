@@ -565,7 +565,8 @@ describe('a merge GitHub reports, for work still in progress', () => {
     const delayedDeploy = await heldNaming(projectId, pr, { acceptance: '- [ ] Verify it on a phone.' });
     const changedProof = await heldNaming(projectId, pr, { acceptance: '- [ ] Verify it on a phone.' });
     const first = await deliver('pull_request', merged);
-    const repeated = await deliver('pull_request', merged);
+    // A replay without a merge timestamp or head still uses the original proof.
+    const repeated = await deliver('pull_request', event);
 
     const kept = [pending, delayedDeploy, changedProof].map((id) => ({
       id,

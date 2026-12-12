@@ -103,7 +103,7 @@ const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at
 /** The statuses of a task that is not closed, which the (area_id, status) index reaches. */
 const NOT_CLOSED = `('open', 'in_progress', 'blocked', 'deferred')`;
 
-// Allow some backfill for imported actors or links the result projection rejects.
+// Allow some backfill for links the result projection rejects.
 const RESULT_CANDIDATES_PER_DAY = 16;
 
 /** The Areas a statement reads: Area ?1, the IDs in JSON array ?1, or every Area. Either way
@@ -671,6 +671,8 @@ export class Reads {
     ) END`;
     const areaScope = JSON.stringify([...new Set(areaIds)]);
     const args: Bindable[] = [areaScope, instant(from, 'from'), instant(to, 'to'), instant(closedSince, 'closedSince')];
+    const whitespace = 'char(9, 10, 11, 12, 13, 32)';
+    const claudeSuffix = `ltrim(substr(lower(t.closed_by), 7), ${whitespace})`;
     const [found, before, agentResults] = await this.#db.batch<WinRow | { shipped_before: number }>([
       this.#db
         .prepare(
@@ -707,7 +709,14 @@ export class Reads {
                  OR lower(t.closed_by) IN ('claude', 'codex', '/root', 'lead', 'beads')
                  OR lower(t.closed_by) GLOB 'codex[/-]*'
                  OR lower(t.closed_by) GLOB 'lane-?*'
-                 OR substr(lower(t.closed_by), 1, 6) = 'claude')
+                 OR lower(t.closed_by) GLOB 'claude[/-]*'
+                 OR (substr(lower(t.closed_by), 1, 6) = 'claude'
+                   AND instr(${whitespace}, substr(t.closed_by, 7, 1)) > 0
+                   AND (${claudeSuffix} = 'code' OR EXISTS (
+                     SELECT 1 FROM json_each('["opus", "sonnet", "haiku", "fable"]') family
+                     WHERE substr(${claudeSuffix}, 1, length(family.value)) = family.value
+                       AND substr(${claudeSuffix}, length(family.value) + 1, 1) NOT GLOB '[a-z0-9_]'
+                   ))))
                AND (t.close_link IS NOT NULL OR json_extract(t.close_test, '$.result') = 'passed')
            )
            SELECT ${columns}, t.close_reason, t.close_link, t.close_test, NULL AS project_area_key
@@ -1251,7 +1260,7 @@ export class Reads {
                 SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human'
               ))
           ), ${blockedAmong('requests wanted')}
-          SELECT ${PROJECT_TASK_COLUMNS}, json_extract(t.choices, '$.question') AS question, (
+          SELECT ${PROJECT_TASK_COLUMNS}, t.steps IS NOT NULL AS has_steps, json_extract(t.choices, '$.question') AS question, (
             SELECT waiting.title
             FROM task_edges edge INDEXED BY task_edges_by_dependency
             CROSS JOIN tasks waiting ON waiting.id = edge.task_id
@@ -1264,13 +1273,15 @@ export class Reads {
           ${ORDER}`,
       )
       .bind(areaId, this.#now(), projectId)
-      .all<ProjectTaskRow & { blocks: string | null; question: string | null }>();
+      .all<ProjectTaskRow & { blocks: string | null; question: string | null; has_steps: number }>();
     const activity = this.#db
       .prepare(
         `${subtree}
          SELECT t.id AS taskId, t.title, e.actor, e.kind AS action, e.at, e.seq,
            json_extract(e.changes, '$.close.resolution') AS resolution,
-           json_extract(e.changes, '$.assignee') IS NOT NULL AS claimed,
+           (json_extract(e.changes, '$.status') IS 'in_progress'
+             AND (json_extract(e.changes, '$.startedAt') IS NOT NULL
+               OR json_extract(e.changes, '$.assignee') IS e.actor)) AS claimed,
            json_extract(e.changes, '$.choice.option') AS choice_option,
            json_extract(e.changes, '$.choice.label') AS choice_label,
            json_extract(e.changes, '$.choice.by') AS choice_by
@@ -1295,10 +1306,12 @@ export class Reads {
     const [candidates, changes] = await Promise.all([pending, activity]);
     const decisions = candidates.results.filter(({ blocks: _blocks, ...row }) => projectTaskFacts(row).awaitingHuman);
     return {
-      decisions: decisions.slice(0, decisionPreview).map(({ id, title, type, blocks, question }) => ({
+      decisions: decisions.slice(0, decisionPreview).map(({ id, title, type, blocks, question, has_steps }) => ({
         id,
         title,
-        ...(type === 'decision' ? {} : { kind: type === 'gate' ? ('approval' as const) : ('request' as const) }),
+        ...(type === 'decision'
+          ? {}
+          : { kind: type === 'gate' && has_steps === 0 ? ('approval' as const) : ('request' as const) }),
         ...(typeof question === 'string' && question.trim() ? { question } : {}),
         ...(blocks === null ? {} : { blocks }),
       })),

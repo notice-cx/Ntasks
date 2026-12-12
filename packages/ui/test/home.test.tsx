@@ -14,7 +14,7 @@ function planningFixture() {
   const seed = fixtureSeed(now);
   const root = seed.tasks.find((task) => task.id === 'web-k3m9')!;
   const decision = seed.tasks.find((task) => task.id === 'web-d4x1')!;
-  const phase = { ...root, id: 'web-k3m9.9', title: 'Build sign-in', parent: root.id };
+  const phase = { ...root, id: 'web-k3m9.9', title: 'Build sign-in', parent: root.id, status: 'closed' };
   const independent = {
     ...root,
     id: 'web-timing',
@@ -30,12 +30,13 @@ function planningFixture() {
     dependencies: [{ id: decision.id, type: 'blocks' as const, title: null, status: null }],
   };
   decision.parent = root.id;
-  seed.tasks = [root, decision, phase, independent, waiting];
+  const built = { ...seed.tasks.find((task) => task.id === 'web-k3m9.1')!, parent: phase.id };
+  seed.tasks = [root, decision, phase, built, independent, waiting];
   const areaId = seed.projects[0]!.projectId as AreaId;
   if (!isProjectId(root.id)) throw new Error('Expected a Project fixture ID');
   const goalId = goalIdOf('c3333333-0000-4000-8000-000000000001')!;
   const at = new Date(now).toISOString();
-  const progress = { done: 2, total: 3, retired: 0 };
+  const progress = { done: 1, total: 3, retired: 0 };
   seed.home = {
     planning: {
       web: {
@@ -72,7 +73,7 @@ function planningFixture() {
           title: root.title,
           status: 'open',
           progress,
-          phases: [{ id: phase.id, title: phase.title, status: 'closed', progress: { ...progress, total: 2 } }],
+          phases: [{ id: phase.id, title: phase.title, status: 'closed', progress: { ...progress, total: 1 } }],
         },
       },
     },
@@ -134,7 +135,7 @@ it('opens the named decision and keeps measurement, Project delivery, and record
     );
     const areas = screen.getByRole('region', { name: 'Across your areas' });
     expect(within(areas).getByText('34 seconds')).toBeTruthy();
-    expect(within(areas).getByText('2 of 3 done')).toBeTruthy();
+    expect(within(areas).getByText('1 of 3 done')).toBeTruthy();
     expect(within(areas).getByRole('img', { name: 'Phase complete' })).toBeTruthy();
     const outcomes = screen.getByRole('region', { name: 'Handled by agents' });
     expect(within(outcomes).getByRole('link', { name: phase.title }).getAttribute('href')).toBe(`/tasks/${phase.id}`);

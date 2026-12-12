@@ -1,6 +1,6 @@
 import type { Area, CreateTaskInput, ProjectPage, ProjectSummary } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
-import { newProject, OWNER } from '../engine/helpers.ts';
+import { newProject, OTHER, OWNER } from '../engine/helpers.ts';
 import { api, get, granted, read, refusal, send, write, WRITER, type TestApi } from './helpers.ts';
 
 const listing = (area: Area) => '/api/areas/' + area.id + '/projects';
@@ -154,16 +154,57 @@ describe('bounded Projects', () => {
         choice: { option: 'a', label: 'Tuesday', by: OWNER.name },
       }),
     );
-    await target.engine.writeTask(
+    const { task: assigned } = await target.engine.writeTask(
       area.id,
       invite.id,
-      { expectedVersion: invite.version, set: { assignee: OWNER.name, status: 'in_progress' } },
+      { expectedVersion: invite.version, set: { assignee: OTHER.name } },
+      OWNER,
+    );
+    const { task: started } = await target.engine.writeTask(
+      area.id,
+      invite.id,
+      { expectedVersion: assigned.version, set: { status: 'in_progress' } },
+      OTHER,
+    );
+    const active = (await get(target, projectPath)).body as unknown as ProjectPage;
+    expect(active).toMatchObject({
+      project: { progress: { done: 1, inProgress: 1, total: 2 } },
+      changes: expect.arrayContaining([
+        expect.objectContaining({ taskId: invite.id, actor: OTHER.name, claimed: true }),
+      ]),
+    });
+    const assignment = active.changes!.find(
+      ({ taskId, actor, action }) => taskId === invite.id && actor === OWNER.name && action === 'updated',
+    );
+    expect(assignment).toBeDefined();
+    expect(assignment?.claimed).toBeUndefined();
+
+    const {
+      created: [request],
+    } = await target.engine.writeTask(
+      area.id,
+      invite.id,
+      {
+        expectedVersion: started.version,
+        requestAction: {
+          title: 'Check the tester list',
+          context: 'Confirm the recipients before sending.',
+          steps: [{ text: 'Read the list.' }],
+        },
+      },
+      OTHER,
+    );
+    const {
+      created: [approval],
+    } = await target.engine.createTask(
+      area.id,
+      { title: 'Send the reminder', parentId: pilot.id, requestApproval: { reason: 'Approve the reminder.' } },
       OWNER,
     );
     expect((await get(target, projectPath)).body).toMatchObject({
-      project: { progress: { done: 1, inProgress: 1, total: 2 } },
-      changes: expect.arrayContaining([
-        expect.objectContaining({ taskId: invite.id, actor: OWNER.name, claimed: true }),
+      decisions: expect.arrayContaining([
+        expect.objectContaining({ id: request!.id, kind: 'request' }),
+        expect.objectContaining({ id: approval!.id, kind: 'approval' }),
       ]),
     });
   });

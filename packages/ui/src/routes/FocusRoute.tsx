@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type Ref } from 'react';
 import { Check, ChevronLeft, ChevronRight, Inbox, SendHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { TaskChoiceKey } from '../api/types';
@@ -27,7 +27,7 @@ import { ageMs, formatAge, formatInt } from '../lib/format';
 import { takesOwnKeys } from '../lib/symbols';
 import { sorted, sortOf } from '../lib/task-sort';
 import { actorLabel, askVerb, isGate, type BoardTask, type InboxAsk } from '../lib/task-model';
-import { areaFilter, usePaths } from '../lib/paths';
+import { areaFilter, setAreaFilter, usePaths } from '../lib/paths';
 import { requestQuestion } from './tasks/ask-queue';
 import { AutoMergeNote, PerformedButton, PerformedForm } from './tasks/ask-actions';
 import { cardOptions, DecisionAnswer } from './tasks/decision-card';
@@ -64,16 +64,17 @@ export function FocusRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const paths = usePaths();
+  const scope = areaFilter(params);
+  const areas = useTaskAreas();
+  const area = areas.data?.find((entry) => entry.key === scope || entry.areaId === scope)?.key ?? scope;
   const queueParams = new URLSearchParams(params);
   queueParams.delete('task');
   queueParams.set('view', 'waiting');
+  setAreaFilter(queueParams, area);
   const origin = returnPath(location.state, '');
   const leave = origin || `${paths.board}?${queueParams}`;
   const backLabel =
     origin === paths.home ? 'Back to Home' : origin === '' || origin === paths.waiting ? 'Back to queue' : 'Back';
-  const scope = areaFilter(params);
-  const areas = useTaskAreas();
-  const area = areas.data?.find((entry) => entry.key === scope || entry.areaId === scope)?.key ?? scope;
   const start = params.get('task');
   const filters = boardFiltersOf(params, area);
   const board = useBoard(filters);
@@ -81,12 +82,15 @@ export function FocusRoute() {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmed, setConfirmed] = useState<BoardTask | null>(null);
-  const requestHeading = useRef<HTMLHeadingElement>(null);
-  const [answerNeighbors, setAnswerNeighbors] = useState<{
-    readonly id: string;
-    readonly previous: string | null;
-    readonly next: string | null;
-  } | null>(null);
+  const requestHeading = useCallback(
+    (heading: HTMLHeadingElement | null) => {
+      if (start !== null) heading?.focus();
+    },
+    [start],
+  );
+  const [answerNeighbors, setAnswerNeighbors] = useState<
+    ReadonlyMap<string, { previous: string | null; next: string | null }>
+  >(() => new Map());
 
   const fetchedAt = (task: BoardTask) => board.projects.find((row) => row.key === task.project)?.fetchedAt ?? null;
   const queue = sorted(
@@ -96,15 +100,22 @@ export function FocusRoute() {
   const pending = queue.filter((task) => !skipped.has(task.id));
   const at = start === null ? 0 : pending.findIndex((task) => task.id === start);
   const current = pending[at] ?? null;
-  const currentId = current?.id;
-  useLayoutEffect(() => {
-    if (currentId !== undefined && start === currentId) requestHeading.current?.focus();
-  }, [currentId, start]);
   const previous = at > 0 ? pending[at - 1] : undefined;
   const next = at >= 0 ? pending[at + 1] : undefined;
-  const afterAnswer = answerNeighbors?.id === start ? answerNeighbors : null;
-  const previousRequest = previous ?? pending.find((task) => task.id === afterAnswer?.previous);
-  const nextRequest = next ?? pending.find((task) => task.id === afterAnswer?.next);
+  function savedNeighbor(direction: 'previous' | 'next') {
+    if (start === null) return;
+    const visited = new Set([start]);
+    let id = answerNeighbors.get(start)?.[direction];
+    // A saved neighbor can itself have an answer, with a neighbor farther along the queue.
+    while (id && !visited.has(id)) {
+      const task = pending.find((entry) => entry.id === id);
+      if (task) return task;
+      visited.add(id);
+      id = answerNeighbors.get(id)?.[direction];
+    }
+  }
+  const previousRequest = at < 0 ? savedNeighbor('previous') : previous;
+  const nextRequest = at < 0 ? savedNeighbor('next') : next;
   const direct = start !== null;
   const returnIds = direct ? [start, nextRequest?.id, previousRequest?.id].filter(Boolean) : [];
   const backState = { queueReturnIds: returnIds };
@@ -223,7 +234,11 @@ export function FocusRoute() {
         }}
         onSent={() => {
           setHandled((ids) => new Set([...ids, current.id]));
-          if (direct) setAnswerNeighbors({ id: current.id, previous: previous?.id ?? null, next: next?.id ?? null });
+          if (direct) {
+            setAnswerNeighbors((before) =>
+              new Map(before).set(current.id, { previous: previous?.id ?? null, next: next?.id ?? null }),
+            );
+          }
         }}
         onConfirmed={() => setConfirmed(current)}
       />

@@ -350,8 +350,60 @@ export function createFixtureTasksApi({
     return null;
   }
 
+  function progressUnder(id: string): HomeProject['progress'] {
+    const children = new Map<string, FixtureTask[]>();
+    for (const task of state.tasks) {
+      if (!task.parent) continue;
+      const siblings = children.get(task.parent) ?? [];
+      siblings.push(task);
+      children.set(task.parent, siblings);
+    }
+    const pending = [id];
+    const seen = new Set<string>();
+    let done = 0,
+      total = 0,
+      retired = 0,
+      inProgress = 0,
+      blocked = 0;
+    while (pending.length) {
+      const parent = pending.pop()!;
+      if (seen.has(parent)) continue;
+      seen.add(parent);
+      for (const task of children.get(parent) ?? []) {
+        pending.push(task.id);
+        if (!(PROVED_TYPES as readonly string[]).includes(task.issueType)) continue;
+        if (task.status === 'closed' && (task.resolution ?? 'done') !== 'done') {
+          retired++;
+          continue;
+        }
+        total++;
+        if (task.status === 'closed') done++;
+        else if (task.status === 'blocked' || (task.status === 'open' && !ready(task))) blocked++;
+        else if (task.status === 'in_progress') inProgress++;
+      }
+    }
+    return { done, total, retired, inProgress, blocked };
+  }
+
+  function currentProject(key: string): HomeProject | null {
+    const seed = state.home?.planning?.[key]?.project;
+    if (!seed) return null;
+    function current<T extends HomeProject['phases'][number]>(row: T): T {
+      const task = state.tasks.find((task) => task.id === row.id && task.project === key);
+      return task
+        ? {
+            ...row,
+            title: task.title,
+            status: isTaskStatus(task.status) ? task.status : row.status,
+            progress: progressUnder(task.id),
+          }
+        : row;
+    }
+    return { ...current(seed), phases: seed.phases.map(current) };
+  }
+
   function epics(key: string): LiveEpic[] {
-    const root = state.home?.planning?.[key]?.project;
+    const root = currentProject(key);
     return state.tasks
       .filter((task) => task.project === key && task.issueType === 'epic')
       .map((epic) => {
@@ -808,7 +860,7 @@ export function createFixtureTasksApi({
         iconUrl: area.icon ?? null,
         darkIconUrl: area.darkIcon ?? null,
         goal: planning?.goal ?? null,
-        project: planning?.project ?? null,
+        project: currentProject(area.logicalKey),
         standalone: standalone
           ? {
               id: standalone.id,
@@ -836,7 +888,7 @@ export function createFixtureTasksApi({
       const areaId = project(key).projectId as AreaId;
       const selected = state.home?.planning?.[key];
       const goal = selected?.goal;
-      const root = selected?.project;
+      const root = currentProject(key);
       const summary = root && { id: root.id, areaId, title: root.title, status: root.status, progress: root.progress };
       const roots = state.tasks.filter((task) => task.project === key && task.parent === null);
       const item = (task: FixtureTask) => ({
@@ -862,7 +914,7 @@ export function createFixtureTasksApi({
           page?.goalId && page.goalId !== 'loose'
             ? null
             : {
-                items: roots.filter((task) => task.id !== root?.id && task.status !== 'closed').map(item),
+                items: roots.filter((task) => !goal || task.id !== root?.id).map(item),
                 nextCursor: null,
               },
         nextCursor: null,
@@ -880,14 +932,14 @@ export function createFixtureTasksApi({
       reach();
       const areaId = project(key).projectId as AreaId;
       const selected = state.home?.planning?.[key];
-      const summary = selected?.project;
+      const summary = currentProject(key);
       if (!summary || summary.id !== id) throw new ApiError('Project not found.', 404, 'not_found');
       const root = find(id, key);
       const children = state.tasks
         .filter((task) => task.parent === (parent ?? id))
         .flatMap((task) => {
-          const phase = summary.phases.find((row) => row.id === task.id);
-          if (includeClosed === false && task.status === 'closed' && !phase) return [];
+          const hasChildren = state.tasks.some((child) => child.parent === task.id);
+          if (includeClosed === false && task.status === 'closed' && !hasChildren) return [];
           return [
             {
               id: task.id,
@@ -896,10 +948,10 @@ export function createFixtureTasksApi({
               status: isTaskStatus(task.status) ? task.status : ('open' as const),
               ready: ready(task),
               awaitingHuman: inboxAsk(withLinks(task)) !== null,
-              hasChildren: state.tasks.some((child) => child.parent === task.id),
+              hasChildren,
               resolution: task.resolution ?? null,
               assignee: task.assignee,
-              progress: phase?.progress ?? null,
+              progress: task.issueType === 'epic' ? progressUnder(task.id) : null,
             },
           ];
         });

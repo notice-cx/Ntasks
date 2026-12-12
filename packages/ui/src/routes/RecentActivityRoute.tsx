@@ -377,7 +377,7 @@ function AgentResultRow({ result, nowMs }: { result: AgentResult; nowMs: number 
       <Avatar name={result.by} model={result.model} agent decorative />
       <RowId>{result.id}</RowId>
       <div className="min-w-0 flex-1">
-        <RowTitle>
+        <RowTitle className="block">
           <TaskLink id={result.id} title={result.title} />
         </RowTitle>
         {result.summary ? (

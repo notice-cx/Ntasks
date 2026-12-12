@@ -1,5 +1,5 @@
 import type { AreaRoot, GoalHistoryEntry, GoalObservation } from '@ntasks/domain';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Target } from 'lucide-react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, retryRead } from '../api/client';
@@ -29,6 +29,7 @@ export default function GoalRoute() {
   const api = useTasksApi();
   const paths = usePaths();
   const hides = useAnswerHides();
+  const waiting = useGoalWaiting(area, id);
   const read = useInfiniteQuery({
     queryKey: ['tasks', area.key, 'goal', id],
     queryFn: ({ pageParam, signal }) => api.goalDetail!(area.key, id, pageParam, signal),
@@ -103,7 +104,7 @@ export default function GoalRoute() {
           area={area.key}
           group={goal.id}
           waiting={(roots) => {
-            const tasks = goalWaiting(area, roots).filter((task) => !hides(task.id, area.fetchedAt));
+            const tasks = waiting(roots).filter((task) => !hides(task.id, area.fetchedAt));
             return tasks.length ? <PlanningWaiting tasks={tasks} epicNames={area.epicNames} /> : null;
           }}
         />
@@ -144,24 +145,42 @@ export default function GoalRoute() {
   );
 }
 
-function goalWaiting(area: BoardArea, roots: readonly AreaRoot[]) {
-  if (area.waiting.length === 0 || roots.length === 0) return [];
-  const children = new Map<string, string[]>();
-  for (const task of area.tasks) {
-    if (task.parent === null) continue;
-    const siblings = children.get(task.parent);
-    if (siblings) siblings.push(task.id);
-    else children.set(task.parent, [task.id]);
-  }
-  const included = new Set<string>();
-  const pending = roots.map((root) => root.id);
-  while (pending.length > 0) {
-    const id = pending.pop()!;
-    if (included.has(id)) continue;
-    included.add(id);
-    pending.push(...(children.get(id) ?? []));
-  }
-  return area.waiting.filter((task) => included.has(task.id));
+function useGoalWaiting(area: BoardArea, goalId: string) {
+  const api = useTasksApi();
+  const parents = new Map(area.tasks.map((task) => [task.id, task.parent]));
+  const missing = new Set<string>();
+  const requests = area.waiting.map((task) => {
+    let root = task.id;
+    const visited = new Set<string>();
+    while (!visited.has(root)) {
+      visited.add(root);
+      const parent = parents.get(root);
+      if (!parent) break;
+      root = parent;
+    }
+    if (!parents.has(root)) missing.add(root);
+    return { task, root };
+  });
+
+  // The board omits older closed ancestors. One task read per missing branch
+  // resolves the Goal from its full ancestry, even if several requests share it.
+  const gaps = [...missing];
+  const details = useQueries({
+    queries: gaps.map((id) => ({
+      queryKey: ['task', area.key, id],
+      queryFn: ({ signal }: { signal: AbortSignal }) => api.task(id, area.key, signal),
+      staleTime: 15_000,
+      refetchInterval: planningRefresh,
+      retry: retryRead,
+    })),
+  });
+  return (roots: readonly AreaRoot[]) => {
+    const included = new Set(roots.map((root) => root.id));
+    gaps.forEach((id, index) => {
+      if (details[index]?.data?.planning?.goal?.id === goalId) included.add(id);
+    });
+    return requests.flatMap(({ task, root }) => (included.has(root) ? [task] : []));
+  };
 }
 
 function Evidence({ observation, showPopulation = true }: { observation: GoalObservation; showPopulation?: boolean }) {

@@ -215,7 +215,14 @@ interface OutcomeRow {
 // too before exposing the event or attaching a link.
 const EVENTS = `WITH scope AS (SELECT value AS id FROM json_each(?1))
   SELECT e.seq, t.id, a.key AS area_key, a.name AS area_name, t.title, e.kind, e.at, e.actor, e.model, e.changes,
-    t.resolution AS closed_resolution, t.delivery_stage
+    t.resolution AS closed_resolution,
+    CASE WHEN t.delivery_stage IS NOT NULL AND e.kind IN ('closed', 'created')
+      AND e.actor = t.closed_by AND json_extract(e.changes, '$.close.at') = t.closed_at
+      AND NOT EXISTS (
+        SELECT 1 FROM task_events later INDEXED BY task_events_by_actor
+        WHERE later.task_id = t.id AND later.actor = t.closed_by AND later.at = t.closed_at
+          AND later.seq > e.seq AND later.kind = 'closed'
+      ) THEN t.delivery_stage END AS delivery_stage
   FROM scope
   CROSS JOIN task_events e INDEXED BY task_events_by_area ON e.area_id = scope.id
      AND e.seq >= coalesce((

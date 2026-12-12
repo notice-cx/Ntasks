@@ -15,7 +15,12 @@ export interface EngineOptions {
   readonly newKey?: () => string;
 }
 
-export function createEngine(db: Database, options: EngineOptions = {}): TaskEngine {
+export interface StoreEngine extends TaskEngine {
+  readonly openGitHubMerges: Writes['openGitHubMerges'];
+  readonly openGitHubDeploys: Writes['openGitHubDeploys'];
+}
+
+export function createEngine(db: Database, options: EngineOptions = {}): StoreEngine {
   const now = options.now ?? (() => new Date().toISOString());
   const goals = new Goals(db, now);
   const reads = new Reads(db, now);
@@ -30,6 +35,8 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
     createGoal: (areaId, input, actor, retry) => goals.create(areaId, input, actor, retry),
     updateGoal: (areaId, goalId, input, actor, retry) => goals.update(areaId, goalId, input, actor, retry),
     observeGoal: (areaId, goalId, input, actor, retry) => goals.observe(areaId, goalId, input, actor, retry),
+    openGitHubMerges: (...args) => writes.openGitHubMerges(...args),
+    openGitHubDeploys: (...args) => writes.openGitHubDeploys(...args),
     listAreas: () => reads.listAreas(),
     home: (areaIds) => reads.home(goals, areaIds),
     areaOverview: (areaId, query) => reads.areaOverview(goals, areaId, query),

@@ -29,6 +29,7 @@ import {
   type CreateTaskInput,
   type CustomField,
   type DefineFieldInput,
+  type DeliveryOptions,
   type DeliverySignal,
   type DependencyType,
   type ExternalLink,
@@ -53,6 +54,7 @@ import {
 import { listed, type WorkArgs } from './args.ts';
 import { closeProof, gatedPullRequest, pullRequestUrl } from './delivery.ts';
 import { mayReachArea, reachable, type Principal } from './auth.ts';
+import type { StoreEngine } from './engine/index.ts';
 import { fieldFilters, fieldValues, keepOpenWorkInTasks } from './engine/validate.ts';
 import { findTaskArea, areaNamed, namedAreaOf, areaOfTask, taskOf, tasksIn, type Reader } from './lookup.ts';
 import {
@@ -1212,8 +1214,6 @@ export interface MergeCloses {
   readonly kept: readonly { readonly id: string; readonly why: string }[];
 }
 
-export type RememberGitHubMerge = (task: Task, merge: NonNullable<TaskWrite['githubMerge']>) => Promise<void>;
-
 const MERGE_NEEDS_ACCEPTANCE = 'its acceptance criteria still need to be verified';
 
 /** Why no merge ever closes this task, whatever its pull request, or null when one may. */
@@ -1273,10 +1273,9 @@ function leftByHolder(task: Task, pullRequest: string): string {
 export async function closeMerged(
   context: WriteContext,
   signal: DeliverySignal,
-  pending?: RememberGitHubMerge,
   pullRequestHead?: string,
-): Promise<MergeCloses> {
-  if (signal.stage !== 'merged' || signal.pullRequests.length === 0) return { closed: [], kept: [] };
+): Promise<MergeCloses & { readonly observed: boolean }> {
+  if (signal.stage !== 'merged' || signal.pullRequests.length === 0) return { closed: [], kept: [], observed: false };
   const merged = new Set(signal.pullRequests);
   // As a delivery records it, only a signal that names one commit names the merge commit.
   const mergeCommit = signal.commits.length === 1 ? signal.commits[0] : undefined;
@@ -1285,11 +1284,12 @@ export async function closeMerged(
       .filter((project) => mayReachArea(context.principal, project.id, 'write'))
       .map((project) => [project.id, project]),
   );
-  if (projects.size === 0) return { closed: [], kept: [] };
+  if (projects.size === 0) return { closed: [], kept: [], observed: false };
   const inProgress = await context.engine.listBoard(null, { statuses: ['in_progress'], withoutExternalLinks: true });
   const actor = actorOf(context.principal, undefined);
   const closed: { id: string }[] = [];
   const kept: { id: string; why: string }[] = [];
+  let observed = false;
   for (const task of inProgress) {
     const project = projects.get(task.areaId);
     const pullRequest = task.work.pr === undefined ? null : pullRequestUrl(task.work.pr);
@@ -1316,7 +1316,7 @@ export async function closeMerged(
       'Check all outstanding acceptance criteria and record the evidence before closing this task.';
     const outcome: { why: string | null } = { why: null };
     try {
-      const result = await changing(context, project, task, actor, undefined, async (current) => {
+      await changing(context, project, task, actor, undefined, async (current) => {
         outcome.why = await keptByMerge(context, project, current, pullRequest);
         if (outcome.why === MERGE_NEEDS_ACCEPTANCE) {
           return {
@@ -1338,7 +1338,7 @@ export async function closeMerged(
           ...(shipped === null ? {} : { metadata: { [NOTICEOS_METADATA.cardShipped]: shipped } }),
         };
       });
-      if (outcome.why === MERGE_NEEDS_ACCEPTANCE && !result.replayed) await pending?.(result.task, observation);
+      if (outcome.why === MERGE_NEEDS_ACCEPTANCE) observed = true;
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       outcome.why = error.detail;
@@ -1346,7 +1346,64 @@ export async function closeMerged(
     if (outcome.why === null) closed.push({ id: task.id });
     else kept.push({ id: task.id, why: outcome.why });
   }
-  return { closed, kept };
+  return { closed, kept, observed };
+}
+
+/** Records a trusted deployment on open tasks whose saved merge it shipped.
+ * Closed tasks advance through reportDelivery. */
+export async function deployOpenGitHubMerges(
+  context: WriteContext & { readonly engine: StoreEngine },
+  signal: DeliverySignal,
+  options: DeliveryOptions | undefined,
+): Promise<{ readonly recorded: number; readonly turnedOn: readonly AreaId[] }> {
+  const { engine } = context;
+  const turnedOn: AreaId[] = [];
+  let recorded = 0;
+  if (signal.stage !== 'live' || signal.repository === undefined || signal.commits.length === 0)
+    return { recorded, turnedOn };
+  const projects = new Map(
+    (await engine.listAreas())
+      .filter(
+        (project) =>
+          mayReachArea(context.principal, project.id, 'write') &&
+          (project.deploys ||
+            (options?.turnOnDeploys !== undefined && !options.turnOnDeploys.except.includes(project.id))),
+      )
+      .map((project) => [project.id, project]),
+  );
+  if (projects.size === 0) return { recorded, turnedOn };
+
+  const areaIds = [...projects.keys()];
+  const now = context.now();
+  const deployedAt = signal.at && signal.at < now ? signal.at : now;
+  const actor = actorOf(context.principal, undefined);
+  let after = 0;
+  while (true) {
+    const page = await engine.openGitHubMerges(areaIds, signal.repository, signal.commits, after);
+    for (const { seq, taskId, areaId, merge } of page) {
+      after = seq;
+      if (deployedAt < merge.at || (signal.mergedBy !== undefined && signal.mergedBy < merge.at)) continue;
+      const current = await engine.getTask(areaId, taskId);
+      if (current === null || current.status === 'closed') continue;
+      let project = projects.get(areaId)!;
+      if (!project.deploys) {
+        project = await engine.updateArea(areaId, { deploys: true });
+        projects.set(areaId, project);
+        turnedOn.push(areaId);
+      }
+      const result = await changing(context, project, current, actor, undefined, async (latest) =>
+        latest.status === 'closed'
+          ? null
+          : {
+              expectedVersion: latest.version,
+              comment: `GitHub reported that ${merge.commit} deployed while this task was waiting for acceptance.`,
+              githubMerge: { ...merge, deployedAt },
+            },
+      );
+      if (!result.replayed && result.comment !== undefined) recorded += 1;
+    }
+    if (page.length < TASK_LIMITS.page) return { recorded, turnedOn };
+  }
 }
 
 /**

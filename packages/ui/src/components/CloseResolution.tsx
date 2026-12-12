@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type FormEvent } from 'react';
 import { Check, CheckCheck, ChevronDown, CircleSlash, Copy, SearchX, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { criteriaOf, isTaskId, type AcceptanceCheck, type TaskResolution } from '@ntasks/domain';
+import { criteriaOf, isTaskId, outstandingCriteria, type AcceptanceCheck, type TaskResolution } from '@ntasks/domain';
 import { Button } from './ui/button';
 import { Field, Input, Textarea } from './ui/field';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './ui/menu';
@@ -196,6 +196,19 @@ export function AcceptanceFields({
   );
 }
 
+function checksFor(acceptance: string, previous: readonly AcceptanceCheck[] = []): AcceptanceCheck[] {
+  const evidence = new Map<string, string[]>();
+  for (const check of previous) {
+    const entries = evidence.get(check.criterion) ?? [];
+    entries.push(check.evidence);
+    evidence.set(check.criterion, entries);
+  }
+  return outstandingCriteria(acceptance).map(({ text }) => ({
+    criterion: text,
+    evidence: evidence.get(text)?.shift() ?? '',
+  }));
+}
+
 /** Close a task as done, with its evidence: a commit, a link, what proves it. */
 export function CloseDoneForm({
   id,
@@ -213,14 +226,14 @@ export function CloseDoneForm({
 }) {
   const close = useCloseTask();
   const { acceptanceChecks } = useCapabilities();
-  const [checks, setChecks] = useState(() =>
-    acceptanceChecks
-      ? criteriaOf(acceptance)
-          .filter((c) => !c.ticked)
-          .map((c) => ({ criterion: c.text, evidence: '' }))
-      : [],
-  );
+  const requiredAcceptance = acceptanceChecks ? acceptance : '';
+  const [shownAcceptance, setShownAcceptance] = useState(requiredAcceptance);
+  const [checks, setChecks] = useState(() => checksFor(requiredAcceptance));
   const [reason, setReason] = useState('');
+  if (shownAcceptance !== requiredAcceptance) {
+    setShownAcceptance(requiredAcceptance);
+    setChecks(checksFor(requiredAcceptance, checks));
+  }
   const incomplete = checks.length ? checks.some((check) => !check.evidence.trim()) : !reason.trim();
   async function submit(event?: FormEvent) {
     event?.preventDefault();
