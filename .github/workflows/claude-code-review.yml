@@ -66,15 +66,31 @@ jobs:
             and redundant test requests. A specific input or prior state is valid evidence.
 
             List only the changed paths you reviewed in files, exactly as in files.json.
-            Write evidence in GitHub Markdown. Start each point with a top-level
-            bullet and a short bold label, then explain the behavior and impact.
-            Use inline backticks for paths, line numbers and identifiers.
-            For approval, give at most three bullets on the highest-risk checks.
-            Keep each bullet to one or two sentences.
-            For changes, lead with each blocker and how to reproduce it. For an
-            incomplete review, lead with the gap. The publisher adds the verdict
-            and commit link. Omit repeated summaries, raw HTML, links, mentions,
-            fenced code and indented paragraphs.
+            Write evidence for a maintainer opening this project for the first time.
+            The publisher adds the verdict and commit link. Start with one short
+            sentence explaining why that verdict matters to the person affected.
+            Then use short GitHub Markdown bullets. Start each with a bold judgment
+            about an outcome. Follow with a concrete example or reason. A component
+            name, variable or description of an edit is not a judgment.
+
+            For approval, keep the entire explanation under 90 words. Choose one
+            or two important risks. For each use one bold sentence describing the
+            outcome and one sentence showing why, in a concrete scenario.
+            Example style: "**A retry won't charge the customer twice.** If the
+            connection drops after payment, retrying returns the original receipt."
+            Use only examples from this change. Limit conclusions to the specific
+            cases checked. Never promise future correctness. Omit code references,
+            edit summaries, praise and repeated conclusions from approvals.
+
+            For changes, give each blocker a bullet. Say who is affected, how to
+            reproduce it, what should happen instead and what needs to change.
+            Finish with the exact file and line in inline code.
+            For incomplete reviews, say what you couldn't verify, why that matters
+            and what evidence would let you finish. Distinguish a gap from a bug.
+
+            Use everyday words. Never imply a test ran when you only read code.
+            Skip the review process narrative. Omit raw HTML,
+            links, mentions, fenced code and indented paragraphs.
             Return changes for confirmed blockers, incomplete for missing context or
             partial coverage, and approve only after reviewing the entire change
             without blockers. Verify the behavior independently of CI or other reviews.
@@ -110,7 +126,7 @@ jobs:
             let event = 'COMMENT';
             let title = 'Claude review incomplete';
             if (!evidence) {
-              evidence = '- **Missing evidence.** Claude returned no review details.';
+              evidence = 'Claude returned no explanation, so this review cannot approve the change. Run the review again.';
             } else if (review.verdict === 'changes') {
               event = 'REQUEST_CHANGES';
               title = 'Claude requested changes';
@@ -118,7 +134,7 @@ jobs:
               event = 'APPROVE';
               title = 'Claude approved';
             } else if (review.verdict === 'approve') {
-              evidence = '- **Incomplete coverage.** The reviewed paths differ from the changed files.\n\n' + evidence;
+              evidence = 'Claude could not confirm it reviewed every changed file. Run the review again before relying on the findings below.\n\n' + evidence;
             }
 
             // Allow Markdown emphasis and lists without publishing model-supplied
