@@ -13,11 +13,6 @@ does both:
    standing rules: Ntasks is the only list of open work, work the agent finds
    becomes a task, and `get_task_guide` holds the rest.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/agent-access-dark.webp">
-  <img src="images/agent-access-light.webp" width="380" alt="The agent approval page: the agent's name and address, the access it asks for, the account, where the answer returns to, an Area checklist, Deny and Allow.">
-</picture>
-
 The MCP server sends a writing checklist when an agent connects. Any
 connected agent can call `get_task_guide` for the full workflow and writing
 guide, and `get_task_template` for Markdown to start a Goal, Project, epic,
@@ -29,23 +24,49 @@ when `guideVersion` changes. Resume work you hold. Before picking new work,
 [check maintenance](#review-changes-when-you-reconnect), then call
 `list_tasks` with `ready: true`. Use `list_areas` to discover the Areas your sign-in can reach. `get_area_overview` shows measured Goals, Projects and standalone work in one Area. The [API reference](api.md#the-mcp-endpoint) documents the tools, arguments and access rules.
 
+## Choose Areas when connecting
+
+Check the agent, account, return address and requested access. Choose what
+to share in each workspace, then press **Allow**.
+
+| Choice | What the agent can reach |
+| --- | --- |
+| Individual Areas | Only those you select, even if you tick every Area listed today. |
+| **All current and future Areas** | Every Area in that workspace, including any you create later. This also works in an empty workspace. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/agent-access-dark.webp">
+  <img src="images/agent-access-light.webp" width="420" alt="Initial OAuth consent for Example Agent. All current and future Areas is unchecked, with separate choices for Example web app and Example docs.">
+</picture>
+
 ## Give an agent access to more Areas
 
-On the approval page, choose individual Areas or **All current and future Areas**
-for each workspace. Selecting every individual Area covers only those Areas.
-The broader choice also covers Areas you create later, even if the workspace
-is empty today. It keeps the same read or write permissions.
+Suppose you shared **Example web app** and now need the agent to update
+**Example docs**. Ask the agent for its Area access link. A connected agent
+can share the workspace’s `areaAccessUrl` from `list_workspaces` and explain
+which Area it needs and why.
 
-If an expected Area is missing, the agent can share the workspace’s
-`areaAccessUrl` from `list_workspaces` and explain which Area it needs and why.
-Open the link with the account that connected the agent. Check the agent and
-workspace, select the additional Areas and press **Allow**. The agent can call
-`list_areas` again immediately. Opening the link or pressing **Deny** leaves
-access unchanged.
+1. Open the link with the account that connected the agent. Check the agent,
+   workspace and access level.
+2. Select **Example docs** and press **Allow**. The review lists only Areas
+   the agent lacks. **Example web app** stays connected.
+3. The agent can call `list_areas` immediately using the same connection.
 
-To change the requested scopes or connect a different workspace, authorize
-the client again and include all the Areas you want to keep. A new OAuth
-approval replaces the previous selection for that client and account.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/agent-area-review-dark.webp">
+  <img src="images/agent-area-review-light.webp" width="420" alt="Review for the same agent. Additional Areas offers Example docs or all current and future Areas in the Example workspace.">
+</picture>
+
+Opening the link or pressing **Deny** leaves access unchanged. Adding Areas
+keeps the existing read or write level and preserves access in other workspaces.
+
+### When to reconnect
+
+To change the access level or connect another workspace, authorize the
+client again. **A fresh OAuth approval replaces the previous selection**
+for that client and account. You can select [up to ten workspaces](sign-in.md#how-an-ai-agent-connects)
+in one approval. Include every workspace and Area you want to keep.
+The agent loses access to any you leave out.
 
 ## Set up with one command
 

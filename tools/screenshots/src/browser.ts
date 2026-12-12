@@ -24,6 +24,12 @@ export const WAIT_MS = 30_000;
 export const THEMES = ['light', 'dark'] as const;
 export type Theme = (typeof THEMES)[number];
 
+interface WorkspaceAreas {
+  id: string;
+  name: string;
+  areas: readonly { id: string; key: string; name: string }[];
+}
+
 /** The Worker's own pages (workers/api/src/access/pages.ts), as far as these scripts call them. */
 export interface WorkerPages {
   signInPage(input: { signedInAs: string | null; oauthQuery: string | null; error: string | null }): Response;
@@ -33,9 +39,15 @@ export interface WorkerPages {
     client: { name: string; uri: string | null };
     returnsTo: string;
     access: 'read' | 'write' | null;
-    workspaces: readonly { id: string; name: string; areas: readonly { id: string; key: string; name: string }[] }[];
+    workspaces: readonly WorkspaceAreas[];
     oauthQuery: string;
     error: string | null;
+  }): Response;
+  agentAreaReviewPage(input: {
+    personName: string;
+    client: { name: string; clientId: string; uri: string };
+    access: 'read' | 'write';
+    workspace: WorkspaceAreas;
   }): Response;
 }
 
