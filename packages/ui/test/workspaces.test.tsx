@@ -186,8 +186,8 @@ describe('an owner', () => {
     expect((await api.members()).invitations.map((row) => row.githubLogin)).toEqual(['example-new']);
 
     const member = document.querySelector('[data-member-row="u-example-member"]') as HTMLElement;
-    fireEvent.click(within(member).getByRole('button', { name: 'Remove' }));
-    fireEvent.click(member.querySelector('[data-confirm-remove]') as HTMLElement);
+    fireEvent.click(within(member).getByRole('button', { name: 'Remove Example Member' }));
+    fireEvent.click(within(member).getByRole('button', { name: 'Remove Example Member from this workspace' }));
     await waitFor(() => expect(document.querySelector('[data-member-row="u-example-member"]')).toBeNull());
     expect((await api.members()).members.map((row) => row.userId)).not.toContain('u-example-member');
   });
@@ -211,7 +211,7 @@ describe('a member', () => {
     fireEvent.keyDown(window, { key: 'i' });
     expect(screen.queryByRole('form', { name: 'Invite' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Remove /u })).toBeNull();
     expect(members).not.toHaveBeenCalled();
   });
 });

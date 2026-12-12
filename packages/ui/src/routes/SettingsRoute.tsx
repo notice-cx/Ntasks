@@ -268,6 +268,7 @@ function AppRow({ app, owner }: { app: ConnectedApp; owner: boolean }) {
           <Button
             size="sm"
             variant="ghost"
+            aria-label={`Sign out of ${app.name}`}
             disabled={revoke.isPending}
             onClick={() =>
               revoke.mutate(app.clientId, {
@@ -276,23 +277,23 @@ function AppRow({ app, owner }: { app: ConnectedApp; owner: boolean }) {
               })
             }
           >
-            {revoke.isPending ? 'Revoking…' : 'Revoke'}
+            {revoke.isPending ? 'Signing out…' : 'Sign out'}
           </Button>
         ) : null}
         {owner && !confirming ? (
-          <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
-            Remove
+          <Button size="sm" variant="ghost" aria-label={`Remove app ${app.name}`} onClick={() => setConfirming(true)}>
+            Remove app
           </Button>
         ) : null}
         {owner && confirming ? (
           <>
-            <span className="shrink-0 text-meta text-ink-2 max-sm:hidden">Remove for everyone?</span>
             <Button size="sm" variant="ghost" disabled={remove.isPending} onClick={() => setConfirming(false)}>
               Cancel
             </Button>
             <Button
               size="sm"
               disabled={remove.isPending}
+              aria-label={`Remove for everyone — ${app.name}`}
               data-confirm-remove=""
               onClick={() =>
                 remove.mutate(app.clientId, {
@@ -304,7 +305,7 @@ function AppRow({ app, owner }: { app: ConnectedApp; owner: boolean }) {
                 })
               }
             >
-              {remove.isPending ? 'Removing…' : 'Remove'}
+              {remove.isPending ? 'Removing…' : 'Remove for everyone'}
             </Button>
           </>
         ) : null}

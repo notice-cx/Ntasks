@@ -14,7 +14,7 @@ repositories your agents work in.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-shipped-dark.webp">
-  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Waiting for you lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
+  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Live lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
 </picture>
 
 The site's [Built to live diagram](https://ntasks.notice.cx/#built-to-live)
@@ -86,9 +86,20 @@ move it from there:
   for tasks already waiting for a merge, such as those closed before GitHub
   was connected.
 - **A merge whose event never came.** A task still in progress whose work
-  names a pull request closes as done when Ntasks asks GitHub and finds it
-  merged, as the merge event would have closed it. Ntasks asks when the app
-  is installed and on each of its other checks.
+  names a pull request follows the same [rules for a verified merge](concepts.md#closed-by-a-merge)
+  when Ntasks asks GitHub and finds it merged. Ntasks asks when the app is
+  installed and on each of its other checks.
+- **Acceptance is still outstanding.** A verified merge can leave the task
+  open and record the pull request, merge commit and time. Closing with
+  evidence for the criteria and the same pull request then starts at Merged.
+  A commit named at close must match the merge commit, the pull request
+  head or the work commit recorded at merge time. A deployment webhook
+  can record a matching deployment while the task is open. The GitHub
+  App checks for missed deployments for a day after it observes a merge.
+  In an Area that deploys, closing the task later gives it another day to
+  check. If the deployment counts for the Area, the
+  verified close can start at Live. A task labelled
+  `keep-open` follows the ordinary delivery path after its holder closes it.
 
 ## Projects without pull requests
 
@@ -96,9 +107,9 @@ Where you and your agents commit straight to the default branch and push it
 yourself, a task moves through the same stages:
 
 1. **Built** when an agent closes it with its commit. The Live page says
-   Not pushed yet.
+   Push not recorded.
 2. **Merged** when you push: GitHub sends the push, and every task closed
-   with one of its commits moves on. The Live page says Not deployed yet.
+   with one of its commits moves on. The Live page says Deploy not recorded.
 3. **Live** when the deploy of the push passes, such as Cloudflare's
    `Workers Builds:` check on its newest commit. That check ships every
    commit of the push, so it moves all of their tasks.
@@ -125,16 +136,17 @@ An app connected before Ntasks read pushes receives none until you
 - **A deploy on its commit failed.** The task stays at Merged, whatever the
   commit's other deploys did, until that check passes on a rerun (press
   **Re-run** on it in GitHub) or a later merge's deploy ships it.
-- **One deploy shipped several merges.** A deploy names the one commit it
-  ran on, so it moves the task merged as that commit. Tasks merged before it
-  stay at Merged unless their own merge was deployed too.
-- **The deploy passed before the task closed.** For a task closed with a
-  pull request, the check after the close asks GitHub only about the merge,
-  so the task stops at Merged; a task closed with a commit a push brought in
-  within the day moves on to Live through that check. Redeliver
-  the deploy's event from **Recent Deliveries** ([below](#check-that-it-works))
-  to move it to Live; GitHub keeps them for 3 days, and after that a signal
-  (below) does it. The event turns on **Changes go live by a deploy** for
+- **One deploy shipped several merges.** A deployment event names the
+  commit it built. The GitHub App can also compare it with earlier merges
+  in the same repository. If GitHub confirms an earlier commit is in the
+  deployed commit's history, Ntasks can record the same deployment for it,
+  including while acceptance is outstanding.
+- **The deploy passed before the task closed.** The GitHub App checks
+  recently merged or closed work for a deploy of the merge commit.
+  For a direct push it checks for the push that brought in the commit
+  within the day. If the task stays at Merged, redeliver the deploy's
+  event from **Recent Deliveries** ([below](#check-that-it-works)) or
+  send a delivery signal as described below. The event turns on **Changes go live by a deploy** for
   an Area no deploy has turned it on for; where an owner turned it off,
   turn it on again in Settings, Areas first.
 - **Many tasks waiting at once.** Each check reads up to about 40 pull
@@ -149,7 +161,7 @@ an Area with **Changes go live by a deploy** turned on, in Settings,
 Areas. In any other Area it stops at Merged. A task whose repository
 is ticked under **Merges go live** moves to Live on either signal. A change
 that went live with no deploy GitHub reports is moved with **Mark as live**
-on its task page, or `report_delivery` naming the task by id.
+on its task page, or `report_delivery` naming the task by id. For an Area without deploys the action reads **Mark as merged**.
 
 ## Approve a pull request in Ntasks
 

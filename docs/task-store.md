@@ -262,6 +262,15 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   when one of them moved since; one that only comments leaves its task's
   version as `addComment` does, and so does a write whose comment comes with
   a helper and work details that change nothing.
+  To close as done with unchecked acceptance criteria, the API matches the
+  evidence to the task's current criteria and passes it as the write's
+  comment. The comment and close use the same version and commit together.
+  A verified GitHub merge that leaves a task waiting for acceptance records
+  its pull request, merge commit and time in task history. GitHub deployment
+  events and the GitHub App's checks use that record to match the repository
+  and merge commit while the task is open. A confirmed deployment records
+  its time in the same history. The merge write and its history entry
+  commit together. Both records are part of a task backup.
   `moveTasks` puts up to 50 tasks (`TASK_LIMITS.move`), each named with the
   version it read and the task it goes under, into one Area in one batch.
   A task from another Area takes its new parent's next child id, which
@@ -290,6 +299,9 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   its history, in one batch ([API](api.md#delivery)). A close as done that
   carries `commit` or `pullRequest` starts a task's delivery, and a reopen
   clears it. `listBoard` with `stages` reads closed tasks at those stages.
+  A verified GitHub merge that leaves a task open for acceptance records
+  the pull request and merge commit in a comment. The delivery columns are
+  filled when the task later closes with delivery proof.
 - **Custom fields:** `defineField` and `retireField`, each one batch, which
   writes a retry record when the call carries a retry identity (every MCP
   call, keyed by its `idempotency_key` or else by its arguments, and an HTTP

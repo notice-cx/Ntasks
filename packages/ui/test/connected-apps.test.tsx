@@ -42,8 +42,8 @@ describe('connected apps on the Settings page', () => {
       Reflect.deleteProperty(navigator, 'clipboard');
     }
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Remove' }));
-    fireEvent.click(row.querySelector('[data-confirm-remove]') as HTMLElement);
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove app Example Portal' }));
+    fireEvent.click(within(row).getByRole('button', { name: 'Remove for everyone — Example Portal' }));
     await waitFor(() => expect(document.querySelector(`[data-app-row="${registered?.clientId}"]`)).toBeNull());
     expect((await api.apps()).map((app) => app.clientId)).not.toContain(registered?.clientId);
   });
@@ -72,10 +72,10 @@ describe('connected apps on the Settings page', () => {
     renderApp('/tasks/settings/apps', api);
     const row = await appRow('c-example-portal');
     expect(screen.queryByRole('button', { name: 'Register app' })).toBeNull();
-    expect(within(row).queryByRole('button', { name: 'Remove' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: 'Remove app Example Portal' })).toBeNull();
 
-    fireEvent.click(within(row).getByRole('button', { name: 'Revoke' }));
-    await waitFor(() => expect(within(row).queryByRole('button', { name: 'Revoke' })).toBeNull());
+    fireEvent.click(within(row).getByRole('button', { name: 'Sign out of Example Portal' }));
+    await waitFor(() => expect(within(row).queryByRole('button', { name: 'Sign out of Example Portal' })).toBeNull());
     expect((await api.apps())[0]?.connectedAt).toBeNull();
   });
 });
