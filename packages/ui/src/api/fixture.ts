@@ -1031,6 +1031,8 @@ export function createFixtureTasksApi({
           version: previous.version,
           summary: previous.summary,
           instruction: previous.instruction,
+          areaIds: previous.areaIds,
+          applies: previous.status === 'active' && previous.effect !== 'allow',
         })
       : previous?.previous;
     const rule: Rule = {

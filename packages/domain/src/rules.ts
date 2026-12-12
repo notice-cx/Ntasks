@@ -1,6 +1,7 @@
 import type { Actor } from './engine.ts';
 import type { AreaId } from './task.ts';
 
+export const RULE_AREA_LIMIT = 200;
 export const RULE_ID = /^rule-[1-9][0-9]{0,14}$/u;
 
 export const RULE_ACTIONS = [
@@ -56,7 +57,13 @@ export interface Rule extends CreateRuleInput {
   readonly adaptations: ReviewRuleInput['adaptations'];
   readonly reviewer: string | null;
   readonly history: readonly RuleEvent[];
-  readonly previous?: { version: number; instruction: string; summary: string };
+  readonly previous?: {
+    version: number;
+    instruction: string;
+    summary: string;
+    areaIds: readonly AreaId[];
+    applies: boolean;
+  };
 }
 export interface CheckRulesInput {
   readonly areaId: AreaId;
@@ -74,7 +81,7 @@ export interface DismissReviewInput {
   readonly taskId: string;
 }
 export interface RuleCheck {
-  readonly outcome: 'allow' | 'ask' | 'deny' | 'none' | 'confirmed' | 'blocked' | 'unconfirmed';
+  readonly outcome: 'allow' | 'ask' | 'deny' | 'none' | 'guidance' | 'confirmed' | 'blocked' | 'unconfirmed';
   readonly detail: string;
   readonly matches: readonly { id: string; version: number; effect: RuleEffect; summary: string; details: string }[];
 }
@@ -93,35 +100,35 @@ export const RULE_CATALOG: readonly { action: RuleAction; title: string; instruc
     action: 'database_migration',
     title: 'Database migrations',
     instruction:
-      'Ask me before applying a database migration or merging a change that runs one. Identify the database, data impact, recovery plan and verification.',
+      'Ask me before running a database migration, including one that runs on merge. Show what could change, how to check it and how to undo it.',
     effect: 'ask',
   },
   {
     action: 'production_access',
     title: 'Production access',
     instruction:
-      'Ask me before reading or changing production. Name the environment, exact action, impact and verification.',
+      'Ask me before reading or changing a live system. Tell me what you need to do, what it affects and how you’ll check the result.',
     effect: 'ask',
   },
   {
     action: 'release',
     title: 'Publishing releases',
     instruction:
-      'Leave release merges and publishing to the owner. Agents may prepare release notes and verify builds locally.',
+      'Leave merging and publishing releases to me. Agents can prepare release notes and test builds locally.',
     effect: 'deny',
   },
   {
     action: 'dismiss_stale_review',
     title: 'Outdated CodeRabbit reviews',
     instruction:
-      'Allow agents to dismiss an outdated CodeRabbit review only when all threads are resolved, checks pass and a reviewer with write access or the Claude review workflow approved the current commit. Merge permissions stay unchanged.',
+      'Agents can dismiss an outdated CodeRabbit review after all discussions are resolved, checks pass and Claude or a reviewer with write access approves the latest commit. This does not allow merging.',
     effect: 'allow',
   },
   {
     action: 'retire_duplicate',
     title: 'Duplicate tasks',
     instruction:
-      'Ask me before retiring a duplicate. Show the original task, the evidence that they cover the same work and what depends on it.',
+      'Ask me before closing a task as a duplicate. Show me the original, why they match and which tasks depend on it.',
     effect: 'ask',
   },
   { action: 'guidance', title: 'Custom instruction', instruction: '', effect: 'ask' },

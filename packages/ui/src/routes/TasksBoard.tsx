@@ -435,7 +435,11 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
       {waiting && canManageRules ? (
         <div className="flex justify-end border-b border-border px-4 py-1.5 sm:px-6">
           <Button variant="ghost" asChild>
-            <Link to={`${paths.rules}?write=1`}>Set a rule</Link>
+            <Link
+              to={`${paths.rules}?write=1${filters.project === 'all' ? '' : '&area=' + encodeURIComponent(filters.project)}`}
+            >
+              Set a rule
+            </Link>
           </Button>
         </div>
       ) : null}

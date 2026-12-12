@@ -1,5 +1,5 @@
 import type { ChangeRuleInput, Rule } from '@ntasks/domain';
-import { ChevronRight, CircleCheck, FileText, History, Pause, ShieldCheck } from 'lucide-react';
+import { ChevronRight, CircleCheck, FileText, History, Pause } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, type RuleActivityEntry } from '../api/client';
@@ -18,7 +18,15 @@ import { usePaths } from '../lib/paths';
 import { actorLabel, inboxAsk } from '../lib/task-model';
 import { cn } from '../lib/utils';
 import { RuleComposer } from './rules/rule-composer';
-import { EFFECT_LABELS, enforcementNote, EVENT_LABELS, RULE_STATUS, ruleTitle } from './rules/rule-words';
+import {
+  EFFECT_LABELS,
+  enforcementNote,
+  EVENT_LABELS,
+  RULE_STATUS,
+  ruleTitle,
+  RuleIcon,
+  PermissionIcon,
+} from './rules/rule-display';
 import { MarkdownText } from './tasks/task-markdown';
 import { TaskPrefixesProvider } from './tasks/task-prefixes';
 
@@ -79,7 +87,7 @@ export default function RulesRoute() {
 
   if (ruleId !== undefined) return <RuleDetail key={ruleId} id={ruleId} />;
   if (params.get('view') === 'activity' && api.ruleActivity !== undefined) return <RuleActivity />;
-  return <RuleList focusComposer={params.get('write') === '1'} />;
+  return <RuleList focusComposer={params.get('write') === '1'} areaKey={params.get('area')} />;
 }
 
 function RulesUnavailable({ loading }: { loading: boolean }) {
@@ -113,7 +121,7 @@ function RuleActivity() {
   );
 }
 
-function RuleList({ focusComposer }: { focusComposer: boolean }) {
+function RuleList({ focusComposer, areaKey }: { focusComposer: boolean; areaKey: string | null }) {
   const paths = usePaths();
   const navigate = useNavigate();
   const read = useRules();
@@ -158,6 +166,7 @@ function RuleList({ focusComposer }: { focusComposer: boolean }) {
         ) : (
           <RuleComposer
             areas={areas.filter((area) => area.disabled !== true)}
+            areaKey={areaKey}
             focus={focusComposer}
             busy={save.isPending}
             error={save.error}
@@ -174,45 +183,39 @@ function RuleList({ focusComposer }: { focusComposer: boolean }) {
         {rules.length === 0 ? (
           <p className="m-0 border-y border-border px-3 py-4 text-label text-ink-2">No shared rules yet.</p>
         ) : (
-          <>
-            <div
-              aria-hidden
-              className="flex justify-between border-y border-border bg-surface px-3 py-2 text-meta font-medium text-ink-2"
-            >
-              <span>Action and Areas</span>
-              <span className="max-sm:hidden">Agent permission</span>
-            </div>
-            <ul className="m-0 list-none p-0">
-              {rules.map((rule) => (
-                <li key={rule.id} className="border-b border-border">
-                  <Link
-                    to={paths.rule(rule.id)}
-                    className="grid min-h-16 min-w-0 grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-3 text-ink no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:grid-cols-[1rem_minmax(0,1fr)_minmax(8rem,auto)_auto]"
-                  >
-                    {rule.status === 'draft' ? (
-                      <FileText className="text-ink-3" aria-hidden />
-                    ) : (
-                      <ShieldCheck className="text-ink-3" aria-hidden />
-                    )}
-                    <span className="grid min-w-0 gap-1">
-                      <span className="text-sm font-medium">{ruleTitle(rule.action)}</span>
-                      <span className="text-meta text-ink-3 [overflow-wrap:anywhere]">
-                        {rule.id} · {areaNames(areas, rule.areaIds)} · {RULE_STATUS[rule.status]}
-                      </span>
+          <ul className="m-0 list-none border-t border-border p-0">
+            {rules.map((rule) => (
+              <li key={rule.id} className="border-b border-border">
+                <Link
+                  to={paths.rule(rule.id)}
+                  className="grid min-h-16 min-w-0 grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-3 text-ink no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:grid-cols-[1rem_minmax(0,1fr)_minmax(8rem,auto)_auto]"
+                >
+                  <RuleIcon action={rule.action} />
+                  <span className="grid min-w-0 gap-1">
+                    <span className="line-clamp-2 text-sm font-medium [overflow-wrap:anywhere]">
+                      {rule.action === 'guidance' ? rule.instruction : ruleTitle(rule.action)}
+                    </span>
+                    <span className="text-meta text-ink-3 [overflow-wrap:anywhere]">
+                      {RULE_STATUS[rule.status]} ·{' '}
+                      {rule.areaIds.length > 2 ? `${rule.areaIds.length} Areas` : areaNames(areas, rule.areaIds)} ·{' '}
+                      {rule.id}
+                    </span>
+                    {rule.action !== 'guidance' ? (
                       <span className="truncate text-meta text-ink-2">{rule.repository ?? rule.instruction}</span>
-                    </span>
-                    <span className="text-label text-ink-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:pt-1.5">
-                      {EFFECT_LABELS[rule.effect]}
-                    </span>
-                    <ChevronRight
-                      className="text-ink-3 max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1"
-                      aria-hidden
-                    />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </>
+                    ) : null}
+                  </span>
+                  <span className="flex items-center gap-1.5 text-label text-ink-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:pt-1.5">
+                    <PermissionIcon effect={rule.effect} />
+                    {EFFECT_LABELS[rule.effect]}
+                  </span>
+                  <ChevronRight
+                    className="text-ink-3 max-sm:col-start-3 max-sm:row-span-2 max-sm:row-start-1"
+                    aria-hidden
+                  />
+                </Link>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
       {api.ruleActivity === undefined ? null : (
@@ -285,7 +288,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
         <span className="inline-flex items-center gap-1.5 text-label text-ink-2">
           <StateIcon size={15} aria-hidden className={rule.status === 'active' ? 'text-done' : 'text-ink-3'} />
           {RULE_STATUS[rule.status]}
-          {rule.status === 'active' && rule.reviewer ? ' · Agent-approved' : ''}
+          {rule.status === 'active' && rule.reviewer ? ' · Reviewed by an agent' : ''}
         </span>
       </header>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,16.5rem)] lg:gap-8">
@@ -295,8 +298,11 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
             <p className={cn(WORDS, 'm-0 text-base font-medium text-ink')}>{rule.instruction}</p>
           </div>
           <dl className="m-0 grid min-w-0 gap-x-4 gap-y-1.5 border-y border-border py-3 text-label sm:grid-cols-[7rem_minmax(0,1fr)]">
-            <dt className="text-ink-3">Agent permission</dt>
-            <dd className="m-0 text-ink">{EFFECT_LABELS[rule.effect]}</dd>
+            <dt className="text-ink-3">Permission</dt>
+            <dd className="m-0 flex items-center gap-1.5 text-ink">
+              <PermissionIcon effect={rule.effect} />
+              {EFFECT_LABELS[rule.effect]}
+            </dd>
             <dt className="text-ink-3">Areas</dt>
             <dd className="m-0 text-ink [overflow-wrap:anywhere]">{areaNames(areas, rule.areaIds)}</dd>
             {rule.repository ? (
@@ -306,7 +312,13 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
               </>
             ) : null}
           </dl>
-          <p className="m-0 text-label text-ink-2">{enforcementNote(rule.action, rule.effect)}</p>
+          {rule.status === 'active' || rule.status === 'draft' ? (
+            <p className="m-0 text-label text-ink-2">
+              {rule.status === 'active'
+                ? enforcementNote(rule.action, rule.effect)
+                : 'An agent will check this rule for each Area before it takes effect.'}
+            </p>
+          ) : null}
           {rule.summary ? (
             <section aria-label="Reviewed rule" className="min-w-0 border-t border-border pt-4">
               <TaskPrefixesProvider value={prefixes}>
@@ -330,9 +342,12 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
           {rule.previous ? (
             <details className="min-w-0 border-t border-border pt-4">
               <summary className="w-fit cursor-pointer text-label font-medium text-ink-2">
-                Last approved version · Version {rule.previous.version} · Inactive
+                Version {rule.previous.version} · {rule.previous.applies ? 'Still applies' : 'Inactive'}
               </summary>
-              <p className={cn(WORDS, 'mt-3 text-label text-ink-2')}>{rule.previous.instruction}</p>
+              <p className="mt-3 text-label text-ink-2 [overflow-wrap:anywhere]">
+                {areaNames(areas, rule.previous.areaIds)}
+              </p>
+              <p className={cn(WORDS, 'mt-3 mb-4 text-label text-ink-2')}>{rule.previous.instruction}</p>
               <TaskPrefixesProvider value={prefixes}>
                 <MarkdownText source={rule.previous.summary} />
               </TaskPrefixesProvider>
@@ -341,7 +356,6 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
           {canManage && mode === 'edit' ? (
             <RuleComposer
               initial={rule}
-              {...(rule.status === 'draft' && rule.areaIds[0] ? { reviewArea: rule.areaIds[0] } : {})}
               areas={areas}
               focus
               busy={save.isPending}
@@ -390,7 +404,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
                   setMode('edit');
                 }}
               >
-                {rule.effect === 'allow' ? 'Edit rule' : 'Edit wording'}
+                Edit rule
               </Button>
               {rule.status === 'active' || rule.status === 'paused' ? (
                 <Button
