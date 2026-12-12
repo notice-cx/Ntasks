@@ -101,7 +101,7 @@ export default function GoalRoute() {
         </div>
         <PlanningRoots
           key={goal.id}
-          area={area.key}
+          area={area}
           group={goal.id}
           waiting={(roots) => {
             const tasks = waiting(roots).filter((task) => !hides(task.id, area.fetchedAt));

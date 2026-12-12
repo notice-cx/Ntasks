@@ -865,8 +865,11 @@ the work list. The section is hidden when nobody needs to respond. Tasks opens
 the Area's board at `/areas/<key>/tasks`, which has the same status groups and
 filters as the workspace board and includes the **Epics** view.
 
-In the task list, a neutral badge with the Layers icon and the word Epic
-appears before the title, including on phones. The epic page repeats the
+In task lists, a neutral badge with the Layers icon and the word Epic
+appears before the title, including on phones. In Area and Goal overviews,
+standalone epics have a larger, semibold title. When counts are available,
+the badge sits beside the number of direct children closed out of the total.
+Closed includes retired work. The epic page repeats the
 badge above the title. Its Tasks section shows a progress bar with counts
 by status and links to the epic's direct children, including child epics.
 

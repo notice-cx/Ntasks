@@ -168,7 +168,7 @@ function Overview({
   return (
     <div data-project-overview="">
       <AreaPlanning
-        area={area.key}
+        area={area}
         waiting={
           hasWaiting ? (
             <PlanningWaiting tasks={waiting} epicNames={area.epicNames} more={`${queue}?view=waiting`} />
