@@ -783,6 +783,8 @@ export function createFixtureTasksApi({
       const above = moving[at]!;
       moving.push(...state.tasks.filter((row) => row.parent === above.id && !moving.includes(row)));
     }
+    if (state.rules?.some((rule) => rule.status === 'draft' && moving.some((task) => task.id === rule.taskId)))
+      throw new ApiError('A draft review must stay in its original Area while it is open.', 409, 'task_refused');
     const under = parent === null ? null : find(parent, key);
     if (under !== null && moving.includes(under))
       throw new ApiError(`${under.id} is one of the tasks moving, so they cannot move under it.`, 409, 'cycle');
@@ -1157,7 +1159,8 @@ export function createFixtureTasksApi({
               const status = change.operation === 'remove' ? 'removed' : 'paused';
               const at = new Date(now()).toISOString();
               if (previous.status === 'draft' && status === 'removed') {
-                const review = data.tasks.find((task) => task.id === previous.taskId);
+                const reviewId = data.aliases?.get(previous.taskId) ?? previous.taskId;
+                const review = data.tasks.find((task) => task.id === reviewId);
                 if (review && review.status !== 'closed')
                   close(review, 'The owner removed the rule.', 'no-longer-needed');
               }
