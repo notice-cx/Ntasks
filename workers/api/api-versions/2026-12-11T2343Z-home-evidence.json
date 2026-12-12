@@ -1,0 +1,10 @@
+{
+  "added": "Home includes the request filer, recorded delivery stage for completed outcomes, and whether the Areas shown contain tasks.",
+  "routes": {
+    "GET /api/home": {
+      "asks[].filedBy": "absent|string",
+      "outcomes[].deliveryStage": "absent|string",
+      "hasTasks": "boolean"
+    }
+  }
+}

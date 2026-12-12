@@ -544,6 +544,10 @@ export interface ProjectProgress {
   readonly total: number;
   /** Delivery tasks closed with a resolution other than done. */
   readonly retired: number;
+  /** Delivery tasks in progress and not blocked. Omitted when zero. */
+  readonly inProgress?: number;
+  /** Active delivery tasks held by a dependency or explicitly marked blocked. Omitted when zero. */
+  readonly blocked?: number;
 }
 
 /** The types whose close as done shows what proves it: a commit, a pull

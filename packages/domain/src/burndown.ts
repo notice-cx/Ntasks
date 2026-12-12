@@ -1,5 +1,5 @@
 /**
- * The open tasks of some projects, day by day, for the Productivity page's
+ * The open tasks of some projects, day by day, for the Recent activity page's
  * burn-down: each day's tasks created, closed as done and closed any other
  * way, and the tasks still open at its end. A task is open from when it was
  * created until it closes. A task holds only its latest close, so a task

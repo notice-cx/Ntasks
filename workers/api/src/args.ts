@@ -16,6 +16,7 @@ import {
   TOUCHES_LIMITS,
   WORK_DETAILS,
   WORK_LIMITS,
+  type AcceptanceCheck,
   type CommentPins,
   type DependencyType,
   type ExternalLink,
@@ -551,7 +552,25 @@ export function emptyIsNone(value: string | undefined): string | null | undefine
   return value === '' ? null : value;
 }
 
-/** A close's reason, resolution and the task a duplicate names, checked as NoticeOS checked them. */
+export function acceptanceChecksArg(args: Args): AcceptanceCheck[] | undefined {
+  const value = args.checks;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > TASK_LIMITS.acceptance)
+    refuse('invalid arguments: checks (a list of criterion and evidence objects)');
+  return value.map((entry, index) => {
+    const at = `checks[${index}]`;
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry))
+      refuse(`invalid arguments: ${at} (an object with criterion and evidence text)`);
+    const { criterion, evidence } = entry as Args;
+    only(entry as Args, ['criterion', 'evidence']);
+    return {
+      criterion: textArg({ [`${at}.criterion`]: criterion }, `${at}.criterion`, TASK_LIMITS.acceptance, true)!,
+      evidence: textArg({ [`${at}.evidence`]: evidence }, `${at}.evidence`, TASK_LIMITS.comment, true)!.trim(),
+    };
+  });
+}
+
+/** A close's reason, resolution, criterion evidence and the task a duplicate names. */
 export function closingArgs(args: Args, taskId: string, duplicateName: string) {
   const resolution = choiceArg(args, 'resolution', TASK_RESOLUTIONS);
   const duplicateOf = args[duplicateName] === undefined ? undefined : taskArg(args, duplicateName);
@@ -560,11 +579,15 @@ export function closingArgs(args: Args, taskId: string, duplicateName: string) {
   if (duplicateOf !== undefined && resolution !== 'duplicate')
     refuse(`invalid arguments: ${duplicateName} (only with resolution duplicate)`);
   if (duplicateOf === taskId) refuse(`invalid arguments: ${duplicateName} (another task than the one closing)`);
+  if (args.checks !== undefined && resolution !== undefined && resolution !== 'done')
+    refuse('invalid arguments: checks (only with resolution done)');
   const reason = textArg(args, 'reason', TASK_LIMITS.reason, true)!;
+  const checks = acceptanceChecksArg(args);
   return {
     reason,
     ...(resolution === undefined ? {} : { resolution }),
     ...(duplicateOf === undefined ? {} : { duplicateOf }),
+    ...(checks === undefined ? {} : { checks }),
   };
 }
 

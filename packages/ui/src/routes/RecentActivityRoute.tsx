@@ -1,9 +1,10 @@
+import { actorIdentity } from '@ntasks/domain';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ChartNoAxesColumn, ChevronDown, GitCommitHorizontal, GitMerge, GitPullRequest, Split } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
-import type { DecidedWin, FinishedWin, ShippedWin, Win, WinsDay, WinsPage } from '../api/types';
+import type { AgentResult, DecidedWin, FinishedWin, ShippedWin, Win, WinsDay, WinsPage } from '../api/types';
 import { BurndownChart } from '../components/BurndownChart';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Avatar } from '../components/ui/avatar';
@@ -16,6 +17,7 @@ import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
 import { useTaskAreas } from '../hooks/useTasks';
 import { ageMs, formatAge, formatInt } from '../lib/format';
+import { markdownPlainText } from '../lib/markdown-preview';
 import { usePageTitle } from '../lib/page-title';
 import { areaFilter, setAreaFilter, usePaths } from '../lib/paths';
 import { isAgentActor } from '../lib/symbols';
@@ -33,7 +35,7 @@ const ACTIVITY_LINK =
   'inline-flex min-h-10 items-center rounded-sm text-label font-medium text-accent-text no-underline hover:underline focus-visible:outline-2 focus-visible:outline-accent';
 
 /** Activity history and throughput share the same Area filter, but read independently. */
-export function ProductivityRoute({ recent = false }: { recent?: boolean }) {
+export default function RecentActivityRoute() {
   const [params, setParams] = useSearchParams();
   const project = areaFilter(params) ?? undefined;
   const projects = useTaskAreas();
@@ -42,7 +44,7 @@ export function ProductivityRoute({ recent = false }: { recent?: boolean }) {
   const done = new URLSearchParams({ view: 'done' });
   setAreaFilter(done, named?.key ?? project ?? null);
   const closedTasks = named?.disabled === true ? null : `${paths.board}?${done}`;
-  const title = recent ? 'Recent activity' : 'Productivity';
+  const title = 'Recent activity';
   usePageTitle(title, named?.name);
 
   function choose(key: string | null) {
@@ -81,11 +83,7 @@ export function ProductivityRoute({ recent = false }: { recent?: boolean }) {
           </MenuContent>
         </Menu>
       </TopBar>
-      {recent ? (
-        <RecentActivity project={project} closedTasks={closedTasks} />
-      ) : (
-        <WorkTrends project={project} closedTasks={closedTasks} />
-      )}
+      <RecentActivity project={project} closedTasks={closedTasks} />
     </>
   );
 }
@@ -95,7 +93,6 @@ function RecentActivity({ project, closedTasks }: { project: string | undefined;
   const now = useNow();
   const zone = useTimeZone();
   const wins = useInfiniteQuery({
-    // Use a separate key from the weekly summary, so it only ever reloads one week.
     queryKey: ['tasks', { wins: project ?? null, zone }],
     queryFn: ({ pageParam, signal }) => api.wins({ project, before: pageParam ?? undefined, timeZone: zone }, signal),
     initialPageParam: null as string | null,
@@ -104,63 +101,61 @@ function RecentActivity({ project, closedTasks }: { project: string | undefined;
     refetchOnWindowFocus: false,
   });
 
-  if (wins.isError && wins.data === undefined) {
-    return (
-      <ReadFailed
-        title="Couldn't load recent activity"
-        error={wins.error}
-        retrying={wins.isFetching}
-        onRetry={() => void wins.refetch()}
-      />
-    );
-  }
-  if (wins.data === undefined) return <PageSkeleton shape="list" />;
   return (
-    <div data-wins-page="">
-      {wins.data.pages.map((page, index) => (
-        <WinsFeed key={page.from} page={page} nowMs={now} first={index === 0} />
-      ))}
-      <div className="flex min-h-12 flex-wrap items-center gap-3 px-4 sm:px-6">
-        {wins.hasNextPage ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            type="button"
-            disabled={wins.isFetchingNextPage}
-            onClick={() => void wins.fetchNextPage()}
-            data-wins-earlier=""
-          >
-            {wins.isFetchingNextPage ? 'Loading…' : 'Show the 7 days before'}
-          </Button>
+    <div className="mx-auto w-full max-w-[1184px] min-w-0 pb-6">
+      <WorkTrends project={project} outcomes={wins.data?.pages[0]} />
+      {wins.data === undefined ? (
+        wins.isError ? (
+          <ReadFailed
+            title="Couldn't load recent activity"
+            error={wins.error}
+            retrying={wins.isFetching}
+            onRetry={() => void wins.refetch()}
+          />
         ) : (
-          <span className="text-meta text-ink-3">The feed reaches back 8 weeks.</span>
-        )}
-        {wins.isFetchNextPageError ? (
-          <span className="text-meta text-ink" role="status">
-            Couldn't load the days before.
-          </span>
-        ) : null}
-        {closedTasks !== null ? (
-          <Link className={`ms-auto ${ACTIVITY_LINK}`} to={closedTasks}>
-            Browse recent task closures
-          </Link>
-        ) : null}
-      </div>
+          <PageSkeleton shape="list" />
+        )
+      ) : (
+        <div data-wins-page="">
+          {wins.data.pages.map((page, index) => (
+            <WinsFeed key={page.from} page={page} nowMs={now} first={index === 0} />
+          ))}
+          <div className="flex min-h-12 flex-wrap items-center gap-3 px-4 sm:px-6">
+            {wins.hasNextPage ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                type="button"
+                disabled={wins.isFetchingNextPage}
+                onClick={() => void wins.fetchNextPage()}
+                data-wins-earlier=""
+              >
+                {wins.isFetchingNextPage ? 'Loading…' : 'Show the 7 days before'}
+              </Button>
+            ) : (
+              <span className="text-meta text-ink-3">The feed reaches back 8 weeks.</span>
+            )}
+            {wins.isFetchNextPageError ? (
+              <span className="text-meta text-ink" role="status">
+                Couldn't load the days before.
+              </span>
+            ) : null}
+            {closedTasks !== null ? (
+              <Link className={`ms-auto ${ACTIVITY_LINK}`} to={closedTasks}>
+                Browse recent task closures
+              </Link>
+            ) : null}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
-function WorkTrends({ project, closedTasks }: { project: string | undefined; closedTasks: string | null }) {
+function WorkTrends({ project, outcomes }: { project: string | undefined; outcomes: WinsPage | undefined }) {
   const api = useTasksApi();
-  const paths = usePaths();
   const now = useNow();
   const zone = useTimeZone();
-  const week = useQuery({
-    queryKey: ['tasks', { weeklyActivity: project ?? null, zone }],
-    queryFn: ({ signal }) => api.wins({ project, timeZone: zone }, signal),
-    staleTime: 15_000,
-    refetchOnWindowFocus: false,
-  });
   const burndown = useQuery({
     queryKey: ['tasks', { burndown: project ?? null, zone }],
     queryFn: ({ signal }) => api.burndown({ project, timeZone: zone }, signal),
@@ -168,61 +163,41 @@ function WorkTrends({ project, closedTasks }: { project: string | undefined; clo
     refetchOnWindowFocus: false,
   });
 
-  const outcomes = week.data;
   const shippedFrom = outcomes ? firstShipped([outcomes]) : null;
-  const recent = project ? `${paths.activityRecent}?${new URLSearchParams({ area: project })}` : paths.activityRecent;
   return (
-    <div
-      className="mx-auto grid w-full max-w-[1184px] min-w-0 gap-4 px-3 py-4 sm:gap-5 sm:px-6 sm:py-6"
-      data-productivity=""
-    >
-      <section aria-labelledby="weekly-activity-heading" className="min-w-0 rounded-xl border border-border bg-surface">
-        <header className="flex flex-wrap items-baseline justify-between gap-2 px-3.5 pt-3.5 sm:px-5 sm:pt-4.5">
-          <h2 id="weekly-activity-heading" className="m-0 text-base font-semibold text-ink">
-            Recorded outcomes
-          </h2>
-          <span className="text-meta text-ink-3">Last 7 days</span>
-        </header>
-        {outcomes !== undefined ? (
-          <>
-            <dl className="grid grid-cols-2 gap-2 px-3.5 pt-3.5 sm:grid-cols-4 sm:px-5" data-wins-summary="">
-              <Total count={outcomes.totals.shipped} label="Changes shipped" tone="shipped" />
-              <Total count={outcomes.totals.decided} label="Decisions answered" tone="decided" />
-              <Total count={outcomes.totals.finished} label="Projects and epics finished" tone="finished" />
-              <Total count={outcomes.totals.approved} label="Approvals" />
-            </dl>
-            <DayStrip days={outcomes.days} today={dayIn(now, zone)} />
-            <div className="flex flex-wrap items-center justify-between gap-x-3 px-3.5 pb-2 sm:px-5">
-              {shippedFrom !== null || (!outcomes.shippedBefore && outcomes.totals.shipped === 0) ? (
-                <p className="m-0 text-meta text-ink-3" data-wins-note="">
-                  {shippedFrom !== null
-                    ? `Merges are recorded from ${dayLabel(shippedFrom)}.`
-                    : 'No merges recorded yet.'}
-                </p>
-              ) : null}
-              <div className="ms-auto flex flex-wrap items-center gap-x-4">
-                {closedTasks !== null ? (
-                  <Link className={ACTIVITY_LINK} to={closedTasks}>
-                    Browse recent task closures
-                  </Link>
-                ) : null}
-                <Link className={ACTIVITY_LINK} to={recent}>
-                  Open recent activity
-                </Link>
-              </div>
-            </div>
-          </>
-        ) : week.isError ? (
-          <ReadFailed
-            title="Couldn't load recorded outcomes"
-            error={week.error}
-            retrying={week.isFetching}
-            onRetry={() => void week.refetch()}
-          />
-        ) : (
-          <PageSkeleton shape="list" />
-        )}
-      </section>
+    <div className="grid min-w-0 gap-4 px-3 py-4 sm:px-6 sm:py-6 min-[1250px]:grid-cols-2" data-productivity="">
+      {outcomes && (
+        <section
+          aria-labelledby="weekly-activity-heading"
+          className="min-w-0 rounded-xl border border-border bg-surface"
+        >
+          <header className="flex flex-wrap items-baseline justify-between gap-2 px-3.5 pt-3.5 sm:px-5 sm:pt-4.5">
+            <h2 id="weekly-activity-heading" className="m-0 text-base font-semibold text-ink">
+              Recorded outcomes
+            </h2>
+            <span className="text-meta text-ink-3">Last 7 days</span>
+          </header>
+          <dl
+            className="grid grid-cols-2 gap-2 px-3.5 pt-3.5 sm:grid-cols-4 sm:px-5 min-[1250px]:grid-cols-2"
+            data-wins-summary=""
+          >
+            <Total count={outcomes.totals.shipped} label="Changes shipped" tone="shipped" />
+            <Total count={outcomes.totals.decided} label="Decisions answered" tone="decided" />
+            <Total count={outcomes.totals.finished} label="Projects and epics finished" tone="finished" />
+            <Total count={outcomes.totals.approved} label="Approvals" />
+          </dl>
+          <DayStrip days={outcomes.days} today={dayIn(now, zone)} />
+          <div className="flex flex-wrap items-center justify-between gap-x-3 px-3.5 pb-2 sm:px-5">
+            {shippedFrom !== null || (!outcomes.shippedBefore && outcomes.totals.shipped === 0) ? (
+              <p className="m-0 text-meta text-ink-3" data-wins-note="">
+                {shippedFrom !== null
+                  ? `Merges are recorded from ${dayLabel(shippedFrom)}.`
+                  : 'No merges recorded yet.'}
+              </p>
+            ) : null}
+          </div>
+        </section>
+      )}
       <div className="min-w-0 rounded-xl border border-border bg-surface" data-burndown-section="">
         {burndown.data !== undefined ? (
           <BurndownChart page={burndown.data} nowMs={now} zone={zone} />
@@ -246,7 +221,7 @@ function WorkTrends({ project, closedTasks }: { project: string | undefined; clo
 
 function Total({ count, label, tone }: { count: number; label: string; tone?: 'shipped' | 'decided' | 'finished' }) {
   return (
-    <div className="flex min-w-0 flex-col-reverse justify-end gap-1 rounded-lg bg-canvas px-2.5 py-2 sm:px-3">
+    <div className="flex min-w-0 flex-col-reverse justify-end gap-1 py-1.5">
       <dt className="flex items-start gap-1.5 text-meta text-ink-2">
         {tone ? (
           <span
@@ -286,17 +261,18 @@ function DayStrip({ days, today }: { days: readonly WinsDay[]; today: string }) 
           <li
             key={day.day}
             className={cn(
-              'flex min-w-0 flex-col gap-1.5 rounded-[10px] px-2.5 pt-2 pb-2.5 inset-ring inset-ring-border max-sm:px-1.25',
-              day.day === today && 'inset-ring-[1.5px] inset-ring-accent',
+              'flex min-w-0 flex-col gap-1.5 px-1 pt-2 pb-2.5',
+              day.day === today && 'rounded-md bg-accent-soft',
             )}
+            aria-current={day.day === today ? 'date' : undefined}
             aria-label={`${dayLabel(day.day)}: ${total === 0 ? 'nothing' : winsDayRule(day)}`}
             data-wins-day={day.day}
           >
-            <span className="flex items-baseline justify-between gap-1 text-xs text-ink-3 max-sm:justify-center">
-              <b className="truncate text-label font-semibold text-ink max-sm:hidden">{weekdayDay(day.day)}</b>
+            <span className="flex flex-col gap-0.5 text-xs text-ink-3 max-sm:items-center">
+              <b className="text-label font-semibold text-ink max-sm:hidden">{weekdayDay(day.day).split(' ')[0]}</b>
               {/* A phone has room for the date alone; the cell's name says the day in full. */}
               <b className="hidden text-xs font-semibold text-ink max-sm:block">{Number(day.day.slice(8))}</b>
-              <span className="nums max-sm:hidden">{total > 0 ? formatInt(total) : ''}</span>
+              <span className="nums min-h-4 max-sm:hidden">{total > 0 ? formatInt(total) : ''}</span>
             </span>
             <span aria-hidden className="flex h-16 flex-col justify-end gap-0.75 max-sm:items-center">
               {total === 0 ? (
@@ -335,16 +311,10 @@ function DayStrip({ days, today }: { days: readonly WinsDay[]; today: string }) 
 function WinsFeed({ page, nowMs, first }: { page: WinsPage; nowMs: number; first: boolean }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   // The server cut these days in the zone it names; an older server names none and cut them in UTC.
-  const days = winsByDay(page.wins, page.timeZone ?? 'UTC');
+  const days = winsByDay([...page.wins, ...(page.results ?? [])], page.timeZone ?? 'UTC');
   if (days.length === 0) {
     if (first)
-      return (
-        <EmptyState
-          icon={<ChartNoAxesColumn />}
-          title="No recent deliveries, answered decisions, or finished Projects and epics"
-          className="py-12"
-        />
-      );
+      return <EmptyState icon={<ChartNoAxesColumn />} title="No recent outcomes or agent results" className="py-12" />;
     return (
       <div className="flex h-9 items-center border-b border-border px-6 text-meta text-ink-3 max-sm:px-4">
         No activity from {dayLabel(page.days[0]?.day ?? '')} to {dayLabel(page.days.at(-1)?.day ?? '')}
@@ -356,18 +326,21 @@ function WinsFeed({ page, nowMs, first }: { page: WinsPage; nowMs: number; first
       {days.map(({ day, wins }) => {
         const shown = open.has(day) ? wins : wins.slice(0, DAY_SHOWN);
         const more = wins.length - shown.length;
+        const counts = winsDayRule(countsOf(wins.filter((row) => row.kind !== 'result')));
         return (
           <section key={day} aria-label={dayLabel(day)} data-wins-group={day}>
             <GroupHeader
               label={dayLabel(day)}
               count={wins.length}
-              end={
-                <span className="text-meta font-normal text-ink-3 max-sm:hidden">{winsDayRule(countsOf(wins))}</span>
-              }
+              end={<span className="text-meta font-normal text-ink-3 max-sm:hidden">{counts}</span>}
             />
-            {shown.map((win) => (
-              <WinRow key={`${win.kind} ${idOf(win)}`} win={win} nowMs={nowMs} />
-            ))}
+            {shown.map((win) =>
+              win.kind === 'result' ? (
+                <AgentResultRow key={`result ${win.id}`} result={win} nowMs={nowMs} />
+              ) : (
+                <WinRow key={`${win.kind} ${idOf(win)}`} win={win} nowMs={nowMs} />
+              ),
+            )}
             {more > 0 ? (
               <div className="flex h-9 items-center border-b border-border ps-[46px] pe-5 max-sm:ps-10">
                 <Button
@@ -394,6 +367,40 @@ function WinRow({ win, nowMs }: { win: Win; nowMs: number }) {
   if (win.kind === 'shipped') return <ShippedRow win={win} nowMs={nowMs} />;
   if (win.kind === 'decided') return <DecidedRow win={win} nowMs={nowMs} />;
   return <FinishedRow win={win} nowMs={nowMs} />;
+}
+
+/** A completed agent result with the evidence available on its source task. */
+function AgentResultRow({ result, nowMs }: { result: AgentResult; nowMs: number }) {
+  const actor = actorIdentity(result.by).name;
+  return (
+    <Row data-wins-row="result" className="h-auto items-start py-2.5">
+      <Avatar name={result.by} model={result.model} agent decorative />
+      <RowId>{result.id}</RowId>
+      <div className="min-w-0 flex-1">
+        <RowTitle className="block">
+          <TaskLink id={result.id} title={result.title} />
+        </RowTitle>
+        {result.summary ? (
+          <p className="m-0 mt-0.5 text-meta wrap-anywhere text-ink-2">{markdownPlainText(result.summary)}</p>
+        ) : null}
+        <div className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-meta text-ink-3">
+          <span className="wrap-anywhere">{actor}</span>
+          {result.link ? (
+            <a href={result.link} target="_blank" rel="noreferrer" className="text-accent-text hover:underline">
+              View evidence
+            </a>
+          ) : null}
+          {result.check ? (
+            <details className="min-w-0 wrap-anywhere">
+              <summary className="cursor-pointer text-ink-2 hover:text-ink">Check passed</summary>
+              <code>{result.check}</code>
+            </details>
+          ) : null}
+        </div>
+      </div>
+      <RowAge>{formatAge(ageMs(nowMs, result.at))}</RowAge>
+    </Row>
+  );
 }
 
 /** A row's facts on a second line, on a phone only, where the row has no room for them. */
@@ -514,5 +521,3 @@ function FinishedRow({ win, nowMs }: { win: FinishedWin; nowMs: number }) {
     </Row>
   );
 }
-
-export default ProductivityRoute;

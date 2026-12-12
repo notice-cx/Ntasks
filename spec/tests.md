@@ -29,6 +29,7 @@ protocol appears in neither table.
 | STATE-6 | `workers/api/test/api/write-tools.test.ts` › "refuses what the task state forbids: a new choice set, a shipped card, a human label, a held hand-over" |
 | STATE-7 | `workers/api/test/api/write-tools.test.ts` › "refuses a task held by someone else, one waiting on an approval or on open children, and a person’s decision" |
 | STATE-7 | `workers/api/test/api/write-tools.test.ts` › "closes a duplicate, linking it to the task it duplicates" |
+| STATE-7 | `workers/api/test/api/write-tools.test.ts` › "requires current evidence for every unchecked criterion before closing as done" |
 | STATE-7 | `workers/api/test/api/http-writes.test.ts` › "refuses each kind of delivery proof when the close is not done" |
 | STATE-8 | `workers/api/test/engine/writes.test.ts` › "reopens a closed task with no close left on it, and keeps the earlier close in history (rule 6)" |
 | STATE-8 | `workers/api/test/api/delivery.test.ts` › "is cleared by a reopen and kept in history, and a close without a commit or pull request has none" |
@@ -48,8 +49,10 @@ protocol appears in neither table.
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes as done in the same write, by Ntasks, naming the task that closed last, and clears its holder’s work" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes as done when any task under it closed as done, and as no longer needed when none shipped" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes a nested epic, then the epic above it when that was its last open task" |
+| STATE-22 | `workers/api/test/engine/epics.test.ts` › "keeps an epic and its parent open until the epic’s own criteria are verified" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes an epic in the write that takes its keep-open label off" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "decides again when another task under the epic closes between its read and its batch" |
+| STATE-22 | `workers/api/test/engine/epics.test.ts` › "decides again when the epic’s criteria change between its read and its batch" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes the epics above the 70 tasks one write closes together" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes an epic, naming the closed task that moved into it" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes the epic above when a close by a person replaces its own close of an epic under it" |
@@ -115,6 +118,7 @@ protocol appears in neither table.
 | STATE-17 | `workers/api/test/api/read-tools.test.ts` › "shows a task its epic's pinned comments and what its closed siblings left, newest first and capped" |
 | STATE-17 | `workers/api/test/api/write-tools.test.ts` › "answers a claim on a task in an epic with the epic's pinned comments and its closed tasks' closes" |
 | STATE-18 | `workers/api/test/access/github-webhook.test.ts` › "closes the task whose work names the pull request as done by the merge, with its proof, at merged" |
+| STATE-18 | `workers/api/test/access/github-webhook.test.ts` › "remembers each GitHub delivery while acceptance keeps a task open" |
 | STATE-18 | `workers/api/test/access/github-webhook.test.ts` › "leaves in progress a task labelled keep-open, an epic and a task with open tasks under it, saying why" |
 | STATE-18 | `workers/api/test/access/github-webhook.test.ts` › "leaves in progress a task that waits on an open approval or a request to do steps" |
 | STATE-18 | `workers/api/test/access/github-webhook.test.ts` › "closes nothing when the pull request that merged is one no task names" |

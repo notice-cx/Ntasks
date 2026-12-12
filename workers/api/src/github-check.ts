@@ -12,7 +12,7 @@
  * request merged into its repository's default branch as merged, then each
  * merged task GitHub shows deployed as live.
  */
-import { COMMIT_SHA, type DeliverySignal, type Task, type TaskEngine } from '@ntasks/domain';
+import { COMMIT_SHA, type DeliverySignal, type Task } from '@ntasks/domain';
 import { signInSecrets } from './access/config.ts';
 import {
   appToken,
@@ -39,8 +39,9 @@ import {
 } from './access/github-app.ts';
 import { githubWebhookOf } from './access/github-webhook.ts';
 import { SCOPES, type Principal } from './auth.ts';
-import { pullRequestUrl, reportDelivery } from './delivery.ts';
-import { closeMerged, neverClosedByMerge, type WriteContext } from './task-writes.ts';
+import { GITHUB_DELIVERY_ACTOR, pullRequestUrl, reportDelivery } from './delivery.ts';
+import type { StoreEngine } from './engine/index.ts';
+import { closeMerged, deployOpenGitHubMerges, neverClosedByMerge, type WriteContext } from './task-writes.ts';
 
 /**
  * The most requests one check makes to GitHub: installation tokens, the
@@ -85,7 +86,7 @@ const PULL = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/
 export function githubSender(workspaceId: string): Principal {
   return Object.freeze({
     id: `github:${workspaceId}`,
-    name: 'service:GitHub',
+    name: GITHUB_DELIVERY_ACTOR,
     scopes: [SCOPES.read, SCOPES.write],
     areas: 'all',
   });
@@ -138,26 +139,37 @@ interface Change extends Reached {
   readonly mergedAt: string;
   readonly liveAt: string | null;
   readonly updatedAt: string;
+  readonly lateClose?: boolean;
 }
+
+const commitKey = (change: Change): string => `${change.repository} ${change.mergeCommit}`;
 
 const deployPosition = (change: Change): string => `${change.mergedAt} ${change.repository} ${change.mergeCommit}`;
 
+interface Changes {
+  readonly waiting: readonly Change[];
+  readonly live: readonly Change[];
+  readonly open: ReadonlySet<string>;
+  readonly next: string | null;
+  readonly rescan: boolean;
+}
+
 /**
- * The changes of the projects that deploy, newest merge first: the merged
- * ones that merged within DEPLOY_WINDOW_MS, which wait for a deploy, and the
- * live ones, whose deploys show which commits are live.
+ * The changes of the projects that deploy, newest merge first: recent merges
+ * or closes that wait for a deploy, and changes whose deploys establish what shipped.
  */
 async function changesOf(
-  engine: TaskEngine,
+  engine: StoreEngine,
   installations: ReadonlyMap<string, number>,
   now: number,
   detected: Detected,
   scan: DeployScan | undefined,
-): Promise<{ readonly waiting: readonly Change[]; readonly live: readonly Change[]; readonly rescan: boolean }> {
+): Promise<Changes> {
   const closedSince = new Date(now - CLOSED_LOOKBACK_MS).toISOString();
   const mergedSince = new Date(now - DEPLOY_WINDOW_MS).toISOString();
   const optedOut = new Set(detected.projects);
   const deploying = (await engine.listAreas()).filter((project) => project.deploys || !optedOut.has(project.id));
+  const knownDeploys = new Set(deploying.filter((area) => area.deploys).map((area) => area.id));
   const tasks: Task[] = [];
   for (const project of deploying) {
     tasks.push(
@@ -171,9 +183,11 @@ async function changesOf(
   }
   const changes = tasks.flatMap((task): Change[] => {
     const reached = reachedOf(task, installations);
-    const { mergeCommit = null, mergedAt = null, liveAt = null } = task.delivery ?? {};
+    const { mergeCommit = null, mergedAt = null, liveAt = null, builtAt = null } = task.delivery ?? {};
     if (reached === null || mergeCommit === null || !COMMIT_SHA.test(mergeCommit) || mergedAt === null) return [];
     const { repository, installation } = reached;
+    // Acceptance can put a close outside the merge's first deploy window.
+    if (liveAt === null && mergedAt < mergedSince && (builtAt === null || builtAt < mergedSince)) return [];
     return [
       {
         repository,
@@ -182,25 +196,57 @@ async function changesOf(
         mergedAt,
         liveAt: task.delivery?.stage === 'live' ? liveAt : null,
         updatedAt: task.updatedAt,
+        lateClose: builtAt !== null && builtAt > mergedAt && knownDeploys.has(task.areaId),
       },
     ];
   });
+  const open = await engine.openGitHubDeploys(
+    deploying.map((project) => project.id),
+    [...installations.keys()],
+    mergedSince,
+    scan,
+    REQUESTS + 1,
+  );
+  // An inaccessible repository may cost no GitHub requests. Keep a cursor
+  // for the next page even when the current page fits the request budget.
+  const pending = new Set<string>();
+  let next: string | null = null;
+  for (const { repository, mergeCommit, mergedAt, updatedAt, liveAt, position } of open.changes) {
+    const installation = installations.get(repository.split('/')[0]!);
+    if (installation === undefined) continue;
+    const change = { repository, installation, mergeCommit, mergedAt, updatedAt, liveAt };
+    if (liveAt === null) {
+      if (pending.size === REQUESTS) {
+        next = position;
+        continue;
+      }
+      pending.add(commitKey(change));
+    }
+    changes.push(change);
+  }
   changes.sort((a, b) => (deployPosition(a) < deployPosition(b) ? 1 : deployPosition(a) > deployPosition(b) ? -1 : 0));
   // Tasks closed with one pull request share its merge commit, and one signal moves them all.
   const seen = new Set<string>();
-  let rescan = false;
+  let rescan = open.rescan;
   const waiting = changes.filter((change) => {
-    const key = `${change.repository} ${change.mergeCommit}`;
-    if (change.liveAt !== null || change.mergedAt < mergedSince || seen.has(key)) return false;
+    const position = deployPosition(change);
+    const key = commitKey(change);
+    if (change.liveAt !== null || seen.has(key) || (next !== null && position <= next)) return false;
     seen.add(key);
-    if (scan !== undefined && deployPosition(change) > scan.next) {
+    if (scan !== undefined && position > scan.next) {
       // Work recorded while older commits were being checked needs a fresh pass.
       if (change.updatedAt > scan.since) rescan = true;
       return false;
     }
     return true;
   });
-  return { waiting, live: changes.filter((change) => change.liveAt !== null), rescan };
+  return {
+    waiting,
+    live: changes.filter((change) => change.liveAt !== null),
+    open: pending,
+    next,
+    rescan,
+  };
 }
 
 /** An installation's token, and the repositories it reaches. */
@@ -223,7 +269,7 @@ interface Reach {
 export async function checkGitHubWork(
   env: Env,
   workspaceId: string,
-  engine: TaskEngine,
+  engine: StoreEngine,
   scan?: DeployScan,
 ): Promise<GitHubCheck> {
   const secrets = signInSecrets(env);
@@ -250,7 +296,8 @@ export async function checkGitHubWork(
   ];
   const detected = await detectedOf(env.DB, workspaceId);
   let changes = await changesOf(engine, installations, Date.now(), detected, scan);
-  if (pulls.length === 0 && changes.waiting.length === 0) return { ...NOTHING, rescan: changes.rescan };
+  if (pulls.length === 0 && changes.waiting.length === 0)
+    return { ...NOTHING, next: changes.next, rescan: changes.rescan };
   const jwt = await appToken(app.appId, app.privateKey);
   if (jwt === null) return NOTHING;
   // Each installation's token, and the repositories it reaches, so a task in
@@ -286,6 +333,7 @@ export async function checkGitHubWork(
   // what is left, so pull requests still open cannot take all of it.
   const reserved = Math.min(3 * changes.waiting.length, Math.floor((REQUESTS - requests) / 2));
   let merged = 0;
+  let observed = false;
   for (const pull of pulls) {
     const token = tokenOf(pull);
     if (token === null) continue;
@@ -296,14 +344,20 @@ export async function checkGitHubWork(
     const merge = state.mergeCommit?.toLowerCase();
     const commits = merge !== undefined && COMMIT_SHA.test(merge) ? [merge] : [];
     // GitHub's merge time, which tells a deploy that followed the merge from a preview before it.
-    const signal = { stage: 'merged' as const, pullRequests: [pull.url], commits };
+    const signal = {
+      stage: 'merged' as const,
+      pullRequests: [pull.url],
+      commits,
+      ...(state.mergedAt === null ? {} : { at: state.mergedAt }),
+    };
     // As a merge event would: first the work in progress the merge finishes closes, then the closed tasks move.
-    merged += (await closeMerged(context, signal)).closed.length;
-    merged += (await reportDelivery(context, state.mergedAt === null ? signal : { ...signal, at: state.mergedAt }))
-      .length;
+    const closes = await closeMerged(context, signal, state.headCommit ?? undefined);
+    merged += closes.closed.length;
+    observed ||= closes.observed;
+    merged += (await reportDelivery(context, signal)).length;
   }
   // A task that just merged may have deployed before Ntasks heard of its merge.
-  if (merged > 0) changes = await changesOf(engine, installations, Date.now(), detected, scan);
+  if (merged > 0 || observed) changes = await changesOf(engine, installations, Date.now(), detected, scan);
   const deployed = await moveDeployed(
     env,
     secrets.secret,
@@ -315,7 +369,7 @@ export async function checkGitHubWork(
     detected,
     deferredInstallations,
   );
-  return { ...deployed, moved: merged + deployed.moved, rescan: changes.rescan };
+  return { ...deployed, next: deployed.next ?? changes.next, moved: merged + deployed.moved, rescan: changes.rescan };
 }
 
 /**
@@ -333,8 +387,8 @@ async function moveDeployed(
   env: Env,
   secret: string,
   workspaceId: string,
-  context: WriteContext,
-  changes: { readonly waiting: readonly Change[]; readonly live: readonly Change[] },
+  context: WriteContext & { readonly engine: StoreEngine },
+  changes: Changes,
   tokenOf: (reached: Reached) => string | null,
   budget: number,
   detected: Detected,
@@ -349,20 +403,22 @@ async function moveDeployed(
   const deploying = new Set<string>(
     (await context.engine.listAreas()).filter((project) => project.deploys).map((project) => project.id),
   );
-  const live = async (signal: Omit<DeliverySignal, 'stage' | 'pullRequests'>) => {
-    const delivered = await reportDelivery(context, { stage: 'live', pullRequests: [], ...signal }, undefined, {
-      turnOnDeploys: { except: detected.projects },
-    });
+  const live = async (change: Change, signal: Omit<DeliverySignal, 'stage' | 'pullRequests'>) => {
+    const delivery = { stage: 'live' as const, pullRequests: [], ...signal };
+    const options = { turnOnDeploys: { except: detected.projects } };
+    const open = changes.open.has(commitKey(change)) ? await deployOpenGitHubMerges(context, delivery, options) : null;
+    const delivered = await reportDelivery(context, delivery, undefined, options);
     const turnedOn = [
-      ...new Set(
-        delivered.filter((move) => move.stage === 'live' && !deploying.has(move.areaId)).map((move) => move.areaId),
-      ),
+      ...new Set([
+        ...(open?.turnedOn ?? []),
+        ...delivered.filter((move) => move.stage === 'live' && !deploying.has(move.areaId)).map((move) => move.areaId),
+      ]),
     ];
     if (turnedOn.length > 0) {
       await recordDetected(env.DB, workspaceId, { projects: turnedOn });
       for (const project of turnedOn) deploying.add(project);
     }
-    moved += delivered.length;
+    moved += delivered.length + (open?.recorded ?? 0);
   };
   for (const change of changes.waiting) {
     if (deferredInstallations.has(change.installation)) return { moved, retry, next: deployPosition(change) };
@@ -383,7 +439,7 @@ async function moveDeployed(
       if (shipped === RETRY) retry = true;
       if (shipped === true) {
         // Live when the later merge went live, the deploy that shipped both.
-        await live({
+        await live(change, {
           repository: change.repository,
           commits: [change.mergeCommit],
           ...(later.liveAt === null ? {} : { at: later.liveAt }),
@@ -393,6 +449,8 @@ async function moveDeployed(
     }
     requests += 1;
     const checks = await checksOf(token, change.repository, change.mergeCommit, true);
+    // The build may still be running when the merge or a late close triggers the first check.
+    const retryPending = change.lateClose || changes.open.has(commitKey(change));
     if (checks === RETRY) retry = true;
     if (checks === RETRY || checks === null) continue;
     const deploys = checks.runs.flatMap((run) => {
@@ -416,7 +474,10 @@ async function moveDeployed(
       const verdict = deployOf(name, names, flagged || /^production$/iu.test(name));
       return verdict === 'yes' || verdict === 'new' ? [{ ...deployment, name, verdict }] : [];
     });
-    if (deploys.length === 0 && deployments.length === 0) continue;
+    if (deploys.length === 0 && deployments.length === 0) {
+      retry ||= retryPending;
+      continue;
+    }
     // Listed in Settings as a delivery of it would list it, with its switch.
     const fresh = [
       ...new Set([...deploys, ...deployments].filter((run) => run.verdict === 'new').map((run) => run.name)),
@@ -425,11 +486,15 @@ async function moveDeployed(
     // Another deploy of the commit is still running or failed, as the receiver would find for a delivery.
     const signals =
       heldBy(checks.runs, names, checks.defaultBranch).length > 0 ? deployments : [...deploys, ...deployments];
-    if (signals.length === 0) continue;
+    if (signals.length === 0) {
+      retry ||= retryPending;
+      continue;
+    }
     // The deploy that started last: one that started before the merge was a
     // preview of it, which the move leaves at merged, as a delivery would.
     const last = signals.reduce((a, b) => (b.startedAt > a.startedAt ? b : a));
-    await live({
+    retry ||= retryPending && last.startedAt < change.mergedAt;
+    await live(change, {
       repository: change.repository,
       commits: [change.mergeCommit],
       mergedBy: last.startedAt,

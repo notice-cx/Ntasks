@@ -8,7 +8,6 @@
 import { ChevronDown, ChevronRight, Layers, Search } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { ProgressBar, type ProgressParts } from '../../components/ui/badge';
-import { Button } from '../../components/ui/button';
 import { EmptyState } from '../../components/ui/empty-state';
 import { GroupHeader, Row, RowAge, RowId, RowMeta, RowSpacer, RowTitle } from '../../components/ui/row';
 import { ActivityMark, PriorityMark, StatusMark } from '../../components/ui/symbols';
@@ -227,6 +226,7 @@ function EpicRow({
         <RowTitle
           to={summary.project ? paths.boundedProject(summary.project.area, summary.id) : paths.task(summary.id)}
           className="max-sm:flex-1"
+          phoneDetail={summary.id}
         >
           {summary.title}
         </RowTitle>
@@ -294,14 +294,12 @@ export function EpicsView({
   q,
   sort,
   nowMs,
-  onClearSearch,
 }: {
   read: EpicsRead;
   q: string;
   /** The order chosen in the Sort menu; null keeps the tab's own. */
   sort: PageSort | null;
   nowMs: number;
-  onClearSearch: () => void;
 }) {
   const paths = usePaths();
   const zone = useTimeZone();
@@ -322,20 +320,8 @@ export function EpicsView({
       return next;
     });
 
-  if (searching && listed.length === 0) {
-    return (
-      <EmptyState
-        icon={<Search />}
-        title="No epics match this search"
-        action={
-          <Button size="sm" onClick={onClearSearch}>
-            Clear search
-          </Button>
-        }
-      />
-    );
-  }
-  if (!searching && read.byId.size === 0 && read.closed.length === 0 && looseOpen === 0) {
+  if (searching && listed.length === 0) return <EmptyState icon={<Search />} title="No epics match this search" />;
+  if (!searching && read.byId.size === 0 && read.closed.length === 0 && looseOpen + read.loose.doneThisWeek === 0) {
     return <EmptyState icon={<Layers />} title="No epics in this Area" />;
   }
 
@@ -392,7 +378,9 @@ export function EpicsView({
                       muted={tint === 'closed'}
                       label={tint === 'closed' ? 'Closed' : undefined}
                     />
-                    <RowTitle to={paths.task(epic.id)}>{epic.title}</RowTitle>
+                    <RowTitle to={paths.task(epic.id)} phoneDetail={epic.id}>
+                      {epic.title}
+                    </RowTitle>
                     <RowSpacer />
                     <RowAge>{formatAge(ageMs(nowMs, epic.closedAt))}</RowAge>
                   </Row>
@@ -402,22 +390,17 @@ export function EpicsView({
         </section>
       ) : null}
       {!searching && looseOpen + read.loose.doneThisWeek > 0 ? (
-        <section aria-label="No epic" data-epic-group="none">
+        <section aria-label="Standalone tasks" data-epic-group="none">
           <GroupHeader
-            mark={<StatusMark status="open" label={null} />}
-            label="No epic"
-            count={looseOpen}
-            end={<span className="text-meta font-normal text-ink-3 max-sm:hidden">Open tasks in no epic</span>}
+            label="Standalone tasks"
+            end={
+              <span className="text-meta font-normal text-ink-2">
+                {looseOpen > 0 && `${formatInt(looseOpen)} open`}
+                {looseOpen > 0 && read.loose.doneThisWeek > 0 && ' · '}
+                {read.loose.doneThisWeek > 0 && `${formatInt(read.loose.doneThisWeek)} closed this week`}
+              </span>
+            }
           />
-          <Row data-epic-row="none" className="max-sm:h-auto max-sm:flex-wrap max-sm:gap-y-1 max-sm:py-2.5">
-            <span aria-hidden className="w-3.5 shrink-0" />
-            <RowTitle className="text-ink-2 max-sm:flex-1">
-              {looseOpen === 1 ? '1 open task' : `${formatInt(looseOpen)} open tasks`} in no epic
-            </RowTitle>
-            <RowSpacer className="max-sm:hidden" />
-            <EpicFacts open={read.loose.open} progress="none" doneThisWeek={read.loose.doneThisWeek} />
-            <RowAge />
-          </Row>
         </section>
       ) : null}
     </div>

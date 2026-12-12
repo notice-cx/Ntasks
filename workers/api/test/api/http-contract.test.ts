@@ -119,6 +119,7 @@ async function drive(): Promise<readonly Sample[]> {
   expect(await as('GET /api/home', '/api/home')).toEqual({
     asks: [],
     moreAsks: false,
+    hasTasks: false,
     areas: [],
     outcomes: [],
     canDecide: false,
@@ -132,6 +133,7 @@ async function drive(): Promise<readonly Sample[]> {
   const { area } = (await as('POST /api/areas', '/api/areas', { name: 'Archive', prefix: 'docs' })) as {
     area: { areaId: string };
   };
+  expect(await as('GET /api/home', '/api/home')).toMatchObject({ hasTasks: false, areas: [{ id: area.areaId }] });
   await as('PATCH /api/areas', '/api/areas', { areaId: area.areaId, name: 'Archive notes' });
   await as('GET /api/areas', '/api/areas');
   const { project } = (await as('POST /api/tasks/projects', '/api/tasks/projects', {
@@ -196,7 +198,7 @@ async function drive(): Promise<readonly Sample[]> {
   const again = await create({ title: 'Write the launch post again' });
   const later = await create({ title: 'Plan the follow-up' });
   const linked = await create({ title: 'Write the notes', parent: epic });
-  const unproved = await create({ title: 'Tidy the folder' });
+  const unproved = await create({ title: 'Tidy the folder', acceptance: 'The folder has an index.' });
   const decision = await create({ title: 'Ship on Monday?', type: 'decision', labels: ['human'] });
   const declined = await create({ title: 'Translate the post', labels: ['human'] });
   // It waits on the translation, so it relies on a dropped task once the translation is dismissed below.
@@ -276,14 +278,20 @@ async function drive(): Promise<readonly Sample[]> {
     task(linked, '/close'),
     inProject({ reason: 'Written.', link: 'https://example.com/notes' }),
   );
-  await as('POST /api/tasks/:id/close', task(unproved, '/close'), inProject({ reason: 'Tidied.' }));
+  await as(
+    'POST /api/tasks/:id/close',
+    task(unproved, '/close'),
+    inProject({
+      reason: 'Tidied.',
+      checks: [{ criterion: 'The folder has an index.', evidence: 'Opened the index.' }],
+    }),
+  );
   for (const title of ['Schedule the launch', 'Tell the team']) {
-    await tool(owner, 'create_task', { project: projectId, title, depends_on: [decision] });
+    await tool(owner, 'create_task', { project: projectId, title, parent: epic, depends_on: [decision] });
   }
   const impact = `/decision-impact?project=${projectId}&limit=1`;
   const firstImpact = await as('GET /api/tasks/:id/decision-impact', task(decision, impact));
   await as('GET /api/tasks/:id/decision-impact', task(decision, `${impact}&after=${String(firstImpact.next)}`));
-  await as('POST /api/tasks/:id/respond', task(decision, '/respond'), inProject({ response: 'Yes, Monday.' }));
   await as('POST /api/tasks/:id/dismiss', task(declined, '/dismiss'), inProject({ reason: 'Not this time.' }));
 
   const offer = async (title: string, question: string, parent?: string) =>
@@ -310,10 +318,18 @@ async function drive(): Promise<readonly Sample[]> {
   await as(`POST ${plan}`, plans, { epicId: epic });
   const nextLaunch = idOf(await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' }), 'project');
   await as(`GET ${plan}`, `${plans}?limit=1`);
-  await create({ title: 'Publish the release', type: 'epic', parent: epic });
+  const phase = await create({ title: 'Publish the release', type: 'epic', parent: epic });
+  await as(
+    'POST /api/tasks/:id/close',
+    task(phase, '/close'),
+    inProject({ reason: 'The post is enough.', resolution: 'no-longer-needed' }),
+  );
   const choice = await offer('Pick the headline', 'Which headline?', epic);
   await as(projectRoute, projectPath);
   await as(projectRoute, `${projectPath}?limit=1`);
+  const currentWork = await as(projectRoute, `${projectPath}?includeClosed=false`);
+  expect((currentWork.children as { id: string }[]).map(({ id }) => id)).not.toContain(date);
+  await as('POST /api/tasks/:id/respond', task(decision, '/respond'), inProject({ response: 'Yes, Monday.' }));
   await as('POST /api/tasks/:id/choose', task(choice, '/choose'), inProject({ option: 'a', note: 'Shorter.' }));
   await as(projectRoute, projectPath);
   // A pick without a note answers no `choice.note`.
@@ -449,7 +465,9 @@ async function drive(): Promise<readonly Sample[]> {
     `/api/areas/${projectId}/projects/${planned}?parent=${planned}`,
   );
   expect(childPage).not.toHaveProperty('project');
-  expect(linkedProject.project).toMatchObject({ goal: { id: sampleGoal, title: 'Log repeat meals faster' } });
+  expect(linkedProject.project).toMatchObject({
+    goal: { id: sampleGoal, title: 'Log repeat meals faster', criterion },
+  });
   const planPhase = await create({ title: 'Try with pilot participants', type: 'epic', parent: planned });
   const planLeaf = await create({ title: 'Time the first repeat log', parent: planPhase });
   const planning = {
@@ -618,7 +636,11 @@ async function drive(): Promise<readonly Sample[]> {
     expect(reply).toMatchObject({ result: { content: expect.any(Array) } });
     expect(reply.result?.isError).not.toBe(true);
   };
-  await closeAsAgent({ task: outcomeTask, reason: 'Recorded the pilot results.', link: proof });
+  await closeAsAgent({ task: outcomeTask, reason: 'Recorded the pilot results.', link: proof, test: linksPass });
+  const publish = await create({ title: 'Publish the pilot onboarding page', parent: epic });
+  const publishCommit = 'feed0123';
+  const publishPr = 'https://github.com/example/launch/pull/32';
+  await closeAsAgent({ task: publish, reason: 'Added the pilot sign-up page.', commit: publishCommit, pr: publishPr });
   const retired = await create({ title: 'Schedule a separate pilot review', parent: epic });
   const retireReason = 'The weekly review already covers the pilot.';
   await closeAsAgent({
@@ -627,11 +649,14 @@ async function drive(): Promise<readonly Sample[]> {
     resolution: 'already-handled',
   });
   const home = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  const pendingTask = await as('GET /api/tasks/:id', `${task(pending)}?project=${projectId}`);
+  expect(home.hasTasks).toBe(true);
   expect(home.asks[0]).toMatchObject({
     taskId: pending,
     canDecide: true,
     project: { id: epic },
     question: 'How should people reuse a meal?',
+    filedBy: (pendingTask.task as { filedBy: string }).filedBy,
     recommendation: { key: 'a', detail: 'Avoid entering every ingredient again.' },
     impact: [{ id: released, ready: true }],
   });
@@ -654,6 +679,30 @@ async function drive(): Promise<readonly Sample[]> {
     resolution: 'already-handled',
     summary: retireReason,
     proof: null,
+  });
+  const pilotActivity = await as('GET /api/tasks/wins', `/api/tasks/wins?project=${projectId}`);
+  expect(pilotActivity.results).toContainEqual(
+    expect.objectContaining({ id: outcomeTask, link: proof, check: 'pnpm test' }),
+  );
+  expect(home.outcomes.find(({ taskId }) => taskId === outcomeTask)?.deliveryStage).toBeUndefined();
+  expect(home.outcomes.find(({ taskId }) => taskId === publish)).toMatchObject({
+    kind: 'closed',
+    deliveryStage: 'built',
+    proof: { url: publishPr },
+  });
+  for (const stage of ['merged', 'live']) {
+    await as('POST /api/delivery', '/api/delivery', {
+      repository: 'example/launch',
+      stage,
+      commits: [publishCommit],
+      pullRequests: [publishPr],
+    });
+  }
+  const shippedHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(shippedHome.outcomes.find(({ taskId }) => taskId === publish)).toMatchObject({
+    kind: 'closed',
+    deliveryStage: 'live',
+    proof: { url: publishPr },
   });
   const scoped = await keep(
     samples,
@@ -691,6 +740,26 @@ async function drive(): Promise<readonly Sample[]> {
   );
   const reopenedHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
   expect(reopenedHome.outcomes.map(({ taskId }) => taskId)).not.toContain(outcomeTask);
+  const replacementPr = 'https://github.com/example/launch/pull/33';
+  await as(
+    'PATCH /api/tasks/:id',
+    task(publish),
+    inProject({ next: { queued: true, reopen: true, note: 'Replace the pilot page.' } }),
+  );
+  await as(
+    'POST /api/tasks/:id/close',
+    task(publish, '/close'),
+    inProject({ reason: 'Replaced the pilot page.', pullRequest: replacementPr }),
+  );
+  await as('POST /api/delivery', '/api/delivery', {
+    repository: 'example/launch',
+    stage: 'merged',
+    pullRequests: [replacementPr],
+  });
+  const replacedHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  const originalOutcome = replacedHome.outcomes.find(({ taskId }) => taskId === publish);
+  expect(originalOutcome).toMatchObject({ proof: { url: publishPr } });
+  expect(originalOutcome?.deliveryStage).toBeUndefined();
   const { tasks: afterAnswer } = await as(
     'GET /api/tasks/:id/decision-impact',
     task(pending, `/decision-impact?project=${projectId}&answered=true`),

@@ -7,7 +7,7 @@ import {
   type TaskStatus,
   type TaskType,
 } from './task.ts';
-import type { Goal } from './goals.ts';
+import type { Goal, GoalCriterion } from './goals.ts';
 import { isTaskId } from './task-id.ts';
 
 declare const projectIdBrand: unique symbol;
@@ -25,18 +25,21 @@ export interface ProjectSummary {
   readonly title: string;
   readonly status: TaskStatus;
   readonly progress: ProjectProgress;
+  /** A short preview on Area and Goal pages. */
+  readonly description?: string;
+  readonly phases?: readonly Pick<ProjectChild, 'id' | 'title' | 'status' | 'resolution'>[];
 }
 
 export interface ProjectDetail extends ProjectSummary {
   readonly description: string;
   readonly acceptance?: string;
-  readonly goal: Pick<Goal, 'id' | 'title'> | null;
+  readonly goal: (Pick<Goal, 'id' | 'title'> & { readonly criterion?: GoalCriterion }) | null;
 }
 
 /** The task's inherited plan, or its active root epic when neither link exists. */
 export interface TaskPlanningContext {
   readonly project: Pick<ProjectSummary, 'id' | 'title'> | null;
-  readonly goal: ProjectDetail['goal'];
+  readonly goal: Pick<Goal, 'id' | 'title'> | null;
   readonly rootEpic?: Pick<Task, 'id' | 'title'>;
 }
 
@@ -46,6 +49,8 @@ export interface ProjectActivity {
   readonly title: string;
   readonly actor: string;
   readonly action: TaskEventKind;
+  readonly resolution?: TaskResolution;
+  readonly claimed?: boolean;
   readonly choice: { readonly option: string; readonly label: string; readonly by: string } | null;
   readonly at: string;
 }
@@ -60,6 +65,11 @@ export interface ProjectChild {
   readonly hasChildren: boolean;
   readonly resolution: TaskResolution | null;
   readonly assignee: string | null;
+  readonly closedBy?: string;
+  /** A dependency on an unclosed task holds the work. */
+  readonly blocked?: boolean;
+  /** The work depends directly on an unanswered decision. */
+  readonly needsDecision?: boolean;
   readonly progress: ProjectProgress | null;
 }
 
@@ -70,6 +80,8 @@ export interface ProjectListQuery {
 
 export interface ProjectQuery extends ProjectListQuery {
   readonly parent?: string;
+  /** False filters closed leaves before paging while retaining the parent rows. Defaults to true. */
+  readonly includeClosed?: boolean;
 }
 
 export interface ProjectsPage {
@@ -85,7 +97,13 @@ export interface ProjectPage {
   readonly children: readonly ProjectChild[];
   readonly nextCursor: string | null;
   /** Present on the first page without a parent or cursor. */
-  readonly decisions?: readonly { readonly id: string; readonly title: string }[];
+  readonly decisions?: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly question?: string;
+    readonly kind?: 'approval' | 'request';
+    readonly blocks?: string;
+  }[];
   readonly decisionCount?: number;
   readonly changes?: readonly ProjectActivity[];
 }

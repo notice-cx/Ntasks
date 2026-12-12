@@ -591,8 +591,13 @@ export const human: readonly Check[] = [
     level: 'human',
     title: "An agent's close as done records no criterion as waived; it names its proof",
     async run(context) {
-      const id = await file(context, { acceptance: CRITERIA });
-      answered(await context.api().close(id, { reason: 'Shipped', link: 'https://example.com/shipped' }), 'closing');
+      const id = await file(context, { acceptance: '- [x] The new page is live.' });
+      answered(
+        await context
+          .api()
+          .close(id, { reason: 'Opened and verified the published page.', link: 'https://example.com/shipped' }),
+        'closing',
+      );
       same(
         (await taskOf(context.api(), id)).closeAcceptance ?? null,
         null,

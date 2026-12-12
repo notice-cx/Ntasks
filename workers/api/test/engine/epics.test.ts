@@ -148,16 +148,51 @@ describe('an epic closes when its last open task does', () => {
     expect(above.close?.reason).toContain(inner.id);
   });
 
+  it('keeps an epic and its parent open until the epic’s own criteria are verified', async () => {
+    const tasks = engine();
+    const project = await newProject(tasks);
+    const outer = await make(tasks, project.id, { title: 'Release', type: 'epic' });
+    const { epic, children } = await epicWith(tasks, project.id, 1, {
+      parentId: outer.id,
+      acceptance: '## Launch\n- [x] The check passes.\n- [ ] The owner can open the dashboard.',
+    });
+
+    const result = await close(tasks, project.id, children[0]!.id);
+
+    expect(result.epics).toBeUndefined();
+    expect(await read(tasks, project.id, epic.id)).toMatchObject({ status: 'open', ready: true, close: null });
+    expect(await read(tasks, project.id, outer.id)).toMatchObject({ status: 'open', close: null });
+
+    const current = await read(tasks, project.id, epic.id);
+    const verified = await tasks.writeTask(
+      project.id,
+      epic.id,
+      {
+        expectedVersion: current.version,
+        close: { reason: 'Verified the dashboard opens using the owner fixture.', resolution: 'done' },
+      },
+      AGENT,
+    );
+    expect(verified.epics?.map((task) => [task.id, task.status])).toEqual([[outer.id, 'closed']]);
+  });
+
   it('closes an epic in the write that takes its keep-open label off', async () => {
     const tasks = engine();
     const project = await newProject(tasks);
-    const { epic, children } = await epicWith(tasks, project.id, 1, { labels: ['keep-open'] });
+    const { epic, children } = await epicWith(tasks, project.id, 1, {
+      labels: ['keep-open'],
+      acceptance: '- [ ] Verify the dashboard.',
+    });
     await close(tasks, project.id, children[0]!.id);
 
     const result = await tasks.writeTask(
       project.id,
       epic.id,
-      { expectedVersion: (await read(tasks, project.id, epic.id)).version, removeLabels: ['keep-open'] },
+      {
+        expectedVersion: (await read(tasks, project.id, epic.id)).version,
+        removeLabels: ['keep-open'],
+        set: { acceptance: '- [x] Verify the dashboard.' },
+      },
       AGENT,
     );
 
@@ -204,6 +239,25 @@ describe('an epic closes when its last open task does', () => {
     await close(tasks, project.id, children[1]!.id, 'wont-do');
 
     expect((await read(tasks, project.id, epic.id)).close?.resolution).toBe('done');
+  });
+
+  it('decides again when the epic’s criteria change between its read and its batch', async () => {
+    const { tasks, race } = racedEngine();
+    const project = await newProject(tasks);
+    const { epic, children } = await epicWith(tasks, project.id, 1, { acceptance: '- [x] Existing check passes.' });
+    race.before = () =>
+      tasks.writeTask(
+        project.id,
+        epic.id,
+        { expectedVersion: epic.version, set: { acceptance: '- [ ] Verify keyboard access.' } },
+        AGENT,
+      );
+
+    await expectRefusal(close(tasks, project.id, children[0]!.id), 'version_conflict');
+    const result = await close(tasks, project.id, children[0]!.id);
+
+    expect(result.epics).toBeUndefined();
+    expect(await read(tasks, project.id, epic.id)).toMatchObject({ status: 'open', close: null });
   });
 
   it('closes the epics above the 70 tasks one write closes together', async () => {

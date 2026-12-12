@@ -1,11 +1,11 @@
 import { useState, type ComponentType, type FormEvent } from 'react';
 import { Check, CheckCheck, ChevronDown, CircleSlash, Copy, SearchX, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { criteriaOf, isTaskId, type TaskResolution } from '@ntasks/domain';
+import { criteriaOf, isTaskId, outstandingCriteria, type AcceptanceCheck, type TaskResolution } from '@ntasks/domain';
 import { Button } from './ui/button';
 import { Field, Input, Textarea } from './ui/field';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './ui/menu';
-import { useAcceptTask, useCloseTask } from '../hooks/useTasks';
+import { useAcceptTask, useCapabilities, useCloseTask } from '../hooks/useTasks';
 import { ACCEPT_LABEL, NOT_DONE, RESOLUTION_LABELS, waivedCount, type NotDone } from '../lib/task-model';
 
 /** Each close where nothing shipped wears a glyph beside its words; none has a colour of its own. */
@@ -166,26 +166,85 @@ export function CloseNoteForm({
   );
 }
 
+export function AcceptanceFields({
+  label,
+  checks,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checks: readonly AcceptanceCheck[];
+  onChange: (checks: AcceptanceCheck[]) => void;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset className="m-0 grid min-w-0 basis-full gap-2 border-0 p-0" disabled={disabled}>
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
+      {checks.map(({ criterion, evidence }, index) => (
+        <Field key={index} label={criterion} required className="min-w-0 [overflow-wrap:anywhere]">
+          <Textarea
+            autoFocus={index === 0}
+            rows={2}
+            value={evidence}
+            onChange={(event) =>
+              onChange(checks.map((check, i) => (i === index ? { criterion, evidence: event.target.value } : check)))
+            }
+          />
+        </Field>
+      ))}
+    </fieldset>
+  );
+}
+
+function checksFor(acceptance: string, previous: readonly AcceptanceCheck[] = []): AcceptanceCheck[] {
+  const evidence = new Map<string, string[]>();
+  for (const check of previous) {
+    const entries = evidence.get(check.criterion) ?? [];
+    entries.push(check.evidence);
+    evidence.set(check.criterion, entries);
+  }
+  return outstandingCriteria(acceptance).map(({ text }) => ({
+    criterion: text,
+    evidence: evidence.get(text)?.shift() ?? '',
+  }));
+}
+
 /** Close a task as done, with its evidence: a commit, a link, what proves it. */
 export function CloseDoneForm({
   id,
   project,
+  acceptance,
   multiline = false,
   onDone,
 }: {
   id: string;
   project: string;
+  acceptance: string;
   /** A field of several lines, where the page has the room; a row takes one. */
   multiline?: boolean;
   onDone: () => void;
 }) {
   const close = useCloseTask();
+  const { acceptanceChecks } = useCapabilities();
+  const requiredAcceptance = acceptanceChecks ? acceptance : '';
+  const [shownAcceptance, setShownAcceptance] = useState(requiredAcceptance);
+  const [checks, setChecks] = useState(() => checksFor(requiredAcceptance));
   const [reason, setReason] = useState('');
+  if (shownAcceptance !== requiredAcceptance) {
+    setShownAcceptance(requiredAcceptance);
+    setChecks(checksFor(requiredAcceptance, checks));
+  }
+  const incomplete = checks.length ? checks.some((check) => !check.evidence.trim()) : !reason.trim();
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (reason.trim() === '' || close.isPending) return;
+    if (incomplete || close.isPending) return;
     try {
-      await close.mutateAsync({ id, project, reason: reason.trim() });
+      await close.mutateAsync({
+        id,
+        project,
+        reason: checks.length ? 'Verified the remaining acceptance criteria.' : reason.trim(),
+        ...(checks.length ? { checks } : {}),
+      });
     } catch (error) {
       toast.error(error instanceof Error && error.message !== '' ? error.message : `Could not close ${id}`);
       return;
@@ -210,28 +269,32 @@ export function CloseDoneForm({
         }
       }}
     >
-      <Field label="Evidence" required className="min-w-0 flex-1 basis-64">
-        {multiline ? (
-          <Textarea
-            rows={2}
-            {...fieldProps}
-            onKeyDown={(event) => {
-              // Enter sends; Shift+Enter is a new line.
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void submit();
-            }}
-          />
-        ) : (
-          <Input {...fieldProps} />
-        )}
-      </Field>
-      <Button
-        variant="primary"
-        type="submit"
-        disabled={close.isPending || reason.trim() === ''}
-        data-task-confirm="close"
-      >
+      {checks.length ? (
+        <AcceptanceFields
+          label="Evidence for each remaining requirement"
+          checks={checks}
+          onChange={setChecks}
+          disabled={close.isPending}
+        />
+      ) : (
+        <Field label="Evidence" required className="min-w-0 flex-1 basis-64">
+          {multiline ? (
+            <Textarea
+              rows={2}
+              {...fieldProps}
+              onKeyDown={(event) => {
+                // Enter sends; Shift+Enter is a new line.
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void submit();
+              }}
+            />
+          ) : (
+            <Input {...fieldProps} />
+          )}
+        </Field>
+      )}
+      <Button variant="primary" type="submit" disabled={close.isPending || incomplete} data-task-confirm="close">
         <Check aria-hidden strokeWidth={2} />
         {close.isPending ? 'Closing…' : 'Close task'}
       </Button>

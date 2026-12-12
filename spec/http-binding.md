@@ -40,7 +40,7 @@ every parameter, body and answer in full. The route paths and the
 | Change, release, hand over, reopen | `PATCH /api/tasks/:id` | `projectId` and the fields to change. `assignee: ""` releases; a `status` on a closed task reopens it |
 | Claim | `PATCH /api/tasks/:id` | `projectId` and `claim: true`, optionally `for` and `work` |
 | Comment | `POST /api/tasks/:id/comments` | `projectId`, `text` |
-| Close | `POST /api/tasks/:id/close` | `projectId`, `reason`, and optionally `resolution`, `duplicateOf`, `commit`, `pullRequest` and `link` |
+| Close | `POST /api/tasks/:id/close` | `projectId`, `reason`, and optionally `resolution`, `duplicateOf`, `commit`, `pullRequest` and `link`. A server that checks acceptance can require `checks` with `criterion` text and `evidence` for each unchecked criterion in order |
 | Move | `POST /api/tasks/move` | `tasks`, and `projectId`, `parent` or both, and optionally `withChildren` ([STATE-24](protocol.md#state-24)). A route under `/api/tasks/:id` whose path names a former id answers for the task in its project now |
 
 Ntasks has no HTTP route that links two tasks, asks for an approval,

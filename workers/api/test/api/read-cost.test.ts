@@ -437,7 +437,8 @@ describe('the cost of each read', () => {
         const { status, body } = await get(target, `/api/areas/${big.id}/overview`);
         expect(status).toBe(200);
         const { items, nextCursor } = body.loose as AreaRootsPage;
-        expect(items).toHaveLength(4);
+        expect(items[0]?.project).toBeDefined();
+        expect(items.filter((item) => !item.project)).toHaveLength(4);
         expect(items.every(({ status }) => status !== 'closed' && status !== 'deferred')).toBe(true);
         expect(nextCursor).not.toBeNull();
         return items.length;
@@ -701,7 +702,7 @@ describe('the cost of each read', () => {
     expect(withHistory.phase.rowsRead).toBeLessThanOrEqual(after.phase.rowsRead + 4);
   });
   // Use the same populated store last so the added open work does not affect other budgets.
-  it('skips ordinary open work and human labels outside the Home grant', async () => {
+  it('keeps Home scoped to grants and checks for work beyond the visible cards', async () => {
     const { id: quiet, prefix } = seeded.at(-1)!;
     const scoped = api({ now: () => NOW, meter, principal: grantedOnly(big.id) });
     const home = async (caller: TestApi) => {
@@ -733,6 +734,37 @@ describe('the cost of each read', () => {
       .run();
     const morePrivate = await home(scoped);
     expect(morePrivate).toEqual(scopedBefore);
+    const emptyAreas = await Promise.all(
+      Array.from({ length: 12 }, (_, index) =>
+        target.engine.createArea({
+          id: crypto.randomUUID(),
+          key: `a-preview-${index}.example.com`,
+          name: `Empty preview ${index}`,
+          prefix: `hca${index}`,
+        }),
+      ),
+    );
+    const extra = await target.engine.createArea({
+      id: crypto.randomUUID(),
+      key: 'z-preview-work.example.com',
+      name: 'Work beyond the preview',
+      prefix: 'hcaextra',
+    });
+    await target.engine.createTask(
+      extra.id,
+      { title: 'Ordinary work outside the visible cards' },
+      { name: 'agent:setup' },
+    );
+    const emptyIds = emptyAreas.map(({ id }) => id);
+    const emptyScope = api({ now: () => NOW, meter, principal: grantedOnly(...emptyIds) });
+    const areaBeyondPreview = api({ now: () => NOW, meter, principal: grantedOnly(...emptyIds, extra.id) });
+    const noWork = (await home(emptyScope)).answer!.body as unknown as HomePage;
+    const withWork = (await home(areaBeyondPreview)).answer!.body as unknown as HomePage;
+    expect(noWork.hasTasks).toBe(false);
+    expect(withWork).toMatchObject({ hasTasks: true, asks: [] });
+    expect(withWork.areas.map(({ id }) => id)).toEqual(noWork.areas.map(({ id }) => id));
+    expect(withWork.areas).toHaveLength(12);
+
     console.log(
       JSON.stringify({
         homeWithMoreOpen: { before: before.cost, after: moreOpen.cost },

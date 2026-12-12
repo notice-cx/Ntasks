@@ -1,0 +1,48 @@
+{
+  "added": "Area overviews include recent changes, Project descriptions and phase previews, and indicate when more Projects follow. Project detail includes the linked Goal criterion, active and blocked work counts, and more context on tasks, decisions and activity. The projectTaskVisibility capability advertises the includeClosed filter on Project detail.",
+  "shapes": {
+    "boundedProject": {
+      "description": "absent|string",
+      "phases": "absent|array",
+      "phases[]": "object",
+      "phases[].id": "string",
+      "phases[].title": "string",
+      "phases[].status": "string",
+      "phases[].resolution": "absent|null|string"
+    },
+    "projectProgress": {
+      "inProgress": "absent|number",
+      "blocked": "absent|number"
+    },
+    "areaRootPage": {
+      "moreProjects": "absent|boolean"
+    }
+  },
+  "routes": {
+    "GET /api/tasks/capabilities": {
+      "projectTaskVisibility": "boolean"
+    },
+    "GET /api/areas/:areaId/overview": {
+      "changes": "absent|array",
+      "changes[]": "object",
+      "changes[].seq": "number",
+      "changes[].taskId": "string",
+      "changes[].title": "string",
+      "changes[].actor": "string",
+      "changes[].action": "string",
+      "changes[].at": "string",
+      "changes[].choice": "null"
+    },
+    "GET /api/areas/:areaId/projects/:projectId": {
+      "project.goal.criterion": "absent|@goal_criterion",
+      "children[].closedBy": "absent|string",
+      "children[].blocked": "absent|boolean",
+      "children[].needsDecision": "absent|boolean",
+      "decisions[].question": "absent|string",
+      "decisions[].kind": "absent|string",
+      "decisions[].blocks": "absent|string",
+      "changes[].resolution": "absent|string",
+      "changes[].claimed": "absent|boolean"
+    }
+  }
+}

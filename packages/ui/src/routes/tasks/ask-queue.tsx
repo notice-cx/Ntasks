@@ -5,7 +5,7 @@ import { Button } from '../../components/ui/button';
 import { Kbd } from '../../components/ui/kbd';
 import { GroupHeader } from '../../components/ui/row';
 import { StatusMark } from '../../components/ui/symbols';
-import { askVerb, type BoardTask, type InboxAsk } from '../../lib/task-model';
+import { actorLabel, askVerb, type BoardTask, type InboxAsk } from '../../lib/task-model';
 import { WaitingRow, type RowContext } from './task-row';
 import { usePaths } from '../../lib/paths';
 
@@ -16,6 +16,16 @@ const ASK_LABELS: Readonly<Record<InboxAsk, string>> = {
   do: 'Steps to complete',
   done: 'Task to complete',
 };
+
+export function requestQuestion(task: BoardTask): string {
+  return (askVerb(task) === 'choose' && task.choices?.question.trim()) || task.title;
+}
+
+export function queueReturnIds(state: unknown): readonly string[] {
+  const ids =
+    typeof state === 'object' && state !== null ? (state as { queueReturnIds?: unknown }).queueReturnIds : null;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+}
 
 /**
  * The first group of the board: the tasks waiting for you, most urgent first,
@@ -47,7 +57,10 @@ export function WaitingGroup({
   const location = useLocation();
   const paths = usePaths();
   const returnTo = `${location.pathname}${location.search}${location.hash}`;
-  const query = new URLSearchParams(areaScope ? { area: areaScope } : {});
+  const query = new URLSearchParams(location.search);
+  query.delete('view');
+  query.delete('project');
+  if (areaScope) query.set('area', areaScope);
   const focus = query.size > 0 ? `${paths.focus}?${query}` : paths.focus;
   return (
     <section aria-label="Waiting for you" data-group="waiting">
@@ -84,9 +97,10 @@ export function WaitingGroup({
                 >
                   <StatusMark status="waiting" label={null} className="shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium [overflow-wrap:anywhere]">{task.title}</span>
+                    <span className="block text-sm font-medium [overflow-wrap:anywhere]">{requestQuestion(task)}</span>
                     <span className="block text-meta text-ink-3">
-                      {ASK_LABELS[ask]} · {areaNameOf(task)}
+                      {task.id} · {ASK_LABELS[ask]} · {areaNameOf(task)}
+                      {task.filedBy ? ` · Requested by ${actorLabel(task.filedBy, task.actors)}` : null}
                     </span>
                     {recommendation ? (
                       <span className="mt-1 block text-meta text-ink-2 [overflow-wrap:anywhere]">

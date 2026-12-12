@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { readWins, winsWindow, type WinsPayload } from '../../src/wins.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
+import { storeDatabase } from '../store.ts';
 import { api, get, granted, send, type TestApi } from './helpers.ts';
 
 const DAY = 86_400_000;
@@ -247,6 +248,21 @@ describe('GET /api/tasks/wins', () => {
         AGENT,
       );
 
+    await engine.writeTask(
+      project.id,
+      (await make(project, 'Check the pilot report')).id,
+      {
+        expectedVersion: 1,
+        close: {
+          reason: 'Verified the report against the dry-run results.',
+          resolution: 'done',
+          link: 'https://example.com/pilot/report',
+          test: { command: 'pnpm test', result: 'passed' },
+        },
+      },
+      { name: 'agent:claude', model: 'claude-sonnet-5-5' },
+    );
+
     // Two tasks closed with one pull request, which merges.
     const first = await make(project, 'Wins feed page');
     const second = await make(project, 'Wins feed read');
@@ -320,6 +336,20 @@ describe('GET /api/tasks/wins', () => {
       totals: { shipped: 1, decided: 1, finished: 2, approved: 0 },
     });
     expect(body.wins.map((win) => win.kind)).toEqual(['finished', 'finished', 'decided', 'shipped']);
+    expect(body.results).toEqual([
+      {
+        kind: 'result',
+        id: expect.any(String),
+        title: 'Check the pilot report',
+        at: expect.any(String),
+        projectId: project.id,
+        by: 'agent:claude',
+        model: 'claude-sonnet-5-5',
+        summary: 'Verified the report against the dry-run results.',
+        link: 'https://example.com/pilot/report',
+        check: 'pnpm test',
+      },
+    ]);
     expect(body.wins[0]).toMatchObject({ title: 'Release the operator console', done: 1, projectAreaKey: project.key });
     expect(body.wins[1]).toMatchObject({ title: 'Productivity page', done: 2 });
     expect(body.wins[1]).not.toHaveProperty('projectAreaKey');
@@ -355,5 +385,34 @@ describe('GET /api/tasks/wins', () => {
     expect(local.body.from.slice(11)).toMatch(/^0[78]:00:00\.000Z$/);
     for (const query of ['before=2026-01-01', 'before=soon', 'status=open', 'timeZone=Mars/Olympus_Mons'])
       expect((await get(target, `/api/tasks/wins?project=${project.id}&${query}`)).status, query).toBe(400);
+
+    const evidenceArea = await newProject(engine);
+    await storeDatabase()
+      .prepare(
+        `WITH RECURSIVE sample(n) AS (VALUES (0) UNION ALL SELECT n + 1 FROM sample WHERE n < 35),
+         closures AS (
+           SELECT n, CASE WHEN n < 9 THEN '2026-11-14T07:59:00.000Z'
+             WHEN n < 18 THEN '2026-11-14T08:01:00.000Z' ELSE '2026-11-14T08:02:00.000Z' END AS at
+           FROM sample
+         )
+         INSERT INTO tasks (id, area_id, type, status, priority, title, created_at, updated_at, closed_at,
+           resolution, closed_by, close_link)
+         SELECT ?2 || '-evidence' || n, ?1, 'task', 'closed', 2, 'Completed example task', at, at, at,
+           'done', CASE WHEN n < 9 THEN 'Claude Sonnet' WHEN n < 18 THEN 'agent:claude' ELSE 'Claude Smith' END,
+           'https://example.com/evidence'
+         FROM closures`,
+      )
+      .bind(evidenceArea.id, evidenceArea.prefix)
+      .run();
+    const evidence = `?area=${evidenceArea.id}`;
+    const inUtc = (await winsOf(target, evidence)).body;
+    const inPacific = (await winsOf(target, `${evidence}&timeZone=America/Los_Angeles`)).body;
+    expect(inUtc.results.map(({ at }) => at)).toEqual(Array(8).fill('2026-11-14T08:01:00.000Z'));
+    expect(inPacific.results.map(({ at }) => at)).toEqual([
+      ...Array(8).fill('2026-11-14T08:01:00.000Z'),
+      ...Array(8).fill('2026-11-14T07:59:00.000Z'),
+    ]);
+    expect(inPacific.results.at(-1)?.by).toBe('Claude Sonnet');
+    expect(inPacific.totals).toEqual(inUtc.totals);
   });
 });

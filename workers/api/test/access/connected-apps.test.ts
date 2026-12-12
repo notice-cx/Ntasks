@@ -313,10 +313,22 @@ describe('a person signed in through a connected app', () => {
     expect(await (await meWithToken(writer.access_token)).json()).toMatchObject({
       app: { scopes: ['tasks:read', 'tasks:write', 'tasks:decide'] },
     });
+    const criterion = 'The link opens the guide.';
     const filed = await fromApp(app, writer.access_token, '/api/tasks', {
-      json: { projectId, title: 'Filed by the app' },
+      json: { projectId, title: 'Filed by the app', acceptance: `- [ ] ${criterion}` },
     });
     expect(filed.status).toBe(200);
+    const { id } = await filed.json<{ id: string }>();
+    const patch = { projectId, acceptance: `- [x] ${criterion}` };
+    expect((await fromApp(app, writer.access_token, `/api/tasks/${id}`, { method: 'PATCH', json: patch })).status).toBe(
+      409,
+    );
+    const revised = await fromApp(app, writer.access_token, `/api/tasks/${id}`, {
+      method: 'PATCH',
+      json: { ...patch, checks: [{ criterion, evidence: 'Opened the link and checked the guide.' }] },
+    });
+    expect(revised.status).toBe(200);
+    expect(await revised.json()).toMatchObject({ task: { acceptance: patch.acceptance } });
   });
 
   it('records a pick under the person’s name, as their session does, with the app’s client id beside it', async () => {

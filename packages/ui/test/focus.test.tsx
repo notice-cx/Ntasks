@@ -1,7 +1,11 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectId } from '@ntasks/domain';
+import { App } from '@/App';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { UNDO_WINDOW_MS } from '@/lib/answer-queue';
+import { appPaths } from '@/lib/paths';
 import { enabledButton, renderApp } from './render';
 
 function task(api: ReturnType<typeof createFixtureTasksApi>, id: string) {
@@ -148,18 +152,118 @@ describe('focus', () => {
     expect(current()).toBe('web-q8n5');
   });
 
-  it('keeps the exact request and returns to its filtered queue', async () => {
+  it('leads with the question and returns focus to the same row in the filtered queue', async () => {
     renderApp('/tasks?view=waiting&area=docs');
+    const question = 'Where should the API reference live?';
     const queue = await screen.findByRole('region', { name: 'Waiting for you' });
-    const request = queue.querySelector('[data-inbox-row="docs-r4s9"] a')!;
-    const name = request.querySelector('span')!.textContent;
+    const request = within(queue).getByRole('link', { name: /Where should the API reference live/ });
     fireEvent.click(request);
-    await waitFor(() => expect(current()).toBe('docs-r4s9'));
-    expect(screen.getByRole('heading', { name: name ?? undefined })).toBeTruthy();
+    expect(document.activeElement).toBe(await screen.findByRole('heading', { name: question }));
+    expect(current()).toBe('docs-r4s9');
     const back = screen.getByRole('link', { name: 'Back' });
     expect(back.getAttribute('href')).toBe('/tasks?view=waiting&area=docs');
     fireEvent.click(back);
-    expect(await screen.findByRole('region', { name: 'Waiting for you' })).toBeTruthy();
+    const returned = await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(document.activeElement).toBe(
+      within(returned).getByRole('link', { name: /Where should the API reference live/ }),
+    );
+  });
+
+  it('focuses a direct request after search and returns to the same filtered Area queue', async () => {
+    const api = createFixtureTasksApi();
+    let release = () => {};
+    const search = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const id = 'web-d4x1';
+    const { queryClient } = renderApp(`/tasks/focus?area=p-web&task=${id}&q=${id}`, {
+      ...api,
+      search: async (...args) => {
+        await search;
+        return api.search(...args);
+      },
+    });
+    // Focus has found the request in the local board while the server search still holds the page.
+    await waitFor(() => expect(queryClient.getQueryData(['task', 'web', id])).toBeDefined());
+    expect(current()).toBeNull();
+    release();
+    const heading = await screen.findByRole('heading', { name: 'Which sign-in methods should the page offer?' });
+    expect(document.activeElement).toBe(heading);
+    fireEvent.click(screen.getByRole('link', { name: 'Back to queue' }));
+    const queue = await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(document.activeElement).toBe(
+      within(queue).getByRole('link', { name: /Which sign-in methods should the page offer/ }),
+    );
+  });
+
+  it('reviews adjacent eligible requests in the same filtered list and returns to a neighbor after answering', async () => {
+    renderApp('/tasks?view=waiting&area=web&priority=high');
+    const queue = await screen.findByRole('region', { name: 'Waiting for you' });
+    fireEvent.click(within(queue).getByRole('link', { name: /Which sign-in methods should the page offer/ }));
+    expect(await screen.findByRole('heading', { name: 'Which sign-in methods should the page offer?' })).toBeTruthy();
+    const navigation = screen.getByRole('navigation', { name: 'Review requests' });
+    expect(within(navigation).queryByRole('link', { name: /Next request/ })).toBeNull();
+    const previous = within(navigation).getByRole('link', { name: /Previous request/ });
+    expect(previous.getAttribute('href')).toContain('priority=high');
+    fireEvent.click(previous);
+    await waitFor(() => expect(current()).toBe('web-g7p2'));
+    fireEvent.click(screen.getByRole('link', { name: /Next request: Which sign-in methods should the page offer/ }));
+    await waitFor(() => expect(current()).toBe('web-d4x1'));
+    fireEvent.click(screen.getByRole('radio', { name: /Email link and password/ }));
+    fireEvent.click(await enabledButton('Answer'));
+    fireEvent.click(screen.getByRole('link', { name: 'Back' }));
+    const returned = await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(document.activeElement?.closest('[data-inbox-row]')?.getAttribute('data-inbox-row')).toBe('web-g7p2');
+    expect(returned.querySelector('[data-inbox-row="web-d4x1"]')).toBeNull();
+  });
+
+  it('keeps the next waiting request when browser Back revisits an earlier answer', async () => {
+    const api = createFixtureTasksApi();
+    const router = createMemoryRouter(
+      [
+        {
+          path: '*',
+          element: (
+            <div data-ntasks="">
+              <App api={api} paths={appPaths('/tasks', '/areas')} atSiteRoot />
+            </div>
+          ),
+        },
+      ],
+      { initialEntries: ['/tasks/focus?area=web&task=web-g7p2'] },
+    );
+    render(<RouterProvider router={router} />);
+
+    fireEvent.click(await enabledButton('Approve'));
+    fireEvent.click(screen.getByRole('link', { name: /Next request: Which sign-in methods/ }));
+    fireEvent.click(await screen.findByRole('radio', { name: /Email link and password/ }));
+    fireEvent.click(await enabledButton('Answer'));
+    await act(() => router.navigate(-1));
+
+    expect(router.state.location.search).toContain('task=web-g7p2');
+    expect(screen.getByRole('link', { name: /Next request: Confirm the support address/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Back to queue' }));
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(document.activeElement?.closest('[data-inbox-row]')?.getAttribute('data-inbox-row')).toBe('web-q8n5');
+  });
+
+  it.each([
+    { bounded: true, title: 'Launch the new sign-in', href: '/areas/web/projects/web-k3m9' },
+    { bounded: false, title: 'Draw the sign-in form', href: '/tasks/web-k3m9.1' },
+  ])('links an uncached nested request to $title', async ({ bounded, title, href }) => {
+    const api = createFixtureTasksApi();
+    task(api, 'web-d4x1')!.parent = 'web-k3m9.1';
+    const read = vi.fn(async (...args: Parameters<typeof api.task>) => ({
+      ...(await api.task(...args)),
+      planning: bounded
+        ? { project: { id: 'web-k3m9' as ProjectId, title: 'Launch the new sign-in' }, goal: null }
+        : { project: null, goal: null, rootEpic: { id: 'web-k3m9', title: 'Ship the new sign-in page' } },
+    }));
+    renderApp('/tasks/focus?area=web&task=web-d4x1', { ...api, task: read });
+    const context = await screen.findByRole('link', { name: title });
+    expect(context.getAttribute('href')).toBe(href);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.slice(0, 2)).toEqual(['web-d4x1', 'web']);
   });
 
   it('does not replace an unavailable direct request with an unrelated approval', async () => {

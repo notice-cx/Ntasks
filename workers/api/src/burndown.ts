@@ -1,5 +1,5 @@
 /**
- * The burn-down for the Productivity page: for each day of the last eight
+ * The burn-down for the Recent activity page: for each day of the last eight
  * weeks, the tasks created, closed as done and closed any other way, and the
  * tasks still open at its end, in one project or every one the sender
  * reaches. It shows the open workload beside the wins and scores nobody.

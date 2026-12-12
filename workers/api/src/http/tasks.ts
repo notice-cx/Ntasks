@@ -132,6 +132,8 @@ export async function capabilities({ principal, engine }: ReadContext, url: URL)
     projectSelection: true,
     decisionImpact: true,
     boundedProjects: true,
+    projectTaskVisibility: true,
+    acceptanceChecks: true,
     areaOverview: true,
     goals: true,
     home: true,

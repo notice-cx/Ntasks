@@ -1,5 +1,5 @@
 import type { Goal, GoalId } from './goals.ts';
-import type { ProjectSummary } from './projects.ts';
+import type { ProjectActivity, ProjectSummary } from './projects.ts';
 import type { AreaId, TaskResolution, TaskStatus, TaskType } from './task.ts';
 
 export interface AreaRoot {
@@ -14,6 +14,7 @@ export interface AreaRoot {
 export interface AreaRootsPage {
   readonly items: readonly AreaRoot[];
   readonly nextCursor: string | null;
+  readonly moreProjects?: boolean;
 }
 
 export interface GoalGroup {
@@ -23,6 +24,7 @@ export interface GoalGroup {
 
 export interface AreaOverview {
   readonly areaId: AreaId;
+  readonly changes?: readonly ProjectActivity[];
   readonly goals: readonly GoalGroup[];
   readonly nextCursor: GoalId | null;
   readonly loose: AreaRootsPage | null;

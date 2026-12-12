@@ -8,6 +8,7 @@
 import {
   canQueueNext,
   isDeliveryStage,
+  isTaskResolution,
   isTaskStatus,
   isTaskType,
   NEXT_LABEL,
@@ -20,6 +21,7 @@ import {
   type AreaId,
   type MaintenanceInbox,
   type AreaOverviewQuery,
+  type GoalCriterion,
   type GoalId,
   type HomeRead,
   type TaskPlanningContext,
@@ -100,6 +102,9 @@ const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at
 
 /** The statuses of a task that is not closed, which the (area_id, status) index reaches. */
 const NOT_CLOSED = `('open', 'in_progress', 'blocked', 'deferred')`;
+
+// Allow some backfill for links the result projection rejects.
+const RESULT_CANDIDATES_PER_DAY = 16;
 
 /** The Areas a statement reads: Area ?1, the IDs in JSON array ?1, or every Area. Either way
  * the (area_id, …) indexes reach the rows. */
@@ -315,7 +320,7 @@ WHERE t.area_id = ?1`;
 }
 
 type ProjectTaskFacts = Omit<ProjectChild, 'hasChildren' | 'progress'>;
-type ProjectTaskRow = Omit<ProjectTaskFacts, 'ready' | 'awaitingHuman'> & {
+type ProjectTaskRow = Pick<ProjectTaskFacts, 'id' | 'title' | 'status' | 'type' | 'assignee' | 'resolution'> & {
   ready: number;
   human: number;
   awaitType: Task['awaitType'];
@@ -325,6 +330,20 @@ type ProjectTaskRow = Omit<ProjectTaskFacts, 'ready' | 'awaitingHuman'> & {
 const PROJECT_TASK_COLUMNS = `t.id, t.title, t.type, t.status, t.assignee, t.await_type AS awaitType, t.choice,
   CASE WHEN t.status = 'closed' AND t.closed_at IS NOT NULL THEN t.resolution END AS resolution,
   ${READY} AS ready, EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human') AS human`;
+
+function projectTaskFacts({ ready, human, choice, awaitType, ...task }: ProjectTaskRow): ProjectTaskFacts {
+  return {
+    ...task,
+    ready: ready === 1,
+    awaitingHuman: waitsOnPerson({
+      ...task,
+      ready: ready === 1,
+      labels: human === 1 ? ['human'] : [],
+      awaitType,
+      choice: choice === null ? null : (JSON.parse(choice) as Task['choice']),
+    }),
+  };
+}
 
 const ORDER = 'ORDER BY t.priority, t.created_at, t.id';
 
@@ -535,19 +554,23 @@ export class Reads {
   async #projectTaskFacts(areaId: AreaId, taskIds: readonly string[]): Promise<ProjectTaskFacts[]> {
     if (taskIds.length === 0) return [];
     const { results } = await this.#db
-      .prepare(`${tasksAmong(PROJECT_TASK_COLUMNS)} ${ORDER}`)
+      .prepare(
+        `${tasksAmong(`${PROJECT_TASK_COLUMNS},
+          CASE WHEN t.status = 'closed' THEN t.closed_by END AS closedBy,
+          t.id IN (SELECT id FROM blocked) AS dependencyBlocked,
+          CASE WHEN t.status IN ('open', 'in_progress', 'blocked') THEN EXISTS (
+            SELECT 1 FROM task_edges e CROSS JOIN tasks blocker ON blocker.id = e.depends_on_id
+            WHERE e.task_id = t.id AND ${openBlocker()} AND blocker.area_id = t.area_id
+              AND blocker.type = 'decision' AND blocker.choice IS NULL
+          ) ELSE 0 END AS needsDecision`)} ${ORDER}`,
+      )
       .bind(areaId, this.#now(), JSON.stringify(taskIds))
-      .all<ProjectTaskRow>();
-    return results.map(({ ready, human, choice, awaitType, ...task }) => ({
-      ...task,
-      ready: ready === 1,
-      awaitingHuman: waitsOnPerson({
-        ...task,
-        ready: ready === 1,
-        labels: human === 1 ? ['human'] : [],
-        awaitType,
-        choice: choice === null ? null : (JSON.parse(choice) as Task['choice']),
-      }),
+      .all<ProjectTaskRow & { closedBy: string | null; dependencyBlocked: number; needsDecision: number }>();
+    return results.map(({ closedBy, dependencyBlocked, needsDecision, ...row }) => ({
+      ...projectTaskFacts(row),
+      ...(closedBy === null ? {} : { closedBy }),
+      ...(dependencyBlocked === 1 ? { blocked: true } : {}),
+      ...(needsDecision === 1 ? { needsDecision: true } : {}),
     }));
   }
 
@@ -627,32 +650,37 @@ export class Reads {
    * first such task the stage index holds. Then, for the epics, their
    * children closed as done through the parent index.
    */
-  async listWins(areaIds: readonly AreaId[], from: string, to: string, closedSince: string): Promise<WinsRead> {
+  async listWins(
+    areaIds: readonly AreaId[],
+    from: string,
+    to: string,
+    closedSince: string,
+    resultDays: readonly { readonly from: string; readonly to: string }[],
+  ): Promise<WinsRead> {
     if (areaIds.length === 0) return { items: [], shippedBefore: false };
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.title, t.status, t.resolution, t.closed_at, t.closed_by,
       t.closed_model, t.choice, t.delivery_pull_request, t.delivery_commit, t.delivery_merge_commit,
       t.delivery_stage, t.merged_at, t.live_at`;
+    const winColumns = `${columns}, NULL AS close_reason, NULL AS close_link, NULL AS close_test`;
     const answered = `(t.choice IS NOT NULL AND json_extract(t.choice, '$.at') >= ?2 AND json_extract(t.choice, '$.at') < ?3)`;
     const shipped = 'coalesce(t.merged_at, t.live_at)';
     const completed = "t.closed_at >= ?2 AND t.closed_at < ?3 AND t.resolution = 'done'";
     const projectArea = `CASE WHEN t.type = 'epic' AND ${completed} THEN (
       SELECT a.key FROM projects p CROSS JOIN areas a ON a.id = t.area_id WHERE p.root_task_id = t.id
     ) END`;
-    const args: Bindable[] = [
-      JSON.stringify([...new Set(areaIds)]),
-      instant(from, 'from'),
-      instant(to, 'to'),
-      instant(closedSince, 'closedSince'),
-    ];
-    const [found, before] = await this.#db.batch<WinRow | { shipped_before: number }>([
+    const areaScope = JSON.stringify([...new Set(areaIds)]);
+    const args: Bindable[] = [areaScope, instant(from, 'from'), instant(to, 'to'), instant(closedSince, 'closedSince')];
+    const whitespace = 'char(9, 10, 11, 12, 13, 32)';
+    const claudeSuffix = `ltrim(substr(lower(t.closed_by), 7), ${whitespace})`;
+    const [found, before, agentResults] = await this.#db.batch<WinRow | { shipped_before: number }>([
       this.#db
         .prepare(
-          `SELECT ${columns}, NULL AS project_area_key
+          `SELECT ${winColumns}, NULL AS project_area_key
            FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_status
              ON t.area_id = wanted.value WHERE t.status IN ${NOT_CLOSED} AND ${answered}
            UNION ALL
-           SELECT ${columns}, ${projectArea} AS project_area_key
+           SELECT ${winColumns}, ${projectArea} AS project_area_key
            FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_closed
              ON t.area_id = wanted.value WHERE t.closed_at >= ?4 AND (${answered}
                OR (${shipped} >= ?2 AND ${shipped} < ?3)
@@ -665,6 +693,36 @@ export class Reads {
              ON t.area_id = wanted.value WHERE t.delivery_stage IN ('merged', 'live') AND ${shipped} < ?2) AS shipped_before`,
         )
         .bind(args[0]!, args[1]!),
+      // Rank IDs with the close index before reading notes or check commands.
+      // Prefixes cover current actors; the bare-name patterns include imported agents.
+      this.#db
+        .prepare(
+          `WITH ranked AS MATERIALIZED (
+             SELECT t.id, row_number() OVER (PARTITION BY day.key ORDER BY t.closed_at DESC, t.id) AS rank
+             FROM json_each(?2) day CROSS JOIN json_each(?1) scope
+             CROSS JOIN tasks t INDEXED BY tasks_by_area_closed ON t.area_id = scope.value
+             WHERE t.closed_at >= json_extract(day.value, '$.from')
+               AND t.closed_at < json_extract(day.value, '$.to')
+               AND t.status = 'closed' AND t.resolution = 'done' AND t.type NOT IN ('epic', 'gate', 'decision')
+               AND t.choice IS NULL AND t.merged_at IS NULL AND t.live_at IS NULL
+               AND (t.closed_by GLOB 'agent:?*' OR t.closed_by GLOB 'service:?*'
+                 OR lower(t.closed_by) IN ('claude', 'codex', '/root', 'lead', 'beads')
+                 OR lower(t.closed_by) GLOB 'codex[/-]*'
+                 OR lower(t.closed_by) GLOB 'lane-?*'
+                 OR lower(t.closed_by) GLOB 'claude[/-]*'
+                 OR (substr(lower(t.closed_by), 1, 6) = 'claude'
+                   AND instr(${whitespace}, substr(t.closed_by, 7, 1)) > 0
+                   AND (${claudeSuffix} = 'code' OR EXISTS (
+                     SELECT 1 FROM json_each('["opus", "sonnet", "haiku", "fable"]') family
+                     WHERE substr(${claudeSuffix}, 1, length(family.value)) = family.value
+                       AND substr(${claudeSuffix}, length(family.value) + 1, 1) NOT GLOB '[a-z0-9_]'
+                   ))))
+               AND (t.close_link IS NOT NULL OR json_extract(t.close_test, '$.result') = 'passed')
+           )
+           SELECT ${columns}, t.close_reason, t.close_link, t.close_test, NULL AS project_area_key
+           FROM ranked CROSS JOIN tasks t ON t.id = ranked.id WHERE ranked.rank <= ?3`,
+        )
+        .bind(areaScope, JSON.stringify(resultDays), RESULT_CANDIDATES_PER_DAY),
     ]);
     const rows = found!.results as WinRow[];
     const epics = rows.filter((row) => row.type === 'epic' && row.resolution === 'done').map((row) => row.id);
@@ -680,7 +738,10 @@ export class Reads {
       for (const row of results) done.set(row.epic, row.done);
     }
     const shippedBefore = (before!.results[0] as { shipped_before: number } | undefined)?.shipped_before === 1;
-    return { items: rows.map((row) => toWin(row, done.get(row.id) ?? 0)), shippedBefore };
+    return {
+      items: [...rows, ...(agentResults!.results as WinRow[])].map((row) => toWin(row, done.get(row.id) ?? 0)),
+      shippedBefore,
+    };
   }
 
   /**
@@ -976,30 +1037,55 @@ export class Reads {
     areaId: AreaId | readonly AreaId[],
     epicIds: readonly string[],
   ): Promise<ReadonlyMap<string, ProjectProgress>> {
-    // Walk the whole tree through the parent index. UNION also stops a parent loop left by an import.
+    // A task has one parent, so a loop under an epic must return to that epic. Stop at that edge.
     const { results } = await this.#db
       .prepare(
-        `WITH RECURSIVE subtree(epic_id, area_id, id, type, status, resolution) AS (
-           SELECT root.id, root.area_id, root.id, root.type, root.status, root.resolution
+        `WITH RECURSIVE subtree(epic_id, area_id, id, type, status, resolution, dependency_blocked) AS (
+           SELECT root.id, root.area_id, root.id, root.type, root.status, root.resolution,
+             CASE WHEN root.status = 'closed' THEN 0 WHEN root.parent_id IS NULL THEN EXISTS (
+               SELECT 1 FROM task_edges e CROSS JOIN tasks blocker ON blocker.id = e.depends_on_id
+               WHERE e.task_id = root.id AND ${openBlocker()}
+             ) ELSE EXISTS (
+               WITH RECURSIVE ancestors(id, parent_id) AS (
+                 SELECT root.id, root.parent_id
+                 UNION
+                 SELECT p.id, p.parent_id FROM ancestors CROSS JOIN tasks p ON p.id = ancestors.parent_id
+                 WHERE p.status <> 'closed'
+               )
+               SELECT 1 FROM ancestors CROSS JOIN task_edges e ON e.task_id = ancestors.id
+               CROSS JOIN tasks blocker ON blocker.id = e.depends_on_id WHERE ${openBlocker()}
+             ) END
            FROM ${among('?2')} CROSS JOIN tasks root ON root.id = wanted.id
            WHERE root.area_id IN (SELECT value FROM json_each(?1)) AND root.type = 'epic'
-           UNION
-           SELECT subtree.epic_id, subtree.area_id, child.id, child.type, child.status, child.resolution
+           UNION ALL
+           SELECT subtree.epic_id, subtree.area_id, child.id, child.type, child.status, child.resolution,
+             CASE WHEN child.status = 'closed' THEN 0 WHEN subtree.dependency_blocked THEN 1 ELSE EXISTS (
+                 SELECT 1 FROM task_edges e CROSS JOIN tasks blocker ON blocker.id = e.depends_on_id
+                 WHERE e.task_id = child.id AND ${openBlocker()}
+               ) END
            FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
-           WHERE child.area_id = subtree.area_id
+           WHERE child.area_id = subtree.area_id AND child.id <> subtree.epic_id
          ), work AS (
-           SELECT epic_id, type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution
+           SELECT epic_id, type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution,
+             status = 'blocked' OR dependency_blocked AS held
            FROM subtree
          )
          SELECT epic_id,
            count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution = 'done') AS done,
            count(*) FILTER (WHERE delivery AND (status <> 'closed' OR resolution = 'done')) AS total,
-           count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution IS NOT 'done') AS retired
-         FROM work GROUP BY epic_id`,
+           count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution IS NOT 'done') AS retired,
+           count(*) FILTER (WHERE delivery AND status = 'in_progress' AND NOT held) AS inProgress,
+           count(*) FILTER (WHERE delivery AND status IN ('open', 'in_progress', 'blocked') AND held) AS blocked
+         FROM work ${epicIds.length === 1 ? 'HAVING count(*) > 0' : 'GROUP BY epic_id'}`,
       )
       .bind(JSON.stringify(typeof areaId === 'string' ? [areaId] : areaId), JSON.stringify(epicIds))
       .all<ProjectProgress & { epic_id: string }>();
-    return new Map(results.map(({ epic_id, ...progress }) => [epic_id, progress]));
+    return new Map(
+      results.map(({ epic_id, inProgress, blocked, ...progress }) => [
+        epic_id,
+        { ...progress, ...(inProgress ? { inProgress } : {}), ...(blocked ? { blocked } : {}) },
+      ]),
+    );
   }
 
   async listBoundedProjects(areaId: AreaId, query: ProjectListQuery): Promise<ProjectsPage> {
@@ -1047,9 +1133,10 @@ export class Reads {
          ) AS has_children
          FROM tasks child INDEXED BY tasks_by_parent
          WHERE child.area_id = ?1 AND child.parent_id = ?2 AND child.id > ?3
+           AND (?5 = 1 OR child.status <> 'closed' OR has_children = 1)
          ORDER BY child.id LIMIT ?4`,
       )
-      .bind(areaId, parent, query.cursor ?? '', query.limit + 1)
+      .bind(areaId, parent, query.cursor ?? '', query.limit + 1, query.includeClosed === false ? 0 : 1)
       .all<{ id: string; has_children: number }>();
     const page = results.slice(0, query.limit);
     const rows = await this.#projectTaskFacts(
@@ -1080,7 +1167,7 @@ export class Reads {
     if (root === null) return result;
     const counts = progress.get(root.id);
     if (counts === undefined) return null;
-    const { goalId, goalTitle, ...task } = root;
+    const { goalId, goalTitle, goalCriterion, ...task } = root;
     return {
       ...result,
       lastSeq,
@@ -1088,7 +1175,14 @@ export class Reads {
         ...task,
         areaId,
         progress: counts,
-        goal: goalId !== null && goalTitle !== null ? { id: goalId, title: goalTitle } : null,
+        goal:
+          goalId === null || goalTitle === null
+            ? null
+            : {
+                id: goalId,
+                title: goalTitle,
+                ...(goalCriterion === null ? {} : { criterion: JSON.parse(goalCriterion) as GoalCriterion }),
+              },
       },
       ...(await this.#projectHeader(areaId, root.id)),
     };
@@ -1122,24 +1216,31 @@ export class Reads {
   async #rootProject(areaId: AreaId, projectId: ProjectId) {
     return this.#db
       .prepare(
-        `SELECT t.id, t.title, t.description, t.acceptance, t.status, g.id AS goalId, g.title AS goalTitle
+        `SELECT t.id, t.title, t.description, t.acceptance, t.status, g.id AS goalId, g.title AS goalTitle,
+          CASE WHEN c.goal_id IS NOT NULL THEN json_object('measure', c.measure, 'population', c.population,
+            'comparison', c.comparison, 'target', c.target, 'unit', c.unit) END AS goalCriterion
          FROM projects p CROSS JOIN tasks t ON t.id = p.root_task_id
          LEFT JOIN goal_placements placement ON placement.root_task_id = t.id
          LEFT JOIN goals g ON g.id = placement.goal_id AND g.area_id = t.area_id
+         LEFT JOIN goal_criteria c ON c.goal_id = g.id AND c.criterion_version = g.criterion_version
          WHERE p.root_task_id = ?2 AND t.area_id = ?1`,
       )
       .bind(areaId, projectId)
       .first<
-        Omit<ProjectDetail, 'areaId' | 'progress' | 'goal'> & { goalId: GoalId | null; goalTitle: string | null }
+        Pick<ProjectDetail, 'id' | 'title' | 'description' | 'acceptance' | 'status'> & {
+          goalId: GoalId | null;
+          goalTitle: string | null;
+          goalCriterion: string | null;
+        }
       >();
   }
 
   async #projectHeader(areaId: AreaId, projectId: ProjectId) {
-    const subtree = `WITH RECURSIVE subtree(id) AS (
-      SELECT id FROM tasks WHERE id = ?2 AND area_id = ?1
-      UNION
-      SELECT child.id FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
-      WHERE child.area_id = ?1
+    const subtree = `WITH RECURSIVE subtree(id, status) AS (
+      SELECT id, status FROM tasks WHERE id = ?3 AND area_id = ?1
+      UNION ALL
+      SELECT child.id, child.status FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
+      WHERE child.area_id = ?1 AND child.id <> ?3
     )`;
     const decisionPreview = 12;
     const activityPreview = 20;
@@ -1147,23 +1248,40 @@ export class Reads {
       .prepare(
         `${subtree}
           , candidates(id) AS (
-            SELECT id FROM subtree
+            SELECT id FROM subtree WHERE status IN ('open', 'in_progress', 'blocked')
             UNION
             SELECT edge.depends_on_id FROM subtree CROSS JOIN task_edges edge ON edge.task_id = subtree.id
-            WHERE edge.type = 'blocks'
+            WHERE subtree.status <> 'closed' AND edge.type = 'blocks'
           )
-          SELECT t.id FROM candidates CROSS JOIN tasks t ON t.id = candidates.id
-          WHERE t.area_id = ?1 AND t.status IN ('open', 'in_progress', 'blocked')
-            AND (t.type = 'gate' OR EXISTS (
-              SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human'
-            ))`,
+          , requests(id) AS (
+            SELECT t.id FROM candidates CROSS JOIN tasks t ON t.id = candidates.id
+            WHERE t.area_id = ?1 AND t.status IN ('open', 'in_progress', 'blocked')
+              AND (t.type = 'gate' OR EXISTS (
+                SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human'
+              ))
+          ), ${blockedAmong('requests wanted')}
+          SELECT ${PROJECT_TASK_COLUMNS}, t.steps IS NOT NULL AS has_steps, json_extract(t.choices, '$.question') AS question, (
+            SELECT waiting.title
+            FROM task_edges edge INDEXED BY task_edges_by_dependency
+            CROSS JOIN tasks waiting ON waiting.id = edge.task_id
+            WHERE edge.depends_on_id = t.id AND edge.type = 'blocks'
+              AND waiting.area_id = ?1 AND waiting.type IN (${PROVED_TASK_TYPES})
+              AND waiting.status IN ('open', 'in_progress', 'blocked') AND waiting.id IN (SELECT id FROM subtree)
+            ORDER BY edge.task_id LIMIT 1
+          ) AS blocks
+          FROM requests CROSS JOIN tasks t ON t.id = requests.id LEFT JOIN tasks p ON p.id = t.parent_id
+          ${ORDER}`,
       )
-      .bind(areaId, projectId)
-      .all<{ id: string }>();
+      .bind(areaId, this.#now(), projectId)
+      .all<ProjectTaskRow & { blocks: string | null; question: string | null; has_steps: number }>();
     const activity = this.#db
       .prepare(
         `${subtree}
          SELECT t.id AS taskId, t.title, e.actor, e.kind AS action, e.at, e.seq,
+           json_extract(e.changes, '$.close.resolution') AS resolution,
+           (json_extract(e.changes, '$.status') IS 'in_progress'
+             AND (json_extract(e.changes, '$.startedAt') IS NOT NULL
+               OR json_extract(e.changes, '$.assignee') IS e.actor)) AS claimed,
            json_extract(e.changes, '$.choice.option') AS choice_option,
            json_extract(e.changes, '$.choice.label') AS choice_label,
            json_extract(e.changes, '$.choice.by') AS choice_by
@@ -1171,29 +1289,37 @@ export class Reads {
          CROSS JOIN task_events e INDEXED BY task_events_by_task ON e.task_id = t.id AND e.seq >= coalesce((
            SELECT recent.seq FROM task_events recent INDEXED BY task_events_by_task
            WHERE recent.task_id = t.id AND recent.area_id = ?1
-           ORDER BY recent.seq DESC LIMIT 1 OFFSET ?3 - 1
+           ORDER BY recent.seq DESC LIMIT 1 OFFSET ?4 - 1
          ), 0)
-         WHERE e.area_id = ?1 ORDER BY e.seq DESC LIMIT ?3`,
+         WHERE e.area_id = ?1 ORDER BY e.seq DESC LIMIT ?4`,
       )
-      .bind(areaId, projectId, activityPreview)
+      .bind(areaId, null, projectId, activityPreview)
       .all<
-        Omit<ProjectActivity, 'choice'> & {
+        Omit<ProjectActivity, 'choice' | 'resolution' | 'claimed'> & {
+          resolution: string | null;
+          claimed: number;
           choice_option: string | null;
           choice_label: string | null;
           choice_by: string | null;
         }
       >();
     const [candidates, changes] = await Promise.all([pending, activity]);
-    const rows = await this.#projectTaskFacts(
-      areaId,
-      candidates.results.map(({ id }) => id),
-    );
-    const decisions = rows.filter(({ awaitingHuman }) => awaitingHuman);
+    const decisions = candidates.results.filter(({ blocks: _blocks, ...row }) => projectTaskFacts(row).awaitingHuman);
     return {
-      decisions: decisions.slice(0, decisionPreview).map(({ id, title }) => ({ id, title })),
+      decisions: decisions.slice(0, decisionPreview).map(({ id, title, type, blocks, question, has_steps }) => ({
+        id,
+        title,
+        ...(type === 'decision'
+          ? {}
+          : { kind: type === 'gate' && has_steps === 0 ? ('approval' as const) : ('request' as const) }),
+        ...(typeof question === 'string' && question.trim() ? { question } : {}),
+        ...(blocks === null ? {} : { blocks }),
+      })),
       decisionCount: decisions.length,
-      changes: changes.results.map(({ choice_option, choice_label, choice_by, ...event }) => ({
+      changes: changes.results.map(({ choice_option, choice_label, choice_by, resolution, claimed, ...event }) => ({
         ...event,
+        ...(isTaskResolution(resolution) ? { resolution } : {}),
+        ...(claimed === 1 ? { claimed: true } : {}),
         choice:
           typeof choice_option === 'string' && typeof choice_label === 'string' && typeof choice_by === 'string'
             ? { option: choice_option, label: choice_label, by: choice_by }

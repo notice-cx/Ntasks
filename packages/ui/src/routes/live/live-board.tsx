@@ -159,7 +159,7 @@ function Column({
         <h2 className="flex min-w-0 items-center gap-2 text-label font-semibold text-ink">
           {COLUMN_MARKS[stage]}
           <span className="whitespace-nowrap">{label}</span>
-          <span className="nums font-medium text-ink-3">{formatInt(tasks.length)}</span>
+          {tasks.length > 0 ? <span className="nums font-medium text-ink-3">{formatInt(tasks.length)}</span> : null}
         </h2>
         {end}
       </div>
@@ -242,7 +242,7 @@ function Card({
       data-board-card={task.id}
       data-column={stage}
       data-activity={activity ?? undefined}
-      data-status-tint={statusTint(held ? 'in-progress' : 'done', task.resolution)}
+      data-status-tint={stage === 'shipping' ? undefined : statusTint(held ? 'in-progress' : 'done', task.resolution)}
       className={cn(
         'relative flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-status-tint bg-background p-2.5 shadow-raise',
         'transition-colors duration-700 data-landed:border-accent data-landed:bg-accent-soft data-landed:bg-none data-landed:duration-0',
@@ -307,14 +307,13 @@ function Card({
 }
 
 /**
- * The step a card waiting to ship has left: a merge, or for a task closed
- * with a commit and no pull request, as in a project that commits straight to
- * its default branch, a push; then a deploy.
+ * The next delivery report a waiting card lacks: a merge, a push for a
+ * commit without a PR, or a deploy.
  */
 function shippingStep(task: BoardTask): string {
-  if (task.status === 'in_progress') return 'Not merged yet';
-  if (task.delivery?.stage !== 'built') return 'Not deployed yet';
-  return task.delivery.pullRequest === null ? 'Not pushed yet' : 'Not merged yet';
+  if (task.status === 'in_progress') return 'Merge not recorded';
+  if (task.delivery?.stage !== 'built') return 'Deploy not recorded';
+  return task.delivery.pullRequest === null ? 'Push not recorded' : 'Merge not recorded';
 }
 
 /** How long a change's label stays on its card. */

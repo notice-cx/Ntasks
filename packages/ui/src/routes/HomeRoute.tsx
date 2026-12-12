@@ -21,19 +21,21 @@ import { useOperatorHome, useVisibleHomeAsks } from '../hooks/useOperatorHome';
 import { useTaskAreas } from '../hooks/useTasks';
 import { httpUrl } from '../lib/custom-fields';
 import { formatInt } from '../lib/format';
+import { markdownFirstParagraph, markdownPlainText } from '../lib/markdown-preview';
 import { NEW_AREA_STATE } from '../lib/page-state';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { statusMarkOfStored, STATUS_MARK_LABELS } from '../lib/symbols';
-import { actorLabel, RESOLUTION_LABELS } from '../lib/task-model';
+import { actorLabel, modelLabel, RESOLUTION_LABELS } from '../lib/task-model';
 import { cn } from '../lib/utils';
 import { GoalAssessment, goalTarget, measurement } from './GoalOutcome';
 
-const CARD = 'min-w-0 rounded-xl border border-border bg-surface';
+const CARD = 'min-w-0 rounded-xl bg-surface inset-ring inset-ring-border';
 const LINK =
   'rounded-sm text-ink no-underline hover:underline hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-accent';
 const PROOF =
   'inline-flex min-h-11 w-fit items-center gap-1 rounded-sm text-label font-medium text-accent-text no-underline hover:underline hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-accent';
+const CONNECT_AGENT = 'https://ntasks.notice.cx/docs/agents#set-up-with-one-command';
 const ACTION = {
   closed: { byline: 'Closed by', icon: CircleCheck },
   updated: { byline: 'Updated by', icon: SquarePen },
@@ -50,6 +52,14 @@ export default function HomeRoute() {
   if (!read.supported) return <Navigate replace to={paths.allTasks} />;
   const page = read.data;
   const enabledAreas = catalog?.filter((area) => area.disabled !== true).length ?? 0;
+  const showAgentSetup =
+    page != null &&
+    page.areas.length > 0 &&
+    catalog !== undefined &&
+    enabledAreas === page.areas.length &&
+    page.hasTasks === false &&
+    page.outcomes.length === 0 &&
+    page.areas.every(({ goal }) => goal === null);
   return (
     <div className="mx-auto w-full max-w-[1184px] min-w-0 px-4 pt-4 pb-8 sm:px-7 sm:pt-8 xl:px-10">
       <TopBar
@@ -71,26 +81,24 @@ export default function HomeRoute() {
         <PageSkeleton shape="page" />
       ) : (
         <div className="grid min-w-0 gap-6 sm:gap-7">
-          <HomeSection title="Waiting for you">
-            {asks.length > 0 ? (
-              <ul className="m-0 grid list-none gap-2.5 p-0">
-                {asks.map((ask) => (
-                  <li key={ask.taskId}>
-                    <RequestCard ask={ask} />
-                  </li>
-                ))}
-              </ul>
+          <HomeSection
+            title="Waiting for you"
+            action={
+              asks.length > 1 || page.moreAsks ? (
+                <Link className={PROOF} to={paths.waiting}>
+                  Open Waiting for you <ChevronRight size={14} aria-hidden />
+                </Link>
+              ) : null
+            }
+          >
+            {asks[0] ? (
+              <RequestCard ask={asks[0]} />
             ) : page.moreAsks ? null : (
               <p className={`${CARD} m-0 flex min-h-13 items-center gap-2 px-3.5 py-2 text-label text-ink-2`}>
                 <CircleCheck size={15} aria-hidden className="shrink-0 text-done" />
                 Nothing needs your response.
               </p>
             )}
-            {page.moreAsks ? (
-              <Link className={`${PROOF} ${asks.length > 0 ? 'mt-1' : ''}`} to={paths.waiting}>
-                Open Waiting for you <ChevronRight size={14} aria-hidden />
-              </Link>
-            ) : null}
           </HomeSection>
           <HomeSection
             title="Across your areas"
@@ -135,7 +143,14 @@ export default function HomeRoute() {
                 ))}
               </ul>
             ) : (
-              <p className={`${CARD} m-0 px-3.5 py-3 text-label text-ink-2`}>No recent agent outcomes.</p>
+              <div className={`${CARD} flex flex-wrap items-center justify-between gap-x-3 px-3.5 py-2`}>
+                <p className="m-0 py-1 text-label text-ink-2">No recent agent outcomes.</p>
+                {showAgentSetup ? (
+                  <a className={PROOF} href={CONNECT_AGENT} target="_blank" rel="noreferrer">
+                    Connect an agent <ArrowRight size={14} aria-hidden />
+                  </a>
+                ) : null}
+              </div>
             )}
           </HomeSection>
         </div>
@@ -160,14 +175,16 @@ function HomeSection({ title, children, action }: { title: string; children: Rea
 }
 
 function RequestCard({ ask }: { ask: HomeAsk }) {
-  const { canDecide } = ask;
+  const { canDecide, recommendation } = ask;
+  const rationale = recommendation?.detail ? markdownFirstParagraph(recommendation.detail) : '';
+  const preview = !recommendation && ask.context ? markdownFirstParagraph(ask.context) : '';
   const paths = usePaths();
   const ready = ask.impact.filter((task) => task.ready);
   const focus = `${paths.focus}?${new URLSearchParams({ area: ask.areaKey, task: ask.taskId })}`;
   const review = ask.kind === 'choose' || ask.kind === 'answer' ? 'Review decision' : 'Review request';
   return (
     <div
-      className={`${CARD} flex flex-col items-start gap-3 border-s-[3px] border-s-wait bg-wait-soft/50 px-3 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:ps-4 sm:pe-4.5 sm:py-4`}
+      className={`${CARD} flex flex-col items-start gap-3 px-3.5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-5 sm:ps-4 sm:pe-4.5 sm:py-4`}
     >
       <div className="min-w-0">
         <nav
@@ -196,12 +213,20 @@ function RequestCard({ ask }: { ask: HomeAsk }) {
           <StatusMark status="waiting" label={null} size={16} className="mt-1" />
           <span className="min-w-0">{ask.question || ask.title}</span>
         </h3>
-        {ask.recommendation ? (
-          <p className="mt-1.5 mb-0 text-label text-ink-2 [overflow-wrap:anywhere]">
-            <strong className="font-semibold">Recommended</strong> · {ask.recommendation.label}
+        {ask.filedBy ? (
+          <p className="mt-0.5 mb-0 text-meta text-ink-3 [overflow-wrap:anywhere]">
+            Filed by {actorLabel(ask.filedBy)}
           </p>
-        ) : ask.context ? (
-          <p className="mt-1.5 mb-0 line-clamp-2 text-label text-ink-2 [overflow-wrap:anywhere]">{ask.context}</p>
+        ) : null}
+        {recommendation ? (
+          <div className="mt-1.5 text-label text-ink-2 [overflow-wrap:anywhere]">
+            <p className="m-0">
+              <strong className="font-semibold">Recommended</strong> · {recommendation.label}
+            </p>
+            {rationale ? <p className="mt-0.5 mb-0 line-clamp-2">{rationale}</p> : null}
+          </div>
+        ) : preview ? (
+          <p className="mt-1.5 mb-0 line-clamp-2 text-label text-ink-2 [overflow-wrap:anywhere]">{preview}</p>
         ) : null}
         {ready.length > 0 ? (
           <p className="mt-1 mb-0 text-label text-ink-2 [overflow-wrap:anywhere]">
@@ -348,18 +373,29 @@ function OutcomeRow({ outcome }: { outcome: HomeOutcome }) {
       : null;
   const Icon = retirement === null ? icon : CircleMinus;
   const artifact = outcome.proof ? httpUrl(outcome.proof.url) : null;
+  const model = modelLabel(outcome.model);
+  const shipment = outcome.deliveryStage === 'live' ? 'Live' : outcome.deliveryStage === 'merged' ? 'Merged' : null;
+  const result = outcome.summary ? markdownFirstParagraph(outcome.summary) || markdownPlainText(outcome.summary) : '';
+  const summary = result === outcome.title ? '' : result;
   return (
     <li className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2.5 px-3.5 py-2.5 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center">
       <Icon size={16} aria-hidden className="mt-0.5 shrink-0 text-ink-3" />
       <div className="min-w-0 [overflow-wrap:anywhere]">
-        <Link className={`${LINK} text-label font-semibold`} to={paths.task(outcome.taskId)}>
-          {outcome.title}
-        </Link>
-        <p className="m-0 text-meta text-ink-3">
-          {retirement ? `${retirement} · ` : ''}
-          {byline} {actorLabel(outcome.actor)}
-        </p>
-        {outcome.summary ? <p className="m-0 text-label text-ink-2">{outcome.summary}</p> : null}
+        {summary ? <p className="m-0 line-clamp-2 text-label font-semibold text-ink">{summary}</p> : null}
+        <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <Link
+            className={`${LINK} ${summary ? 'text-meta' : 'text-label font-semibold'}`}
+            to={paths.task(outcome.taskId)}
+          >
+            {outcome.title}
+          </Link>
+          <p className="m-0 text-meta text-ink-3">
+            {retirement ? `${retirement} · ` : ''}
+            {byline} {actorLabel(outcome.actor)}
+            {model ? ` · ${model}` : ''}
+            {shipment ? ` · ${shipment}` : ''}
+          </p>
+        </div>
       </div>
       {artifact !== null && outcome.proof ? (
         <a className={`col-start-2 sm:col-start-3 ${PROOF}`} href={artifact} target="_blank" rel="noreferrer">

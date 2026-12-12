@@ -298,6 +298,12 @@ describe('answers while an agent is disconnected', () => {
     await read(later, 'close_task', {
       task: review.taskId,
       reason: `Updated ${scheduling} for the separate household phase.`,
+      checks: [
+        {
+          criterion: followUp[0]!.acceptance,
+          evidence: `Confirmed the recorded choice and verified the change to ${scheduling} in its history.`,
+        },
+      ],
       link: `https://example.test/tasks/${scheduling}`,
     });
     expect(await later.engine.getTask(area, review.taskId!)).toMatchObject({

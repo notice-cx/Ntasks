@@ -1,6 +1,15 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { NEXT_LABEL, goalIdOf, isProjectId, type AreaId, type AreaOverview, type Goal } from '@ntasks/domain';
+import {
+  NEXT_LABEL,
+  goalIdOf,
+  isProjectId,
+  type AreaId,
+  type AreaOverview,
+  type Goal,
+  type ProjectChild,
+  type ProjectPage,
+} from '@ntasks/domain';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed, type FixtureTask } from '@/api/fixture-data';
 import { byEpic, readEpics, type EpicSummary } from '@/lib/epics';
@@ -247,8 +256,9 @@ describe('the Epics tab', () => {
     fireEvent.click(within(waiting).getByRole('button', { name: 'Show the sub-epics of web-e5' }));
     expect(await epicRows('Waiting for you')).toEqual(['web-e5', 'web-e5.1']);
 
-    const loose = (await screen.findByRole('region', { name: 'No epic' })).querySelector('[data-epic-row="none"]');
-    expect(loose?.textContent).toMatch(/open tasks in no epic/);
+    const loose = await screen.findByRole('region', { name: 'Standalone tasks' });
+    expect(loose.textContent).toMatch(/\d+ open/);
+    expect(loose.textContent?.match(/Standalone tasks/g)).toHaveLength(1);
 
     fireEvent.click(within(waiting).getByRole('link', { name: 'Rebuild the account settings' }));
     expect(await screen.findByRole('heading', { name: 'Rebuild the account settings' })).toBeTruthy();
@@ -280,7 +290,7 @@ describe('the Epics tab', () => {
     renderApp('/tasks?project=web&view=epics&q=billing', createFixtureTasksApi({ seed: epicSeed() }));
     expect(await epicRows('Waiting for you')).toEqual(['web-e5.1']);
     expect(screen.queryByRole('region', { name: 'Moving' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'No epic' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Standalone tasks' })).toBeNull();
   });
 
   it('says so when no epic matches the search', async () => {
@@ -351,8 +361,7 @@ describe('the project overview', () => {
     const tasks = within(views).getByRole('link', { name: 'Tasks' });
     expect(tasks.getAttribute('href')).toBe('/areas/web/tasks');
     expect(tasks.getAttribute('aria-current')).toBe('page');
-    const clear = await screen.findAllByRole('button', { name: 'Clear filters' });
-    fireEvent.click(clear[0]!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear search' }));
     const epic = await screen.findByRole('link', { name: 'Ship the new sign-in page' });
     const row = epic.closest('[data-task-row]') as HTMLElement;
     expect(within(row).getByText('Epic')).toBeTruthy();
@@ -506,4 +515,77 @@ it('groups Project and loose work by Goal while showing its measurement separate
       .getByRole('link', { name: 'Tasks' })
       .getAttribute('href'),
   ).toBe('/areas/web/tasks');
+});
+
+it('renders Project Markdown and lets people reveal completed tasks', async () => {
+  const base = createFixtureTasksApi();
+  const areaId = 'a1111111-0000-4000-8000-000000000001' as AreaId;
+  const id = 'web-e1';
+  if (!isProjectId(id)) throw new Error('The Project fixture requires a task ID.');
+  const done: ProjectChild = {
+    id: 'web-a1',
+    title: 'Collect baseline measurements',
+    type: 'task',
+    status: 'closed',
+    ready: false,
+    awaitingHuman: false,
+    hasChildren: false,
+    resolution: 'done',
+    assignee: null,
+    progress: null,
+  };
+  const phase: ProjectChild = {
+    ...done,
+    id: 'web-a2',
+    title: 'Prepare the pilot',
+    type: 'epic',
+    hasChildren: true,
+    progress: { done: 1, total: 1, retired: 0 },
+  };
+  const open: ProjectChild = {
+    ...done,
+    id: 'web-a3',
+    title: 'Invite pilot testers',
+    status: 'in_progress',
+    resolution: null,
+    assignee: 'agent:Codex',
+  };
+  const api = {
+    ...base,
+    capabilities: async () => ({ ...(await base.capabilities()), boundedProjects: true, projectTaskVisibility: true }),
+    getProject: async (
+      _key: string,
+      _id: string,
+      page: { includeClosed?: boolean | undefined; parent?: string | undefined },
+    ): Promise<ProjectPage> =>
+      page.parent === phase.id
+        ? { children: [{ ...done, id: 'web-a4', title: 'Prepare the instructions' }], nextCursor: null }
+        : {
+            project: {
+              id,
+              areaId,
+              title: 'Run a pilot',
+              status: 'open',
+              goal: null,
+              progress: { done: 2, inProgress: 1, total: 3, retired: 0 },
+              description: '## Pilot evidence\n\nCheck the [results](https://example.com/pilot).',
+              acceptance: '- [x] Collect the feedback',
+            },
+            children: page.includeClosed === false ? [phase, open] : [done, phase, open],
+            nextCursor: null,
+          },
+  };
+  renderApp(`/areas/web/projects/${id}`, api);
+  expect(await screen.findByRole('heading', { name: 'Pilot evidence' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'results' }).getAttribute('href')).toBe('https://example.com/pilot');
+  expect(screen.getByRole('progressbar', { name: 'Delivery task progress' }).getAttribute('aria-valuetext')).toBe(
+    '2 of 3 done, 1 in progress',
+  );
+  expect(screen.queryByRole('link', { name: done.title })).toBeNull();
+  const expand = screen.getByRole('button', { name: 'Expand Prepare the pilot' });
+  expect(expand.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(expand);
+  expect(await screen.findByRole('link', { name: 'Prepare the instructions' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Show done' }));
+  expect(await screen.findByRole('link', { name: done.title })).toBeTruthy();
 });

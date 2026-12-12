@@ -2,7 +2,8 @@ import { COMMENT_SUMMARY_MAX } from '@ntasks/domain';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { Button } from '../../components/ui/button';
-import { markdownPlainText, MarkdownText } from './task-markdown';
+import { markdownPlainText } from '../../lib/markdown-preview';
+import { MarkdownText } from './task-markdown';
 
 const TLDR = /^(?:TL;?DR:|\*\*TL;?DR:\*\*|\*\*TL;?DR\*\*:)[ \t]*(\S[^\r\n]*)\r?\n[ \t]*\r?\n(?=\s*\S)/iu;
 

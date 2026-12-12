@@ -68,10 +68,6 @@ export function LiveRoute() {
   const view: LiveView = params.get('view') === 'list' ? 'list' : 'board';
   // The Live column's reach: 7 days unless the address names the last 24 hours.
   const shipped: ShippedWindow = params.get('shipped') === 'day' ? 'day' : 'week';
-  // The List view's address, keeping the rest of this one, such as the Live column's window.
-  const listParams = new URLSearchParams(params);
-  listParams.set('view', 'list');
-  const listSearch = listParams.toString();
   /** The address with `name` set to `value`, or without it for its default, keeping the rest. */
   function setParam(name: 'view' | 'shipped', value: string | null) {
     const next = new URLSearchParams(params);
@@ -109,7 +105,8 @@ export function LiveRoute() {
     task.parent === null ? null : (epics.get(task.project)?.byId.get(task.parent) ?? null);
   const total = ACTIVITIES.reduce((sum, activity) => sum + groups[activity].length, 0);
   usePageTitle('Live');
-  const shown = board.readFailure === null && !board.loading && total > 0;
+  const activityCounts = ACTIVITIES.filter((activity) => groups[activity].length > 0);
+  const showCounts = view === 'board' && board.readFailure === null && !board.loading && activityCounts.length > 0;
   const views = (
     <Tabs
       label="View"
@@ -210,36 +207,19 @@ export function LiveRoute() {
         <BarSpacer />
         {views}
       </TopBar>
-      {shown ? (
+      {showCounts ? (
         <div
           className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-border px-4 py-2 sm:px-6"
           aria-label="Work in progress by activity"
           role="group"
           data-live-summary=""
         >
-          {ACTIVITIES.map((activity) => {
-            const count = (
-              <>
-                <ActivityMark activity={activity} label={null} />
-                {formatInt(groups[activity].length)} {ACTIVITY_LABELS[activity].toLowerCase()}
-              </>
-            );
-            const look = 'nums inline-flex items-center gap-1.5 text-label font-medium text-ink-2';
-            // On the board each count opens the List view, which groups the tasks it counts.
-            return view === 'list' ? (
-              <span key={activity} className={look}>
-                {count}
-              </span>
-            ) : (
-              <Link
-                key={activity}
-                to={{ search: `?${listSearch}` }}
-                className={cn(look, 'no-underline outline-none hover:text-ink focus-visible:underline')}
-              >
-                {count}
-              </Link>
-            );
-          })}
+          {activityCounts.map((activity) => (
+            <span key={activity} className="nums inline-flex items-center gap-1.5 text-label font-medium text-ink-2">
+              <ActivityMark activity={activity} label={null} />
+              {formatInt(groups[activity].length)} {ACTIVITY_LABELS[activity].toLowerCase()}
+            </span>
+          ))}
         </div>
       ) : null}
       {view === 'board' && board.readFailure === null && waits.unread.length > 0 ? (

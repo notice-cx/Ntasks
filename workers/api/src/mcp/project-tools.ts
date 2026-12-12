@@ -1,6 +1,6 @@
 import { isProjectId, TASK_LIMITS } from '@ntasks/domain';
 import { SCOPES } from '../auth.ts';
-import { integerArg, modelArg, taskArg, textArg } from '../args.ts';
+import { booleanArg, integerArg, modelArg, taskArg, textArg } from '../args.ts';
 import {
   areaForProjects,
   createBoundedProject,
@@ -48,6 +48,7 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
         area: AREA,
         project: { ...TASK, description: 'The Project ID from list_bounded_projects.' },
         parent: { ...TASK, description: 'A phase or task in this Project whose direct children to read.' },
+        include_closed: { type: 'boolean', description: 'Set to false to hide closed leaf tasks. Defaults to true.' },
         cursor: CURSOR,
         limit: LIMIT,
       },
@@ -62,11 +63,13 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, PROJECT_PAGE_SIZE);
       const cursor = args.cursor === undefined ? undefined : taskArg(args, 'cursor');
       const parent = args.parent === undefined ? undefined : taskArg(args, 'parent');
+      const includeClosed = booleanArg(args, 'include_closed');
       const reference = await projectReference(context, namedArea, project, true);
       return readBoundedProject(context, reference, {
         limit,
         ...(cursor === undefined ? {} : { cursor }),
         ...(parent === undefined ? {} : { parent }),
+        ...(includeClosed === undefined ? {} : { includeClosed }),
       });
     },
   },

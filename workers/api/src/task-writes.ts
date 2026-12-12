@@ -9,13 +9,19 @@
  */
 import {
   canQueueNext,
+  COMMIT_SHA,
   closedByNtasks,
+  changedOutstandingCriteria,
+  outstandingCriteria,
+  hasOutstandingAcceptance,
+  verifiedChecklist,
   KEEP_OPEN,
   NEXT_LABEL,
   TASK_LIMITS,
   TASK_STATUSES,
   TaskRefused,
   WORK_DETAILS,
+  type AcceptanceCheck,
   type ActionRequest,
   type Actor,
   type ApprovalRequest,
@@ -23,6 +29,7 @@ import {
   type CreateTaskInput,
   type CustomField,
   type DefineFieldInput,
+  type DeliveryOptions,
   type DeliverySignal,
   type DependencyType,
   type ExternalLink,
@@ -47,7 +54,8 @@ import {
 import { listed, type WorkArgs } from './args.ts';
 import { closeProof, gatedPullRequest, pullRequestUrl } from './delivery.ts';
 import { mayReachArea, reachable, type Principal } from './auth.ts';
-import { fieldFilters, fieldValues } from './engine/validate.ts';
+import type { StoreEngine } from './engine/index.ts';
+import { fieldFilters, fieldValues, keepOpenWorkInTasks } from './engine/validate.ts';
 import { findTaskArea, areaNamed, namedAreaOf, areaOfTask, taskOf, tasksIn, type Reader } from './lookup.ts';
 import {
   asksAlike,
@@ -388,7 +396,7 @@ export interface NewTask {
   /** File it claimed by the sender. */
   readonly claim?: true;
   /** File it closed as done by the sender, with this evidence and what proves it. */
-  readonly done?: Omit<TaskClosing, 'resolution' | 'duplicateOf'>;
+  readonly done?: Omit<TaskClosing, 'resolution' | 'duplicateOf' | 'checks'>;
 }
 
 export interface Written {
@@ -498,6 +506,7 @@ export interface TaskChange extends WorkArgs {
   readonly title?: string;
   readonly description?: string;
   readonly acceptance?: string;
+  readonly checks?: readonly AcceptanceCheck[];
   readonly notes?: string;
   readonly design?: string;
   /** null takes the estimate off. */
@@ -714,6 +723,7 @@ export async function updateTask(
   change: TaskChange,
   model: string | undefined,
   retryRequest?: RetryRequest,
+  options?: { readonly browserAcceptanceEdit: boolean },
 ): Promise<Written> {
   const project = await namedAreaOf(context, namedArea, 'write');
   const task = await taskOf(context, project, taskId);
@@ -750,7 +760,14 @@ export async function updateTask(
     task,
     actor,
     retry,
-    async (current) => planChange(context, current, checked, actor),
+    async (current) => {
+      const write = planChange(context, current, checked, actor);
+      const comment =
+        options?.browserAcceptanceEdit === true && checked.checks === undefined
+          ? undefined
+          : revisedAcceptance(current, checked.acceptance, checked.checks);
+      return write === null || comment === undefined ? write : { ...write, comment };
+    },
     loop,
   );
   return { project, result };
@@ -784,7 +801,10 @@ export async function setTaskNext(
       ? { addLabels: [NEXT_LABEL], ...(next.reopen ? { status: 'open', assignee: null, defer: null } : {}) }
       : { removeLabels: [NEXT_LABEL] };
     const write = planChange(context, current, edit, actor);
-    return next.note === undefined ? write : { expectedVersion: current.version, ...write, comment: next.note };
+    const { note } = next;
+    if (note === undefined) return write;
+    await engineChecked(async () => keepOpenWorkInTasks('comment', note));
+    return { expectedVersion: current.version, ...write, comment: note };
   });
 }
 
@@ -1024,16 +1044,77 @@ export interface TaskClosing {
   readonly link?: string;
   /** The test run that shows the close. */
   readonly test?: TaskTestResult;
+  /** What verifies each outstanding criterion, in the order it appears on the task. */
+  readonly checks?: readonly AcceptanceCheck[];
 }
 
 /** A new task's close as done, its evidence and proof, as the engine takes them (closeProof). */
-function closeOf(closing: Omit<TaskClosing, 'resolution' | 'duplicateOf'>, type: TaskType) {
+function closeOf(closing: NonNullable<NewTask['done']>, type: TaskType) {
   return { reason: closing.reason, ...closeProof(closing, type, {}) };
 }
 
 /** The proof a task closed as done without any is told it takes. */
 export function proofWarning(taskId: string, takes: string): string {
   return `${taskId} is done without proof; ${takes} takes commit, pr or link, a URL that shows the work.`;
+}
+
+function revisedAcceptance(task: Task, acceptance: string | undefined, checks?: readonly AcceptanceCheck[]) {
+  if (acceptance === undefined || acceptance === task.acceptance)
+    return checks?.length ? checkedAcceptance(task.id, [], checks, 'revision') : undefined;
+  return checkedAcceptance(task.id, changedOutstandingCriteria(task.acceptance, acceptance), checks, 'revision');
+}
+
+/** The evidence comment shares the write, so changing the criteria forces the check to run again. */
+function checkedAcceptance(
+  id: string,
+  criteria: readonly { readonly number: number; readonly text: string }[],
+  checks: readonly AcceptanceCheck[] = [],
+  use: 'close' | 'revision' = 'close',
+): string | undefined {
+  const revision = use === 'revision';
+  if (criteria.length === 0) {
+    if (checks.length === 0) return undefined;
+    const issue = revision
+      ? 'does not change any unchecked acceptance criteria'
+      : 'has no unchecked acceptance criteria';
+    throw refused(`refused: ${id} ${issue}. Leave out checks.`, `${id} ${issue}. Leave out checks.`);
+  }
+  if (checks.length !== criteria.length || criteria.some(({ text }, index) => text !== checks[index]!.criterion)) {
+    if (revision) {
+      const shown = criteria
+        .slice(0, 3)
+        .map(({ number, text }) => `${number}. ${text.length > 72 ? text.slice(0, 71) + '…' : text}`);
+      if (shown.length < criteria.length) shown.push(`${criteria.length - shown.length} more`);
+      const message = `Revising ${id} changes unchecked acceptance: ${listed(shown)}. Send checks in the old order with the exact criterion text and its evidence, or keep it unchecked.`;
+      throw refused(`refused: ${message}`, message);
+    }
+    throw refused(
+      `refused: ${id} needs evidence for every unchecked acceptance criterion. Read its current acceptance and ` +
+        'close it on its own with one {criterion, evidence} entry in checks per unchecked criterion, in order. ' +
+        'Use the criterion text without its list marker or checkbox. Keep the task open if a criterion still needs work.',
+      `${id} needs evidence for every unchecked acceptance criterion, in its current order.`,
+    );
+  }
+  const details = (showText: boolean) =>
+    criteria
+      .map(({ number, text }, index) => {
+        const { evidence } = checks[index]!;
+        const quoted = evidence
+          .split(/\r\n?|\n/u)
+          .map((line) => `> ${line}`)
+          .join('\n');
+        return `Criterion ${number}${showText ? `: ${text}` : ''}\n${quoted}`;
+      })
+      .join('\n\n');
+  const label = revision ? 'Revised acceptance criteria' : 'Verified acceptance criteria';
+  const full = `${label}\n\n${details(true)}`;
+  if (full.length <= TASK_LIMITS.comment) return full;
+  const brief = `${label} by number ${revision ? 'before the edit' : 'at close'}\n\n${details(false)}`;
+  if (brief.length <= TASK_LIMITS.comment) return brief;
+  throw refused(
+    `refused: acceptance evidence has more than ${TASK_LIMITS.comment} characters once formatted. Shorten the evidence or cite links to the detailed results.`,
+    'Shorten the acceptance evidence or cite links to the detailed results.',
+  );
 }
 
 /** Closes a task, keeping its card as it shipped when it closes as done, and
@@ -1098,6 +1179,11 @@ export async function closeTask(
       );
     }
     const resolution = closing.resolution ?? 'done';
+    const comment =
+      resolution === 'done'
+        ? checkedAcceptance(current.id, outstandingCriteria(current.acceptance), closing.checks)
+        : undefined;
+    const acceptance = comment === undefined ? current.acceptance : verifiedChecklist(current.acceptance);
     const shipped = resolution === 'done' ? shippedCard(current.metadata, closing.reason, context.now()) : null;
     const linked =
       duplicateOf !== undefined &&
@@ -1111,6 +1197,8 @@ export async function closeTask(
         ...(resolution === 'done' ? closeProof(closing, current.type, current.work) : {}),
         ...(closing.test === undefined ? {} : { test: closing.test }),
       },
+      ...(comment === undefined ? {} : { comment }),
+      ...(acceptance === current.acceptance ? {} : { set: { acceptance } }),
       ...(shipped === null ? {} : { metadata: { [NOTICEOS_METADATA.cardShipped]: shipped } }),
       // The two are linked as related, so either task's page reaches the other.
       ...(duplicateOf === undefined || linked ? {} : { addLinks: [{ taskId: duplicateOf, type: 'related' as const }] }),
@@ -1126,9 +1214,11 @@ export interface MergeCloses {
   readonly kept: readonly { readonly id: string; readonly why: string }[];
 }
 
+const MERGE_NEEDS_ACCEPTANCE = 'its acceptance criteria still need to be verified';
+
 /** Why no merge ever closes this task, whatever its pull request, or null when one may. */
 export function neverClosedByMerge(task: Pick<Task, 'type' | 'labels'>): string | null {
-  if (task.type === 'epic') return 'an epic closes once its tasks do, never by a merge';
+  if (task.type === 'epic') return 'its pull request does not close an epic';
   if (isDecision(task)) return "it is a person's request, which only their answer closes";
   if (task.labels.includes(KEEP_OPEN)) return `it is labelled ${KEEP_OPEN}, so its holder closes it`;
   return null;
@@ -1146,6 +1236,7 @@ async function keptByMerge(
     return 'it is no longer in progress with its work naming this pull request';
   const never = neverClosedByMerge(task);
   if (never !== null) return never;
+  if (hasOutstandingAcceptance(task.acceptance)) return MERGE_NEEDS_ACCEPTANCE;
   const gates = await openGates(context, project, task);
   if (gates.some((gate) => !mayReachArea(context.principal, gate.areaId)))
     return 'it still waits on a request you cannot read';
@@ -1174,16 +1265,17 @@ function leftByHolder(task: Task, pullRequest: string): string {
  * commit as its proof, recording the sender as its closer. Only GitHub's
  * own word calls it: the receiver, once the Worker checked that GitHub sent
  * the delivery (github.ts), and the task store's check, which asks GitHub as
- * the workspace's app (github-check.ts). A signal a sender reports closes
- * nothing, and so does one
- * that names no merge commit, since the merge commit is half the proof. An
- * epic, a person's request, a task labelled keep-open and one that waits on
- * an open request or has open tasks under it stay as they are. Each task closes in its own
- * write, so one that keeps changing leaves the others closed; GitHub's
- * delivery sent again closes it then.
+ * the workspace's app (github-check.ts). Each task changes in its own write,
+ * so conflicts on one task do not prevent the rest from changing. A task
+ * with outstanding acceptance keeps its work in hand and records the merge
+ * in a comment.
  */
-export async function closeMerged(context: WriteContext, signal: DeliverySignal): Promise<MergeCloses> {
-  if (signal.stage !== 'merged' || signal.pullRequests.length === 0) return { closed: [], kept: [] };
+export async function closeMerged(
+  context: WriteContext,
+  signal: DeliverySignal,
+  pullRequestHead?: string,
+): Promise<MergeCloses & { readonly observed: boolean }> {
+  if (signal.stage !== 'merged' || signal.pullRequests.length === 0) return { closed: [], kept: [], observed: false };
   const merged = new Set(signal.pullRequests);
   // As a delivery records it, only a signal that names one commit names the merge commit.
   const mergeCommit = signal.commits.length === 1 ? signal.commits[0] : undefined;
@@ -1192,11 +1284,12 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
       .filter((project) => mayReachArea(context.principal, project.id, 'write'))
       .map((project) => [project.id, project]),
   );
-  if (projects.size === 0) return { closed: [], kept: [] };
+  if (projects.size === 0) return { closed: [], kept: [], observed: false };
   const inProgress = await context.engine.listBoard(null, { statuses: ['in_progress'], withoutExternalLinks: true });
   const actor = actorOf(context.principal, undefined);
   const closed: { id: string }[] = [];
   const kept: { id: string; why: string }[] = [];
+  let observed = false;
   for (const task of inProgress) {
     const project = projects.get(task.areaId);
     const pullRequest = task.work.pr === undefined ? null : pullRequestUrl(task.work.pr);
@@ -1208,10 +1301,30 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
     const reason =
       `Closed by the merge of ${pullRequest} as ${mergeCommit.slice(0, 7)}, which GitHub reported; ` +
       "the task's work named that pull request.";
+    const now = Date.parse(context.now());
+    const reportedAt = Date.parse(signal.at ?? '');
+    const at = new Date(Number.isFinite(reportedAt) ? Math.min(now, reportedAt) : now).toISOString();
+    const head = pullRequestHead?.toLowerCase();
+    const observation = {
+      pullRequest,
+      commit: mergeCommit,
+      at,
+      ...(head !== undefined && COMMIT_SHA.test(head) ? { headCommit: head } : {}),
+    };
+    const evidence =
+      `GitHub reported that ${pullRequest} merged as ${mergeCommit}. ` +
+      'Check all outstanding acceptance criteria and record the evidence before closing this task.';
     const outcome: { why: string | null } = { why: null };
     try {
       await changing(context, project, task, actor, undefined, async (current) => {
         outcome.why = await keptByMerge(context, project, current, pullRequest);
+        if (outcome.why === MERGE_NEEDS_ACCEPTANCE) {
+          return {
+            expectedVersion: current.version,
+            comment: evidence,
+            githubMerge: observation,
+          };
+        }
         if (outcome.why !== null) return null;
         const shipped = shippedCard(current.metadata, reason, context.now());
         return {
@@ -1225,6 +1338,7 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
           ...(shipped === null ? {} : { metadata: { [NOTICEOS_METADATA.cardShipped]: shipped } }),
         };
       });
+      if (outcome.why === MERGE_NEEDS_ACCEPTANCE) observed = true;
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       outcome.why = error.detail;
@@ -1232,7 +1346,64 @@ export async function closeMerged(context: WriteContext, signal: DeliverySignal)
     if (outcome.why === null) closed.push({ id: task.id });
     else kept.push({ id: task.id, why: outcome.why });
   }
-  return { closed, kept };
+  return { closed, kept, observed };
+}
+
+/** Records a trusted deployment on open tasks whose saved merge it shipped.
+ * Closed tasks advance through reportDelivery. */
+export async function deployOpenGitHubMerges(
+  context: WriteContext & { readonly engine: StoreEngine },
+  signal: DeliverySignal,
+  options: DeliveryOptions | undefined,
+): Promise<{ readonly recorded: number; readonly turnedOn: readonly AreaId[] }> {
+  const { engine } = context;
+  const turnedOn: AreaId[] = [];
+  let recorded = 0;
+  if (signal.stage !== 'live' || signal.repository === undefined || signal.commits.length === 0)
+    return { recorded, turnedOn };
+  const projects = new Map(
+    (await engine.listAreas())
+      .filter(
+        (project) =>
+          mayReachArea(context.principal, project.id, 'write') &&
+          (project.deploys ||
+            (options?.turnOnDeploys !== undefined && !options.turnOnDeploys.except.includes(project.id))),
+      )
+      .map((project) => [project.id, project]),
+  );
+  if (projects.size === 0) return { recorded, turnedOn };
+
+  const areaIds = [...projects.keys()];
+  const now = context.now();
+  const deployedAt = signal.at && signal.at < now ? signal.at : now;
+  const actor = actorOf(context.principal, undefined);
+  let after = 0;
+  while (true) {
+    const page = await engine.openGitHubMerges(areaIds, signal.repository, signal.commits, after);
+    for (const { seq, taskId, areaId, merge } of page) {
+      after = seq;
+      if (deployedAt < merge.at || (signal.mergedBy !== undefined && signal.mergedBy < merge.at)) continue;
+      const current = await engine.getTask(areaId, taskId);
+      if (current === null || current.status === 'closed') continue;
+      let project = projects.get(areaId)!;
+      if (!project.deploys) {
+        project = await engine.updateArea(areaId, { deploys: true });
+        projects.set(areaId, project);
+        turnedOn.push(areaId);
+      }
+      const result = await changing(context, project, current, actor, undefined, async (latest) =>
+        latest.status === 'closed'
+          ? null
+          : {
+              expectedVersion: latest.version,
+              comment: `GitHub reported that ${merge.commit} deployed while this task was waiting for acceptance.`,
+              githubMerge: { ...merge, deployedAt },
+            },
+      );
+      if (!result.replayed && result.comment !== undefined) recorded += 1;
+    }
+    if (page.length < TASK_LIMITS.page) return { recorded, turnedOn };
+  }
 }
 
 /**
@@ -1310,6 +1481,8 @@ export async function commentOnTask(
   if (update !== undefined) {
     const replay = await recorded(context, project, retry);
     if (replay?.comment !== undefined) return { project, comment: replay.comment, replayed: true };
+    // A stored owner answer or GitHub handover can repeat historical text. Check the submitted comment here.
+    await engineChecked(async () => keepOpenWorkInTasks('comment', text));
     const actor = actorOf(context.principal, model);
     const result = await changing(context, project, task, actor, retry, async (current) => {
       const refusal = notHolding(current, actor);

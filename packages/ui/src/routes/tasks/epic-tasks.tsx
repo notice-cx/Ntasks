@@ -32,6 +32,7 @@ export function EpicTasks({
 }) {
   const heading = useId();
   const [show, setShow] = useState(8);
+  const [showDone, setShowDone] = useState(false);
   const { tasks, parts } = useMemo(() => {
     const statuses = new Map(siblings.map((task) => [task.id, task.status]));
     const held = heldByApprovals(siblings.filter((task) => inboxAsk(task) !== null));
@@ -49,7 +50,10 @@ export function EpicTasks({
     return { tasks, parts };
   }, [id, epic?.closed, siblings]);
   const paths = usePaths();
-  const missingClosed = Math.max(0, (epic?.closed ?? 0) - tasks.filter(({ task }) => task.status === 'closed').length);
+  const active = tasks.filter(({ task }) => task.status !== 'closed');
+  const closed = tasks.length - active.length;
+  const missingClosed = Math.max(0, (epic?.closed ?? 0) - closed);
+  const visible = showDone ? tasks : active;
 
   return (
     <section aria-labelledby={heading} className="grid gap-3" data-epic-tasks="">
@@ -58,6 +62,18 @@ export function EpicTasks({
           Tasks
         </h2>
         {epic ? <span className="nums text-meta text-ink-3">{formatInt(epic.total)}</span> : null}
+        {closed > 0 ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="ms-auto"
+            aria-expanded={showDone}
+            onClick={() => setShowDone(!showDone)}
+          >
+            {showDone ? 'Hide done' : `Show done (${formatInt(closed)})`}
+          </Button>
+        ) : null}
       </div>
       {epic && epic.total > 0 ? (
         <div className="grid gap-2.5 rounded-xl border border-border bg-surface p-3.5 sm:p-4" data-epic-breakdown="">
@@ -75,9 +91,9 @@ export function EpicTasks({
           </ul>
         </div>
       ) : null}
-      {tasks.length > 0 ? (
+      {visible.length > 0 ? (
         <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0">
-          {tasks.slice(0, show).map(({ task, mark, tint }) => (
+          {visible.slice(0, show).map(({ task, mark, tint }) => (
             <li key={task.id} data-linked-task={task.id}>
               <Link
                 to={paths.task(task.id)}
@@ -97,12 +113,12 @@ export function EpicTasks({
         </ul>
       ) : (
         <p className="m-0 text-sm text-ink-3">
-          {missingClosed > 0 ? 'No recent tasks to show' : 'No tasks in this epic'}
+          {closed + missingClosed > 0 ? 'No open tasks' : 'No tasks in this epic'}
         </p>
       )}
-      {tasks.length > show ? (
+      {visible.length > show ? (
         <Button type="button" size="sm" className="justify-self-start" onClick={() => setShow((count) => count + 25)}>
-          Show {formatInt(Math.min(25, tasks.length - show))} more
+          Show {formatInt(Math.min(25, visible.length - show))} more
         </Button>
       ) : null}
       {missingClosed > 0 ? (

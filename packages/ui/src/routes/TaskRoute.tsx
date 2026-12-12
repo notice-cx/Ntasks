@@ -19,10 +19,18 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ACCEPTED_REASON, criteriaOf, isTaskId, type TaskPlanningContext, type TaskResolution } from '@ntasks/domain';
+import {
+  changedOutstandingCriteria,
+  type AcceptanceCheck,
+  ACCEPTED_REASON,
+  criteriaOf,
+  isTaskId,
+  type TaskPlanningContext,
+  type TaskResolution,
+} from '@ntasks/domain';
 import { ApiError } from '../api/client';
 import type { LiveEpic, LiveTask, ParentContext, TaskActor, TaskChoiceKey, TaskComment, TaskArea } from '../api/types';
-import { AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
+import { AcceptanceFields, AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
 import { TaskComposer } from '../components/TaskComposer';
 import { EpicBadge } from '../components/EpicBadge';
 import { DecisionImpact } from './tasks/decision-impact';
@@ -41,6 +49,7 @@ import { TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
 import { useShortcut } from '../hooks/useShortcut';
+import { useAccount } from '../hooks/useWorkspace';
 import {
   fieldAvailable,
   operationAvailable,
@@ -200,6 +209,7 @@ export function TaskRoute() {
       <ReadFailed
         title="Couldn't load your Areas"
         error={catalog.error}
+        collapseDetails
         retrying={catalog.isFetching}
         onRetry={() => void catalog.refetch()}
       />
@@ -221,8 +231,9 @@ export function TaskRoute() {
   } else if (detail.isError) {
     body = (
       <ReadFailed
-        title={`Couldn't load ${id}`}
+        title="Couldn't load this task"
         error={detail.error}
+        collapseDetails
         retrying={detail.isFetching}
         onRetry={() => void detail.refetch()}
       />
@@ -319,6 +330,10 @@ function TaskPage({
     task.issueType === 'decision' &&
     (ask === 'choose' || ask === 'answer' || hasAnswer);
   const impact = useDecisionImpact({ id: task.id, project: key }, showImpact, hasAnswer);
+  const decisionImpact = showImpact ? <DecisionImpact impact={impact} answered={hasAnswer} /> : null;
+  const shownImpactIds = showImpact
+    ? new Set(impact.data?.pages.flatMap((page) => page.tasks.map((row) => row.id)))
+    : undefined;
   const gated = ask === 'approve' ? (task.pullRequest ?? null) : null;
   const mergeId = useId();
   const scope = { id: task.id, title: task.title, project: key, proposalVersion: task.proposalVersion ?? null };
@@ -340,8 +355,8 @@ function TaskPage({
     (task.answer.option === 'approve' || task.answer.option === 'done') &&
     task.answer.disputedBy === null;
   const disputeReason = reasonFor(operationAvailable(capabilities, 'dispute'));
-  // A change that went live where no signal reaches Ntasks, such as a deploy by hand. In a project
-  // that does not deploy, Merged is the last stage, so only a change still at Built has a step left.
+  // Record delivery by hand when no merge or deploy signal reaches Ntasks. In an Area
+  // without a deploy, a change still at Built can be marked as merged.
   const delivery = closed ? (task.delivery ?? null) : null;
   const stage = delivery?.stage;
   // An older server, which lists no `deliver`, refuses a signal that names only tasks.
@@ -509,7 +524,7 @@ function TaskPage({
   const panelBody =
     closeAs.box ??
     (panel?.kind === 'close-done' ? (
-      <CloseDoneForm id={task.id} project={key} multiline onDone={() => setPanel(null)} />
+      <CloseDoneForm id={task.id} project={key} acceptance={task.acceptance} multiline onDone={() => setPanel(null)} />
     ) : panel?.kind === 'accept' && !closed ? (
       <AcceptForm
         id={task.id}
@@ -647,6 +662,8 @@ function TaskPage({
             </h1>
           </div>
           {gated ? <AutoMergeNote pullRequest={gated} id={mergeId} /> : null}
+          {ask === 'approve' && askReason ? <p className="m-0 text-label text-ink-2">{askReason}</p> : null}
+          {ask === 'answer' ? decisionImpact : null}
           {panelBody ? (
             <div className="rounded-xl bg-surface px-4 py-3.5 inset-ring inset-ring-border" data-task-panel="">
               {panelBody}
@@ -688,7 +705,9 @@ function TaskPage({
               {acceptanceDisputable ? (
                 <DisputeAction id={task.id} project={key} disabledReason={disputeReason} />
               ) : null}
-              {markableLive ? <MarkLiveAction id={task.id} disabledReason={markLiveReason} /> : null}
+              {markableLive ? (
+                <MarkLiveAction id={task.id} deploys={project.deploys === true} disabledReason={markLiveReason} />
+              ) : null}
             </ClosedSummary>
           ) : null}
           {task.answer?.relayed ? (
@@ -746,7 +765,9 @@ function TaskPage({
                 />
               ) : choices ? (
                 <section aria-label="Decision" className="flex flex-col gap-3" data-task-decision="">
-                  <h2 className="m-0 text-sm font-semibold text-ink">{choices.question}</h2>
+                  {choices.question.trim() === task.title.trim() ? null : (
+                    <h2 className="m-0 text-sm font-semibold text-ink">{choices.question}</h2>
+                  )}
                   <DecisionAnswer
                     choices={choices}
                     value={option}
@@ -755,6 +776,7 @@ function TaskPage({
                     onNote={setNote}
                     onAnswer={choose}
                     disabledReason={chooseReason}
+                    beforeActions={decisionImpact}
                   />
                 </section>
               ) : task.choice ? (
@@ -774,14 +796,15 @@ function TaskPage({
               ) : null
             }
           />
-          {showImpact ? <DecisionImpact impact={impact} answered={hasAnswer} /> : null}
+          {hasAnswer ? decisionImpact : null}
           {task.issueType === 'epic' || siblings.some((row) => row.parent === task.id) ? (
-            <EpicTasks id={task.id} epic={epic} siblings={siblings} />
+            <EpicTasks key={task.id} id={task.id} epic={epic} siblings={siblings} />
           ) : null}
           <TaskLinks
             task={task}
             project={key}
             siblings={siblings}
+            shownImpactIds={shownImpactIds}
             adding={addingLink}
             onAdding={setAddingLink}
             canAdd={{ pages: writable('addExternalLinks'), tasks: writable('addLinks') }}
@@ -801,8 +824,17 @@ function actorOf(actor: string, model: string | null, actors: readonly TaskActor
 }
 
 /** Moves a closed task's change to Live by hand, for a release no deploy check or merge reports to Ntasks. */
-function MarkLiveAction({ id, disabledReason }: { id: string; disabledReason: string | null }) {
+function MarkLiveAction({
+  id,
+  deploys,
+  disabledReason,
+}: {
+  id: string;
+  deploys: boolean;
+  disabledReason: string | null;
+}) {
   const markLive = useMarkLive();
+  const expectedStage = deploys ? 'live' : 'merged';
   return (
     <div>
       <Button
@@ -813,14 +845,14 @@ function MarkLiveAction({ id, disabledReason }: { id: string; disabledReason: st
           markLive.mutate(id, {
             onSuccess: (stage) =>
               stage === null
-                ? toast.error(`${id} didn't move: it may already be live, or you may only read its Area.`)
+                ? toast.error(`${id} didn't move: it may already be ${expectedStage}, or you may only read its Area.`)
                 : toast.success(stage === 'live' ? `Marked ${id} live` : `Marked ${id} merged`),
             onError: (error) => toast.error(error.message),
           })
         }
       >
         <Rocket aria-hidden />
-        {markLive.isPending ? 'Marking…' : 'Mark as live'}
+        {markLive.isPending ? 'Marking…' : `Mark as ${expectedStage}`}
       </Button>
     </div>
   );
@@ -1000,16 +1032,54 @@ function TaskText({
   const checklist = taskListItems(acceptance);
   const canTick = !closed && fieldAvailable(capabilities, 'acceptance');
 
-  /** A ticked box writes the whole text with that one box flipped; the flipped text shows until the next read. */
-  async function tick(line: number) {
-    const next = toggleTaskListLine(acceptance, line);
-    if (next === acceptance || ticking) return;
-    setShown(next);
-    onTicking(true);
+  const { data: account, refetch: refetchAccount } = useAccount(capabilities.acceptanceChecks === true && canTick);
+  const [revision, setRevision] = useState<{ next: string; prior: string; checks: AcceptanceCheck[] } | null>(null);
+  const [recordingEvidence, setRecordingEvidence] = useState(false);
+  useEffect(() => setRevision(null), [task.id]);
+
+  async function editAcceptance(next: string, tick = false): Promise<boolean> {
+    if (next === acceptance || ticking) return false;
+    const session =
+      capabilities.acceptanceChecks === true ? (account ?? (await refetchAccount()).data)?.session : 'browser';
+    const affected = session === 'browser' ? [] : changedOutstandingCriteria(acceptance, next);
+    if (affected.length > 0) {
+      setRevision({ next, prior: acceptance, checks: affected.map(({ text }) => ({ criterion: text, evidence: '' })) });
+      return false;
+    }
+    if (tick) {
+      setShown(next);
+      onTicking(true);
+    }
     try {
-      if (!(await save({ label: 'Done when', edit: { acceptance: next }, undo: { acceptance } }))) setShown(null);
+      const canUndo = session === 'browser' || changedOutstandingCriteria(next, acceptance).length === 0;
+      const saved = await save({
+        label: 'Done when',
+        edit: { acceptance: next },
+        ...(canUndo ? { undo: { acceptance } } : {}),
+      });
+      if (!saved && tick) setShown(null);
+      return saved;
     } finally {
-      onTicking(false);
+      if (tick) onTicking(false);
+    }
+  }
+
+  async function saveEvidence() {
+    if (!revision || recordingEvidence || revision.checks.some(({ evidence }) => !evidence.trim())) return;
+    setRecordingEvidence(true);
+    try {
+      const canUndo = changedOutstandingCriteria(revision.next, revision.prior).length === 0;
+      const saved = await save({
+        label: 'Done when',
+        edit: { acceptance: revision.next, checks: revision.checks },
+        ...(canUndo ? { undo: { acceptance: revision.prior } } : {}),
+      });
+      if (saved) {
+        setRevision(null);
+        onEditing(null);
+      }
+    } finally {
+      setRecordingEvidence(false);
     }
   }
 
@@ -1038,16 +1108,45 @@ function TaskText({
         writable={!closed && fieldAvailable(capabilities, 'acceptance')}
         editing={editing === 'acceptance'}
         onEditing={(on) => onEditing(on ? 'acceptance' : null)}
-        onCommit={(next) =>
-          save({ label: 'Done when', edit: { acceptance: next }, undo: { acceptance: task.acceptance } })
-        }
+        onCommit={editAcceptance}
+        hidden={revision !== null}
       >
         <MarkdownText
           source={acceptance}
           toggleDisabled={ticking || reviewing}
-          {...(canTick && checklist.total > 0 ? { onToggleTask: (line: number) => void tick(line) } : {})}
+          {...(canTick && checklist.total > 0
+            ? { onToggleTask: (line: number) => void editAcceptance(toggleTaskListLine(acceptance, line), true) }
+            : {})}
         />
       </LongText>
+      {revision ? (
+        <form
+          className="grid min-w-0 gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveEvidence();
+          }}
+        >
+          <AcceptanceFields
+            label="Evidence for the affected acceptance criteria"
+            disabled={recordingEvidence}
+            checks={revision.checks}
+            onChange={(checks) => setRevision({ ...revision, checks })}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={recordingEvidence || revision.checks.some(({ evidence }) => !evidence.trim())}
+            >
+              {recordingEvidence ? 'Saving…' : 'Save with evidence'}
+            </Button>
+            <Button type="button" variant="ghost" disabled={recordingEvidence} onClick={() => setRevision(null)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
       {(['design', 'notes'] as const).map((field) => {
         const label = field === 'design' ? 'Design' : 'Notes';
         const value = task[field] ?? '';
@@ -1081,6 +1180,7 @@ function LongText({
   field,
   value,
   heading = false,
+  hidden = false,
   count,
   writable,
   editing,
@@ -1093,6 +1193,7 @@ function LongText({
   value: string;
   /** Whether the field shows its name above it; the description is the page's text and shows none. */
   heading?: boolean;
+  hidden?: boolean;
   count?: string | undefined;
   writable: boolean;
   editing: boolean;
@@ -1131,7 +1232,11 @@ function LongText({
     ) : null;
 
   return (
-    <section className="group/text relative flex min-w-0 flex-col gap-2" data-task-field={label}>
+    <section
+      hidden={hidden}
+      className={cn('group/text relative min-w-0 flex-col gap-2', hidden ? 'hidden' : 'flex')}
+      data-task-field={label}
+    >
       {heading ? (
         <SectionHeading title={label} count={count}>
           {edit}
@@ -1208,6 +1313,7 @@ type LinkRow =
 export function linkGroups(
   task: Pick<LiveTask, 'id' | 'status' | 'dependencies' | 'externalLinks' | 'dependents'>,
   siblings: readonly Pick<LiveTask, 'id' | 'title' | 'status' | 'dependencies'>[],
+  shownImpactIds?: ReadonlySet<string>,
 ): { label: string; rows: LinkRow[] }[] {
   const groups = new Map<string, LinkRow[]>();
   const closed = task.status === 'closed';
@@ -1232,7 +1338,10 @@ export function linkGroups(
     );
   for (const edge of theirs) {
     const row: LinkRow = { kind: 'task', id: edge.id, title: edge.title, status: edge.status };
-    if (isBlockingLink(edge.type)) add(closed || edge.status === 'closed' ? 'Required by' : 'Holds back', row);
+    // Only the inbound blocks links shown in the impact panel are duplicates.
+    if (isBlockingLink(edge.type) && !(edge.type === 'blocks' && shownImpactIds?.has(edge.id))) {
+      add(closed || edge.status === 'closed' ? 'Required by' : 'Holds back', row);
+    }
     // That task's pull request lands after this one's.
     if (edge.type === 'merges-after') add('Merges before', row);
   }
@@ -1266,6 +1375,7 @@ function TaskLinks({
   task,
   project,
   siblings,
+  shownImpactIds,
   adding,
   onAdding,
   canAdd,
@@ -1274,6 +1384,7 @@ function TaskLinks({
   task: LiveTask;
   project: string;
   siblings: readonly LiveTask[];
+  shownImpactIds?: ReadonlySet<string> | undefined;
   /** The form that adds a link is open. */
   adding: boolean;
   onAdding: (on: boolean) => void;
@@ -1282,7 +1393,7 @@ function TaskLinks({
   canRemove: LinkWrites;
 }) {
   const save = useFieldSave(task.id, project);
-  const groups = linkGroups(task, siblings);
+  const groups = linkGroups(task, siblings, shownImpactIds);
   const linked = new Map(siblings.map((sibling) => [sibling.id, sibling]));
   const addable = canAdd.pages || canAdd.tasks;
   // An empty section takes no room; the top bar's menu adds a link.

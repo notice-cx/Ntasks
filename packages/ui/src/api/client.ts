@@ -125,7 +125,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   getProject?(
     area: string,
     id: string,
-    page: { parent?: string | undefined; cursor?: string | undefined },
+    page: { parent?: string | undefined; cursor?: string | undefined; includeClosed?: boolean | undefined },
     signal?: AbortSignal,
   ): Promise<ProjectPage>;
   decisionImpact?(
@@ -452,6 +452,8 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     ...(typeof record.writable === 'boolean' ? { writable: record.writable } : {}),
     ...(typeof record.projectSelection === 'boolean' ? { projectSelection: record.projectSelection } : {}),
     ...(record.boundedProjects === true ? { boundedProjects: true } : {}),
+    ...(record.projectTaskVisibility === true ? { projectTaskVisibility: true } : {}),
+    ...(record.acceptanceChecks === true ? { acceptanceChecks: true } : {}),
     ...(typeof record.decisionImpact === 'boolean' ? { decisionImpact: record.decisionImpact } : {}),
     ...(typeof record.areas === 'boolean' ? { areas: record.areas } : {}),
     ...(operations ? { operations } : {}),
@@ -1032,7 +1034,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`;
       return read<ProjectsPage>(`/api/areas/${encodeURIComponent(id)}/projects${query}`, 'Projects', signal);
     },
-    async getProject(area, id, { parent, cursor }, signal) {
+    async getProject(area, id, { parent, cursor, includeClosed }, signal) {
       let owner: string;
       try {
         owner = await areaId(area, signal);
@@ -1048,6 +1050,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const params = new URLSearchParams();
       if (parent !== undefined) params.set('parent', parent);
       if (cursor !== undefined) params.set('cursor', cursor);
+      if (includeClosed !== undefined) params.set('includeClosed', String(includeClosed));
       const query = params.size > 0 ? `?${params}` : '';
       return read<ProjectPage>(
         `/api/areas/${encodeURIComponent(owner)}/projects/${encodeURIComponent(id)}${query}`,
@@ -1122,8 +1125,14 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
         throw new UnreadableAnswer(unreadable);
       return { moved: Object.freeze({ ...(moved as Record<string, string>) }) };
     },
-    async closeTask(id, project, reason, { resolution, duplicateOf, ...sending } = {}) {
-      await act(id, project, 'close', { reason, ...ended(resolution, 'done', duplicateOf) }, sending);
+    async closeTask(id, project, reason, { resolution, duplicateOf, checks, ...sending } = {}) {
+      await act(
+        id,
+        project,
+        'close',
+        { reason, ...(checks ? { checks } : {}), ...ended(resolution, 'done', duplicateOf) },
+        sending,
+      );
     },
     async comment(id, project, text, options) {
       await act(id, project, 'comments', { text }, options);

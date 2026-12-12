@@ -4,6 +4,7 @@ import {
   REPOSITORY_NAME,
   type AreaId,
   type DecisionImpactPage,
+  type DeliveryStage,
   type GoalId,
   type HomeAsk,
   type HomeOutcome,
@@ -22,6 +23,7 @@ import type { Goals } from './goals.ts';
 import { httpUrl } from './validate.ts';
 
 const ASKS = 3;
+const AREA_CARDS = 12;
 const OUTCOMES = 3;
 const EVENTS_PER_AREA = 24;
 // The same statuses as the pending gate index.
@@ -38,6 +40,7 @@ interface AskRow {
   readonly steps: boolean | number;
   readonly choices: string | null;
   readonly created_at: string;
+  readonly filed_by: string | null;
   readonly project: string | null;
 }
 
@@ -84,7 +87,7 @@ function askSql(readyHuman: string) {
       FROM ancestors JOIN tasks p ON p.id = ancestors.parent_id AND p.area_id = ancestors.area_id
     )
     SELECT t.id, t.area_id, a.key AS area_key, a.name AS area_name, t.title, t.type,
-      t.steps IS NOT NULL AS steps, t.choices, t.created_at, substr(t.description, 1, 481) AS description,
+      t.steps IS NOT NULL AS steps, t.choices, t.created_at, t.filed_by, substr(t.description, 1, 481) AS description,
       (SELECT json_object('id', p.root_task_id, 'title', root.title)
        FROM ancestors JOIN projects p ON p.root_task_id = ancestors.id
        JOIN tasks root ON root.id = p.root_task_id
@@ -120,6 +123,7 @@ function homeAsk(row: AskRow, impact: DecisionImpactPage | null): HomeRead['asks
     title: row.title,
     kind,
     question: typeof choices?.question === 'string' ? choices.question : row.title,
+    ...(row.filed_by ? { filedBy: row.filed_by } : {}),
     context: excerpt(row.description),
     recommendation:
       typeof option?.key === 'string' && typeof option.label === 'string'
@@ -142,6 +146,7 @@ interface AreaRow {
   readonly project_status: TaskStatus | null;
   readonly phases: string;
   readonly standalone: string | null;
+  readonly has_tasks: number;
 }
 type Phase = Pick<HomeTask, 'id' | 'title' | 'status'>;
 
@@ -156,6 +161,7 @@ function standaloneAt(status: 'in_progress' | 'open' | 'blocked') {
 
 const AREAS = `WITH shown AS MATERIALIZED (
   SELECT a.id, a.key, a.name, a.prefix FROM json_each(?1) scope CROSS JOIN areas a ON a.id = scope.value
+  LIMIT ${AREA_CARDS}
 ), selected_projects AS MATERIALIZED (
   SELECT id, area_id, title, status FROM (
     SELECT t.id, t.area_id, t.title, t.status, row_number() OVER (
@@ -179,6 +185,8 @@ const AREAS = `WITH shown AS MATERIALIZED (
   FROM shown LEFT JOIN selected_projects p ON p.area_id = shown.id
 )
 SELECT cards.*,
+  EXISTS (SELECT 1 FROM json_each(?1) scope CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+    ON t.area_id = scope.value) AS has_tasks,
   CASE WHEN project_id IS NULL AND standalone IS NULL
     THEN (SELECT g.id FROM goals g WHERE g.area_id = cards.id ORDER BY g.id LIMIT 1)
     ELSE linked.id
@@ -200,13 +208,21 @@ interface OutcomeRow {
   readonly model: string | null;
   readonly changes: string;
   readonly closed_resolution: TaskResolution | null;
+  readonly delivery_stage: DeliveryStage | null;
 }
 
 // Seek backwards within each readable Area. Check a moved task's current Area
 // too before exposing the event or attaching a link.
 const EVENTS = `WITH scope AS (SELECT value AS id FROM json_each(?1))
   SELECT e.seq, t.id, a.key AS area_key, a.name AS area_name, t.title, e.kind, e.at, e.actor, e.model, e.changes,
-    t.resolution AS closed_resolution
+    t.resolution AS closed_resolution,
+    CASE WHEN t.delivery_stage IS NOT NULL AND e.kind IN ('closed', 'created')
+      AND e.actor = t.closed_by AND json_extract(e.changes, '$.close.at') = t.closed_at
+      AND NOT EXISTS (
+        SELECT 1 FROM task_events later INDEXED BY task_events_by_actor
+        WHERE later.task_id = t.id AND later.actor = t.closed_by AND later.at = t.closed_at
+          AND later.seq > e.seq AND later.kind = 'closed'
+      ) THEN t.delivery_stage END AS delivery_stage
   FROM scope
   CROSS JOIN task_events e INDEXED BY task_events_by_area ON e.area_id = scope.id
      AND e.seq >= coalesce((
@@ -274,6 +290,7 @@ function outcome(row: OutcomeRow): HomeOutcome | null {
     at: row.at,
     kind,
     ...(retired === null ? {} : { resolution: retired }),
+    ...(kind === 'closed' && delivered && row.delivery_stage !== null ? { deliveryStage: row.delivery_stage } : {}),
     summary,
     proof,
   };
@@ -288,14 +305,11 @@ export async function readHome(
   decisionImpact: (areaId: AreaId, taskId: string) => Promise<DecisionImpactPage | null>,
   projectProgress: (ids: readonly string[]) => Promise<ReadonlyMap<string, ProjectProgress>>,
 ): Promise<HomeRead> {
-  if (areaIds.length === 0) return { asks: [], areas: [], outcomes: [], moreAsks: false };
+  if (areaIds.length === 0) return { asks: [], areas: [], outcomes: [], moreAsks: false, hasTasks: false };
   const scope = JSON.stringify(areaIds);
   const [askRows, areaRows, eventRows] = await Promise.all([
     db.prepare(askSql(readyHuman)).bind(scope, now).all<AskRow>(),
-    db
-      .prepare(AREAS)
-      .bind(JSON.stringify(areaIds.slice(0, 12)))
-      .all<AreaRow>(),
+    db.prepare(AREAS).bind(scope).all<AreaRow>(),
     db.prepare(EVENTS).bind(scope).all<OutcomeRow>(),
   ]);
   const cards = areaRows.results.map((row) => ({ row, phases: JSON.parse(row.phases) as Phase[] }));
@@ -342,5 +356,11 @@ export async function readHome(
     if (item !== null) outcomes.set(row.id, item);
     if (outcomes.size === OUTCOMES) break;
   }
-  return { asks, areas, outcomes: [...outcomes.values()], moreAsks: askRows.results.length > ASKS };
+  return {
+    asks,
+    areas,
+    outcomes: [...outcomes.values()],
+    moreAsks: askRows.results.length > ASKS,
+    hasTasks: areaRows.results[0]?.has_tasks === 1,
+  };
 }

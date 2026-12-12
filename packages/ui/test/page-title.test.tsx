@@ -2,7 +2,7 @@
 // 60 characters, ending in Ntasks; and a host that receives it instead.
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { createFixtureTasksApi } from '../src/fixture';
 import { NtasksApp } from '../src/index';
 import { pageTitle, TITLE_LENGTH, TITLE_SUFFIX } from '../src/lib/page-title';
@@ -63,9 +63,8 @@ describe('the pages’ titles', () => {
 
   it('names the request in Focus', async () => {
     const api = createFixtureTasksApi();
-    api.state.tasks.find((task) => task.id === 'web-d4x1')!.title = 'Choose a pilot group';
     renderApp('/tasks/focus?task=web-d4x1', api);
-    await titled('Choose a pilot group · Waiting for you — Ntasks');
+    await titled(/^Which sign-in methods should the page offer\? · Waiting/u);
   });
 
   it('names Live and Settings, including the Activity entry address', async () => {
@@ -78,7 +77,8 @@ describe('the pages’ titles', () => {
 
   it('go to a host that asks for them, which keeps its own document title', async () => {
     document.title = 'Example Tower';
-    const onTitle = vi.fn();
+    const titles: string[] = [];
+    const onTitle = (title: string) => titles.push(title);
     render(
       <MemoryRouter initialEntries={['/tasks/settings']}>
         <Routes>
@@ -86,7 +86,7 @@ describe('the pages’ titles', () => {
         </Routes>
       </MemoryRouter>,
     );
-    await waitFor(() => expect(onTitle).toHaveBeenLastCalledWith('Settings — Ntasks'));
+    await waitFor(() => expect(titles.at(-1)).toBe('Settings — Ntasks'));
     expect(document.title).toBe('Example Tower');
   });
 });

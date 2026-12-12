@@ -1,7 +1,8 @@
 import { ArrowRight, ChevronRight, Layers, List, Plus } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
-import { Link, NavLink, useOutlet, useParams } from 'react-router-dom';
+import { Link, NavLink, useMatch, useOutlet, useParams } from 'react-router-dom';
 import { AreaProjects } from './AreaProjects';
+import { PlanningWaiting } from './AreaOverviewSections';
 import { useTasksApi } from '../api/context';
 import { AreaIcon } from '../components/AreaIcon';
 import { PageSkeleton, ReadFailed } from '../components/surface';
@@ -27,7 +28,6 @@ import { AreaPlanning } from './AreaPlanning';
 
 const TAB =
   'inline-flex min-h-10 items-center gap-2 border-b-2 border-transparent text-label text-ink-3 no-underline hover:text-ink focus-visible:outline-2 focus-visible:outline-accent aria-[current=page]:border-accent aria-[current=page]:text-ink';
-const WRAP = 'mx-auto w-full max-w-[1184px] px-4 sm:px-7 xl:px-10';
 const PANEL = 'overflow-hidden rounded-xl border border-border bg-background';
 const LINK =
   'text-ink no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent';
@@ -39,11 +39,11 @@ export default function AreaRoute() {
   const queue = paths.areaTasks(key);
   const board = useBoard(NO_FILTERS);
   const area = board.available.find((item) => item.key === key);
-  const tasks = useOutlet(area);
-  const onTasks = tasks !== null;
+  const outlet = useOutlet(area);
+  const onTasks = useMatch({ path: queue, end: true }) !== null;
   const canCreate = operationAvailable(useCapabilities(key), 'create');
 
-  const showingTasks = onTasks && area !== undefined && board.readFailure === null;
+  const showingOutlet = outlet !== null && area !== undefined && board.readFailure === null;
   let content: ReactNode;
   if (board.readFailure !== null) {
     content = (
@@ -54,7 +54,7 @@ export default function AreaRoute() {
         onRetry={() => void board.refetch()}
       />
     );
-  } else if (board.catalog.isPending || (area && !onTasks && !area.ok && area.error === null)) {
+  } else if (board.catalog.isPending || (area && !outlet && !area.ok && area.error === null)) {
     content = <PageSkeleton shape="page" />;
   } else if (!area) {
     content = (
@@ -68,7 +68,7 @@ export default function AreaRoute() {
         }
       />
     );
-  } else if (!onTasks && !area.ok) {
+  } else if (!outlet && !area.ok) {
     content = (
       <ReadFailed
         title="Couldn't load this Area"
@@ -77,22 +77,22 @@ export default function AreaRoute() {
         onRetry={() => void board.refetch()}
       />
     );
-  } else if (onTasks) {
-    content = tasks;
+  } else if (outlet) {
+    content = outlet;
   } else {
     content = <Overview area={area} statuses={board.statuses} held={board.held} />;
   }
 
   return (
     <div data-project-page={key} className="flex min-h-full min-w-0 flex-col">
-      {showingTasks ? null : <AreaTitle name={area?.name ?? 'Area'} />}
-      <div className="border-b border-border bg-surface">
+      {showingOutlet ? null : <AreaTitle name={area?.name ?? 'Area'} />}
+      <div className={onTasks ? 'border-b border-border bg-surface' : 'border-b border-border bg-background'}>
         <TopBar
-          className="h-auto min-h-16 border-b-0 pt-2 pb-1 sm:min-h-20 sm:px-7 xl:px-10"
+          className="h-auto min-h-13 border-b-0 sm:min-h-14 sm:px-6"
           title={
             <div className="flex min-w-0 items-center gap-2.5 sm:gap-3.5">
-              {area ? <AreaIcon area={area} size={32} className="shrink-0 shadow-raise" /> : null}
-              <h1 className="m-0 min-w-0 text-[22px]/7 font-semibold tracking-[-0.035em] text-ink [overflow-wrap:anywhere] sm:text-[28px]/9">
+              {area ? <AreaIcon area={area} size={22} className="shrink-0" /> : null}
+              <h1 className="m-0 min-w-0 text-base font-semibold text-ink [overflow-wrap:anywhere]">
                 {area?.name ?? 'Area'}
               </h1>
             </div>
@@ -116,7 +116,7 @@ export default function AreaRoute() {
           ) : null}
         </TopBar>
         {area ? (
-          <nav aria-label="Area views" className="flex gap-5 px-4 sm:gap-6 sm:px-7 xl:px-10">
+          <nav aria-label="Area views" className="flex gap-5 px-4 sm:gap-6 sm:px-6">
             <NavLink end to={paths.area(area.key)} className={TAB}>
               <Layers aria-hidden size={15} /> Overview
             </NavLink>
@@ -126,7 +126,7 @@ export default function AreaRoute() {
           </nav>
         ) : null}
       </div>
-      {showingTasks ? content : <div className={`${WRAP} pt-6 pb-10 sm:pt-8`}>{content}</div>}
+      {showingOutlet ? content : <div className="planning-frame">{content}</div>}
     </div>
   );
 }
@@ -166,15 +166,19 @@ function Overview({
   const api = useTasksApi();
 
   return (
-    <div
-      className={`grid min-w-0 items-start gap-x-8 gap-y-8 ${hasWaiting ? 'lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]' : ''}`}
-      data-project-overview=""
-    >
-      <div className="lg:col-start-1 lg:row-start-1">
-        <AreaPlanning
-          area={area.key}
-          fallback={
-            <>
+    <div data-project-overview="">
+      <AreaPlanning
+        area={area.key}
+        waiting={
+          hasWaiting ? (
+            <PlanningWaiting tasks={waiting} epicNames={area.epicNames} more={`${queue}?view=waiting`} />
+          ) : null
+        }
+        fallback={
+          <div
+            className={`grid min-w-0 items-start gap-8 ${hasWaiting ? 'lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]' : ''}`}
+          >
+            <div className="min-w-0 lg:col-start-1 lg:row-start-1">
               {showProjects && api.listProjects ? (
                 <AreaProjects area={area.key} />
               ) : (
@@ -231,11 +235,13 @@ function Overview({
                   ) : null}
                 </section>
               ) : null}
-            </>
-          }
-        />
-      </div>
-      {hasWaiting ? <WaitingForYou tasks={waiting} epicNames={area.epicNames} more={`${queue}?view=waiting`} /> : null}
+            </div>
+            {hasWaiting ? (
+              <WaitingForYou tasks={waiting} epicNames={area.epicNames} more={`${queue}?view=waiting`} />
+            ) : null}
+          </div>
+        }
+      />
     </div>
   );
 }

@@ -7,15 +7,15 @@ import { enabledButton, renderApp } from './render';
 describe('Next', () => {
   it('moves a task between its status group and Next from the board', async () => {
     renderApp('/tasks');
-    const next = await screen.findByRole('region', { name: 'Next' });
     const open = await screen.findByRole('region', { name: 'Open' });
     const title = 'Fix the broken reset link in the welcome email';
     fireEvent.click(await enabledButton('Add to Next: web-b2r6', open));
-    await within(next).findByRole('link', { name: title });
+    const next = await screen.findByRole('region', { name: 'Next' });
+    expect(within(next).getByRole('link', { name: title })).toBeTruthy();
     expect(within(open).queryByRole('link', { name: title })).toBeNull();
     fireEvent.click(await enabledButton('Remove from Next: web-b2r6', next));
     await within(open).findByRole('link', { name: title });
-    expect(within(next).queryByRole('link', { name: title })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Next' })).toBeNull();
   });
 
   it('reopens completed work and leaves the note in its activity', async () => {

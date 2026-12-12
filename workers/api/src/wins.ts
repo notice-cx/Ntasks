@@ -1,19 +1,21 @@
 /**
  * The wins feed: what a workspace got done that matters, day by day, for the
- * Productivity page. A win is a change that reached merged or live, a
+ * Recent activity page. A win is a change that reached merged or live, a
  * person's answer to a task's choices, or an epic closed as done. It counts
  * approvals closed as done too, without listing them. A pull request is one
  * win however many tasks closed with it, and a close as won't do, duplicate
  * or no longer needed is never one. Nothing here counts tasks closed, which
  * an agent can raise by splitting work.
  */
-import { addDays, isDay, zoneDays, type Area, type WinItem } from '@ntasks/domain';
+import { actorIdentity, addDays, isDay, zoneDays, type Area, type WinItem } from '@ntasks/domain';
 import { reachable } from './auth.ts';
+import { httpUrl } from './engine/validate.ts';
 import { namedAreaOf, type Reader } from './lookup.ts';
 
 const DAY = 86_400_000;
 /** The days one read covers. */
 export const WIN_DAYS = 7;
+const RESULTS_PER_DAY = 8;
 /** How far back the feed reaches: eight weeks, today included. */
 export const WIN_HISTORY_DAYS = 56;
 /** How long after its task closed a change is still found when it merges.
@@ -60,6 +62,20 @@ export interface FinishedWin {
 }
 export type Win = ShippedWin | DecidedWin | FinishedWin;
 
+/** An agent's completed task with a recorded artifact or passing check. */
+export interface AgentResult {
+  readonly kind: 'result';
+  readonly id: string;
+  readonly title: string;
+  readonly at: string;
+  readonly projectId: string;
+  readonly by: string;
+  readonly model: string | null;
+  readonly summary: string | null;
+  readonly link: string | null;
+  readonly check: string | null;
+}
+
 export interface WinsDay {
   /** The UTC day, as YYYY-MM-DD. */
   readonly day: string;
@@ -94,6 +110,8 @@ export interface WinsPayload {
   readonly days: readonly WinsDay[];
   /** Every win, newest first. */
   readonly wins: readonly Win[];
+  /** Up to eight agent results per day in this page's Area and time window. */
+  readonly results: readonly AgentResult[];
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -155,14 +173,46 @@ function answerOf(item: WinItem): { at: string; option: string; label: string; b
   return { at, option, label: typeof label === 'string' ? label : option, by };
 }
 
-/** The wins among `items` within `window`, as the feed shows them. */
+function resultOf(item: WinItem, at: string): AgentResult | null {
+  if (
+    item.closedBy === null ||
+    item.choice !== null ||
+    item.type === 'epic' ||
+    item.type === 'gate' ||
+    item.type === 'decision' ||
+    shippedAt(item) !== null
+  )
+    return null;
+  const { kind } = actorIdentity(item.closedBy);
+  if (kind !== 'agent' && kind !== 'service') return null;
+  const check = item.closeTest?.result === 'passed' ? item.closeTest.command : null;
+  const link = httpUrl(item.closeLink);
+  if (check === null && link === null) return null;
+  const reason = item.closeReason?.trim();
+  const summary = reason && reason.length > 240 ? reason.slice(0, 239).trimEnd() + '…' : reason || null;
+  return {
+    kind: 'result',
+    id: item.id,
+    title: item.title,
+    at,
+    projectId: item.areaId,
+    by: item.closedBy,
+    model: item.closedModel,
+    summary,
+    link,
+    check,
+  };
+}
+
+/** The wins and agent results among `items` within `window`, as the feed shows them. */
 export function readWins(
   items: readonly WinItem[],
   window: Pick<WinsWindow, 'from' | 'to' | 'timeZone' | 'days'>,
-): Pick<WinsPayload, 'totals' | 'days' | 'wins'> {
+): Pick<WinsPayload, 'totals' | 'days' | 'wins' | 'results'> {
   const within = (at: string | null): at is string => at !== null && at >= window.from && at < window.to;
   const changes = new Map<string, { at: string; items: WinItem[] }>();
   const wins: Win[] = [];
+  const results: AgentResult[] = [];
   let approved = 0;
   const seen = new Set<string>();
   for (const item of items) {
@@ -204,6 +254,10 @@ export function readWins(
           ...(item.projectAreaKey === undefined ? {} : { projectAreaKey: item.projectAreaKey }),
         });
       } else if (item.type === 'gate') approved++;
+      else {
+        const result = resultOf(item, item.closedAt);
+        if (result !== null) results.push(result);
+      }
     }
   }
   for (const { at, items: closed } of changes.values()) {
@@ -229,11 +283,21 @@ export function readWins(
     const day = byDay.get(dayIn(Date.parse(win.at)));
     if (day) day[win.kind]++;
   }
+  const resultCounts = new Map<string, number>();
+  results.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+  const recent = results.filter((result) => {
+    const day = dayIn(Date.parse(result.at));
+    const count = resultCounts.get(day) ?? 0;
+    if (count >= RESULTS_PER_DAY) return false;
+    resultCounts.set(day, count + 1);
+    return true;
+  });
   const total = (kind: Win['kind']) => wins.filter((win) => win.kind === kind).length;
   return {
     totals: { shipped: total('shipped'), decided: total('decided'), finished: total('finished'), approved },
     days,
     wins,
+    results: recent,
   };
 }
 
@@ -258,11 +322,13 @@ export async function wins(
   const projects: readonly Area[] =
     projectId === undefined ? reachable(principal, await engine.listAreas()) : [await namedAreaOf(context, projectId)];
   const closedSince = iso(Date.parse(window.from) - WIN_MERGE_LAG_DAYS * DAY);
+  const { dayStart } = zoneDays(window.timeZone);
   const read = await engine.listWins(
     projects.map((project) => project.id),
     window.from,
     window.to,
     closedSince,
+    window.days.map((day) => ({ from: iso(dayStart(day)), to: iso(dayStart(addDays(day, 1))) })),
   );
   return {
     readAt,

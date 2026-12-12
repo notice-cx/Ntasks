@@ -8,7 +8,9 @@ import { env } from 'cloudflare:workers';
 import type { AreaId, CreateTaskInput, Task, TaskWork, TaskWrite } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import { hex, randomSecret } from '../../src/access/crypto.ts';
+import { SCOPES } from '../../src/auth.ts';
 import type { TaskStore } from '../../src/store/index.ts';
+import { closeTask } from '../../src/task-writes.ts';
 import { WORKSPACE_HEADER } from '../../src/workspaces.ts';
 import { store, TEST_WORKSPACE } from '../store.ts';
 import { addMember, Browser, call, connectAgent, createProject, ORIGIN, OWNER_GITHUB_ID, userIdOf } from './client.ts';
@@ -532,6 +534,121 @@ describe('a merge GitHub reports, for work still in progress', () => {
       status: 'closed',
       close: { resolution: 'done', by: 'service:Ntasks', reason: expect.stringContaining(last) },
     });
+  });
+
+  it('remembers each GitHub delivery while acceptance keeps a task open', async () => {
+    await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const number = newNumber();
+    const pr = `https://github.com/${REPOSITORY}/pull/${number}`;
+    const merge = newCommit();
+    const squashHead = newCommit();
+    const recordedWorkCommit = newCommit();
+    const mergedAt = '2026-11-08T10:00:00.000Z';
+    const event = mergedPullRequest(number, merge);
+    const merged = {
+      ...event,
+      pull_request: { ...event.pull_request, merged_at: mergedAt, head: { sha: squashHead } },
+    };
+    const epic = await runInDurableObject(store(), async (instance: TaskStore) => {
+      const filed = await instance.tasks.createTask(projectId, { title: 'Launch', type: 'epic' }, BUILDER);
+      return filed.task.id;
+    });
+    const pending = await heldNaming(
+      projectId,
+      pr,
+      { parentId: epic, acceptance: '## Dashboard\n- [x] The page loads.\n- [ ] Verify it on a phone.' },
+      { next: 'Test on a phone', commit: recordedWorkCommit },
+    );
+    const checked = await heldNaming(projectId, pr, { acceptance: '## Dashboard\n- [x] The page loads.' });
+
+    const delayedDeploy = await heldNaming(projectId, pr, { acceptance: '- [ ] Verify it on a phone.' });
+    const changedProof = await heldNaming(projectId, pr, { acceptance: '- [ ] Verify it on a phone.' });
+    const first = await deliver('pull_request', merged);
+    // A replay without a merge timestamp or head still uses the original proof.
+    const repeated = await deliver('pull_request', event);
+
+    const kept = [pending, delayedDeploy, changedProof].map((id) => ({
+      id,
+      why: expect.stringContaining('acceptance criteria'),
+    }));
+    expect(first.body).toEqual({
+      closed: [{ id: checked }],
+      moved: [{ id: checked, stage: 'merged' }],
+      kept: expect.arrayContaining(kept),
+    });
+    expect(repeated.body).toEqual({ moved: [], kept: expect.arrayContaining(kept) });
+    const open = await taskOf(projectId, pending);
+    expect(open).toMatchObject({
+      status: 'in_progress',
+      assignee: 'agent:Builder',
+      close: null,
+      delivery: null,
+      work: { pr, next: 'Test on a phone' },
+    });
+    expect(await taskOf(projectId, epic)).toMatchObject({ status: 'open', close: null });
+    const comments = await runInDurableObject(store(), (instance: TaskStore) =>
+      instance.tasks.listComments(projectId, pending),
+    );
+    expect(comments).toMatchObject([
+      { author: 'service:GitHub', text: expect.stringContaining(`${pr} merged as ${merge}`) },
+    ]);
+
+    const closeAfterVerification = (id: string, chosenPullRequest: string, commit?: string) =>
+      runInDurableObject(store(), (instance: TaskStore) =>
+        closeTask(
+          {
+            engine: instance.tasks,
+            principal: { id: BUILDER.name, name: BUILDER.name, areas: 'all', scopes: [SCOPES.read, SCOPES.write] },
+            now: () => new Date().toISOString(),
+          },
+          projectId,
+          id,
+          {
+            reason: 'Verified the dashboard on a phone.',
+            pullRequest: chosenPullRequest,
+            ...(commit === undefined ? {} : { commit }),
+            checks: [{ criterion: 'Verify it on a phone.', evidence: 'Checked at 390px.' }],
+          },
+          undefined,
+        ),
+      );
+    await closeAfterVerification(pending, pr, recordedWorkCommit);
+    expect(await taskOf(projectId, pending)).toMatchObject({
+      status: 'closed',
+      close: { by: 'agent:Builder', resolution: 'done' },
+      delivery: { stage: 'merged', pullRequest: pr, mergeCommit: merge, mergedAt },
+    });
+
+    const deployed = await deliver('deployment_status', deploymentStatus('production', merge));
+    expect(deployed.body.moved).toEqual(
+      expect.arrayContaining([
+        { id: checked, stage: 'live' },
+        { id: pending, stage: 'live' },
+      ]),
+    );
+    expect(await taskOf(projectId, delayedDeploy)).toMatchObject({ status: 'in_progress', delivery: null });
+    await closeAfterVerification(delayedDeploy, pr, squashHead);
+    expect(await taskOf(projectId, delayedDeploy)).toMatchObject({
+      status: 'closed',
+      delivery: { stage: 'live', pullRequest: pr, mergeCommit: merge, mergedAt, liveAt: expect.any(String) },
+    });
+
+    const followUpCommit = newCommit();
+    await asBuilder(projectId, changedProof, { set: { work: { pr, commit: followUpCommit } } });
+    await expect(closeAfterVerification(changedProof, pr, followUpCommit)).rejects.toThrow(
+      'The commit does not match this pull request’s recorded merge or work.',
+    );
+    expect(await taskOf(projectId, changedProof)).toMatchObject({ status: 'in_progress', delivery: null });
+    const otherPullRequest = `https://github.com/${REPOSITORY}/pull/${(number + 1) % 1_000_000}`;
+    await asBuilder(projectId, changedProof, {
+      comment: `GitHub reported that ${otherPullRequest} merged as ${merge}.`,
+    });
+    await closeAfterVerification(changedProof, otherPullRequest);
+    expect(await taskOf(projectId, changedProof)).toMatchObject({
+      delivery: { stage: 'built', pullRequest: otherPullRequest, mergeCommit: null, mergedAt: null },
+    });
+    expect(await taskOf(projectId, epic)).toMatchObject({ status: 'closed' });
   });
 
   it('leaves in progress a task labelled keep-open, an epic and a task with open tasks under it, saying why', async () => {

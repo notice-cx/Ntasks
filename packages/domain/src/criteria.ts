@@ -17,6 +17,12 @@ export interface Criterion {
   readonly ticked: boolean;
 }
 
+/** Evidence for one unchecked criterion in a task's acceptance. */
+export interface AcceptanceCheck {
+  readonly criterion: string;
+  readonly evidence: string;
+}
+
 /**
  * The criteria in `acceptance`, in order: each list item, and each other line
  * that is not blank or a heading. An indented line that is not a list item
@@ -36,4 +42,40 @@ export function criteriaOf(acceptance: string): Criterion[] {
     if (text !== '') criteria.push({ text, ticked: item?.[1] === 'x' || item?.[1] === 'X' });
   }
   return criteria;
+}
+
+/** Outstanding criteria keep the number they had in the task. */
+export function outstandingCriteria(acceptance: string): readonly { number: number; text: string }[] {
+  return criteriaOf(acceptance)
+    .map(({ text, ticked }, index) => ({ text, ticked, number: index + 1 }))
+    .filter(({ ticked }) => !ticked);
+}
+
+/** Outstanding criteria removed, changed or ticked in an edit, in their old order. */
+export function changedOutstandingCriteria(prior: string, next: string): ReturnType<typeof outstandingCriteria> {
+  const remaining = new Map<string, number>();
+  for (const { text } of outstandingCriteria(next)) remaining.set(text, (remaining.get(text) ?? 0) + 1);
+  return outstandingCriteria(prior).filter(({ text }) => {
+    const count = remaining.get(text) ?? 0;
+    if (count === 0) return true;
+    remaining.set(text, count - 1);
+    return false;
+  });
+}
+
+/** Retain the original Markdown and mark only checklist items verified by a close. */
+export function verifiedChecklist(acceptance: string): string {
+  return acceptance
+    .split('\n')
+    .map((line) =>
+      line.replace(ITEM, (marker, box) =>
+        box === ' ' && line.slice(marker.length).trim() ? marker.replace('[ ]', '[x]') : marker,
+      ),
+    )
+    .join('\n');
+}
+
+/** Whether any criterion still needs to be checked before automatic closure. */
+export function hasOutstandingAcceptance(acceptance: string): boolean {
+  return criteriaOf(acceptance).some((criterion) => !criterion.ticked);
 }

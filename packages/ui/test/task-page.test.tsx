@@ -1,9 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { FIXTURE_ACTOR } from '@/api/fixture-data';
-import type { LiveTask } from '@/api/types';
+import type { LiveTask, TaskEdit } from '@/api/types';
 import { linkGroups } from '@/routes/TaskRoute';
 import { enabledButton, renderApp } from './render';
 
@@ -51,6 +51,52 @@ describe('a task page', () => {
     const projectLink = within(path).getByRole('link', { name: 'Example web app' });
     expect(projectLink.getAttribute('href')).toBe('/areas/web');
     expect(within(path).getByText('web-b2r6')).toBeTruthy();
+  });
+
+  it('puts release impact before Answer and keeps only distinct links in Links', async () => {
+    const api = createFixtureTasksApi();
+    const decision = task(api, 'docs-r4s9')!;
+    const related = task(api, 'docs-n6j1')!;
+    decision.title = decision.choices!.question;
+    decision.dependencies = [{ id: related.id, type: 'related', title: related.title, status: related.status }];
+    renderApp(`/tasks/${decision.id}`, api);
+    const affected = await screen.findByRole('link', { name: 'Write the API reference' });
+    const answer = screen.getByRole('button', { name: 'Answer' });
+    expect(affected.compareDocumentPosition(answer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByRole('heading', { name: decision.title })).toHaveLength(1);
+    const links = document.querySelector('[data-task-links]') as HTMLElement;
+    expect(within(links).getByRole('link', { name: new RegExp(related.title, 'u') })).toBeTruthy();
+    expect(within(links).queryByRole('link', { name: 'Write the API reference' })).toBeNull();
+  });
+
+  it('shows why an approval is disabled for a read-only visitor', async () => {
+    const api = createFixtureTasksApi();
+    renderApp('/tasks/web-g7p2', {
+      ...api,
+      capabilities: async () => ({ ...(await api.capabilities()), writable: false, operations: [] }),
+    });
+    expect(await screen.findByText('Read-only: tasks cannot be changed here.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('allows retry with task read diagnostics out of the way', async () => {
+    const api = createFixtureTasksApi();
+    let available = false;
+    renderApp('/tasks/web-b2r6', {
+      ...api,
+      task: async (...args) => {
+        if (!available) throw new ApiError('Example task read failed at the store.', 503, 'unavailable');
+        return api.task(...args);
+      },
+    });
+    const failure = await screen.findByRole('alert');
+    expect(within(failure).getByText("Couldn't load this task")).toBeTruthy();
+    const details = within(failure).getByText('Error details').closest('details')!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain('Example task read failed at the store.');
+    available = true;
+    fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Fix the broken reset link in the welcome email' })).toBeTruthy();
   });
 
   it('shows the helper a held task’s holder works through, its work details and its last activity', async () => {
@@ -245,6 +291,68 @@ describe('a task page', () => {
     await screen.findByRole('button', { name: 'Priority: Top' });
     expect(within(fact('Type')).queryByRole('button')).toBeNull();
     expect(within(fact('Area')).queryByRole('button')).toBeNull();
+  });
+
+  it.each(['browser', 'connected'] as const)('ticks an acceptance criterion from a %s session', async (session) => {
+    const api = createFixtureTasksApi();
+    const changes: TaskEdit[] = [];
+    renderApp('/tasks/web-b2r6', {
+      ...api,
+      capabilities: async () => ({ ...(await api.capabilities()), acceptanceChecks: true }),
+      account: async () => ({ ...(await api.account()), session }),
+      updateTask: async (id, project, edit, options) => {
+        changes.push(edit);
+        await api.updateTask(id, project, edit, options);
+      },
+    });
+    const criterion = 'A new reset link opens the reset form';
+    fireEvent.click(await screen.findByRole('checkbox', { name: criterion }));
+    if (session === 'connected') {
+      const evidence = await screen.findByRole('textbox', { name: criterion });
+      const submit = screen.getByRole('button', { name: 'Save with evidence' });
+      expect(submit).toHaveProperty('disabled', true);
+      expect(changes).toHaveLength(0);
+      fireEvent.change(evidence, { target: { value: 'Opened the new link in a separate browser.' } });
+      fireEvent.click(submit);
+    }
+    await waitFor(() => expect(task(api, 'web-b2r6')?.acceptance).toContain(`- [x] ${criterion}`));
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.checks).toEqual(
+      session === 'connected' ? [{ criterion, evidence: 'Opened the new link in a separate browser.' }] : undefined,
+    );
+  });
+
+  it('keeps matching evidence when Done when changes during a close', async () => {
+    const api = createFixtureTasksApi();
+    const entry = task(api, 'web-b2r6')!;
+    entry.acceptance = '- [ ] Open the reset form\n- [ ] Check the old link';
+    const closeTask = vi.fn(api.closeTask);
+    const { queryClient } = renderApp(`/tasks/${entry.id}`, {
+      ...api,
+      capabilities: async () => ({ ...(await api.capabilities()), acceptanceChecks: true }),
+      closeTask,
+    });
+
+    fireEvent.click(await enabledButton('Close'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Done' }));
+    const evidence = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Open the reset form' });
+    fireEvent.change(evidence, { target: { value: 'Opened from the email.' } });
+    entry.acceptance = '- [ ] Check the new link\n- [ ] Open the reset form';
+    await act(() => queryClient.invalidateQueries({ queryKey: ['task', 'web', entry.id] }));
+
+    const newEvidence = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Check the new link' });
+    expect(newEvidence.value).toBe('');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Open the reset form' }).value).toBe(
+      'Opened from the email.',
+    );
+    expect(screen.queryByRole('textbox', { name: 'Check the old link' })).toBeNull();
+    fireEvent.change(newEvidence, { target: { value: 'Followed the new link.' } });
+    fireEvent.click(await enabledButton('Close task'));
+    await waitFor(() => expect(entry.status).toBe('closed'));
+    expect(closeTask.mock.calls[0]?.[3]?.checks).toEqual([
+      { criterion: 'Check the new link', evidence: 'Followed the new link.' },
+      { criterion: 'Open the reset form', evidence: 'Opened from the email.' },
+    ]);
   });
 
   it('claims, comments, ticks Done when and closes with its evidence', async () => {

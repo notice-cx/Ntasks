@@ -21,11 +21,18 @@ import { serveApi } from '../api.ts';
 import { tellGitHub } from '../approval-github.ts';
 import type { Principal } from '../auth.ts';
 import { reportDelivery } from '../delivery.ts';
-import { createEngine } from '../engine/index.ts';
+import { deliverySignal } from '../engine/validate.ts';
+import { createEngine, type StoreEngine } from '../engine/index.ts';
 import { checkGitHubWork, type DeployScan } from '../github-check.ts';
 import { heldBy, runTaskTool, type ToolAnswer } from '../mcp/server.ts';
 import { Refused } from '../refused.ts';
-import { closeMerged, type ApprovalAnswer, type MergeCloses } from '../task-writes.ts';
+import {
+  closeMerged,
+  deployOpenGitHubMerges,
+  fromEngine,
+  type ApprovalAnswer,
+  type MergeCloses,
+} from '../task-writes.ts';
 import { storeName, type Workspace } from '../workspaces.ts';
 import { readBackupPage, type BackupAnswer } from './backup.ts';
 import { cachedReads } from './cache.ts';
@@ -46,8 +53,8 @@ const MINUTE_MS = 60_000;
 /**
  * How long the store waits to ask GitHub again after a check in which GitHub
  * missed a read of merged work: the first retry waits the first delay, and
- * every retry after the last delay waits the last. A merged task leaves the
- * check's deploy window a day after its merge, which bounds the retries.
+ * every retry after the last delay waits the last. A deploy check stops
+ * retrying after a day from its merge, late close or open merge observation.
  */
 export const GITHUB_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
   MINUTE_MS,
@@ -73,7 +80,7 @@ function waitsOnGitHub(task: Task): boolean {
   const delivery = task.delivery;
   if (delivery === null) return false;
   if (delivery.stage === 'built') return delivery.pullRequest !== null;
-  return delivery.stage === 'merged' && delivery.pullRequest === null && delivery.repository !== null;
+  return delivery.stage === 'merged' && delivery.repository !== null;
 }
 
 /** The task store of one workspace. Workspaces never share a store. */
@@ -86,7 +93,7 @@ export class TaskStore extends DurableObject<Env> {
   readonly meter: Meter = newMeter();
   /** Names this run of the object, which a backup's pages must all come from (backup.ts). */
   readonly #run = crypto.randomUUID();
-  #tasks: TaskEngine;
+  #tasks: StoreEngine;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -102,9 +109,10 @@ export class TaskStore extends DurableObject<Env> {
     return this.#tasks;
   }
 
-  #newEngine(): TaskEngine {
+  #newEngine(): StoreEngine {
     const now = () => new Date().toISOString();
-    const engine = cachedReads(createEngine(objectDatabase(this.ctx.storage, this.meter), { now }), now);
+    const store = createEngine(objectDatabase(this.ctx.storage, this.meter), { now });
+    const engine = cachedReads(store, now);
     // A close as done with a pull request, or with a commit pushed before it: GitHub may have merged or deployed it already.
     const checked = async <R extends { readonly task: Task }>(result: R): Promise<R> => {
       if (waitsOnGitHub(result.task)) await this.#checkGitHubIn(CHECK_DELAY_MS);
@@ -112,6 +120,8 @@ export class TaskStore extends DurableObject<Env> {
     };
     return Object.freeze({
       ...engine,
+      openGitHubMerges: store.openGitHubMerges,
+      openGitHubDeploys: store.openGitHubDeploys,
       createTask: async (...args: Parameters<TaskEngine['createTask']>) => checked(await engine.createTask(...args)),
       writeTask: async (...args: Parameters<TaskEngine['writeTask']>) => {
         const result = await checked(await engine.writeTask(...args));
@@ -124,7 +134,7 @@ export class TaskStore extends DurableObject<Env> {
         }
         return result;
       },
-    } satisfies TaskEngine);
+    } satisfies StoreEngine);
   }
 
   /** Sets the alarm that asks GitHub about waiting work `delay` milliseconds from now, unless one is set sooner. */
@@ -169,7 +179,7 @@ export class TaskStore extends DurableObject<Env> {
       return;
     }
     const since = continuation?.since ?? new Date().toISOString();
-    const checked = await checkGitHubWork(this.env, workspaceId, this.tasks, continuation);
+    const checked = await checkGitHubWork(this.env, workspaceId, this.#tasks, continuation);
     const retry = checked.retry || continuation?.retry === true;
     const { next } = checked;
     if (next !== null) {
@@ -281,6 +291,7 @@ export class TaskStore extends DurableObject<Env> {
     signal: DeliverySignal,
     principal: Principal,
     options?: DeliveryOptions,
+    pullRequestHead?: string,
   ): Promise<
     | ({ readonly moved: readonly DeliveryMove[]; readonly turnedOn: readonly string[] } & MergeCloses)
     | { readonly refused: string }
@@ -289,16 +300,19 @@ export class TaskStore extends DurableObject<Env> {
       const deployed = async () =>
         new Set((await this.tasks.listAreas()).filter((area) => area.deploys).map((area) => area.id));
       const before = options?.turnOnDeploys === undefined ? null : await deployed();
-      const context = { engine: this.tasks, principal, now: () => new Date().toISOString() };
-      const closes = await closeMerged(context, signal);
-      const moved = await reportDelivery(context, signal, undefined, options);
+      const context = { engine: this.#tasks, principal, now: () => new Date().toISOString() };
+      const trusted = deliverySignal(signal);
+      const { observed, ...closes } = await closeMerged(context, trusted, pullRequestHead);
+      const { recorded } = await deployOpenGitHubMerges(context, trusted, options);
+      const moved = await reportDelivery(context, trusted, undefined, options);
       // A merge may have deployed before its event came, and a deploy may ship earlier merges than the one it names.
-      if (moved.length > 0) await this.#checkGitHubIn(CHECK_DELAY_MS);
+      if (observed || recorded > 0 || moved.length > 0) await this.#checkGitHubIn(CHECK_DELAY_MS);
       const after = before === null ? null : await deployed();
       return { moved, turnedOn: after === null ? [] : [...after].filter((id) => !before?.has(id)), ...closes };
     } catch (error) {
-      if (error instanceof Refused) return { refused: error.detail };
-      throw error;
+      const failure = fromEngine(error);
+      if (failure instanceof Refused) return { refused: failure.detail };
+      throw failure;
     }
   }
 

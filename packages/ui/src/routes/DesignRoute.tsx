@@ -11,7 +11,6 @@ import {
   Building2,
   Bell,
   Calendar,
-  ChartNoAxesColumn,
   Check,
   ChevronDown,
   ChevronsUpDown,
@@ -981,9 +980,6 @@ function ShellSample() {
               </NavItem>
               <NavItem href="#recent" icon={<History aria-hidden />}>
                 Recent activity
-              </NavItem>
-              <NavItem href="#productivity" icon={<ChartNoAxesColumn aria-hidden />}>
-                Productivity
               </NavItem>
             </NavSection>
             <NavSection title="Areas">

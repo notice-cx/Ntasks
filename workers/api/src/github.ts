@@ -126,6 +126,7 @@ export type GitHubEvent =
       readonly signal: Args;
       /** With a push: its newest commit, which each task it moves records as its merge commit. */
       readonly mergeCommit?: string;
+      readonly pullRequestHead?: string;
       /** With a push: the tasks its commit messages name on a `Refs:` line. */
       readonly taskIds?: readonly string[];
       readonly newDeploy?: string;
@@ -204,8 +205,10 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
       const url = textAt(payload, 'pull_request', 'html_url');
       // GitHub's merge time, not this delivery's arrival: a deploy is told from a preview by it.
       const mergedAt = textAt(payload, 'pull_request', 'merged_at');
+      const pullRequestHead = textAt(payload, 'pull_request', 'head', 'sha');
       return {
         ...(mergedAt === undefined ? {} : { at: mergedAt }),
+        ...(pullRequestHead === undefined ? {} : { pullRequestHead }),
         signal: {
           repository,
           stage: 'merged',
@@ -469,9 +472,12 @@ export async function githubReceiver(request: Request, env: Env, workspaceId: st
   };
   // Each part moves its tasks on its own; a part sent again moves nothing twice, so GitHub may redeliver the whole push.
   for (const signal of signals) {
-    const part = await workspaceStore(env, workspaceId).deliver(signal, githubSender(workspaceId), {
-      turnOnDeploys: { except: detected.projects },
-    });
+    const part = await workspaceStore(env, workspaceId).deliver(
+      signal,
+      githubSender(workspaceId),
+      { turnOnDeploys: { except: detected.projects } },
+      event.pullRequestHead,
+    );
     if ('refused' in part) return json({ error: 'unavailable', detail: part.refused }, 503);
     answer.moved.push(...part.moved);
     answer.turnedOn.push(...part.turnedOn);
