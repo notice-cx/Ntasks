@@ -8,7 +8,7 @@ its features in [The web app](../../docs/web-app.md#walkthroughs).
 
 ```sh
 pnpm screenshots          # every still picture
-pnpm screenshots design   # only the ones named: hero, goal, project, project-task, board, task, focus, live, phone, sign-in, agent-access, design
+pnpm screenshots design   # only the ones named: hero, goal, project, project-task, board, task, focus, live, phone, sign-in, agent-access, agent-area-review, design
 ```
 
 Run it from the repository root after a change to a page the pictures show.
@@ -27,6 +27,7 @@ It writes WebP files to `docs/images/`:
 | `phone-light.webp`, `phone-dark.webp` | Home's leading request and both example Areas, 390 by 940 pixels |
 | `sign-in-light.webp`, `sign-in-dark.webp` | The Worker's sign-in page, 560 pixels wide |
 | `agent-access-light.webp`, `agent-access-dark.webp` | The Worker's approval page for an invented agent, with its requested access, return address and two example Areas, 560 pixels wide |
+| `agent-area-review-light.webp`, `agent-area-review-dark.webp` | The same agent requesting more access after the person shared the web app, 560 pixels wide |
 | `design-light.webp`, `design-dark.webp` | The design gallery at `/design`, 1440 pixels wide and as tall as the page |
 
 The desktop pictures are 1100 pixels wide so that their text stays readable
