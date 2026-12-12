@@ -10,7 +10,9 @@ import {
   type MaintenanceReview,
   type Goal,
   type GoalId,
+  type Json,
 } from '@ntasks/domain';
+import { retirementReviewReason } from '../approval-review.ts';
 import type { Database, Statement } from './database.ts';
 import type { Reads } from './reads.ts';
 
@@ -28,6 +30,26 @@ const SOURCE_LINKS = `LEFT JOIN task_events e ON e.seq = r.decision_event_seq
   LEFT JOIN goals goal ON goal.id = r.goal_id
   LEFT JOIN goal_criteria c ON c.goal_id = r.goal_id AND c.criterion_version = r.criterion_version`;
 const SOURCES = `FROM maintenance_reviews r ${SOURCE_LINKS}`;
+
+// Read only indexed candidates within the caller's scope. Load the histories
+// after paging the IDs so a large workspace doesn't hydrate every Area's page.
+const APPROVAL_PAGE = `WITH picked AS MATERIALIZED (
+  SELECT candidate.value AS id FROM json_each(?1) allowed
+  CROSS JOIN areas a ON a.id = allowed.value AND a.disabled_at IS NULL
+  CROSS JOIN json_each((
+    SELECT json_group_array(id) FROM (
+      SELECT id FROM tasks INDEXED BY tasks_approval_conflicts
+      WHERE area_id = a.id AND id > ?2
+        AND type = 'gate' AND status = 'closed' AND resolution = 'wont-do'
+        AND json_extract(metadata, '$.noticeos_maintenance.permission') = 'none'
+        AND json_extract(metadata, '$.noticeos_maintenance.action') IN ('obsolete', 'superseded')
+      ORDER BY id LIMIT ?3
+    )
+  )) candidate
+  ORDER BY id LIMIT ?3
+)
+SELECT t.id AS taskId, t.area_id AS areaId, json_extract(t.metadata, '$.noticeos_maintenance') AS record
+FROM picked CROSS JOIN tasks t ON t.id = picked.id ORDER BY picked.id`;
 
 function currentAnswer(area: string): string {
   return `(task.area_id = ${area} AND task.type <> 'gate'
@@ -209,9 +231,24 @@ export class MaintenanceReviews {
       .bind(taskId);
   }
 
+  private async conflicts(areas: readonly AreaId[], after: string, limit: number) {
+    const { results } = await this.db
+      .prepare(APPROVAL_PAGE)
+      .bind(JSON.stringify(areas), after, limit + 1)
+      .all<{ taskId: string; areaId: AreaId; record: string }>();
+    const approvalConflicts = results.slice(0, limit).flatMap(({ taskId, areaId, record }) => {
+      const reviewReason = retirementReviewReason(JSON.parse(record) as Json);
+      return reviewReason ? [{ taskId, areaId, reviewReason }] : [];
+    });
+    return {
+      ...(approvalConflicts.length ? { approvalConflicts } : {}),
+      ...(results.length > limit ? { nextApproval: results[limit - 1]!.taskId } : {}),
+    };
+  }
+
   async list(
     area: AreaId | readonly AreaId[],
-    { after, limit }: { after: number; limit: number },
+    { after, limit, afterApproval }: { after: number; limit: number; afterApproval?: string },
   ): Promise<MaintenanceInbox> {
     if (
       !Number.isSafeInteger(after) ||
@@ -225,6 +262,8 @@ export class MaintenanceReviews {
     const workspace = typeof area !== 'string';
     if (workspace && area.length === 0) return { reviews: [], next: null };
     const areas = workspace ? area : [area];
+    const conflicts = after === 0 ? await this.conflicts(areas, afterApproval ?? '', Math.min(limit, 10)) : {};
+    if (afterApproval !== undefined) return { reviews: [], next: null, ...conflicts };
     const { results } = await this.db
       .prepare(workspace ? WORKSPACE_PAGE : `SELECT ${FIELDS} ${pendingIn('?1')}`)
       .bind(workspace ? JSON.stringify(area) : area, after, limit + 1)
@@ -234,7 +273,7 @@ export class MaintenanceReviews {
       return workspace ? { ...review, areaId: row.areaId } : review;
     });
     const next = results.length > limit ? (reviews.at(-1)?.id ?? null) : null;
-    const inbox = { reviews, next };
+    const inbox = { reviews, next, ...conflicts };
     if (after > 0 || reviews.length > 0) return inbox;
     const recheck = await this.reads.recheck(areas);
     return recheck === null ? inbox : { ...inbox, recheck };

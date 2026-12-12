@@ -400,6 +400,38 @@ describe('answers while an agent is disconnected', () => {
     const firstGoal = await change(await create(laterArea), 33);
     const secondGoal = await change(stale, 30);
 
+    // The first page may consist entirely of protected history. Its cursor
+    // must still reach a conflict in another writable Area beside pending Goals.
+    const ordered = [earlierArea, laterArea].sort((a, b) => a.prefix.localeCompare(b.prefix));
+    const retired = async (area: Area, protectedHistory = false) => {
+      const { created } = await engine.createTask(
+        area.id,
+        { title: 'Check the report', requestApproval: { reason: 'Read the original report once.' } },
+        OWNER,
+      );
+      const gate = created[0]!;
+      await engine.writeTask(
+        area.id,
+        gate.id,
+        {
+          expectedVersion: gate.version,
+          metadata: {
+            [MAINTENANCE]: {
+              action: 'obsolete',
+              permission: 'none',
+              events: protectedHistory ? [{ action: 'declined' }] : [],
+            },
+          },
+          close: { resolution: 'wont-do', reason: 'Imported retirement' },
+        },
+        OWNER,
+      );
+      return gate.id;
+    };
+    const protectedId = await retired(ordered[0]!, true);
+    const conflict = await retired(ordered[1]!);
+    await retired(privateArea);
+
     const returning = api({
       engine,
       principal: granted({ [earlierArea.id]: 'write', [laterArea.id]: 'write', [privateArea.id]: 'read' }),
@@ -407,6 +439,13 @@ describe('answers while an agent is disconnected', () => {
     const observed = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { area: privateArea.id });
     expect(observed.reviews).toHaveLength(1);
     const first = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { limit: 1 });
+    expect(first.approvalConflicts).toBeUndefined();
+    expect(first.nextApproval).toBe(protectedId);
+    expect(await read(returning, 'list_maintenance_reviews', { after_approval: first.nextApproval })).toEqual({
+      reviews: [],
+      next: null,
+      approvalConflicts: [{ taskId: conflict, areaId: ordered[1]!.id, reviewReason: expect.any(String) }],
+    });
     expect(first.reviews).toEqual([
       expect.objectContaining({
         areaId: laterArea.id,
@@ -428,7 +467,8 @@ describe('answers while an agent is disconnected', () => {
     const scoped = await read<MaintenanceInbox>(returning, 'list_maintenance_reviews', { area: earlierArea.prefix });
     const { areaId, ...review } = second.reviews[0]!;
     expect(areaId).toBe(earlierArea.id);
-    expect(scoped).toEqual({ reviews: [review], next: null });
+    expect(scoped.reviews).toEqual([review]);
+    expect(scoped.next).toBeNull();
     expect(await read(returning, 'list_maintenance_reviews', { after: review.id })).toEqual({
       reviews: [],
       next: null,
@@ -481,7 +521,8 @@ describe('answers while an agent is disconnected', () => {
     expect(waiting.reviews).toEqual([expect.objectContaining({ taskId: decision.id })]);
     expect(waiting).not.toHaveProperty('recheck');
     expect(meter.rowsWritten).toBe(0);
-    expect(meter.statements).toBe(1);
+    // One page of decisions and one indexed lookup for historical conflicts.
+    expect(meter.statements).toBe(2);
     await local.resolveMaintenance(
       area.id,
       waiting.reviews[0]!.id,
@@ -500,7 +541,7 @@ describe('answers while an agent is disconnected', () => {
       recheck: { taskId: candidate.id, areaId: area.id, title: candidate.title, lastActivityAt: evidenceAt },
     });
     expect(meter.rowsWritten).toBe(0);
-    expect(meter.statements).toBe(2);
+    expect(meter.statements).toBe(3);
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', { after: waiting.reviews[0]!.id })).toEqual({
       reviews: [],
@@ -517,7 +558,7 @@ describe('answers while an agent is disconnected', () => {
     });
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', {})).toEqual({ reviews: [], next: null });
-    expect(meter).toMatchObject({ statements: 2, rowsWritten: 0 });
+    expect(meter).toMatchObject({ statements: 3, rowsWritten: 0 });
   });
 });
 

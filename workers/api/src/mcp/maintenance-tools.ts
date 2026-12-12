@@ -1,5 +1,5 @@
 import { MAINTENANCE_OUTCOMES, TASK_LIMITS, TaskRefused } from '@ntasks/domain';
-import { choiceArg, integerArg, refuse, textArg } from '../args.ts';
+import { choiceArg, integerArg, refuse, taskArg, textArg } from '../args.ts';
 import { SCOPES } from '../auth.ts';
 import { goalArea } from '../goals.ts';
 import { Refused } from '../refused.ts';
@@ -13,9 +13,14 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
   {
     name: 'list_maintenance_reviews',
     description:
-      'Find pending owner answers and Goal criterion revisions. Leave area out for active Areas you can write, with areaId on each review. An empty first page can suggest one old task in recheck. Read that task before acting. The suggestion has no review ID.',
+      'Find pending owner answers, Goal revisions and conflicting closed approvals across active Areas you can write. Read approvalConflicts with get_task and reconcile supported corrections without reopening. Follow nextApproval separately. A recheck can suggest one neglected task. Neither suggestion takes a review ID.',
     inputSchema: schema({
       area: { ...AREA, description: 'An Area ID, key or prefix. Omit for active Areas you can write.' },
+      after_approval: {
+        type: 'string',
+        description:
+          'Pass nextApproval from the same scope for more approval conflicts only, even after an empty page. Omit after.',
+      },
       after: {
         type: 'integer',
         minimum: 0,
@@ -29,10 +34,13 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
       const named = textArg(args, 'area', 128, false);
       const after = integerArg(args, 'after', 0, Number.MAX_SAFE_INTEGER, 0);
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, 10);
+      const afterApproval = args.after_approval === undefined ? undefined : taskArg(args, 'after_approval');
+      if (afterApproval !== undefined && args.after !== undefined) refuse('Pass after or after_approval separately.');
+      const page = { after, limit, afterApproval };
       const { principal } = context;
       if (named !== undefined) {
         const area = await goalArea(context, named, 'name');
-        return context.engine.maintenanceInbox(area.id, { after, limit });
+        return context.engine.maintenanceInbox(area.id, page);
       }
       if (!principal.scopes.includes(SCOPES.write)) return { reviews: [], next: null };
       const access = principal.areas;
@@ -40,7 +48,7 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
         access === 'all'
           ? (await context.engine.listAreas()).map(({ id }) => id)
           : [...access].flatMap(([id, grant]) => (grant === 'write' ? [id] : []));
-      return context.engine.maintenanceInbox(scope, { after, limit });
+      return context.engine.maintenanceInbox(scope, page);
     },
   },
   {

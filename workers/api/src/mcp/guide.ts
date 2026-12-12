@@ -54,10 +54,10 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
 
 /** What the task tools and rules gained lately, oldest first, at most four. */
 export const WHATS_CHANGED: readonly string[] = Object.freeze([
-  '2026-12-11: Agents can read Project pages and preview the work directly waiting on a decision.',
   '2026-12-11: A single task read identifies its active root epic when it has no Project or Goal.',
   '2026-12-11: Project reads check brief structure. The guide explains how to report what a check proves across a batch.',
   '2026-12-11: Record changed scope and the new criteria together with reconcile_task action revise. Check reviewReason on older approvals.',
+  '2026-12-12: Regular maintenance finds closed approval conflicts across Areas. Reconcile supported corrections without reopening.',
 ]);
 
 /** Where everything about a task is kept, so the next person or agent finds it from the task. */
@@ -90,7 +90,7 @@ export const TASK_WORKFLOW: readonly string[] = Object.freeze([
 ]);
 
 const MAINTENANCE_START =
-  'Before choosing new work, call list_maintenance_reviews in the workspace without area. This checks active Areas you can write. Each review names its areaId. Pass next as after for more reviews. Check recheck when present, then choose ready work.';
+  'Before choosing new work, call list_maintenance_reviews in the workspace without area. This checks active Areas you can write. Each review names its areaId. Pass next as after for more reviews. Check approvalConflicts and pass nextApproval separately as after_approval until absent, even after an empty page. Check recheck when present, then choose ready work.';
 
 const ORGANIZE_WORK =
   'When get_task shows planning.rootEpic during work or maintenance, check whether the existing epic delivers one defined result. Follow the planning guide before changing it.';
@@ -187,7 +187,7 @@ function guideBody(offered: readonly string[]): string {
     '## When a decision changes direction',
     '',
     '- Before rewriting or closing work, compare the brief with later decisions and verify any answer in a comment at its source. For changed agent work, use reconcile_task action revise with proposal_version, quote, source, the updated description and full acceptance including the new unchecked outcome. Send checks for any unchecked criteria removed or replaced, in their original order. Review affected tasks and epics in the same session. A revision grants no permission.',
-    '- When a gate has reviewReason, read its history and linked work. Check the original reply before distinguishing a refusal from a replaced, completed or withdrawn request. Never replay a spent approval.',
+    '- For each approvalConflicts item, read get_task, its history, the original reply and linked work. If reviewReason still applies, correct supported records now with reconcile_task, the current proposal_version, explanation and evidence. Use obsolete for a spent or withdrawn request, superseded for a replacement, or declined with the exact quote and source for a real refusal. Verify the saved record. Never reopen the request or repeat the action. If proof is missing, leave it closed and create or reuse a linked investigation. Continue with other records.',
     '- Update or continue work that still fits. Postpone work that should wait and retire superseded work. Cite the decision on each task you change.',
     '- Apply an existing rule when it settles a routine request. Retire an obsolete request with reconcile_task and cite the rule.',
     '- Ask the owner only to set direction, accept a material tradeoff, grant permission or do a step only they can take. For a decision, give one focused question, your recommendation, the evidence and the work waiting on the answer. Continue independent work within your authority.',

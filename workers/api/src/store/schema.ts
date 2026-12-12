@@ -23,6 +23,7 @@ import goals from './migrations/0017_goals.sql';
 import goalPlacements from './migrations/0018_goal_placements.sql';
 import maintenanceReviews from './migrations/0019_maintenance_reviews.sql';
 import pendingGates from './migrations/0020_pending_gates.sql';
+import approvalConflicts from './migrations/0021_approval_conflicts.sql';
 
 export const MIGRATIONS: readonly { readonly name: string; readonly sql: string }[] = Object.freeze([
   { name: '0001_task_store', sql: taskStore },
@@ -45,6 +46,7 @@ export const MIGRATIONS: readonly { readonly name: string; readonly sql: string 
   { name: '0018_goal_placements', sql: goalPlacements },
   { name: '0019_maintenance_reviews', sql: maintenanceReviews },
   { name: '0020_pending_gates', sql: pendingGates },
+  { name: '0021_approval_conflicts', sql: approvalConflicts },
 ]);
 
 /** Applies every migration the storage lacks, oldest first. */

@@ -658,6 +658,7 @@ export interface CheckedWrite {
     acceptance: TaskAcceptance | null;
     test: TaskTestResult | null;
   } | null;
+  readonly correctApprovalClose: NonNullable<TaskWrite['correctApprovalClose']> | null;
   readonly reopen: boolean;
   readonly comment: string | null;
   /** How the comment changes the task's pinned comments; null when it changes none. */
@@ -682,7 +683,8 @@ function otherWrites(value: unknown): CheckedWrite['others'] {
       change.requestAction !== undefined ||
       change.others !== undefined ||
       (change as TaskWrite).pins !== undefined ||
-      (change as TaskWrite).test !== undefined
+      (change as TaskWrite).test !== undefined ||
+      change.correctApprovalClose !== undefined
     )
       invalid(`others[${index}] changes another task's fields, links or comments, and opens no request`);
     return { taskId: taskId(id, `others[${index}].taskId`), write: write(change) };
@@ -743,6 +745,18 @@ export function write(input: TaskWrite): CheckedWrite {
   if (close !== null && set.status !== undefined) invalid('a write that closes a task does not also set its status');
   if (input.requestApproval !== undefined && input.requestAction !== undefined)
     invalid('a write opens one request: an approval or steps for a person to do');
+  const correction = input.correctApprovalClose;
+  if (correction !== undefined) {
+    if (correction?.resolution !== 'no-longer-needed' && correction?.resolution !== 'wont-do')
+      invalid('an approval correction records a retirement or a decline');
+    const allowed = ['expectedVersion', 'correctApprovalClose', 'metadata', 'comment'];
+    if (
+      input.metadata === undefined ||
+      input.comment === undefined ||
+      Object.keys(input).some((key) => !allowed.includes(key))
+    )
+      invalid('an approval correction only changes its close reason, resolution, metadata and audit comment');
+  }
   const metadata =
     input.metadata === undefined ? null : (jsonObject(input.metadata, 'metadata') as Record<string, Json | null>);
   const removeLinks: unknown = input.removeLinks ?? [];
@@ -771,6 +785,13 @@ export function write(input: TaskWrite): CheckedWrite {
     requestApproval: input.requestApproval === undefined ? null : approval(input.requestApproval),
     requestAction: input.requestAction === undefined ? null : action(input.requestAction),
     close,
+    correctApprovalClose:
+      correction === undefined
+        ? null
+        : {
+            reason: text(correction.reason, 'correctApprovalClose.reason', TASK_LIMITS.reason, true),
+            resolution: correction.resolution,
+          },
     reopen: input.reopen === true,
     comment: input.comment === undefined ? null : text(input.comment, 'comment', TASK_LIMITS.comment, true),
     pins: pins(input.pins),

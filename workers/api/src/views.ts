@@ -18,15 +18,12 @@ import {
   type TaskComment,
   type TaskEvent,
 } from '@ntasks/domain';
+import { approvalReviewReason, objectOrNull, OWNER_ANSWERS } from './approval-review.ts';
 import { gatedPullRequest } from './delivery.ts';
 import { NOTICEOS_METADATA as NOTICEOS, TASK_CHANGE_CLASSES } from './noticeos-fields.ts';
 import { shortHash } from './short-hash.ts';
 
 const CHANGE_CLASSES: readonly string[] = TASK_CHANGE_CLASSES;
-
-function objectOrNull(value: Json | undefined): JsonObject | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null;
-}
 
 function changeClassOf(metadata: JsonObject): string | null {
   const value = metadata[NOTICEOS.changeClass];
@@ -79,9 +76,6 @@ export function proposalVersionOf(task: Proposed): Promise<string> {
   return shortHash(proposalOf(task), 32);
 }
 
-/** The actions that record an owner's answer, as the answer record names them. */
-const OWNER_ANSWERS: readonly Json[] = ['answer', 'declined', 'owner_performed'];
-
 /**
  * The latest owner answer recorded on a task: what was chosen, the owner's
  * words, where they said it, who recorded it and how, and the proposal
@@ -122,24 +116,6 @@ export function answerOf(task: Pick<Task, 'type' | 'metadata' | 'steps'>) {
     at: answer.at,
     disputedBy: text(disputed?.by),
   };
-}
-
-function approvalReviewReason(task: Task): string | undefined {
-  if (task.type !== 'gate' || task.status !== 'closed' || task.close?.resolution !== 'wont-do') return;
-  const record = objectOrNull(task.metadata[NOTICEOS.maintenance]);
-  if (record?.permission !== 'none' || (record.action !== 'obsolete' && record.action !== 'superseded')) return;
-  const events = Array.isArray(record.events) ? record.events : [];
-  const protectedHistory = [record, ...events.map(objectOrNull)].some(
-    (entry) =>
-      entry !== null &&
-      (OWNER_ANSWERS.includes(entry.action ?? null) ||
-        entry.outcome === 'declined' ||
-        entry.approved === true ||
-        entry.permission === 'approved-scope-only' ||
-        objectOrNull(entry.disputed) !== null),
-  );
-  if (protectedHistory) return;
-  return `Recorded as ${record.action} but closed as Won’t do. Check the original reply and linked work before correcting this request. No permission granted.`;
 }
 
 /** A task as the web app's pages read it, at `now`, the time of the read. */
