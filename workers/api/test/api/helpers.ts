@@ -23,6 +23,7 @@ export function senderOf(principal: Principal): Sender {
     areas: principal.areas,
   };
   return Object.freeze({
+    ...(principal.kind === undefined ? {} : { kind: principal.kind }),
     id: principal.id,
     name: principal.name,
     ...(principal.person === undefined ? {} : { person: principal.person }),

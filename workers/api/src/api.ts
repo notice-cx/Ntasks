@@ -21,6 +21,16 @@ import {
 } from './http/delivery.ts';
 import { loadAbortRoute, loadBeginRoute, loadCommitRoute, loadRowsRoute } from './http/load.ts';
 import { HttpRefused, json } from './http/respond.ts';
+import {
+  changeRuleRoute,
+  checkRulesRoute,
+  createRuleRoute,
+  getRuleRoute,
+  listRulesRoute,
+  reportRuleRoute,
+  ruleActivityRoute,
+  reviewRuleRoute,
+} from './http/rules.ts';
 import { createBoundedProjectRoute, projectListRoute, projectPageRoute } from './http/projects.ts';
 import {
   acceptRoute,
@@ -136,6 +146,9 @@ const PATHS: Readonly<Record<string, Routes>> = Object.freeze({
   '/api/changes': { GET: changesRoute },
   '/api/fields': { GET: fieldsRoute, POST: defineFieldRoute },
   '/api/delivery': { POST: deliveryRoute },
+  '/api/rules': { GET: listRulesRoute, POST: createRuleRoute, scope: { POST: SCOPES.manage } },
+  '/api/rules/activity': { GET: ruleActivityRoute },
+  '/api/rules/check': { POST: checkRulesRoute, scope: SCOPES.read },
   '/api/backup': { GET: backupRoute, scope: SCOPES.backup },
   '/api/restore': { POST: loadBeginRoute, scope: SCOPES.restore },
   '/api/restore/rows': { POST: loadRowsRoute, scope: SCOPES.restore },
@@ -151,10 +164,23 @@ const ICON_PATH = /^\/api\/(?:areas|tasks\/projects)\/([A-Za-z0-9_.-]{1,64})\/ic
 const AREA_OVERVIEW_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/overview$/u;
 const GOAL_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/goals(?:\/([^/]+)(\/observations)?)?$/u;
 const AREA_PROJECTS_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/projects(?:\/([A-Za-z0-9_.-]{1,255}))?$/u;
+const RULE_PATH = /^\/api\/rules\/(rule-[0-9]+)(?:\/(review|report))?$/u;
 
 function routesOf(pathname: string): Routes | null {
   const routes = PATHS[pathname];
   if (routes) return routes;
+  const rule = RULE_PATH.exec(pathname);
+  if (rule) {
+    const id = rule[1]!;
+    if (rule[2] === undefined)
+      return {
+        GET: (context, url) => getRuleRoute(context, url, id),
+        PATCH: (context, url, request) => changeRuleRoute(context, url, request, id),
+        scope: { PATCH: SCOPES.manage },
+      };
+    const route = rule[2] === 'review' ? reviewRuleRoute : reportRuleRoute;
+    return { POST: (context, url, request) => route(context, url, request, id) };
+  }
   const overview = AREA_OVERVIEW_PATH.exec(pathname);
   if (overview) {
     const areaId = overview[1]!;

@@ -515,6 +515,17 @@ function RuleHistory({ events, all = false }: { events: readonly RuleActivityEnt
                 )}
               </div>
               <p className={cn(WORDS, 'm-0 text-ink-2')}>{event.detail}</p>
+              {event.definition && (
+                <details className="min-w-0">
+                  <summary className="w-fit cursor-pointer text-accent-text">View approved rule</summary>
+                  <p className={cn(WORDS, 'my-2 text-ink-2')}>
+                    {EFFECT_LABELS[event.definition.effect]} · {areaNames(areas.data ?? [], event.definition.areaIds)}
+                    {event.definition.repository && ` · ${event.definition.repository}`}
+                  </p>
+                  <p className={cn(WORDS, 'my-2 text-ink')}>{event.definition.instruction}</p>
+                  <MarkdownText source={event.definition.summary} className="text-label" />
+                </details>
+              )}
               <p className="m-0 text-meta text-ink-3 [overflow-wrap:anywhere]">
                 {actorLabel(event.actor)}
                 {Number.isNaN(date) ? null : (

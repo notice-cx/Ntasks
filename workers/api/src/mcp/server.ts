@@ -31,6 +31,7 @@ import { MAINTENANCE_TOOLS } from './maintenance-tools.ts';
 import { GET_AGENT_STATS, RECONCILE_TASK } from './owner-tools.ts';
 import { REPORT_DELIVERY } from './delivery-tools.ts';
 import { BOUNDED_PROJECT_TOOLS } from './project-tools.ts';
+import { RULE_TOOLS } from './rule-tools.ts';
 
 // The ntasks release PR raises the version on the marked line.
 export const SERVER_INFO = Object.freeze({ name: 'ntasks', version: '0.5.0' }); // x-release-please-version
@@ -204,6 +205,7 @@ const TASK_TOOLS: readonly TaskTool[] = [
   ...BOUNDED_PROJECT_TOOLS,
   ...AREA_OVERVIEW_TOOLS,
   ...MAINTENANCE_TOOLS,
+  ...RULE_TOOLS,
 ];
 export const MCP_TOOLS: readonly McpTool[] = Object.freeze([
   LIST_WORKSPACES,

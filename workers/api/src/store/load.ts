@@ -18,6 +18,7 @@ import {
   type BackupFormat,
   type BackupTable,
 } from '@ntasks/domain';
+import { pauseRestoredRules } from './import.ts';
 import type { Meter } from './sqlite.ts';
 
 /** The most rows one page holds. A page's request body holds at most 1 MB (docs/api.md). */
@@ -228,6 +229,7 @@ export function commitLoad(
       let rows = 0;
       let read = 0;
       let written = 0;
+      let statements = BACKUP_TABLES.length;
       for (const name of BACKUP_TABLES) {
         const columns = backupColumns(name);
         const cursor = storage.sql.exec(
@@ -244,9 +246,15 @@ export function commitLoad(
         read += cursor.rowsRead;
         written += cursor.rowsWritten;
       }
+      if (staged.has('rules')) {
+        const safe = pauseRestoredRules(storage);
+        read += safe.rowsRead;
+        written += safe.rowsWritten;
+        statements += 2;
+      }
       removeLoad(storage, id);
       if (meter) {
-        meter.statements += BACKUP_TABLES.length;
+        meter.statements += statements;
         meter.rowsRead += read;
         meter.rowsWritten += written;
       }

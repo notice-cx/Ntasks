@@ -137,6 +137,7 @@ export async function capabilities({ principal, engine }: ReadContext, url: URL)
     areaOverview: true,
     goals: true,
     home: true,
+    rules: principal.kind !== 'visitor',
     operations: writable ? [...WRITE_OPERATIONS, ...(decides ? DECISION_OPERATIONS : [])] : [],
     editableFields: writable ? EDITABLE_FIELDS : [],
   });

@@ -1,3 +1,4 @@
+import type { RuleEngine } from './rules.ts';
 /**
  * The task engine's contract: the one interface through which the API, the
  * MCP tools and imports read and change tasks. workers/api implements it in
@@ -715,7 +716,7 @@ export interface CommentResult {
   readonly replayed: boolean;
 }
 
-export interface TaskEngine {
+export interface TaskEngine extends RuleEngine {
   maintenanceInbox(
     area: AreaId | readonly AreaId[],
     options: { after: number; limit: number; afterApproval?: string },

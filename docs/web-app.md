@@ -166,6 +166,39 @@ task or evidence. A finished Project opens its overview. **Show the 7 days
 before** reads an earlier week, up to eight weeks. Old Productivity links
 open Recent activity with the same filter.
 
+**Rules.** Open **Rules** from the sidebar or choose **Set a rule** in
+**Waiting for you**. A workspace owner can write an instruction or start
+with **Choose a common rule**. The hand means **Ask me first**, the lock
+means **I’ll handle it** and the bot means **Agents can act**. Select that
+line to change the permission or Areas.
+
+A rule started from a filtered list uses that Area. Otherwise, a restriction
+starts with all currently enabled Areas, up to 200. When there are more,
+choose the Areas to include. New Areas never join a rule automatically.
+A rule for outdated CodeRabbit reviews needs a GitHub repository. Choose
+where it applies if the workspace has multiple Areas and the list had no
+filter.
+
+**Send for review** saves a draft and opens a task in the first selected
+Area. An agent uses that task to
+verify the scope, record the evidence and tailor the rule to each Area.
+Requests for a decision or approval appear in **Waiting for you**.
+
+The rule keeps the owner's wording beside the reviewed brief and Area
+details. Review activates the instruction. Ntasks applies duplicate task
+rules when a task closes. For rules about GitHub, production or other
+external systems, the tool performing the action checks the rule and the
+current conditions. That tool uses its own permissions and verifies the
+result. Choose **Ask me first** when the action needs additional conditions.
+
+**Pause rule** stops the rule immediately. A paused rule needs review
+before it can resume. Editing a rule suspends automatic permission.
+An existing restriction still applies in its original Areas while an
+agent reviews the replacement.
+**Remove** ends the rule and keeps its history. **Rule activity**, available
+from Rules and Recent activity, shows recent rule versions, state changes
+and results reported for specific actions.
+
 **Phone.**
 
 <picture>

@@ -133,6 +133,62 @@ describe('a load into an empty store', () => {
     expect(history[0]?.seq).toBe(lastSeq + 1);
   });
 
+  it('pauses restored permission grants until the owner confirms them, preserving their linked work and history', async () => {
+    const { file } = await backupOfEveryRow();
+    const grant = {
+      id: 2,
+      version: 4,
+      status: 'active',
+      action: 'dismiss_stale_review',
+      task_id: 'acme-a1',
+      area_ids: JSON.stringify([ACME]),
+      definition: '{"effect":"allow","repository":"example/app"}',
+    };
+    const draft = {
+      ...grant,
+      id: 3,
+      status: 'draft',
+      task_id: 'acme-c3',
+      definition: '{"effect":"deny","effect":"allow","repository":"example/app"}',
+    };
+    const grants = [...(ROWS.rules ?? []), grant, draft];
+    const earlierEvent = {
+      seq: 2,
+      rule_id: 2,
+      version: 4,
+      kind: 'activated',
+      actor: 'reviewer',
+      at: LATER,
+      detail: 'Repository verified.',
+      snapshot: null,
+    };
+    const history = [...(ROWS.rule_events ?? []), earlierEvent];
+
+    const direct = freshStore();
+    await direct.importRows({ ...ROWS, rules: grants, rule_events: history });
+    const paged = freshStore();
+    await sendLoad(
+      { ...file.tables, rules: grants, rule_events: history },
+      file.migrations,
+      poster(paged, RESTORE_ONLY),
+    );
+
+    for (const store of [direct, paged]) {
+      const [release, restoredGrant, restoredDraft] = await store.tableRows('rules');
+      expect(release).toMatchObject({ status: 'active', version: 1 });
+      expect(restoredGrant).toMatchObject({ status: 'paused', version: 5, task_id: 'acme-a1' });
+      expect(restoredDraft).toMatchObject({ status: 'paused', version: 5, task_id: 'acme-c3' });
+      const events = await store.tableRows('rule_events');
+      expect(events).toContainEqual(earlierEvent);
+      expect(events).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ rule_id: 2, version: 5, kind: 'paused' }),
+          expect.objectContaining({ rule_id: 3, version: 5, kind: 'paused' }),
+        ]),
+      );
+    }
+  });
+
   it('loads an Area and its task using the original backup names', async () => {
     const { file } = await backupOfEveryRow();
     const scope = file.tables.areas.find((area) => area.id === BETA)!;
@@ -214,6 +270,8 @@ describe('a load into an empty store', () => {
       task_comments: [],
       task_events: [],
       maintenance_reviews: [],
+      rules: [],
+      rule_events: [],
       task_aliases: [],
       repositories: [],
       write_receipts: [],

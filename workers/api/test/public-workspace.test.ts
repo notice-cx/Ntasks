@@ -129,7 +129,9 @@ describe('a visitor to the public workspace', () => {
     const task = await visit(bindings, 'GET', `/api/tasks/${taskId}?project=${projectId}`, { workspace: demo });
     expect(task.body.task).toMatchObject({ id: taskId, title: 'Fix the recipe card' });
     const capabilities = await visit(bindings, 'GET', '/api/tasks/capabilities', { workspace: demo });
-    expect(capabilities.body).toMatchObject({ writable: false, operations: [] });
+    expect(capabilities.body).toMatchObject({ writable: false, operations: [], rules: false });
+    expect((await visit(bindings, 'GET', '/api/rules', { workspace: demo })).status).toBe(403);
+    expect((await visit(bindings, 'GET', '/api/rules/activity', { workspace: demo })).status).toBe(403);
   });
 
   it('reads it over MCP, as a viewer who may only read', async () => {

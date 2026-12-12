@@ -5,7 +5,7 @@
  * gives reaches some workspaces (workspaces.ts); a workspace's store sees the
  * sender as a Principal scoped to that workspace.
  */
-import type { AreaId, Area } from '@ntasks/domain';
+import type { Actor, AreaId, Area } from '@ntasks/domain';
 import type { Sender } from './workspaces.ts';
 
 /** What a signed-in sender may do. */
@@ -31,6 +31,8 @@ export type AreaAccess = 'read' | 'write';
 
 /** A signed-in sender, as one workspace's store sees it. */
 export interface Principal {
+  /** The authenticator's verified sender kind, independent of the display name. */
+  readonly kind?: 'person' | 'agent' | 'service' | 'visitor';
   /** A stable identity: retry records are kept per principal. */
   readonly id: string;
   /** The name the engine records as the filer, assignee, closer or author. */
@@ -58,6 +60,10 @@ export function mayReachArea(principal: Principal, areaId: AreaId, needed: AreaA
 /** The Areas this sender can read, in the order supplied by the catalog. */
 export function reachable<T extends Pick<Area, 'id'>>(principal: Principal, areas: readonly T[]): T[] {
   return areas.filter((area) => mayReachArea(principal, area.id));
+}
+
+export function actorOf(principal: Principal, model: string | undefined): Actor {
+  return model === undefined ? { name: principal.name } : { name: principal.name, model };
 }
 
 export interface Authenticator {

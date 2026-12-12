@@ -50,6 +50,7 @@ export interface RuleEvent {
   readonly actor: string;
   readonly kind: 'draft' | 'activated' | 'paused' | 'removed' | 'confirmed' | 'blocked';
   readonly areaId?: AreaId;
+  readonly definition?: CreateRuleInput & { readonly summary: string };
   readonly detail: string;
 }
 export interface Rule extends CreateRuleInput {

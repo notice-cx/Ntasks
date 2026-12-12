@@ -61,6 +61,7 @@ describe('a service credential', () => {
     });
     const principal = await principalFor(service.token);
     expect(principal).toEqual({
+      kind: 'service',
       id: `service:${service.id}`,
       name: 'service:noticeos-laptop',
       scopes: ['tasks:read', 'tasks:write'],

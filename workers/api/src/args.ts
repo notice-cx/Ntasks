@@ -17,6 +17,7 @@ import {
   WORK_DETAILS,
   WORK_LIMITS,
   type AcceptanceCheck,
+  type AreaId,
   type CommentPins,
   type DependencyType,
   type ExternalLink,
@@ -145,6 +146,12 @@ export function textArg(args: Args, name: string, max: number, required: boolean
 }
 
 const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
+
+/** The format of an Area ID. The caller must still check the Area exists and is accessible. */
+export function areaIdArg(value: unknown): AreaId {
+  if (typeof value !== 'string' || !PROJECT_ID.test(value)) refuse('invalid arguments: areaId (an exact Area ID)');
+  return value as AreaId;
+}
 
 /** A project as a call names it: over HTTP by its projectId; over MCP by its
  * projectId, key or prefix, so by any text a key may be. */

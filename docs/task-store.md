@@ -49,6 +49,8 @@ or prefix, since no query reads across stores.
 | `custom_fields` | The custom fields each Area defines: key, name, type, options, and when it was retired |
 | `task_comments` | Comments, in the order they were added, each marked when it is pinned, with the test run it reported in `test` |
 | `task_events` | Every change to every task, in order, each with the helper agent (`actor_for`) and agent session (`session`) it was made through |
+| `rules` | One row per workspace rule, with its version, status, action, Area IDs, definition and linked review task |
+| `rule_events` | Drafts, reviews, pauses, removals and the results external services report for individual actions, in order, with the rule version, actor and details |
 | `maintenance_reviews` | References to direct decision answers and Goal criterion revisions, with each review’s outcome, reviewer and follow-up task when one was filed |
 | `task_aliases` | Each former id of a task that moved to another Area, and the task's id now |
 | `repositories` | Each repository whose changes moved a task, as owner/name in lowercase, and whether a merge there is the change going live (`merges_live`), which an owner sets in Settings |
@@ -58,6 +60,19 @@ or prefix, since no query reads across stores.
 
 The `parent_id` column holds a task's parent. Sign-in, workspaces
 and access grants have their own tables, in D1 ([Sign-in](sign-in.md#tables)).
+
+[Workspace Rules](api.md#workspace-rules) have IDs such as `rule-7`.
+The review task uses the first selected Area's prefix. Creating the draft
+and opening the task share a transaction, as do activation and closing
+the review task. Revisions keep the original instruction and reviewed
+definition in the event history. Reading a past event requires access to
+the rule's current Areas and to the Areas on that event.
+The `effective_rules` view serves policy checks and duplicate task closures.
+It retains the last approved restriction on its original Areas while a
+replacement is under review. It excludes paused rules and superseded grants.
+The service that performs an external action keeps its own access and
+verifies the target, conditions and result there. A report records that
+specific result in the rule's activity.
 
 A task's text is in four Markdown columns of `tasks`: `description`,
 `acceptance`, `notes` and `design`. The database sets no length limit on
@@ -157,6 +172,11 @@ takes no new value: the batch that sets a value fails as `version_conflict`
 when its field was retired after the write checked it, and the write is
 checked again. The database does not refuse a value of a retired field
 itself, so an import can load a retired field with the values tasks had.
+
+Restoring a backup pauses automatic permissions, including drafts that
+could grant one. The restore records the pause and preserves the linked task
+and review history. A workspace owner must send the rule for review again.
+Restrictions and approval requirements survive the restore.
 
 A backup holds every row of one workspace's store, in the tables above but the two a load waits in, in
 their order, as stored ([API](api.md#backing-up-the-whole-store)). An import

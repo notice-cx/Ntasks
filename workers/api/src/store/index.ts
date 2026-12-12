@@ -17,6 +17,7 @@ import type {
   TaskEngine,
 } from '@ntasks/domain';
 import { DurableObject } from 'cloudflare:workers';
+import { signInSecrets, storedOrigin } from '../access/config.ts';
 import { serveApi } from '../api.ts';
 import { tellGitHub } from '../approval-github.ts';
 import type { Principal } from '../auth.ts';
@@ -111,7 +112,10 @@ export class TaskStore extends DurableObject<Env> {
 
   #newEngine(): StoreEngine {
     const now = () => new Date().toISOString();
-    const store = createEngine(objectDatabase(this.ctx.storage, this.meter), { now });
+    const store = createEngine(objectDatabase(this.ctx.storage, this.meter), {
+      now,
+      origin: async () => signInSecrets(this.env)?.app?.origin ?? storedOrigin(this.env.DB),
+    });
     const engine = cachedReads(store, now);
     // A close as done with a pull request, or with a commit pushed before it: GitHub may have merged or deployed it already.
     const checked = async <R extends { readonly task: Task }>(result: R): Promise<R> => {

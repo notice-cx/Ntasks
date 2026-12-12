@@ -54,10 +54,10 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
 
 /** What the task tools and rules gained lately, oldest first, at most four. */
 export const WHATS_CHANGED: readonly string[] = Object.freeze([
-  '2026-12-11: A single task read identifies its active root epic when it has no Project or Goal.',
   '2026-12-11: Project reads check brief structure. The guide explains how to report what a check proves across a batch.',
   '2026-12-11: Record changed scope and the new criteria together with reconcile_task action revise. Check reviewReason on older approvals.',
   '2026-12-12: Regular maintenance finds closed approval conflicts across Areas. Reconcile supported corrections without reopening.',
+  '2026-12-12: Workspace Rules cover duplicate task closures and standing policies for tools outside Ntasks.',
 ]);
 
 /** Where everything about a task is kept, so the next person or agent finds it from the task. */
@@ -95,6 +95,9 @@ const MAINTENANCE_START =
 const ORGANIZE_WORK =
   'When get_task shows planning.rootEpic during work or maintenance, check whether the existing epic delivers one defined result. Follow the planning guide before changing it.';
 
+const CHECK_RULES =
+  'When picking up work, call list_rules. Use check_rules for guidance and each relevant action in the Area. Before requesting approval again or relying on standing permission, check the action, Area and repository when applicable. Follow stricter requirements.';
+
 export const TASK_GUIDE_TOOL = 'get_task_guide';
 
 /** Every tool the guide names. test/api/read-tools.test.ts checks the guide
@@ -126,6 +129,10 @@ export const GUIDE_TOOLS: readonly string[] = Object.freeze([
   'get_area_overview',
   'list_maintenance_reviews',
   'resolve_maintenance_review',
+  'list_rules',
+  'get_rule',
+  'check_rules',
+  'review_rule',
 ]);
 
 /** A sentence naming the tools the guide names that this endpoint does not
@@ -168,6 +175,21 @@ function guideBody(offered: readonly string[]): string {
     '## Workflow',
     '',
     ...TASK_WORKFLOW,
+    ...(offered.includes('check_rules')
+      ? [
+          '',
+          '## Workspace Rules',
+          '',
+          CHECK_RULES,
+          '- Use list_rules to find rules and get_rule to read the current draft, effective version and history. The workspace owner records standing instructions in Rules. Use the catalog instruction verbatim for an allow rule that dismisses stale reviews, with an explicit repository. A one-time approval, comment, relayed answer or task closure does not activate a rule.',
+          '- Call get_rule before claiming its linked review task. Claim only when it returns canReview: true. Verify that the action and Areas reflect the owner’s instruction and that the tool performing the action can check the conditions. If scope needs a choice, use a linked decision for the owner to answer directly in Ntasks. File missing integration setup separately.',
+          '- Call review_rule for the exact draft version you reviewed. Write ## Why (risk), ## Purpose (outcome), ## Scope (targets and exclusions) and ## Execution (ordered steps and stop conditions) in order. Give evidence and a self-contained adaptation for each Area covering the trigger, toolchain, target, checks and steps. Include only details visible in that Area. A successful review activates the rule and closes its review task together.',
+          '- Follow enforcement from check_rules. Ntasks applies duplicate task rules. Apply custom guidance only when its conditions match. The tool performing an external action checks the effective rule and verifies the exact target and every condition from live evidence before acting with its own permissions. Record completion when the tool confirms the specific result.',
+          '- A connected service can report a confirmed or blocked result through POST /api/rules/:id/report. Include the effective rule version, Area, exact target and evidence or reason. Verify an uncertain result in the external system before retrying.',
+          '- Follow the approval instructions in check_rules. For a review dismissal the owner must perform, put the pull request link in the request text. The pr field authorizes a merge.',
+          '- If an active Rule requires approval to retire a duplicate, the retirement refusal gives the exact reason. Use it with request_human_approval on the duplicate task and wait for the owner to approve directly. Retry with the same original task.',
+        ]
+      : []),
     '',
     '## Plan work and check decision impact',
     '',
@@ -189,7 +211,11 @@ function guideBody(offered: readonly string[]): string {
     '- Before rewriting or closing work, compare the brief with later decisions and verify any answer in a comment at its source. For changed agent work, use reconcile_task action revise with proposal_version, quote, source, the updated description and full acceptance including the new unchecked outcome. Send checks for any unchecked criteria removed or replaced, in their original order. Review affected tasks and epics in the same session. A revision grants no permission.',
     '- For each approvalConflicts item, read get_task, its history, the original reply and linked work. If reviewReason still applies, correct supported records now with reconcile_task, the current proposal_version, explanation and evidence. Use obsolete for a spent or withdrawn request, superseded for a replacement, or declined with the exact quote and source for a real refusal. Verify the saved record. Never reopen the request or repeat the action. If proof is missing, leave it closed and create or reuse a linked investigation. Continue with other records.',
     '- Update or continue work that still fits. Postpone work that should wait and retire superseded work. Cite the decision on each task you change.',
-    '- Apply an existing rule when it settles a routine request. Retire an obsolete request with reconcile_task and cite the rule.',
+    ...(offered.includes('check_rules')
+      ? [
+          '- Check the rule and its exact scope before deciding that a request is obsolete. Retire the obsolete request with reconcile_task and cite the rule version.',
+        ]
+      : []),
     '- Ask the owner only to set direction, accept a material tradeoff, grant permission or do a step only they can take. For a decision, give one focused question, your recommendation, the evidence and the work waiting on the answer. Continue independent work within your authority.',
     ...(offered.includes('list_maintenance_reviews')
       ? [
@@ -293,6 +319,7 @@ export function taskInstructions(offered: readonly string[], held: readonly Held
     TASK_START,
     ...(offered.includes('list_maintenance_reviews') ? [MAINTENANCE_START] : []),
     ...(offered.includes('create_bounded_project') ? [ORGANIZE_WORK] : []),
+    ...(offered.includes('check_rules') ? [CHECK_RULES] : []),
     `Read ${TASK_GUIDE_TOOL} before task work for the full workflow and writing guide. Read it again when list_workspaces returns a new guideVersion.`,
   ];
   // Keep held tasks ahead of the writing checklist while reserving room for both.

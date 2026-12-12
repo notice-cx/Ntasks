@@ -488,6 +488,8 @@ function pickInto(
 
 /** Who decides and when, and the version of the proposal the decision answers. */
 export interface Deciding {
+  /** True only when the person answering has workspace management authority. */
+  readonly workspaceOwner?: boolean;
   readonly actor: string;
   readonly at: string;
   readonly proposalVersion: string;
@@ -524,6 +526,7 @@ function recordDirect(
     ...(deciding.app === undefined ? {} : { app: deciding.app }),
     at: deciding.at,
     verification: 'person',
+    ...(deciding.workspaceOwner ? { workspaceOwner: true } : {}),
     // `approved` keeps NoticeOS's meaning, that the request was met; agents act on `permission`.
     ...(gate ? { outcome: answer.outcome ?? 'approved', approved: !declined } : {}),
     ...(performed ? { performedBy: deciding.actor } : {}),
@@ -1504,6 +1507,7 @@ async function decide(
       actor: actor.name,
       at: context.now(),
       proposalVersion,
+      workspaceOwner: principal.kind === 'person' && principal.scopes.includes(SCOPES.manage),
       ...(principal.app === undefined ? {} : { app: principal.app }),
     });
     return planned.write;

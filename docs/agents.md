@@ -340,6 +340,38 @@ Otherwise leave it unassigned. Record the evidence on the work. When a
 choice changes what to deliver, group the affected work under one decision
 with a recommendation. Organizing work grants no permission to publish it.
 
+## Check standing rules
+
+A workspace owner writes a standing instruction in **Rules**. Saving a draft
+creates a review task in an Area. An agent reads the draft with `get_rule`,
+claims the linked task when `get_rule` returns `canReview: true`, and
+checks the action, Areas and conditions against the owner's instruction. If
+the scope needs a choice, link a decision for the owner to answer directly
+in Ntasks. File integration setup separately. Submit the reviewed draft
+version with `review_rule`. The summary
+uses `## Why` for the risk, `## Purpose` for the desired outcome,
+`## Scope` for targets and exclusions, then `## Execution` for the steps and
+when to stop. Check the content against the original instruction. Record
+what you checked. Each Area's adaptation must identify when the rule
+applies, which tools it uses and how to check the result. Keep details
+from other Areas out of it. A successful review activates the rule and closes
+its review task together.
+
+When picking up work, use `list_rules` to see standing Rules and
+`check_rules` for `guidance` and each action relevant to the task. Apply
+each custom instruction only when its conditions match. Before asking
+again or relying on standing permission, check the action, Area and
+repository when applicable. Read the effective rule and its version. Follow
+stricter approval and access requirements.
+
+Ntasks enforces rules for closing duplicate tasks. The tool performing an
+external action uses its own permissions and checks the rule again before
+acting. It verifies the exact target and all conditions with current evidence
+from the external system. If it cannot verify a condition, it stops. A review
+activates the instruction. A separate result from the tool confirms what
+happened on a specific action. Leave the work open if the result is unclear.
+See [the connected tool example](api.md#check-and-report-an-external-action).
+
 ## Working on a task
 
 Keep existing criteria when adding scope. To reword, replace, remove or tick an

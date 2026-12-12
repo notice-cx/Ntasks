@@ -19,6 +19,34 @@ export interface ImportResult {
   readonly rowsWritten: number;
 }
 
+// A store import supplies data, not the workspace owner's authorization to
+// act in a connected tool. Treat malformed or repeated effects as
+// grants here too so SQLite and the engine cannot disagree about an effect.
+const RESTORED_GRANTS = `status IN ('active', 'draft') AND NOT EXISTS (
+  SELECT 1 FROM json_each(rules.definition) WHERE key = 'effect'
+  GROUP BY key HAVING count(*) = 1 AND max(value IN ('ask', 'deny')) = 1
+)`;
+
+/** Suspends restored grants and preserves their linked tasks and original history inside the import transaction. */
+export function pauseRestoredRules(storage: DurableObjectStorage): { rowsRead: number; rowsWritten: number } {
+  const now = new Date().toISOString();
+  const events = storage.sql.exec(
+    `INSERT INTO rule_events (rule_id, version, kind, actor, at, detail)
+     SELECT id, version + 1, 'paused', 'Workspace restore', ?, 'A workspace owner must confirm this restored rule.'
+     FROM rules WHERE ${RESTORED_GRANTS}`,
+    now,
+  );
+  events.toArray();
+  const paused = storage.sql.exec(
+    `UPDATE rules SET status = 'paused', version = version + 1,
+       definition = json_set(definition, '$.updatedAt', ?)
+     WHERE ${RESTORED_GRANTS}`,
+    now,
+  );
+  paused.toArray();
+  return { rowsRead: events.rowsRead + paused.rowsRead, rowsWritten: events.rowsWritten + paused.rowsWritten };
+}
+
 /**
  * Writes every row in one transaction, into a store that holds no Areas
  * or tasks, so an import is whole or does not happen. The schema's checks
@@ -42,6 +70,14 @@ export function loadRows(storage: DurableObjectStorage, rows: BackupRows, meter?
       cursor.toArray();
       inserted += 1;
       written += cursor.rowsWritten;
+    }
+    if (rows.rules?.length) {
+      const safe = pauseRestoredRules(storage);
+      written += safe.rowsWritten;
+      if (meter) {
+        meter.statements += 2;
+        meter.rowsRead += safe.rowsRead;
+      }
     }
     if (meter) {
       meter.statements += inserted;

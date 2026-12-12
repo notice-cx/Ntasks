@@ -98,6 +98,9 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
   const listAreas = () => cached('areas', () => engine.listAreas());
   return Object.freeze({
     ...engine,
+    createRule: writes(engine.createRule),
+    changeRule: writes(engine.changeRule),
+    reviewRule: writes(engine.reviewRule),
     listAreas,
     home: (areaIds) => cached(JSON.stringify(['home', areaIds]), () => engine.home(areaIds)),
     areaOverview: (areaId, query) =>

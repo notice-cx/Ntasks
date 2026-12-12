@@ -53,7 +53,8 @@ import {
 } from '@ntasks/domain';
 import { listed, type WorkArgs } from './args.ts';
 import { closeProof, gatedPullRequest, pullRequestUrl } from './delivery.ts';
-import { mayReachArea, reachable, type Principal } from './auth.ts';
+import { ruleView } from './rules.ts';
+import { actorOf, mayReachArea, reachable, type Principal } from './auth.ts';
 import type { StoreEngine } from './engine/index.ts';
 import { fieldFilters, fieldValues, keepOpenWorkInTasks } from './engine/validate.ts';
 import { findTaskArea, areaNamed, namedAreaOf, areaOfTask, taskOf, tasksIn, type Reader } from './lookup.ts';
@@ -201,9 +202,7 @@ export async function retryOf(principal: Principal, retry: RetryRequest | undefi
   };
 }
 
-export function actorOf(principal: Principal, model: string | undefined): Actor {
-  return model === undefined ? { name: principal.name } : { name: principal.name, model };
-}
+export { actorOf };
 
 /** A gate, or a task labelled human: a person's to answer. */
 export function isDecision(task: Pick<Task, 'type' | 'labels'>): boolean {
@@ -730,6 +729,14 @@ export async function updateTask(
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
   if (replay !== null) return { project, result: replay };
+  if ((change.claim || change.status === 'in_progress') && typeof task.metadata.ruleId === 'string') {
+    const { rule, canReview } = await ruleView(context, task.metadata.ruleId);
+    if (rule.taskId === task.id && !canReview)
+      throw new Refused(
+        'forbidden',
+        'Only an agent with write access to every selected Area can claim this rule review.',
+      );
+  }
   for (const name of ['related', 'duplicates', 'supersedes'] as const) {
     if (change[name]?.includes(taskId))
       throw new Refused('invalid', `invalid arguments: ${name} (another task than this one)`);

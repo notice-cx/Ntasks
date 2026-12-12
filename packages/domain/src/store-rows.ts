@@ -24,6 +24,8 @@ export const STORE_TABLES = [
   'task_events',
   'maintenance_reviews',
   'task_aliases',
+  'rules',
+  'rule_events',
 ] as const;
 export type StoreTable = (typeof STORE_TABLES)[number];
 
@@ -226,6 +228,25 @@ interface MaintenanceReviewRow {
 }
 
 export interface StoreRows {
+  readonly rules?: readonly {
+    id: number;
+    version: number;
+    status: string;
+    action: string;
+    task_id: string;
+    area_ids: string;
+    definition: string;
+  }[];
+  readonly rule_events?: readonly {
+    seq: number;
+    rule_id: number;
+    version: number;
+    kind: string;
+    actor: string;
+    at: string;
+    detail: string;
+    snapshot: string | null;
+  }[];
   readonly maintenance_reviews?: readonly MaintenanceReviewRow[];
   readonly goals?: readonly GoalRow[];
   readonly goal_criteria?: readonly GoalCriterionRow[];
@@ -344,6 +365,8 @@ export const STORE_COLUMNS: { readonly [T in StoreTable]: readonly (keyof RowOf<
     'actor_for',
     'session',
   ],
+  rules: ['id', 'version', 'status', 'action', 'task_id', 'area_ids', 'definition'],
+  rule_events: ['seq', 'rule_id', 'version', 'kind', 'actor', 'at', 'detail', 'snapshot'],
   maintenance_reviews: [
     'seq',
     'area_id',
@@ -377,6 +400,8 @@ const STORE_ORDER: { readonly [T in StoreTable]: string } = Object.freeze({
   custom_fields: 'area_id, key',
   task_comments: 'id',
   task_events: 'seq',
+  rules: 'id',
+  rule_events: 'seq',
   maintenance_reviews: 'seq',
   task_aliases: 'alias',
   repositories: 'name',

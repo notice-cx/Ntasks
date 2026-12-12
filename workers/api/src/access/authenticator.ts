@@ -166,6 +166,7 @@ export function signInAuthenticator(env: VerifierEnv & PublicWorkspaceEnv): Sign
       const person = personOf(principal);
       const app = principal.kind === 'person' ? principal.app?.clientId : undefined;
       return Object.freeze({
+        kind: principal.kind,
         id: principal.id,
         name: actorOf(principal).name,
         ...(person === undefined ? {} : { person }),

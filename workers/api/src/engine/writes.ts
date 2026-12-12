@@ -68,6 +68,7 @@ import { approvalReviewReason } from '../approval-review.ts';
 import { GITHUB_DELIVERY_ACTOR, githubPullOf, pullRequestUrl } from '../delivery.ts';
 import type { Bindable, Database, Statement } from './database.ts';
 import { checkedDisposition, ownerAnswerReview, MaintenanceReviews } from './maintenance.ts';
+import { checkDuplicateRetirement } from './rules.ts';
 import type { Reads } from './reads.ts';
 import { deliveryOf, DROPPED, toField, toTask, type FieldRow, type StoredTaskRow } from './rows.ts';
 import * as check from './validate.ts';
@@ -1409,6 +1410,7 @@ export class Writes {
     const id = check.text(input?.id, 'id', 64, true);
     const key = check.text(input.key, 'key', 128, true);
     const name = check.text(input.name, 'name', 128, true);
+    if (input.prefix === 'rule') check.invalid('The rule prefix is reserved for workspace rules.');
     if (typeof input.prefix !== 'string' || !/^[a-z0-9]{1,32}$/u.test(input.prefix)) {
       check.invalid('prefix must be 1 to 32 lowercase letters or digits, with no hyphen');
     }
@@ -1943,6 +1945,7 @@ export class Writes {
     retryInput?: Retry,
     boundedProject = false,
     review?: { id: number; disposition: MaintenanceDisposition },
+    onCreate?: (taskId: string) => readonly Statement[],
   ): Promise<WriteResult> {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
@@ -2039,6 +2042,7 @@ export class Writes {
           created_at: at,
           updated_at: at,
         }),
+        ...(onCreate?.(id) ?? []),
         ...(boundedProject ? [this.#insert('projects', { root_task_id: id })] : []),
         ...fields.labels.map((label) => this.#insert('task_labels', { task_id: id, label })),
         ...fields.externalLinks.map((link) => this.#externalLink(id, link, actor, at)),
@@ -2221,6 +2225,7 @@ export class Writes {
     writeInput: TaskWrite,
     actorInput: Actor,
     retryInput?: Retry,
+    ruleChange?: readonly Statement[],
   ): Promise<WriteResult> {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
@@ -2280,6 +2285,22 @@ export class Writes {
         ...(headCommit ? { headCommit } : {}),
         ...(workCommit && COMMIT_SHA.test(workCommit) ? { workCommit } : {}),
       };
+    }
+    if (!ruleChange) {
+      const closing = [{ taskId, write }, ...write.others]
+        .filter((item) => item.write.close !== null || item.write.set.type !== undefined)
+        .map((item) => item.taskId);
+      if (
+        closing.length > 0 &&
+        (await this.#db
+          .prepare("SELECT 1 FROM rules WHERE task_id IN (SELECT value FROM json_each(?)) AND status='draft' LIMIT 1")
+          .bind(JSON.stringify(closing))
+          .first())
+      )
+        refuse(
+          'invalid',
+          'Review the linked draft with review_rule, or have the owner remove it. Closing a task cannot approve a rule.',
+        );
     }
     const change = await this.#prepare(areaId, current, write, actor, at, false, commentId, observedRevision);
     const others = await Promise.all(
@@ -2341,6 +2362,7 @@ export class Writes {
         ...this.#staleReceipt(retry),
         ...(await change.statements(gate, written)),
         ...(writeInput.reviewOwnerAnswer === true ? ownerAnswerReview(this.#db, areaId, taskId, row.version + 1) : []),
+        ...(ruleChange ?? []),
         ...beside.flat(),
         ...settled,
         // A new child can arrive without changing its parent's version between preflight and commit.
@@ -2466,6 +2488,13 @@ export class Writes {
     );
     for (const placement of placements)
       if (rows.get(placement.taskId)!.version !== placement.expectedVersion) refuse('version_conflict');
+    if (
+      await this.#db
+        .prepare("SELECT 1 FROM rules WHERE task_id IN (SELECT value FROM json_each(?)) AND status='draft' LIMIT 1")
+        .bind(JSON.stringify(placements.map((p) => p.taskId)))
+        .first()
+    )
+      refuse('invalid', 'A draft review must stay in its original Area while it is open.');
     const placing = new Map(placements.map((placement) => [placement.taskId, placement]));
     await this.#existing(areaId, [
       ...new Set(placements.flatMap(({ parentId }) => (parentId === null || placing.has(parentId) ? [] : [parentId]))),
@@ -2807,6 +2836,9 @@ export class Writes {
     if (write.close !== null) {
       kind = 'closed';
       if (write.close.duplicateOf !== null) {
+        if (/^(?:agent|service):/u.test(actor.name)) {
+          await checkDuplicateRetirement(this.#db, areaId, taskId, write.close.duplicateOf);
+        }
         if (write.close.duplicateOf === taskId) refuse('invalid', 'A task cannot duplicate itself.');
         await this.#existing(areaId, [write.close.duplicateOf]);
       }
