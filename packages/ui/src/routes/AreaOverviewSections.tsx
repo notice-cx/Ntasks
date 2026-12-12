@@ -2,11 +2,13 @@ import { actorIdentity, type AreaRoot, type ProjectActivity, type ProjectSummary
 import { ArrowRight } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { EpicBadge } from '../components/EpicBadge';
 import { Avatar } from '../components/ui/avatar';
 import { Button } from '../components/ui/button';
 import { SegmentedProgress } from '../components/ui/segmented-progress';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
+import type { BoardArea } from '../lib/board-read';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { markdownFirstParagraph, markdownPlainText } from '../lib/markdown-preview';
 import { usePaths } from '../lib/paths';
@@ -176,7 +178,15 @@ export function PlanningClosedWork({
   );
 }
 
-export function PlanningTasks({ title, tasks }: { title: string; tasks: readonly AreaRoot[] }) {
+export function PlanningTasks({
+  title,
+  tasks,
+  epicProgress,
+}: {
+  title: string;
+  tasks: readonly AreaRoot[];
+  epicProgress?: BoardArea['epicProgress'];
+}) {
   const paths = usePaths();
   const heading = useId();
   if (tasks.length === 0) return null;
@@ -188,11 +198,26 @@ export function PlanningTasks({ title, tasks }: { title: string; tasks: readonly
       <ul className="planning-task-list">
         {tasks.map((task) => {
           const mark = statusMarkOfStored(task.status);
+          const epic = task.type === 'epic';
+          const progress = epic ? epicProgress?.get(task.id) : undefined;
           return (
             <li key={task.id}>
               <Link to={paths.task(task.id)} className="planning-task-link">
                 <StatusMark status={mark} muted={statusTint(mark, task.resolution ?? undefined) === 'closed'} />
-                <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{task.title}</span>
+                {epic ? (
+                  <span className="grid min-w-0 flex-1 gap-1 py-1.5 [overflow-wrap:anywhere]">
+                    <span className="nums flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-ink-2">
+                      <EpicBadge />
+                      {progress &&
+                        (progress.total === 0
+                          ? 'No tasks'
+                          : formatInt(progress.closed) + ' of ' + formatInt(progress.total) + ' closed')}
+                    </span>
+                    <span className="text-base font-semibold">{task.title}</span>
+                  </span>
+                ) : (
+                  <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{task.title}</span>
+                )}
                 <span className="nums max-w-[35%] shrink-0 text-end text-meta text-ink-3 [overflow-wrap:anywhere]">
                   {task.id}
                 </span>

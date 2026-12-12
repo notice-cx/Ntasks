@@ -6,6 +6,7 @@ import { useTasksApi } from '../api/context';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
 import { planningRefresh } from '../hooks/useOperatorHome';
+import type { BoardArea } from '../lib/board-read';
 import { formatInt } from '../lib/format';
 import { usePaths } from '../lib/paths';
 import { PlanningChanges, PlanningClosedWork, PlanningProjects, PlanningTasks } from './AreaOverviewSections';
@@ -14,12 +15,20 @@ import { PlanningRequest } from './PlanningRequest';
 
 const EMPTY_ROOTS: AreaRootsPage = { items: [], nextCursor: null };
 
-export function AreaPlanning({ area, fallback, waiting }: { area: string; fallback: ReactNode; waiting: ReactNode }) {
+export function AreaPlanning({
+  area,
+  fallback,
+  waiting,
+}: {
+  area: BoardArea;
+  fallback: ReactNode;
+  waiting: ReactNode;
+}) {
   const api = useTasksApi();
   const paths = usePaths();
   const read = useInfiniteQuery({
-    queryKey: ['tasks', area, 'overview'],
-    queryFn: ({ pageParam, signal }) => api.areaOverview!(area, { cursor: pageParam }, signal),
+    queryKey: ['tasks', area.key, 'overview'],
+    queryFn: ({ pageParam, signal }) => api.areaOverview!(area.key, { cursor: pageParam }, signal),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled: api.areaOverview !== undefined,
@@ -45,7 +54,7 @@ export function AreaPlanning({ area, fallback, waiting }: { area: string; fallba
     <div className="planning-page" data-area-planning="">
       {groups.map(({ goal, roots }) => (
         <section key={goal.id} aria-labelledby={'goal-' + goal.id} className="planning-goal">
-          <GoalHeading goal={goal} href={paths.areaGoal(area, goal.id)} />
+          <GoalHeading goal={goal} href={paths.areaGoal(area.key, goal.id)} />
           <PlanningRoots key={roots.nextCursor} area={area} group={goal.id} preview={roots} />
         </section>
       ))}
@@ -77,7 +86,7 @@ export function AreaPlanning({ area, fallback, waiting }: { area: string; fallba
         overviewWithoutGoals={groups.length === 0}
       />
       <div className="planning-request">
-        <PlanningRequest key={area} area={area} />
+        <PlanningRequest key={area.key} area={area.key} />
       </div>
     </div>
   );
@@ -99,7 +108,7 @@ export function PlanningRoots({
   changes,
   overviewWithoutGoals = false,
 }: {
-  area: string;
+  area: BoardArea;
   group: RootGroup;
   preview?: AreaRootsPage;
   projectTitle?: string;
@@ -110,10 +119,10 @@ export function PlanningRoots({
   const api = useTasksApi();
   const [expanded, setExpanded] = useState(preview === undefined);
   const pages = useInfiniteQuery({
-    queryKey: ['tasks', area, 'overview', group, preview?.nextCursor],
+    queryKey: ['tasks', area.key, 'overview', group, preview?.nextCursor],
     queryFn: async ({ pageParam, signal }) =>
       rootsOf(
-        await api.areaOverview!(area, { goalId: group, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+        await api.areaOverview!(area.key, { goalId: group, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
         group,
       ),
     initialPageParam: preview?.nextCursor ?? undefined,
@@ -166,7 +175,7 @@ export function PlanningRoots({
       {projects.length > 0 ? (
         <div className="planning-work-projects">
           <PlanningProjects
-            area={area}
+            area={area.key}
             title={projectTitle}
             projects={projects}
             count={formatInt(projects.length) + (moreProjects ? '+' : '')}
@@ -180,11 +189,12 @@ export function PlanningRoots({
           <PlanningTasks
             title={group === 'loose' ? 'Other tasks in this Area' : 'Other tasks toward this Goal'}
             tasks={tasks}
+            epicProgress={area.epicProgress}
           />
           {pagination}
           {changes}
           <PlanningClosedWork
-            area={area}
+            area={area.key}
             projects={closedProjects}
             tasks={closed.filter((root) => root.project === null)}
           />
