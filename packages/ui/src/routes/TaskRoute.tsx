@@ -102,7 +102,6 @@ import {
 } from '../lib/task-model';
 import { ageMs, formatAge } from '../lib/format';
 import { usePaths } from '../lib/paths';
-import { projectBrief } from '../lib/project-brief';
 import { activityOf } from '../lib/live';
 import { taskPrefix } from '../lib/task-path';
 import { cn } from '../lib/utils';
@@ -117,7 +116,13 @@ import { AnswerSummary, ChoiceSummary, ClosedSummary, DeliveryLine, TaskPath, ty
 import { ReliesOnDropped } from './tasks/relies-on-dropped';
 import { WhereItStopped } from './tasks/where-it-stopped';
 import { CommentText } from './tasks/comment-text';
-import { MarkdownText, TaskPrefixesProvider, taskListItems, toggleTaskListLine } from './tasks/task-markdown';
+import {
+  MarkdownText,
+  projectBrief,
+  TaskPrefixesProvider,
+  taskListItems,
+  toggleTaskListLine,
+} from './tasks/task-markdown';
 import { usePageTitle } from '../lib/page-title';
 import { EpicTasks } from './tasks/epic-tasks';
 
@@ -1052,21 +1057,35 @@ function TaskText({
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => setShown(null), [task.acceptance]);
   const acceptance = shown ?? task.acceptance;
-  const checklist = taskListItems(acceptance);
-  const canTick = !projectRoot && !closed && fieldAvailable(capabilities, 'acceptance');
+  const checklist = projectRoot ? null : taskListItems(acceptance);
+  const canRevise = !closed && fieldAvailable(capabilities, 'acceptance');
+  const canTick = !projectRoot && canRevise;
+  const mergeOutcome = projectRoot && canRevise && !!task.acceptance.trim();
 
-  const { data: account, refetch: refetchAccount } = useAccount(capabilities.acceptanceChecks === true && canTick);
-  const [revision, setRevision] = useState<{ next: string; prior: string; checks: AcceptanceCheck[] } | null>(null);
+  const { data: account, refetch: refetchAccount } = useAccount(
+    capabilities.acceptanceChecks === true && (canTick || mergeOutcome),
+  );
+  const [revision, setRevision] = useState<{ change: Parameters<typeof save>[0]; checks: AcceptanceCheck[] } | null>(
+    null,
+  );
   const [recordingEvidence, setRecordingEvidence] = useState(false);
   useEffect(() => setRevision(null), [task.id]);
 
-  async function editAcceptance(next: string, tick = false): Promise<boolean> {
+  async function editOutcome(value: string, tick = false): Promise<boolean> {
+    // On the first brief edit, move the old outcome into the description in the same write.
+    const next = mergeOutcome ? '' : value;
     if (next === acceptance || ticking) return false;
     const session =
       capabilities.acceptanceChecks === true ? (account ?? (await refetchAccount()).data)?.session : 'browser';
     const affected = session === 'browser' ? [] : changedOutstandingCriteria(acceptance, next);
+    const canUndo = session === 'browser' || changedOutstandingCriteria(next, acceptance).length === 0;
+    const change = {
+      label: projectRoot ? 'the description' : 'Done when',
+      edit: mergeOutcome ? { description: value, acceptance: next } : { acceptance: next },
+      ...(canUndo ? { undo: mergeOutcome ? { description: task.description, acceptance } : { acceptance } } : {}),
+    };
     if (affected.length > 0) {
-      setRevision({ next, prior: acceptance, checks: affected.map(({ text }) => ({ criterion: text, evidence: '' })) });
+      setRevision({ change, checks: affected.map(({ text }) => ({ criterion: text, evidence: '' })) });
       return false;
     }
     if (tick) {
@@ -1074,12 +1093,7 @@ function TaskText({
       onTicking(true);
     }
     try {
-      const canUndo = session === 'browser' || changedOutstandingCriteria(next, acceptance).length === 0;
-      const saved = await save({
-        label: 'Done when',
-        edit: { acceptance: next },
-        ...(canUndo ? { undo: { acceptance } } : {}),
-      });
+      const saved = await save(change);
       if (!saved && tick) setShown(null);
       return saved;
     } finally {
@@ -1091,12 +1105,8 @@ function TaskText({
     if (!revision || recordingEvidence || revision.checks.some(({ evidence }) => !evidence.trim())) return;
     setRecordingEvidence(true);
     try {
-      const canUndo = changedOutstandingCriteria(revision.next, revision.prior).length === 0;
-      const saved = await save({
-        label: 'Done when',
-        edit: { acceptance: revision.next, checks: revision.checks },
-        ...(canUndo ? { undo: { acceptance: revision.prior } } : {}),
-      });
+      const { change, checks } = revision;
+      const saved = await save({ ...change, edit: { ...change.edit, checks } });
       if (saved) {
         setRevision(null);
         onEditing(null);
@@ -1111,19 +1121,22 @@ function TaskText({
       <LongText
         label="Description"
         field="description"
-        value={task.description}
+        value={mergeOutcome ? description : task.description}
         displayedValue={description}
+        hidden={projectRoot && revision !== null}
         writable={!closed && fieldAvailable(capabilities, 'description')}
         editing={editing === 'description'}
         onEditing={(on) => onEditing(on ? 'description' : null)}
         onCommit={(next) =>
-          save({ label: 'the description', edit: { description: next }, undo: { description: task.description } })
+          mergeOutcome
+            ? editOutcome(next)
+            : save({ label: 'the description', edit: { description: next }, undo: { description: task.description } })
         }
       >
         <MarkdownText source={description} />
       </LongText>
       {decision}
-      {!projectRoot && (
+      {checklist && (
         <LongText
           label="Done when"
           field="acceptance"
@@ -1133,19 +1146,19 @@ function TaskText({
           writable={canTick}
           editing={editing === 'acceptance'}
           onEditing={(on) => onEditing(on ? 'acceptance' : null)}
-          onCommit={editAcceptance}
+          onCommit={editOutcome}
           hidden={revision !== null}
         >
           <MarkdownText
             source={acceptance}
             toggleDisabled={ticking || reviewing}
             {...(canTick && checklist.total > 0
-              ? { onToggleTask: (line: number) => void editAcceptance(toggleTaskListLine(acceptance, line), true) }
+              ? { onToggleTask: (line: number) => void editOutcome(toggleTaskListLine(acceptance, line), true) }
               : {})}
           />
         </LongText>
       )}
-      {!projectRoot && revision ? (
+      {revision ? (
         <form
           className="grid min-w-0 gap-3"
           onSubmit={(event) => {

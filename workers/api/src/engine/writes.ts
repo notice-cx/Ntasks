@@ -1236,7 +1236,10 @@ export class Writes {
         )
         .bind(epicId, excluded)
         .all<{ status: TaskStatus; resolution: TaskResolution | null }>();
-      const project = epic.bounded === 1 || epicId === recheckProject;
+      const placement = left.get(epicId);
+      const parentId = placement === undefined ? epic.parent_id : placement.parentId;
+      // Nesting a root epic removes its Project designation before these guards run.
+      const project = parentId === null && (epic.bounded === 1 || epicId === recheckProject);
       const kept = cause.kind !== 'unkept' && epic.kept === 1;
       const acceptance = unkept.get(epicId) ?? epic.acceptance;
       // Check the children and the epic's own completion rules after the explicit changes in the batch.
@@ -1305,18 +1308,18 @@ export class Writes {
         );
       }
       if (change === null) {
-        if (status === 'closed') await visitProjectAbove(epic.parent_id, cause);
+        if (status === 'closed') await visitProjectAbove(parentId, cause);
         continue;
       }
       const placed = {
-        parentId: epic.parent_id,
+        parentId,
         closed: change !== 'reopen',
         resolution: change === 'reopen' ? null : change.close,
         reason: change === 'reopen' ? null : epicCloseReason(cause),
       };
       decided.set(epicId, placed);
       left.set(epicId, placed);
-      visit(epic.parent_id, { kind: 'closed', child: epicId });
+      visit(parentId, { kind: 'closed', child: epicId });
     }
     const statements: Statement[] = [...guards.values()];
     const epics: string[] = [];

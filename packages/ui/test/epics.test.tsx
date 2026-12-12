@@ -739,9 +739,10 @@ it('renders Project Markdown and puts closed tasks after active siblings at each
     closedAt: `2026-11-0${day}T09:00:00Z`,
   }));
   const description = '## Pilot evidence\n\nCheck the [results](https://example.com/pilot).';
-  const acceptance = '- [ ] Testers can share feedback after the pilot.';
+  const acceptance = '- [ ] Testers can share feedback after the pilot.\n\n~~~\n- [ ] sample\n~~~';
   const api = {
     ...base,
+    updateTask: vi.fn<typeof base.updateTask>().mockResolvedValue(undefined),
     capabilities: async () => ({ ...(await base.capabilities()), boundedProjects: true, projectTaskVisibility: true }),
     task: async (taskId: string, key: string) => {
       const details = await base.task('web-k3m9', key);
@@ -838,7 +839,15 @@ it('renders Project Markdown and puts closed tasks after active siblings at each
   fireEvent.click(screen.getByRole('button', { name: 'More' }));
   expect(await screen.findByRole('menuitem', { name: 'Edit description' })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: /Done when/ })).toBeNull();
-  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Edit description' }));
+  const editor = await screen.findByRole('textbox', { name: 'Description' });
+  expect((editor as HTMLTextAreaElement).value).toBe(
+    `${description}\n\n- Testers can share feedback after the pilot.\n\n~~~\n- [ ] sample\n~~~`,
+  );
+  const revised = `${description}\n\nTesters can share feedback from the dashboard.`;
+  fireEvent.change(editor, { target: { value: revised } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(api.updateTask.mock.calls[0]?.[2]).toEqual({ description: revised, acceptance: '' }));
   fireEvent.click(screen.getByRole('button', { name: 'Close as' }));
   expect(await screen.findByRole('menuitem', { name: 'No longer needed' })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: /^Done/ })).toBeNull();

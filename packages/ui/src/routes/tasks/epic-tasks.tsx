@@ -174,7 +174,9 @@ export function EpicTasks({
           title="Couldn't load closed tasks"
           error={pages.error}
           retrying={pages.isFetching}
-          onRetry={() => void pages.fetchNextPage({ cancelRefetch: false })}
+          onRetry={() =>
+            void (pages.isFetchNextPageError ? pages.fetchNextPage({ cancelRefetch: false }) : pages.refetch())
+          }
         />
       )}
       {missingClosed > 0 ? (

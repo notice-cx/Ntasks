@@ -22,13 +22,12 @@ import { useShortcut } from '../hooks/useShortcut';
 import { ageMs, formatAge } from '../lib/format';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
-import { projectBrief } from '../lib/project-brief';
 import { isAgentActor, statusMarkOfStored } from '../lib/symbols';
 import { actorLabel, closedTaskOrder, RESOLUTION_LABELS } from '../lib/task-model';
 import { cn } from '../lib/utils';
 import { goalTarget } from './GoalOutcome';
 import { ClosedTaskToggle, useClosedTaskHistory } from './tasks/closed-task-history';
-import { MarkdownText, TaskPrefixesProvider } from './tasks/task-markdown';
+import { MarkdownText, projectBrief, TaskPrefixesProvider } from './tasks/task-markdown';
 import './project-work.css';
 
 type Scope = { area: string; projectId: string };
