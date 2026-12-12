@@ -7,13 +7,12 @@
 // statement. test/api/read-cost.test.ts holds each read to a budget.
 import {
   canQueueNext,
-  hasOutstandingAcceptance,
-  KEEP_OPEN,
   isDeliveryStage,
   isTaskId,
   isTaskResolution,
   isTaskStatus,
   isTaskType,
+  missingSections,
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
   PROVED_TYPES,
@@ -582,45 +581,23 @@ export class Reads {
       .first<NonNullable<MaintenanceInbox['recheck']>>();
   }
 
-  /** A close names its affected parents. A reconnect looks across writable Areas. */
-  async projectsToVerify(areas: readonly AreaId[], actor: string, parents?: readonly string[]) {
-    if (!areas.length || parents?.length === 0) return [];
-    const affected = parents
-      ? `WITH RECURSIVE affected(id) AS (
-      SELECT value FROM json_each(?5)
-      UNION
-      SELECT t.parent_id FROM affected CROSS JOIN tasks t ON t.id = affected.id
-      WHERE t.status = 'closed' AND t.parent_id IS NOT NULL
-    )`
-      : '';
+  async lint(areaId: AreaId, taskIds: readonly string[]): Promise<ReadonlyMap<string, readonly string[]>> {
+    const missing = new Map<string, readonly string[]>();
+    if (taskIds.length === 0) return missing;
     const { results } = await this.#db
       .prepare(
-        `${affected}
-       SELECT t.id, t.area_id AS areaId, t.title, t.acceptance
-       FROM json_each(?1) scope CROSS JOIN areas a ON a.id = scope.value
-       CROSS JOIN tasks t INDEXED BY tasks_root_epics_by_area ON t.area_id = a.id
-       CROSS JOIN projects p ON p.root_task_id = t.id
-       WHERE t.type = 'epic' AND t.parent_id IS NULL AND a.disabled_at IS NULL
-         AND t.status IN ('open','in_progress') AND (t.assignee IS NULL OR t.assignee = ?4) AND t.acceptance <> ''
-         AND (t.defer_until IS NULL OR t.defer_until <= ?2)
-         AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label IN ('human', ?3))
-         AND NOT EXISTS (SELECT 1 FROM task_edges e JOIN tasks blocker ON blocker.id = e.depends_on_id
-           WHERE e.task_id = t.id AND ${openBlocker()})
-         AND EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id = t.id)
-         AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id = t.id AND child.status <> 'closed')
-         ${parents ? 'AND t.id IN (SELECT id FROM affected)' : ''}
-       ORDER BY t.priority, t.updated_at, t.id`,
+        `SELECT t.id, t.type, t.description, t.acceptance
+         FROM ${among('?2')} CROSS JOIN tasks t ON t.id = wanted.id
+         LEFT JOIN projects p ON p.root_task_id = t.id
+         WHERE t.area_id = ?1 AND p.root_task_id IS NULL`,
       )
-      .bind(JSON.stringify(areas), this.#now(), KEEP_OPEN, actor, ...(parents ? [JSON.stringify(parents)] : []))
-      .all<NonNullable<MaintenanceInbox['projectToVerify']> & { acceptance: string }>();
-    const projects = [];
-    for (const { acceptance, ...project } of results) {
-      if (!hasOutstandingAcceptance(acceptance)) continue;
-      if ((await this.openDescendantIds(project.areaId, project.id, 1)).length) continue;
-      projects.push(project);
-      if (!parents) break;
+      .bind(areaId, JSON.stringify(taskIds))
+      .all<Pick<Task, 'id' | 'type' | 'description' | 'acceptance'>>();
+    for (const task of results) {
+      const sections = missingSections(task);
+      if (sections.length > 0) missing.set(task.id, sections);
     }
-    return projects;
+    return missing;
   }
 
   async taskRows(areaId: AreaId, taskIds: readonly string[]): Promise<TaskRow[]> {
@@ -1173,16 +1150,12 @@ export class Reads {
            FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
            WHERE child.area_id = subtree.area_id AND child.id <> subtree.epic_id
          ), work AS (
-           SELECT epic_id, ${group} AS group_id,
-             id, type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution,
+           SELECT ${group} AS group_id,
+             type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution,
              status = 'blocked' OR dependency_blocked AS held
            FROM subtree
          )
-         SELECT group_id AS epic_id, count(*) AS size,
-           max(held OR (id <> epic_id AND status <> 'closed')) AS unfinished,
-           CASE WHEN group_id = epic_id AND NOT max(held OR (id <> epic_id AND status <> 'closed'))
-             THEN (SELECT t.acceptance FROM tasks t JOIN projects p ON p.root_task_id = t.id
-               WHERE t.id = work.epic_id AND t.status IN ('open', 'in_progress')) END AS acceptance,
+         SELECT group_id AS epic_id,
            count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution = 'done') AS done,
            count(*) FILTER (WHERE delivery AND (status <> 'closed' OR resolution = 'done')) AS total,
            count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution IS NOT 'done') AS retired,
@@ -1197,9 +1170,6 @@ export class Reads {
       )
       .all<{
         epic_id: string;
-        acceptance: string | null;
-        size: number;
-        unfinished: number;
         done: number;
         total: number;
         retired: number;
@@ -1211,20 +1181,16 @@ export class Reads {
       if (!root) return new Map();
       for (const phase of results) {
         if (phase === root) continue;
-        for (const key of ['size', 'unfinished', 'done', 'total', 'retired', 'inProgress', 'blocked'] as const)
-          root[key] += phase[key];
+        for (const key of ['done', 'total', 'retired', 'inProgress', 'blocked'] as const) root[key] += phase[key];
       }
     }
     return new Map(
-      results.map(({ epic_id, acceptance, size, unfinished, inProgress, blocked, ...progress }) => [
+      results.map(({ epic_id, inProgress, blocked, ...progress }) => [
         epic_id,
         {
           ...progress,
           ...(inProgress ? { inProgress } : {}),
           ...(blocked ? { blocked } : {}),
-          ...(size > 1 && !unfinished && acceptance && hasOutstandingAcceptance(acceptance)
-            ? { needsVerification: true }
-            : {}),
         },
       ]),
     );
@@ -1330,7 +1296,8 @@ export class Reads {
       project: {
         ...task,
         areaId,
-        progress: counts,
+        // Retain the published boolean for clients that read the legacy outcome field.
+        progress: task.acceptance ? { ...counts, needsVerification: false } : counts,
         goal:
           goalId === null || goalTitle === null
             ? null

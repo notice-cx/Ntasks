@@ -118,38 +118,14 @@ function ProjectPanel({ area, project }: { area: string; project: ProjectSummary
               </>
             ) : (
               <li>
-                <StatusMark status={mark} muted={project.status === 'closed'} size={15} label={null} />
-                <span>{project.status === 'closed' ? 'Closed' : STATUS_MARK_LABELS[mark]}</span>
+                <StatusMark status={mark} size={15} label={null} />
+                <span>{STATUS_MARK_LABELS[mark]}</span>
               </li>
             )}
           </ul>
         ) : null}
       </Link>
     </li>
-  );
-}
-
-export function PlanningVerification({ area, projects }: { area: string; projects: readonly ProjectSummary[] }) {
-  const paths = usePaths();
-  const heading = useId();
-  if (projects.length === 0) return null;
-  return (
-    <section aria-labelledby={heading}>
-      <h3 id={heading} className="m-0 text-sm font-semibold text-ink">
-        Needs verification
-      </h3>
-      <p className="mt-1 mb-2 text-label text-ink-2">All tasks are closed. The outcomes still need evidence.</p>
-      <ul className="planning-task-list">
-        {projects.map((project) => (
-          <li key={project.id}>
-            <Link to={paths.boundedProject(area, project.id)} className="planning-task-link">
-              <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{project.title}</span>
-              <ArrowRight aria-hidden size={15} className="shrink-0 text-ink-3" />
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 
@@ -162,6 +138,8 @@ export function PlanningClosedWork({
   projects: readonly ProjectSummary[];
   tasks?: readonly AreaRoot[];
 }) {
+  const paths = usePaths();
+  const heading = useId();
   const count = projects.length + tasks.length;
   if (count === 0) return null;
   return (
@@ -169,7 +147,28 @@ export function PlanningClosedWork({
       <summary>
         Closed work <span className="nums text-ink-3">{formatInt(count)}</span>
       </summary>
-      <PlanningProjects area={area} title="Closed Projects" projects={projects} count={formatInt(projects.length)} />
+      {projects.length > 0 && (
+        <section aria-labelledby={heading}>
+          <h3 id={heading} className="planning-section-title">
+            Closed Projects
+          </h3>
+          <ul className="planning-task-list">
+            {projects.map((project) => (
+              <li key={project.id}>
+                <Link to={paths.boundedProject(area, project.id)} className="planning-task-link">
+                  <StatusMark status="done" muted label={null} />
+                  <span className="min-w-0 flex-1 font-medium text-ink-2 [overflow-wrap:anywhere]">
+                    {project.title}
+                  </span>
+                  <span className="nums max-w-[35%] shrink-0 text-end text-meta text-ink-3 [overflow-wrap:anywhere]">
+                    {project.id}
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <PlanningTasks title="Closed tasks" tasks={tasks} />
     </details>
   );

@@ -1,11 +1,10 @@
 // The task engine: TaskEngine (packages/domain/src/engine.ts) over any
 // Database (database.ts); the task store runs it on its own SQLite storage.
-import { missingSections, type TaskEngine } from '@ntasks/domain';
+import type { TaskEngine } from '@ntasks/domain';
 import type { Database } from './database.ts';
 import { Goals } from './goals.ts';
 import { MaintenanceReviews } from './maintenance.ts';
 import { Reads } from './reads.ts';
-import { toTask } from './rows.ts';
 import { randomKey, Writes } from './writes.ts';
 
 export interface EngineOptions {
@@ -70,7 +69,6 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
     retireField: (areaId, key, actor, retry) => writes.retireField(areaId, key, actor, retry),
     listEpics: (areaId) => reads.listEpics(areaId),
     projectProgress: (areaId, epicId) => reads.projectProgress(areaId, epicId),
-    projectsToVerify: (areas, actor, parents) => reads.projectsToVerify(areas, actor, parents),
     listBoundedProjects: (areaId, query) => reads.listBoundedProjects(areaId, query),
     boundedProject: (areaId, projectId, query) => reads.boundedProject(areaId, projectId, query),
     boundedProjectSummary: (areaId, projectId) => reads.boundedProjectSummary(areaId, projectId),
@@ -83,15 +81,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
     listHistory: (areaId, taskId, options) => reads.listHistory(areaId, taskId, options.limit, options.beforeSeq),
     latestChange: () => reads.latestChange(),
     listChanges: (query) => reads.listChanges(query.after, query.limit, query.areaId),
-    async lint(areaId, taskIds) {
-      const tasks = (await reads.taskRows(areaId, taskIds)).map(toTask);
-      const missing = new Map<string, readonly string[]>();
-      for (const task of tasks) {
-        const sections = missingSections(task);
-        if (sections.length > 0) missing.set(task.id, sections);
-      }
-      return missing;
-    },
+    lint: (areaId, taskIds) => reads.lint(areaId, taskIds),
     recordedWrite: (areaId, retry) => writes.recordedWrite(areaId, retry),
     recordUnchanged: (areaId, taskId, expectedVersion, retry) =>
       writes.recordUnchanged(areaId, taskId, expectedVersion, retry),

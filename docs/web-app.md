@@ -33,14 +33,17 @@ or the task closes. Agents see ready Next tasks first when they choose work.
 **Areas.** Select an Area in the sidebar to open its Overview. It groups
 Projects and standalone work by Goal. With no Goal set, active Projects
 appear first. Area and Goal overviews show the start of each active Project
-brief. Open a Project to read its full Markdown brief and **Done when**
-criteria. The page shows progress by phase, decisions and what they block,
-and recent changes.
+brief. Open a Project to read its full brief, see progress by phase,
+review decisions and what they block, and follow recent changes.
 Within each Project, phase, epic or task, open work comes first. Completed
-tasks appear below in gray, most recently completed first.
-When a Project's tasks are closed and its own criteria still need evidence,
-it appears under **Needs verification**. Open **Closed work** to find
-closed Projects.
+tasks appear in a separate group below it, most recent first. The group
+shows up to five closed items, including retired work with its resolution.
+When there are more, choose **Show all** to see the entire group or
+**Show less** to return to five.
+A Project closes with its last task unless explicitly kept open. If a
+release needs a final check, add that check as a task in the Project.
+Open **Closed work** to find closed Projects. Reopening a task brings its
+Project back to active work.
 **Waiting for you** appears when the Area has work that needs your response.
 The Area's **Tasks** tab opens its queue, where you can also see blocked work
 and open the **Epics** view. The workspace's **All tasks** shortcut opens all Areas.
@@ -63,14 +66,16 @@ sign-in page** from the Goal to see the work that contributes to it.
   <img src="images/goal-light.webp" width="800" alt="The sign-in Goal shows a 34-second pilot result against a target below 30 seconds, an evidence link, and the sign-in Project.">
 </picture>
 
-The Project shows two of five delivery tasks done. **Prepare pilot accounts**
-is a completed phase and appears in green. Open **Check the sign-in form
-with a screen reader** to see the individual task, its work in progress and
-its acceptance criteria.
+The brief describes how returning visitors should reach their account
+and which sign-in flows the rollout covers. Open **Check the sign-in form
+with a screen reader** to see the verification task, its acceptance
+criteria and the agent’s progress. The two completed items appear below
+the three open tasks. Expand **Prepare pilot accounts** to see the work
+in that phase.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/project-dark.webp">
-  <img src="images/project-light.webp" width="800" alt="The sign-in Project shows two of five tasks done, a green completed phase, and the screen-reader task in progress.">
+  <img src="images/project-light.webp" width="800" alt="The Project brief appears above three open tasks, a completed task and a completed phase.">
 </picture>
 
 <picture>

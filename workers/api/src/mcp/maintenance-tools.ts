@@ -1,6 +1,6 @@
 import { MAINTENANCE_OUTCOMES, TASK_LIMITS, TaskRefused } from '@ntasks/domain';
 import { choiceArg, integerArg, refuse, textArg } from '../args.ts';
-import { mayReachArea, SCOPES } from '../auth.ts';
+import { SCOPES } from '../auth.ts';
 import { goalArea } from '../goals.ts';
 import { Refused } from '../refused.ts';
 import { actorOf } from '../task-writes.ts';
@@ -13,7 +13,7 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
   {
     name: 'list_maintenance_reviews',
     description:
-      'Find pending owner answers and Goal criterion revisions. Leave area out for active Areas you can write, with areaId on each review. The first page can suggest a Project to verify in projectToVerify. With no pending reviews it can also suggest an old task in recheck. Read these tasks before acting. These suggestions have no review ID.',
+      'Find pending owner answers and Goal criterion revisions. Leave area out for active Areas you can write, with areaId on each review. An empty first page can suggest one old task in recheck. Read that task before acting. The suggestion has no review ID.',
     inputSchema: schema({
       area: { ...AREA, description: 'An Area ID, key or prefix. Omit for active Areas you can write.' },
       after: {
@@ -30,22 +30,17 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
       const after = integerArg(args, 'after', 0, Number.MAX_SAFE_INTEGER, 0);
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, 10);
       const { principal } = context;
-      const canWrite = principal.scopes.includes(SCOPES.write);
       if (named !== undefined) {
         const area = await goalArea(context, named, 'name');
-        return context.engine.maintenanceInbox(area.id, {
-          after,
-          limit,
-          ...(canWrite && mayReachArea(principal, area.id, 'write') ? { verifyFor: principal.name } : {}),
-        });
+        return context.engine.maintenanceInbox(area.id, { after, limit });
       }
-      if (!canWrite) return { reviews: [], next: null };
+      if (!principal.scopes.includes(SCOPES.write)) return { reviews: [], next: null };
       const access = principal.areas;
       const scope =
         access === 'all'
           ? (await context.engine.listAreas()).map(({ id }) => id)
           : [...access].flatMap(([id, grant]) => (grant === 'write' ? [id] : []));
-      return context.engine.maintenanceInbox(scope, { after, limit, verifyFor: principal.name });
+      return context.engine.maintenanceInbox(scope, { after, limit });
     },
   },
   {

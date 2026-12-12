@@ -539,7 +539,7 @@ export interface EpicProgress {
 
 /** Delivery work at every depth under a Project's epic or one of its phases. */
 export interface ProjectProgress {
-  /** All descendants are closed but the Project's own acceptance still needs evidence. */
+  /** @deprecated Legacy clients can read false on a Project with an older brief. */
   readonly needsVerification?: boolean;
   readonly done: number;
   /** Tasks closed as done and tasks still open. */

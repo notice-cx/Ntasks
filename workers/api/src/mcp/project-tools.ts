@@ -76,15 +76,15 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
   {
     name: 'create_bounded_project',
     description:
-      'Use get_task_template with type project. Pass an existing epic alone to keep its tasks and history, or provide a title, a short Markdown brief and separate Project acceptance criteria. ' +
-      'Open the brief with the user outcome, then give the scope and references someone will need later. File each deliverable as a child task and keep its checks there.',
+      'Use get_task_template with type project. Pass an existing epic alone to keep its tasks and history, or give a title and a short Markdown description. ' +
+      'Open the description with the user outcome. Add the scope and references the work needs. File deliverables and any separate verification as child tasks, with evidence on the task that requires it.',
     inputSchema: schema(
       {
         area: AREA,
         epic: TASK,
         title: { type: 'string', maxLength: TASK_LIMITS.title },
         description: { type: 'string', maxLength: TASK_LIMITS.description },
-        acceptance: { type: 'string', maxLength: TASK_LIMITS.acceptance },
+        acceptance: { type: 'string', maxLength: TASK_LIMITS.acceptance, deprecated: true },
         model: { type: 'string' },
         idempotency_key: { type: 'string' },
       },

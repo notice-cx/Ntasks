@@ -493,8 +493,6 @@ export interface MaintenanceInbox {
   /** Workspace-wide reviews name their Area. An Area-scoped reply already carries the Area in its request. */
   readonly reviews: readonly (MaintenanceReview & { readonly areaId?: AreaId })[];
   readonly next: number | null;
-  /** A Project whose remaining work is verifying its own acceptance criteria. */
-  readonly projectToVerify?: { readonly id: string; readonly areaId: AreaId; readonly title: string };
   readonly recheck?: {
     readonly taskId: string;
     readonly areaId: AreaId;
@@ -712,7 +710,7 @@ export interface CommentResult {
 export interface TaskEngine {
   maintenanceInbox(
     area: AreaId | readonly AreaId[],
-    options: { after: number; limit: number; verifyFor?: string },
+    options: { after: number; limit: number },
   ): Promise<MaintenanceInbox>;
   resolveMaintenance(
     areaId: AreaId,
@@ -798,11 +796,6 @@ export interface TaskEngine {
   decisionImpact(areaId: AreaId, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
   /** Delivery work at every depth. An epic outside the area or one that does not exist has no summary. */
   projectProgress(areaId: AreaId, epicId: string): Promise<ProjectProgress | null>;
-  projectsToVerify(
-    areas: readonly AreaId[],
-    actor: string,
-    parents: readonly string[],
-  ): Promise<NonNullable<MaintenanceInbox['projectToVerify']>[]>;
   listBoundedProjects(areaId: AreaId, query: ProjectListQuery): Promise<ProjectsPage>;
   boundedProject(areaId: AreaId, projectId: ProjectId, query: ProjectQuery): Promise<ProjectPage | null>;
   boundedProjectSummary(areaId: AreaId, projectId: ProjectId): Promise<ProjectSummary | null>;

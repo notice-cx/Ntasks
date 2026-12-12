@@ -8,13 +8,7 @@ import { Button } from '../components/ui/button';
 import { planningRefresh } from '../hooks/useOperatorHome';
 import { formatInt } from '../lib/format';
 import { usePaths } from '../lib/paths';
-import {
-  PlanningChanges,
-  PlanningClosedWork,
-  PlanningProjects,
-  PlanningTasks,
-  PlanningVerification,
-} from './AreaOverviewSections';
+import { PlanningChanges, PlanningClosedWork, PlanningProjects, PlanningTasks } from './AreaOverviewSections';
 import { GoalHeading } from './GoalOutcome';
 import { PlanningRequest } from './PlanningRequest';
 
@@ -133,11 +127,7 @@ export function PlanningRoots({
 
   const loaded = pages.data?.pages;
   const roots = [...(preview?.items ?? []), ...(loaded?.flatMap((page) => page?.items ?? []) ?? [])];
-  const openProjects = roots.flatMap((root) =>
-    root.project === null || root.status === 'closed' ? [] : [root.project],
-  );
-  const projects = openProjects.filter((project) => !project.progress.needsVerification);
-  const verification = openProjects.filter((project) => project.progress.needsVerification);
+  const projects = roots.flatMap((root) => (root.project === null || root.status === 'closed' ? [] : [root.project]));
   const tasks = roots.filter((root) => root.project === null && root.status !== 'closed');
   const closed = roots.filter((root) => root.status === 'closed');
   const closedProjects = closed.flatMap((root) => (root.project === null ? [] : [root.project]));
@@ -185,9 +175,8 @@ export function PlanningRoots({
         </div>
       ) : null}
       {side ? <div className="planning-work-waiting">{side}</div> : null}
-      {verification.length > 0 || tasks.length > 0 || pagination || changes || closed.length > 0 ? (
+      {tasks.length > 0 || pagination || changes || closed.length > 0 ? (
         <div className="planning-work-secondary">
-          <PlanningVerification area={area} projects={verification} />
           <PlanningTasks
             title={group === 'loose' ? 'Other tasks in this Area' : 'Other tasks toward this Goal'}
             tasks={tasks}

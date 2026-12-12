@@ -1179,8 +1179,15 @@ export async function closeTask(
       );
     }
     const resolution = closing.resolution ?? 'done';
+    // Older clients stored Project outcomes in the backing epic's acceptance text.
+    const projectBrief =
+      current.type === 'epic' &&
+      current.parentId === null &&
+      current.acceptance &&
+      closing.checks === undefined &&
+      (await context.engine.taskDetail(project.id, id))?.planning?.project?.id === id;
     const comment =
-      resolution === 'done'
+      resolution === 'done' && !projectBrief
         ? checkedAcceptance(current.id, outstandingCriteria(current.acceptance), closing.checks)
         : undefined;
     const acceptance = comment === undefined ? current.acceptance : verifiedChecklist(current.acceptance);

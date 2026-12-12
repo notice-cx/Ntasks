@@ -178,9 +178,9 @@ the same Markdown files here:
 
 - [Goal](../skills/ntasks/templates/goal.md) describes a measured outcome
   with an agreed target. Use it with `create_goal`.
-- [Project](../skills/ntasks/templates/project.md) describes a bounded
-  result, its approved references and acceptance. Use it with
-  `create_bounded_project`.
+- [Project](../skills/ntasks/templates/project.md) describes the user
+  outcome, scope and relevant references of a bounded effort. Use it
+  with `create_bounded_project`.
 - [Task](../skills/ntasks/templates/task.md) describes an outcome, its
   reason and the proof that it is done. Use this template for an epic
   too, setting `type: "epic"` and linking its children.
@@ -228,14 +228,6 @@ the follow-up with the evidence. Other sessions that resolve the same review
 receive the recorded result. A superseded follow-up stays in the task history
 and leaves ready work.
 
-When `close_task` returns `projectsToVerify`, check those Projects in the
-same session. The first maintenance page can also suggest one in
-`projectToVerify` in an Area you can write. Use `get_task` on the Project
-ID to read its acceptance criteria and compare them with the completed
-work and current evidence. If the criteria are met, use `close_task` with
-`checks` for every outstanding criterion. If work remains, record what
-you verified and file the remaining work under the Project.
-
 When there are no pending reviews, the first page can suggest one task
 that has gone more than 30 days without activity. Use `get_task` on
 `recheck.taskId`. Compare the original acceptance criteria with today's
@@ -267,6 +259,14 @@ under “Launch saved meals”. Pass the launch epic's ID as `epic` to
 `create_bounded_project`. Its phases, links, decisions and completed work
 stay in place. Read the task again to verify the inherited Project. Leave
 recurring maintenance grouped as it is and keep independent tasks in the Area.
+
+Start a short Project description with the user outcome, such as
+“Returning cooks can save a meal and reopen it without entering each
+ingredient again.” State what this release covers. Before promoting an
+epic or revising a legacy brief, match its requirements to existing tasks
+and file any missing work. If the combined work needs a separate
+check, file a child task for it and link the work it depends on. Give that
+task acceptance criteria and record the evidence before closing it.
 
 Reuse a matching Goal from the overview. Create one with `create_goal`
 only when the current decision establishes the measure, population and
@@ -305,8 +305,9 @@ that outcome. Otherwise use `create_task` or `create_tasks` before starting,
 delegating or reporting the work. Check every returned ID and resolve
 individual failures. Several tasks can share a pull request.
 
-Define the outcome in the title, description and acceptance criteria.
-Update all three together when a clarification changes what counts as done.
+Define the outcome in the title and description, with acceptance criteria
+for tasks that need them. Update the affected fields together when a
+clarification changes what counts as done.
 Comments, notes and handovers record context, evidence, decisions and links
 to work already filed. Use `next` to resume that work. If another tool asks
 for a note, give it the task link.

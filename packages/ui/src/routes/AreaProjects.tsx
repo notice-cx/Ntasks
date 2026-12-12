@@ -5,7 +5,7 @@ import { useTasksApi } from '../api/context';
 import { usePaths } from '../lib/paths';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
-import { PlanningClosedWork, PlanningVerification } from './AreaOverviewSections';
+import { PlanningClosedWork } from './AreaOverviewSections';
 
 /** Projects explicitly designated in the Area. All other work remains in its task queue. */
 export function AreaProjects({ area }: { area: string }) {
@@ -19,9 +19,7 @@ export function AreaProjects({ area }: { area: string }) {
     enabled: !!api.listProjects,
   });
   const projects = read.data?.pages.flatMap((page) => page.projects) ?? [];
-  const open = projects.filter((project) => project.status !== 'closed');
-  const active = open.filter((project) => !project.progress.needsVerification);
-  const verification = open.filter((project) => project.progress.needsVerification);
+  const active = projects.filter((project) => project.status !== 'closed');
   const closed = projects.filter((project) => project.status === 'closed');
   return (
     <div className="grid gap-4">
@@ -55,7 +53,6 @@ export function AreaProjects({ area }: { area: string }) {
           )}
         </section>
       )}
-      <PlanningVerification area={area} projects={verification} />
       <PlanningClosedWork area={area} projects={closed} />
       {read.isError ? (
         <ReadFailed

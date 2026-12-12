@@ -1127,9 +1127,16 @@ A client discovers this extension from the `boundedProjects` capability
 over HTTP or the `list_bounded_projects` tool over MCP. A client can read
 the project list and its progress or promote an existing top-level epic
 through the Area's write permission. Promotion preserves task identity,
-history and dependencies. Ordinary tasks can still be filed directly in
-the Area. The reference implementation verifies promotion, access and
-progress through its [HTTP and MCP cases](../workers/api/test/api/bounded-projects.test.ts).
+history and dependencies. A Project's description records its outcome.
+Any separate verification belongs on a child task, with its evidence.
+When the last open child closes and every descendant is closed, Ntasks
+closes the Project unless it is labelled `keep-open`. A Project reopens
+when open work returns under it, including after a manual close. Other
+epics follow the [core epic rules](#state-22). Ordinary
+tasks can still be filed directly in the Area.
+
+The reference implementation verifies promotion, access and progress
+through its [HTTP and MCP cases](../workers/api/test/api/bounded-projects.test.ts).
 [Planning operations](../docs/api.md#bounded-projects)
 
 An implementation can also expose measured Goals within an Area. Ntasks

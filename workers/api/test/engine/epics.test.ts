@@ -321,10 +321,28 @@ describe('an epic closes when its last open task does', () => {
 });
 
 describe('an epic that stays open', () => {
+  it('rechecks concurrent work before a Project and a child can both change', async () => {
+    const { tasks, race } = racedEngine();
+    const area = await newProject(tasks);
+    const { task: root } = await tasks.createBoundedProject(area.id, { title: 'Publish the guide' }, OWNER);
+    race.before = () => close(tasks, area.id, root.id);
+    const child = await make(tasks, area.id, { title: 'Check the links', parentId: root.id });
+    expect((await read(tasks, area.id, root.id)).status).toBe('open');
+
+    await close(tasks, area.id, child.id);
+    race.before = () => reopen(tasks, area.id, child.id);
+    await expectRefusal(close(tasks, area.id, root.id), 'version_conflict');
+    expect((await read(tasks, area.id, root.id)).status).toBe('open');
+  });
+
   it('settles a Project around reopened work under a manually closed phase', async () => {
     const tasks = engine();
     const area = await newProject(tasks);
-    const { task: project } = await tasks.createBoundedProject(area.id, { title: 'Release' }, OWNER);
+    const { task: project } = await tasks.createBoundedProject(
+      area.id,
+      { title: 'Release', acceptance: '- [ ] Returning users can sign in.' },
+      OWNER,
+    );
     const phase = await make(tasks, area.id, { title: 'Improve sign-in', type: 'epic', parentId: project.id });
     const nested = await make(tasks, area.id, { title: 'Label the form', parentId: phase.id });
     const sibling = await make(tasks, area.id, { title: 'Update the release notes', parentId: project.id });
@@ -345,7 +363,7 @@ describe('an epic that stays open', () => {
     await close(tasks, area.id, project.id);
     await reopen(tasks, area.id, nested.id);
 
-    expect(await read(tasks, area.id, project.id)).toMatchObject({ status: 'closed', close: { by: AGENT.name } });
+    expect(await read(tasks, area.id, project.id)).toMatchObject({ status: 'open', close: null });
     expect(await read(tasks, area.id, phase.id)).toMatchObject({ status: 'closed', close: { by: AGENT.name } });
   });
 
