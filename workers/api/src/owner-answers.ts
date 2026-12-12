@@ -9,11 +9,14 @@
  */
 import {
   ACCEPTED_REASON,
+  changedOutstandingCriteria,
   criteriaOf,
   markedStep,
   releaseComment,
+  returnsToAgentsAfterGate,
   sameActor,
   TASK_LIMITS,
+  type AcceptanceCheck,
   type AcceptedCriterion,
   type Json,
   type JsonObject,
@@ -45,6 +48,7 @@ import {
   isDecision,
   recorded,
   retryOf,
+  revisedAcceptance,
   type ApprovalAnswer,
   type RetryRequest,
   type WriteContext,
@@ -57,6 +61,7 @@ export const MAINTENANCE = NOTICEOS_METADATA.maintenance;
 
 export const MAINTENANCE_ACTIONS = Object.freeze([
   'answer',
+  'revise',
   'declined',
   'owner_performed',
   'accepted',
@@ -84,6 +89,10 @@ export interface TaskMaintenance {
   readonly action: MaintenanceAction;
   /** The proposalVersion get_task returned for the proposal the owner saw, or the agent read. */
   readonly proposalVersion: string;
+  /** Replacement work and criteria for a change of scope. */
+  readonly description?: string;
+  readonly acceptance?: string;
+  readonly checks?: readonly AcceptanceCheck[];
   readonly explanation?: string;
   readonly evidence?: string;
   readonly model?: string;
@@ -373,19 +382,11 @@ function waiting(around: Surroundings): readonly Task[] {
   return around.dependents.filter((dependent) => dependent.status !== 'closed');
 }
 
-/** Whether a dependent goes back to ready work with an approval's answer: a
- * task labelled human that is not itself a person's decision with options. */
 function handedBackWith(dependent: Task): boolean {
-  return (
-    dependent.labels.includes('human') &&
-    dependent.type !== 'decision' &&
-    dependent.type !== 'gate' &&
-    offeredOf(dependent) === null
-  );
+  return returnsToAgentsAfterGate(dependent.labels, dependent.type, offeredOf(dependent) !== null);
 }
 
-/** What an approval of `draft`'s gate does to the tasks waiting on it: each
- * one labelled human goes back to agents, told to keep within the approval.
+/** An approval returns eligible dependents to agents within its recorded scope.
  * `performed`, when a person did the action themselves, is what each waiting
  * task is told instead, as after a request's steps are done. */
 function handBackOnApproval(draft: Draft, around: Surroundings, performed?: string): void {
@@ -399,9 +400,8 @@ function handBackOnApproval(draft: Draft, around: Surroundings, performed?: stri
   }
 }
 
-/** What a person doing what `draft`'s gate asks, its steps or its action,
- * does to the tasks waiting on it: each is told, and each labelled human goes
- * back to agents, who check the result before they go on. */
+/** Notify dependents that the person did the action or steps, and return eligible
+ * work to agents to check the result. */
 function handBackOnDone(draft: Draft, around: Surroundings, done: string): void {
   for (const dependent of waiting(around)) {
     const other = draft.other(dependent);
@@ -978,7 +978,13 @@ export function releaseWrite(task: Task, around: Surroundings, deciding: Decidin
 
 /** The checks of a disposition's arguments together, before any read. */
 export function checkMaintenance(op: TaskMaintenance): void {
-  if (isOwnerAnswer(op.action)) {
+  if (op.action === 'revise') {
+    if (!op.description?.trim() || !op.acceptance?.trim())
+      refuse('revise requires the updated description and acceptance, including the new work to verify.');
+  } else if (op.description !== undefined || op.acceptance !== undefined || op.checks !== undefined) {
+    refuse('description, acceptance and checks require action revise.');
+  }
+  if (isOwnerAnswer(op.action) || op.action === 'revise') {
     if (op.quote === undefined) refuseAnswer('quote', 'Required: the owner’s exact words, as they gave them.');
     if (op.source === undefined)
       refuseAnswer('source', 'Required: where the owner said it, such as the conversation or a comment.');
@@ -998,7 +1004,7 @@ export function checkMaintenance(op: TaskMaintenance): void {
     }
     if ([op.quote, op.source, op.option].some((value) => value !== undefined))
       refuse(
-        'quote, source and option record an owner answer: send them with action answer, declined or owner_performed, or leave them out.',
+        'Use quote and source with revise, answer, declined, accepted or owner_performed. Only answer takes an option.',
       );
   }
   if (op.action === 'release') {
@@ -1024,6 +1030,33 @@ export function checkMaintenance(op: TaskMaintenance): void {
     if (op.duplicateOf === undefined || op.duplicateOf === op.taskId)
       refuse('duplicateOf must identify another open task retaining the complete request.');
   } else if (op.duplicateOf !== undefined) refuse('duplicateOf requires action duplicate.');
+}
+
+/** A direction changes the work itself. It cannot grant permission, waive a
+ * check, release the holder or change the answers on the task. */
+async function reviseWork(task: Task, op: TaskMaintenance): Promise<TaskWrite> {
+  if (task.status === 'closed' || isDecision(task) || task.type === 'decision' || task.type === 'epic' || task.choices)
+    refuse(
+      'revise is for open work. File a child task for a new outcome. Record a decision or approval on its own request.',
+    );
+  if (op.proposalVersion !== (await proposalVersionOf(task)))
+    refuseAnswer('proposal_version', 'The work changed. Read the current brief and reconcile the change with it.');
+  const description = op.description!;
+  const acceptance = op.acceptance!;
+  if (description.trim() === task.description.trim() || !changedOutstandingCriteria(acceptance, task.acceptance).length)
+    refuse('Update the description and add or replace an unchecked acceptance criterion for the changed outcome.');
+  const verified = (text: string) =>
+    criteriaOf(text)
+      .filter((c) => c.ticked)
+      .map((c) => c.text);
+  if (JSON.stringify(verified(task.acceptance)) !== JSON.stringify(verified(acceptance)))
+    refuse('Keep verified criteria unchanged. Record completion separately with its evidence.');
+  const decision = `Scope revised for proposal ${op.proposalVersion}. No permission granted.\nQuote: ${op.quote}\nSource: ${op.source}`;
+  return {
+    expectedVersion: task.version,
+    set: { description, acceptance },
+    comment: revisedAcceptance(task, acceptance, op.checks, decision + '\n\n') ?? decision,
+  };
 }
 
 /** Everything a disposition reads before it writes. */
@@ -1660,6 +1693,7 @@ export async function reconcileTask(
   const owner = context.principal.person ?? actor.name;
   const planned: { write: TaskWrite | null } = { write: null };
   const result = await changing(context, project, task, actor, retry, async (current) => {
+    if (operation.action === 'revise') return reviseWork(current, operation);
     const [around, duplicate, proposalVersion] = await Promise.all([
       surroundings(context, project, current),
       operation.duplicateOf === undefined ? null : context.engine.getTask(project.id, operation.duplicateOf),

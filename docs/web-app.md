@@ -255,7 +255,8 @@ requires a new approval.
 **Did it myself**, beside Approve, is for an action you already did. It
 takes a note, and closes the approval as done by you, not approved: no agent
 does the action. Each task that waited on it gets a comment to check the
-result, and those labelled `human` go back to agents.
+result. Tasks waiting only for the answer go back to agents. A separate
+owner action marked with both `human` and `you-do` stays with you.
 
 ### Tick off your steps
 

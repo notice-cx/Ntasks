@@ -27,6 +27,7 @@ import {
   PARENT_CONTEXT_LIMITS,
   PROVED_TYPES,
   releaseComment,
+  returnsToAgentsAfterGate,
   TASK_LIMITS,
   type AreaId,
   type DecisionImpactPage,
@@ -554,12 +555,7 @@ export function createFixtureTasksApi({
       )
         continue;
       addComment(waiting, notice);
-      if (
-        waiting.labels.includes('human') &&
-        waiting.issueType !== 'decision' &&
-        waiting.issueType !== 'gate' &&
-        (waiting.choices ?? null) === null
-      ) {
+      if (returnsToAgentsAfterGate(waiting.labels, waiting.issueType, (waiting.choices ?? null) !== null)) {
         if (waiting.assignee !== null) endWork(waiting);
         waiting.assignee = null;
         waiting.status = 'open';

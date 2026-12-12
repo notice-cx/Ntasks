@@ -134,6 +134,44 @@ async function relayGate() {
 }
 
 describe('an owner answer an agent relays', () => {
+  it('replaces review-only scope and requires evidence for the new work without granting approval', async () => {
+    const { project, gate } = await relayGate();
+    const prior = 'List discrepancies without altering them.';
+    const { task } = await make(project, 'Review imported requests', { acceptance: prior });
+    const update = {
+      action: 'revise',
+      proposal_version: await versionOf(project, task.id),
+      quote: 'Correct the records where the original answer is clear.',
+      source: RELAY.source,
+      description: 'Repair supported discrepancies and preserve unanswered requests.',
+      acceptance: '- [ ] Verify each correction against the original answer.',
+      checks: [{ criterion: prior, evidence: 'The owner expanded the review to include supported repairs.' }],
+    };
+    expect(
+      await refusedWith(project, gate.id, { ...update, proposal_version: await versionOf(project, gate.id) }),
+    ).toContain('open work');
+    expect(await refusedWith(project, task.id, { ...update, acceptance: prior })).toContain('unchecked');
+    expect(await refusedWith(project, task.id, { ...update, checks: [] })).toContain('Send checks');
+    expect((await current(project, task.id)).version).toBe(task.version);
+    const revised = await answered(project, task.id, update);
+    expect(revised).toMatchObject({
+      status: 'open',
+      answer: null,
+      description: update.description,
+      acceptance: update.acceptance,
+    });
+    expect((await comments(project, task.id))[0]?.text).toContain(update.source);
+    expect(await refusedWith(project, task.id, update)).toContain('proposal_version');
+    const closed = await callTool(agent, 'close_task', {
+      workspace: WORKSPACE.id,
+      task: task.id,
+      reason: 'Report filed.',
+      checks: [{ criterion: prior, evidence: 'Reviewed the list.' }],
+    });
+    expect(closed.refused).toContain('unchecked acceptance');
+    expect(await current(project, task.id)).toMatchObject({ status: 'open', version: task.version + 1 });
+  });
+
   it('closes an approval that names its own gate, showing the quote, the source, the recorder and the version it answered', async () => {
     const { project, photos, gate } = await relayGate();
     const proposalVersion = await versionOf(project, gate.id);
@@ -422,11 +460,16 @@ describe('maintenance with evidence', () => {
     expect(refused, 'implementation evidence cannot approve a business decision').toMatch(/business decision/u);
   });
 
-  it('retires a production approval without granting it, and leaves the remaining work available', async () => {
+  it('retires an approval without granting it and returns only agent work', async () => {
     const project = await newProject(engine);
     const { task: prod, gate } = await make(project, 'Check production', {
       labels: ['human'],
       requestApproval: { reason: 'Read production logs once' },
+    });
+    const { task: ownWork } = await make(project, 'Export the logs from the account', {
+      description: 'Sign in to the account and export the logs to the review folder.',
+      labels: ['human', 'you-do'],
+      links: [{ direction: 'depends-on', taskId: gate!.id, type: 'blocks' }],
     });
     for (const action of ['routine', 'completed', 'release']) {
       const fields =
@@ -437,12 +480,17 @@ describe('maintenance with evidence', () => {
     }
     const retired = await answered(project, gate!.id, { action: 'obsolete', ...EVIDENCE });
     expect(retired.metadata.noticeos_maintenance!.permission).toBe('none');
-    expect(retired.resolution).toBe('no-longer-needed');
-    const after = await current(project, prod.id);
-    expect(after.status).toBe('open');
+    expect(retired).toMatchObject({ resolution: 'no-longer-needed', answer: null });
+    expect(await current(project, prod.id)).toMatchObject({ status: 'open', labels: [], assignee: null, ready: true });
     expect((await comments(project, prod.id)).some((comment) => /No permission granted/u.test(comment.text))).toBe(
       true,
     );
+    expect(await current(project, ownWork.id)).toMatchObject({
+      status: 'open',
+      labels: ['human', 'you-do'],
+      ready: true,
+    });
+    expect((await engine.home([project.id])).asks).toMatchObject([{ taskId: ownWork.id, kind: 'done' }]);
   });
 
   it('releases an assignment only with checked inactivity, keeps its progress, and loses to a new holder', async () => {

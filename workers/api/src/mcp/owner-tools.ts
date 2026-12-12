@@ -6,6 +6,7 @@
  */
 import { TASK_LIMITS } from '@ntasks/domain';
 import {
+  acceptanceChecksArg,
   choiceArg,
   criteriaMetArg,
   detailArg,
@@ -23,7 +24,7 @@ import { MAINTENANCE_ACTIONS, reconcileTask, seen, type TaskMaintenance } from '
 import { mcpTask, PROPOSAL_VERSION, writtenView } from '../views.ts';
 import { projectFor } from './project.ts';
 import { PROJECT, READ, schema, TASK, type TaskTool, type ToolContext } from './read-tools.ts';
-import { DETAIL, IDEMPOTENCY, MODEL, retryRequest, WRITE } from './write-tools.ts';
+import { ACCEPTANCE_CHECKS, DETAIL, IDEMPOTENCY, MODEL, retryRequest, WRITE } from './write-tools.ts';
 
 /** An object with the keys whose value is undefined left out, in the order given. */
 function defined<T extends object>(row: T): T {
@@ -42,6 +43,9 @@ function maintenanceOf(args: Args): TaskMaintenance {
     taskId: taskArg(args),
     action,
     proposalVersion: version,
+    description: textArg(args, 'description', TASK_LIMITS.description, false),
+    acceptance: textArg(args, 'acceptance', TASK_LIMITS.acceptance, false),
+    checks: acceptanceChecksArg(args),
     explanation: textArg(args, 'explanation', 800, false),
     evidence: textArg(args, 'evidence', 800, false),
     model: modelArg(args),
@@ -61,6 +65,7 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
   name: 'reconcile_task',
   description:
     'Record an answer the owner gave you in conversation, or maintain a human request with evidence. Read get_task first. ' +
+    'For a change to existing agent work, use revise with proposal_version, quote, source, the updated description and complete acceptance including the new unchecked outcome. This grants no permission. ' +
     'An answer: action answer (declined or owner_performed on an approval), proposal_version (the proposalVersion get_task returned for the proposal you showed the owner), quote (their exact words), source (where they said it) and, on a task with choices, the option they chose. ' +
     'Nothing reads the quote: name the option yourself. It is recorded as relayed by you; the owner can dispute a relayed approval, which reopens it. A refusal names the argument at fault. ' +
     'When the owner calls a task done although some of its criteria are unmet: action accepted, with met, the criteria they found met; it closes as done, accepted by them over the rest, and they can dispute it. Only the owner waives a criterion. ' +
@@ -71,6 +76,21 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
       project: PROJECT,
       task: TASK,
       action: { type: 'string', enum: MAINTENANCE_ACTIONS },
+      description: {
+        type: 'string',
+        maxLength: TASK_LIMITS.description,
+        description: 'For revise, the complete revised brief.',
+      },
+      acceptance: {
+        type: 'string',
+        maxLength: TASK_LIMITS.acceptance,
+        description: 'For revise, all criteria including the new unchecked outcome. Preserve verified criteria.',
+      },
+      checks: {
+        ...ACCEPTANCE_CHECKS,
+        description:
+          'For revise, account for each changed or removed unchecked criterion in its original order. Omit for additions only.',
+      },
       proposal_version: {
         type: 'string',
         pattern: PROPOSAL_VERSION.source,
@@ -92,13 +112,14 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
       quote: {
         type: 'string',
         maxLength: 1000,
-        description: 'For answer, declined, owner_performed or accepted: the owner’s exact words, recorded as given.',
+        description:
+          'For revise, answer, declined, owner_performed or accepted: the owner’s exact words, recorded as given.',
       },
       source: {
         type: 'string',
         maxLength: 512,
         description:
-          'For answer, declined, owner_performed or accepted: where the owner said it, such as a conversation URL, claude-code:session/<session id> or comment:<id>.',
+          'For revise, answer, declined, owner_performed or accepted: where the owner said it, such as a conversation URL, claude-code:session/<session id> or comment:<id>.',
       },
       explanation: {
         type: 'string',
