@@ -342,7 +342,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
             <RuleComposer
               initial={rule}
               {...(rule.status === 'draft' && rule.areaIds[0] ? { reviewArea: rule.areaIds[0] } : {})}
-              areas={areas.filter((area) => area.disabled !== true)}
+              areas={areas}
               focus
               busy={save.isPending}
               error={save.error}

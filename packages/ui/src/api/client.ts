@@ -27,6 +27,7 @@ import type {
   RuleEvent,
   TaskResolution,
 } from '@ntasks/domain';
+import { RULE_ID } from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
 import type { GoalDetail, PlanningCalls } from './planning';
 import {
@@ -371,7 +372,7 @@ async function answerJson(response: Response, unreadable: string): Promise<unkno
 
 function readRule(answer: unknown, unreadable: string): Rule {
   const rule = isRecord(answer) ? answer.rule : null;
-  if (!isRecord(rule) || typeof rule.id !== 'string' || !Array.isArray(rule.history))
+  if (!isRecord(rule) || typeof rule.id !== 'string' || !RULE_ID.test(rule.id) || !Array.isArray(rule.history))
     throw new UnreadableAnswer(unreadable);
   return rule as unknown as Rule;
 }
@@ -382,12 +383,8 @@ async function writeRule(
   method: 'POST' | 'PATCH',
   input: CreateRuleInput | ChangeRuleInput,
 ) {
-  const response = await fetch(url, {
-    method,
-    headers: { ...JSON_READ, 'content-type': 'application/json' },
-    body: JSON.stringify(input),
-  });
-  if (!response.ok) throw await refusal(response, 'The rule');
+  // Rules reject retry keys. Re-read the rule after an uncertain save before editing its current version.
+  const response = await writeJson(fetch, method, url, { ...input }, 'The rule', 'versioned');
   const unreadable = 'The saved rule could not be read.';
   return readRule(await answerJson(response, unreadable), unreadable);
 }
@@ -695,22 +692,22 @@ async function readJson<T>(fetch: Fetch, path: string, what: string, signal?: Ab
   return (await answerJson(response, `${what}: the answer could not be read.`)) as T;
 }
 
-/** Every write carries a retry key: the caller's, for a second attempt at
- * one submission, else a new one. */
+/** For writes that support retry keys, reuse the caller's key or issue one. */
 async function writeJson(
   fetch: Fetch,
   method: 'POST' | 'PATCH',
   path: string,
   body: Record<string, unknown>,
   what: string,
-  { keepalive = false, idempotencyKey }: WriteOptions = {},
+  options: WriteOptions | 'versioned' = {},
 ): Promise<Response> {
+  const { keepalive, idempotencyKey } = options === 'versioned' ? {} : options;
   const response = await fetch(path, {
     method,
     headers: {
       ...JSON_READ,
       'content-type': 'application/json',
-      'idempotency-key': idempotencyKey ?? newRequestId(),
+      ...(options === 'versioned' ? {} : { 'idempotency-key': idempotencyKey ?? newRequestId() }),
     },
     body: JSON.stringify(body),
     ...(keepalive ? { keepalive: true } : {}),
@@ -1011,7 +1008,11 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     capabilities,
     async rules(signal) {
       const { rules } = await read<{ rules: readonly Rule[] }>('/api/rules', 'Rules', signal);
-      if (!Array.isArray(rules)) throw new UnreadableAnswer('Rules could not be read.');
+      if (
+        !Array.isArray(rules) ||
+        !rules.every((rule) => isRecord(rule) && typeof rule.id === 'string' && RULE_ID.test(rule.id))
+      )
+        throw new UnreadableAnswer('Rules could not be read.');
       return rules;
     },
     async ruleActivity(signal) {

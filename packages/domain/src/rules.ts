@@ -1,6 +1,8 @@
 import type { Actor } from './engine.ts';
 import type { AreaId } from './task.ts';
 
+export const RULE_ID = /^rule-[1-9][0-9]{0,14}$/u;
+
 export const RULE_ACTIONS = [
   'dismiss_stale_review',
   'retire_duplicate',

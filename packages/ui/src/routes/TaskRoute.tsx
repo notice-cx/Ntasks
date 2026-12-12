@@ -25,6 +25,7 @@ import {
   ACCEPTED_REASON,
   criteriaOf,
   isTaskId,
+  RULE_ID,
   type TaskPlanningContext,
   type TaskResolution,
 } from '@ntasks/domain';
@@ -681,9 +682,7 @@ function TaskPage({
             <h1 className="m-0 text-task-title text-ink [overflow-wrap:anywhere] max-sm:text-page-title">
               <LinkedText text={task.title} />
             </h1>
-            {capabilities.rules === true &&
-            typeof reviewRuleId === 'string' &&
-            /^rule-[1-9][0-9]{0,14}$/u.test(reviewRuleId) ? (
+            {capabilities.rules === true && typeof reviewRuleId === 'string' && RULE_ID.test(reviewRuleId) ? (
               <Button variant="ghost" size="sm" asChild className="-ms-2">
                 <Link to={paths.rule(reviewRuleId)}>Open rule · {reviewRuleId}</Link>
               </Button>

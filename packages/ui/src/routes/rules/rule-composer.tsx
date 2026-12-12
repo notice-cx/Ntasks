@@ -1,6 +1,7 @@
 import { RULE_CATALOG, type AreaId, type CreateRuleInput, type RuleAction, type RuleEffect } from '@ntasks/domain';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { refusedField } from '../../api/client';
 import type { TaskArea } from '../../api/types';
 import { Button } from '../../components/ui/button';
 import { Field, FieldError, Input, Select } from '../../components/ui/field';
@@ -35,9 +36,15 @@ export function RuleComposer({
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
-  const selectedAreas = selected.flatMap((id) => areas.find((area) => area.areaId === id) ?? []);
+  const areaErrorId = `${id}-areas-error`;
+  const areaNames = new Map(areas.map((area) => [area.areaId, area.name]));
+  const enabledAreaIds = new Set(areas.filter((area) => area.disabled !== true).map((area) => area.areaId));
+  const shownAreaIds = new Set([...enabledAreaIds, ...(initial?.areaIds ?? []), ...selected]);
+  const hasUnavailableArea = selected.some((id) => !enabledAreaIds.has(id));
+  const firstArea = selected[0] !== undefined ? areaNames.get(selected[0]) : undefined;
   const requiresRepo = action === 'dismiss_stale_review';
-  const fixedWording = requiresRepo && effect === 'allow';
+  const permission = action === 'release' ? 'deny' : effect;
+  const fixedWording = requiresRepo && permission === 'allow';
   const displayed = fixedWording
     ? (RULE_CATALOG.find((entry) => entry.action === 'dismiss_stale_review')?.instruction ?? instruction)
     : instruction;
@@ -47,7 +54,21 @@ export function RuleComposer({
     : action === 'release'
       ? ['deny']
       : ['ask', 'deny'];
-  const canSave = words !== '' && selectedAreas.length > 0 && (!requiresRepo || repository.trim() !== '');
+  const canSave =
+    words !== '' && selected.length > 0 && !hasUnavailableArea && (!requiresRepo || repository.trim() !== '');
+  const refused = refusedField(
+    error,
+    requiresRepo ? ['instruction', 'areaIds', 'effect', 'repository'] : ['instruction', 'areaIds', 'effect'],
+  );
+  const instructionError = refused === 'instruction' ? error?.message : undefined;
+  const areaError =
+    reviewArea && !enabledAreaIds.has(reviewArea)
+      ? 'Enable the Area that holds the open review before editing this draft.'
+      : hasUnavailableArea
+        ? 'Clear unavailable Areas to save your changes.'
+        : refused === 'areaIds'
+          ? error?.message
+          : undefined;
 
   useEffect(() => {
     if (focus) field.current?.focus();
@@ -59,8 +80,8 @@ export function RuleComposer({
     onSubmit({
       instruction: words,
       action,
-      effect,
-      areaIds: selectedAreas.map((area) => area.areaId as AreaId),
+      effect: permission,
+      areaIds: selected.map((id) => id as AreaId),
       ...(requiresRepo ? { repository: repository.trim() } : {}),
     });
   }
@@ -86,8 +107,8 @@ export function RuleComposer({
           required={!fixedWording}
           aria-required={!fixedWording}
           readOnly={fixedWording}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={`${hintId}${error ? ` ${errorId}` : ''}`}
+          aria-invalid={instructionError ? true : undefined}
+          aria-describedby={`${hintId}${instructionError ? ` ${errorId}` : ''}`}
           maxLength={4096}
           rows={3}
           placeholder="What should agents do on your behalf?"
@@ -95,6 +116,11 @@ export function RuleComposer({
           value={displayed}
           onChange={(event) => setInstruction(event.target.value)}
         />
+        {instructionError ? (
+          <div className="px-3 pb-2 sm:px-4" role="alert">
+            <FieldError id={errorId}>{instructionError}</FieldError>
+          </div>
+        ) : null}
         <div className="grid gap-3 border-t border-border px-3 py-3 sm:px-4">
           {editing ? null : (
             <details ref={catalog} className="group min-w-0">
@@ -119,36 +145,51 @@ export function RuleComposer({
               </ul>
             </details>
           )}
-          <fieldset className="m-0 min-w-0 border-0 p-0" aria-describedby={hintId}>
+          <fieldset
+            className="m-0 min-w-0 border-0 p-0"
+            aria-invalid={areaError ? true : undefined}
+            aria-describedby={`${hintId}${areaError ? ` ${areaErrorId}` : ''}`}
+          >
             <legend className="p-0 text-label font-medium text-ink-2">
               Areas{' '}
               <span aria-hidden className="text-ink-3">
                 *
               </span>
             </legend>
-            {areas.length === 0 ? (
-              <p className="m-0 pt-1 text-label text-ink-3">Add an Area before writing a rule.</p>
+            {shownAreaIds.size === 0 ? (
+              <p className="m-0 pt-1 text-label text-ink-3">Add or enable an Area before writing a rule.</p>
             ) : (
               <div className="mt-1 flex max-h-36 min-w-0 flex-wrap gap-x-4 overflow-auto">
-                {areas.map((area) => (
-                  <label key={area.areaId} className="flex min-h-8 min-w-0 items-center gap-2 text-label text-ink">
-                    <input
-                      type="checkbox"
-                      disabled={area.areaId === reviewArea}
-                      checked={selected.includes(area.areaId)}
-                      className="size-4 shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-accent"
-                      onChange={(event) => {
-                        const checked = event.target.checked;
-                        setSelected((before) =>
-                          checked ? [...before, area.areaId] : before.filter((id) => id !== area.areaId),
-                        );
-                      }}
-                    />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{area.name}</span>
-                  </label>
-                ))}
+                {[...shownAreaIds].map((id) => {
+                  const checked = selected.includes(id);
+                  const available = enabledAreaIds.has(id);
+                  const name = areaNames.get(id);
+                  return (
+                    <label key={id} className="flex min-h-8 min-w-0 items-center gap-2 text-label text-ink">
+                      <input
+                        type="checkbox"
+                        disabled={id === reviewArea || (!available && !checked)}
+                        checked={checked}
+                        className="size-4 shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-accent"
+                        onChange={(event) => {
+                          const next = event.target.checked;
+                          setSelected((before) => (next ? [...before, id] : before.filter((other) => other !== id)));
+                        }}
+                      />
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
+                        {name ?? `Area ${id}`}
+                        {available ? '' : ' (unavailable)'}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             )}
+            {areaError ? (
+              <div className="mt-1" role="alert">
+                <FieldError id={areaErrorId}>{areaError}</FieldError>
+              </div>
+            ) : null}
           </fieldset>
           <div className="grid min-w-0 items-start gap-3 sm:grid-cols-2">
             <div className="min-w-0">
@@ -157,10 +198,10 @@ export function RuleComposer({
                 {ruleTitle(action)}
               </p>
             </div>
-            <Field label="Agent permission">
+            <Field label="Agent permission" error={refused === 'effect' ? error?.message : undefined}>
               <Select
                 className="max-sm:text-base"
-                value={effect}
+                value={permission}
                 onChange={(event) => setEffect(event.target.value as RuleEffect)}
               >
                 {effects.map((option) => (
@@ -172,7 +213,12 @@ export function RuleComposer({
             </Field>
           </div>
           {requiresRepo ? (
-            <Field label="GitHub repository" required className="w-full max-w-80">
+            <Field
+              label="GitHub repository"
+              required
+              className="w-full max-w-80"
+              error={refused === 'repository' ? error?.message : undefined}
+            >
               <Input
                 className="max-sm:text-base"
                 placeholder="owner/repository"
@@ -181,7 +227,7 @@ export function RuleComposer({
               />
             </Field>
           ) : null}
-          <p className="m-0 text-meta text-ink-2">{enforcementNote(action, effect)}</p>
+          <p className="m-0 text-meta text-ink-2">{enforcementNote(action, permission)}</p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 px-3 pb-3 sm:px-4">
           {editing ? (
@@ -196,13 +242,13 @@ export function RuleComposer({
         </div>
       </div>
       <p id={hintId} className="m-0 text-label text-ink-2">
-        {reviewArea && selectedAreas[0] ? (
+        {reviewArea && firstArea ? (
           <>
-            The open review task stays in <strong>{selectedAreas[0].name}</strong>.{' '}
+            The open review task stays in <strong>{firstArea}</strong>.{' '}
           </>
-        ) : selectedAreas[0] ? (
+        ) : firstArea && !hasUnavailableArea ? (
           <>
-            A review task opens in <strong>{selectedAreas[0].name}</strong>.{' '}
+            A review task opens in <strong>{firstArea}</strong>.{' '}
           </>
         ) : (
           'Choose at least one Area. '
@@ -212,7 +258,7 @@ export function RuleComposer({
       {editing && initial?.effect === 'allow' ? (
         <p className="m-0 text-label text-ink-2">Saving this edit pauses automatic permission during review.</p>
       ) : null}
-      {error ? (
+      {error && refused === null ? (
         <div role="alert">
           <FieldError id={errorId}>{error.message}</FieldError>
         </div>

@@ -988,6 +988,18 @@ export function createFixtureTasksApi({
     return rule;
   }
 
+  // A rule and its review task change together, even when two saves overlap.
+  let pendingRuleWrite: Promise<unknown> = Promise.resolve();
+  function writeRule(save: () => Promise<Rule>): Promise<Rule> {
+    const workspace = state;
+    const result = pendingRuleWrite.then(() => {
+      if (workspace !== state) throw new ApiError('The workspace changed.', 409, 'conflict');
+      return save();
+    });
+    pendingRuleWrite = result.catch(() => undefined);
+    return result;
+  }
+
   async function draftRule(input: CreateRuleInput, previous?: Rule): Promise<Rule> {
     const current = owned().seed;
     const project = current.projects.find(
@@ -995,7 +1007,7 @@ export function createFixtureTasksApi({
     );
     if (project === undefined) throw new ApiError('Choose an enabled Area.', 400, 'invalid_request');
     const entries = (current.rules ??= []);
-    const id = previous?.id ?? `rule-${entries.length + 1}`;
+    const id = previous?.id ?? `rule-${1 + entries.reduce((max, rule) => Math.max(max, Number(rule.id.slice(5))), 0)}`;
     const version = previous === undefined ? 1 : previous.version + 1;
     const at = new Date(now()).toISOString();
     const title = RULE_CATALOG.find((entry) => entry.action === input.action)?.title ?? 'Instruction';
@@ -1131,36 +1143,37 @@ export function createFixtureTasksApi({
           async rule(id) {
             return copy(knownRule(reach().seed, id));
           },
-          createRule: (input) => draftRule(input),
-          async changeRule(id, change) {
-            const data = owned().seed;
-            const previous = knownRule(data, id);
-            if (previous.version !== change.version || previous.status === 'removed')
-              throw new ApiError('This rule has changed. Open the current version and try again.', 409, 'conflict');
-            if (change.operation === 'edit') return draftRule(change.draft, previous);
-            if (change.operation === 'resume') return draftRule(previous, previous);
-            const status = change.operation === 'remove' ? 'removed' : 'paused';
-            const at = new Date(now()).toISOString();
-            const rule: Rule = {
-              ...previous,
-              status,
-              version: previous.version + 1,
-              updatedAt: at,
-              history: [
-                {
-                  version: previous.version + 1,
-                  at,
-                  actor: FIXTURE_ACTOR,
-                  kind: status,
-                  detail: status === 'removed' ? 'The owner removed this rule.' : 'The owner paused this rule.',
-                },
-                ...previous.history,
-              ],
-            };
-            const entries = data.rules!;
-            entries.splice(entries.indexOf(previous), 1, rule);
-            return copy(rule);
-          },
+          createRule: (input) => writeRule(() => draftRule(input)),
+          changeRule: (id, change) =>
+            writeRule(async () => {
+              const data = owned().seed;
+              const previous = knownRule(data, id);
+              if (previous.version !== change.version || previous.status === 'removed')
+                throw new ApiError('This rule has changed. Open the current version and try again.', 409, 'conflict');
+              if (change.operation === 'edit') return draftRule(change.draft, previous);
+              if (change.operation === 'resume') return draftRule(previous, previous);
+              const status = change.operation === 'remove' ? 'removed' : 'paused';
+              const at = new Date(now()).toISOString();
+              const rule: Rule = {
+                ...previous,
+                status,
+                version: previous.version + 1,
+                updatedAt: at,
+                history: [
+                  {
+                    version: previous.version + 1,
+                    at,
+                    actor: FIXTURE_ACTOR,
+                    kind: status,
+                    detail: status === 'removed' ? 'The owner removed this rule.' : 'The owner paused this rule.',
+                  },
+                  ...previous.history,
+                ],
+              };
+              const entries = data.rules!;
+              entries.splice(entries.indexOf(previous), 1, rule);
+              return copy(rule);
+            }),
         }
       : {}),
     async capabilities() {
