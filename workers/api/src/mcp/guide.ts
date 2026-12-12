@@ -25,7 +25,7 @@ const TASK_WRITING: readonly string[] = Object.freeze([
   `- title: start with a verb, name the outcome or ask, and keep it within ${TITLE_MOST} characters. Leave commands, paths and commit hashes for the body.`,
   '- description: say what and why in the first sentence. Use short paragraphs, one action per numbered step and technical pointers last. Put runnable commands in fenced code blocks.',
   '- acceptance: put a checklist of observable results in the separate field for tasks. Name the approved reference, what must match and what would fail.',
-  '- Project description: use ## Purpose, ## Scope and ## Execution in order for the user outcome, boundaries and approach. Link references. File each deliverable and any separate verification as child tasks with dependencies and evidence.',
+  '- Project description: use ## Purpose, ## Scope and ## Execution in order. Give the reason and user outcome together, then boundaries and approach. Link references. File each deliverable and any separate verification as child tasks with dependencies and evidence.',
   '- For a task waiting on a person, put only their action or decision on their checklist. The agent verifies within the approved scope and records evidence such as the deployed commit and check results.',
   '- Before creating or editing task content, read it as a whole. For a clarification, update title, description and any criteria that change together. Give a distinct outcome its own task ID.',
 ]);

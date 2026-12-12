@@ -262,8 +262,10 @@ recurring maintenance grouped as it is and keep independent tasks in the Area.
 
 Keep the three Markdown headings in the Project description, in order.
 
-- `## Purpose` gives the user outcome in one sentence. For example,
-  “Returning cooks can reopen a saved meal without entering each ingredient again.”
+- `## Purpose` gives the reason for the work and the user outcome in one
+  short paragraph. Area and Goal previews show the first paragraph.
+  For example, “Cooks retype every ingredient each time they make the
+  same meal. They should be able to reopen it in one step.”
 - `## Scope` names the boundaries, decisions and approved references.
 - `## Execution` explains the approach and how to recognize success.
   Keep the work list and its status on the tasks.

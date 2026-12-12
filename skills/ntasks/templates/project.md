@@ -8,8 +8,9 @@ dependencies and close each task with its own evidence. -->
 
 ## Purpose
 
-[In one sentence, who benefits, what changes for them and why? Area
-and Goal previews show this paragraph.]
+[What prompted this work? Name the observed problem or opportunity,
+then say who benefits and what changes for them. Use one or two short
+sentences in one paragraph. Area and Goal previews show this paragraph.]
 
 ## Scope
 
@@ -27,8 +28,8 @@ Keep individual steps, status and completion evidence on the tasks.]
 
 ## Purpose
 
-Returning testers can reach their dashboard with one sign-in using
-their existing account.
+Returning testers have to sign in twice to resume the pilot.
+They should reach their dashboard after one sign-in.
 
 ## Scope
 
@@ -38,5 +39,5 @@ their existing account.
 ## Execution
 
 Follow the [approved sign-in design](https://example.com/design/pilot-sign-in).
-A returning tester reaches the dashboard without a second sign-in prompt.
+The first sign-in restores the tester’s session on both screen sizes.
 -->

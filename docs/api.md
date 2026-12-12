@@ -1815,7 +1815,7 @@ For example, a request to create a Project can use this body.
 ```json
 {
   "title": "Launch saved meals",
-  "description": "## Purpose\nReturning cooks can reopen a saved meal without entering each ingredient again.\n\n## Scope\nThe first release covers private meals on the web. Sharing is outside this release.\n\n## Execution\nUse the existing meal editor. A returning cook sees the same ingredients and portions after signing in again."
+  "description": "## Purpose\nCooks retype every ingredient each time they make the same meal. They should be able to reopen it in one step.\n\n## Scope\nThe first release covers private meals on the web. Sharing is outside this release.\n\n## Execution\nUse the existing meal editor. A returning cook sees the same ingredients and portions after signing in again."
 }
 ```
 

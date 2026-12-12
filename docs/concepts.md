@@ -30,7 +30,7 @@ epic into a Project, keeping its task ID, children, links and history.
 Phases use nested epics. Tasks and subtasks can nest further.
 
 The Project description uses three Markdown sections. **Purpose** gives
-the user outcome. **Scope** names the boundaries and relevant references.
+the reason for the work and the intended user outcome. **Scope** names the boundaries and relevant references.
 **Execution** describes the approach and what success looks like.
 If the outcome needs a separate check, a child task records
 what to verify and the evidence. Ntasks closes the Project when its last

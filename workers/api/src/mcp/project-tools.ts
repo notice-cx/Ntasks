@@ -80,7 +80,7 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
     name: 'create_bounded_project',
     description:
       'Use get_task_template with type project. Pass an existing epic alone to keep its tasks and history, or give a title and a short Markdown description. ' +
-      'Use ## Purpose, ## Scope and ## Execution in that order. lint.missing reports sections that are missing, empty or out of order. ' +
+      'Use ## Purpose, ## Scope and ## Execution in that order. Open Purpose with why the work matters and what changes for the user. lint.missing reports sections that are missing, empty or out of order. ' +
       'File deliverables and any separate verification as child tasks, with evidence on the task that requires it.',
     inputSchema: schema(
       {
