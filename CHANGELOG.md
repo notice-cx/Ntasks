@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.6.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.5.0...ntasks-v0.6.0) (2026-12-12)
+
+
+### Features
+
+* connect agent tools and public guides to the planning model ([#265](https://github.com/notice-cx/Ntasks/issues/265)) ([f7282cf](https://github.com/notice-cx/Ntasks/commit/f7282cfa17c83af6b4391e9e4b63d53b629f9ba7))
+* connect measured Goals and phased Projects to agent work ([#263](https://github.com/notice-cx/Ntasks/issues/263)) ([4a248fc](https://github.com/notice-cx/Ntasks/commit/4a248fcb52f6daa60c21d69fb3ba290796b65c3a))
+* coordinate agent maintenance and shared approvals within Areas ([#267](https://github.com/notice-cx/Ntasks/issues/267)) ([794e460](https://github.com/notice-cx/Ntasks/commit/794e46061b909409e25b7403a46f2f015a0f3f5e))
+* help agents organize and track each deliverable ([#270](https://github.com/notice-cx/Ntasks/issues/270)) ([62d24a6](https://github.com/notice-cx/Ntasks/commit/62d24a6ffc50ef21ded2f1193f2d4a0639277433))
+* let people extend agent access to current and future Areas ([#282](https://github.com/notice-cx/Ntasks/issues/282)) ([3ee3fe0](https://github.com/notice-cx/Ntasks/commit/3ee3fe051045e5125193757f8ee7298a6a98f158))
+* migrate workspace containers and permissions to Areas ([#261](https://github.com/notice-cx/Ntasks/issues/261)) ([678a112](https://github.com/notice-cx/Ntasks/commit/678a1127f73532145618fe89289102a022f2cbe9))
+* open the workspace to decisions, progress and agent evidence ([#264](https://github.com/notice-cx/Ntasks/issues/264)) ([1a59aa5](https://github.com/notice-cx/Ntasks/commit/1a59aa50d6906a09d757a314eacc5389628dae35))
+* show completed work in order and verify Project outcomes ([#275](https://github.com/notice-cx/Ntasks/issues/275)) ([0930f5d](https://github.com/notice-cx/Ntasks/commit/0930f5da83580fd881b4409fb52eab270bb89f39))
+* show how agent teams work and clarify access controls ([#272](https://github.com/notice-cx/Ntasks/issues/272)) ([9f93592](https://github.com/notice-cx/Ntasks/commit/9f9359258b56161bb775c444732ab37ebec34f84))
+* show project progress and verify outcomes before closure ([#271](https://github.com/notice-cx/Ntasks/issues/271)) ([0a06ca6](https://github.com/notice-cx/Ntasks/commit/0a06ca6e7d99fa31e6a373ae5318f3dc83ef3749))
+* support Areas across clients and agent consent ([#262](https://github.com/notice-cx/Ntasks/issues/262)) ([cff12ed](https://github.com/notice-cx/Ntasks/commit/cff12ed5bc0be03ff902dc1a3320216decd2d5dd))
+* **ui:** make Add to Next the primary task action ([#249](https://github.com/notice-cx/Ntasks/issues/249)) ([614f57c](https://github.com/notice-cx/Ntasks/commit/614f57c6c99e1fe6742f10a7c6d1d92c1f20c680))
+
+
+### Bug Fixes
+
+* check Project brief structure and tie completion claims to evidence ([#278](https://github.com/notice-cx/Ntasks/issues/278)) ([1c6a738](https://github.com/notice-cx/Ntasks/commit/1c6a73876162adcc3a045a4664b1f92e8e4b6e66))
+* distinguish epics in Area and Goal task lists ([#281](https://github.com/notice-cx/Ntasks/issues/281)) ([7535c71](https://github.com/notice-cx/Ntasks/commit/7535c716f0b891c014f7546477f9f62802345d88))
+* find and reconcile closed approval conflicts during maintenance ([#280](https://github.com/notice-cx/Ntasks/issues/280)) ([f7142b9](https://github.com/notice-cx/Ntasks/commit/f7142b9522fa26aa47c287600ba02629a993370c))
+* finish Projects with their tasks and group completed work ([#276](https://github.com/notice-cx/Ntasks/issues/276)) ([12d7aec](https://github.com/notice-cx/Ntasks/commit/12d7aecb5fff49dae955200cfcbe296500de91a5))
+* keep confirmed answers when navigating between requests ([#273](https://github.com/notice-cx/Ntasks/issues/273)) ([a293d2c](https://github.com/notice-cx/Ntasks/commit/a293d2c90381e58de13fc094857f915c04f0d8b5))
+* keep owner decisions in the work agents verify ([#279](https://github.com/notice-cx/Ntasks/issues/279)) ([b11908f](https://github.com/notice-cx/Ntasks/commit/b11908fbc40e26def563d37c46630cb154b2d551))
+* preserve Project outcomes during edits and moves ([#277](https://github.com/notice-cx/Ntasks/issues/277)) ([6b89729](https://github.com/notice-cx/Ntasks/commit/6b897296a72a5670ff72a22ea79b391314290855))
+* **ui:** keep task writes working on private HTTP ([#251](https://github.com/notice-cx/Ntasks/issues/251)) ([32db1b0](https://github.com/notice-cx/Ntasks/commit/32db1b068d6b79b924557d6b91151b235543428d))
+* **ui:** make task rows tappable across their full width on mobile ([#250](https://github.com/notice-cx/Ntasks/issues/250)) ([502aa29](https://github.com/notice-cx/Ntasks/commit/502aa29fa6c611c88cb5f54e5787b57a29fa77bc))
+* **ui:** make tasks waiting for you easy to mark done ([#243](https://github.com/notice-cx/Ntasks/issues/243)) ([5ff8aaa](https://github.com/notice-cx/Ntasks/commit/5ff8aaa38298608af149f16706d9bb04ccf4b02a))
+* **ui:** use the Codex icon for ChatGPT ([#248](https://github.com/notice-cx/Ntasks/issues/248)) ([b257809](https://github.com/notice-cx/Ntasks/commit/b25780924008a8e7ba8be331e70bd163154f84c2))
+
 ## [0.5.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.4.0...ntasks-v0.5.0) (2026-11-13)
 
 
