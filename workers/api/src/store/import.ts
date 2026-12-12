@@ -5,7 +5,14 @@
  * the statements are the ones in packages/domain, which tools/migrate also
  * uses to load a local copy of the store.
  */
-import { backupSelectSql, isBackupTable, loadStatements, type BackupRows, type BackupTable } from '@ntasks/domain';
+import {
+  backupSelectSql,
+  isBackupTable,
+  loadStatements,
+  restoredRulePauseStatements,
+  type BackupRows,
+  type BackupTable,
+} from '@ntasks/domain';
 import type { Meter } from './sqlite.ts';
 
 export class ImportRefused extends Error {
@@ -19,32 +26,17 @@ export interface ImportResult {
   readonly rowsWritten: number;
 }
 
-// A store import supplies data, not the workspace owner's authorization to
-// act in a connected tool. Treat malformed or repeated effects as
-// grants here too so SQLite and the engine cannot disagree about an effect.
-const RESTORED_GRANTS = `status IN ('active', 'draft') AND NOT EXISTS (
-  SELECT 1 FROM json_each(rules.definition) WHERE key = 'effect'
-  GROUP BY key HAVING count(*) = 1 AND max(value IN ('ask', 'deny')) = 1
-)`;
-
 /** Suspends restored grants and preserves their linked tasks and original history inside the import transaction. */
 export function pauseRestoredRules(storage: DurableObjectStorage): { rowsRead: number; rowsWritten: number } {
-  const now = new Date().toISOString();
-  const events = storage.sql.exec(
-    `INSERT INTO rule_events (rule_id, version, kind, actor, at, detail)
-     SELECT id, version + 1, 'paused', 'Workspace restore', ?, 'A workspace owner must confirm this restored rule.'
-     FROM rules WHERE ${RESTORED_GRANTS}`,
-    now,
-  );
-  events.toArray();
-  const paused = storage.sql.exec(
-    `UPDATE rules SET status = 'paused', version = version + 1,
-       definition = json_set(definition, '$.updatedAt', ?)
-     WHERE ${RESTORED_GRANTS}`,
-    now,
-  );
-  paused.toArray();
-  return { rowsRead: events.rowsRead + paused.rowsRead, rowsWritten: events.rowsWritten + paused.rowsWritten };
+  let rowsRead = 0;
+  let rowsWritten = 0;
+  for (const statement of restoredRulePauseStatements(new Date().toISOString())) {
+    const cursor = storage.sql.exec(statement.sql, ...statement.values);
+    cursor.toArray();
+    rowsRead += cursor.rowsRead;
+    rowsWritten += cursor.rowsWritten;
+  }
+  return { rowsRead, rowsWritten };
 }
 
 /**

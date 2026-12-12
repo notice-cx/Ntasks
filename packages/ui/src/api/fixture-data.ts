@@ -681,7 +681,7 @@ export function fixtureRule(nowMs: number): { rule: Rule; task: FixtureTask } {
             '## Why\nA missed renewal interrupts a subscription.',
             '## Purpose\nKeep renewal dates intact.',
             '## Scope\nManual changes to the live subscriptions database.',
-            '## Execution\nCompare renewal dates locally and request approval before applying the change.',
+            '## Execution\nCompare renewal dates locally and request approval on web-r6n2 before applying the change.',
           ].join('\n\n'),
         },
       },

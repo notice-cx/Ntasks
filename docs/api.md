@@ -2109,7 +2109,7 @@ external policy, review makes the instruction available to the tool that
 performs the action and verifies its conditions.
 
 Pausing stops the permission immediately. Editing an active rule or
-resuming a paused rule opens a draft for review. In the draft's detail,
+resuming a paused rule opens a draft for review. In the draft’s detail or after a restore pauses a replacement grant,
 `previous` shows the most recently approved instruction, summary and
 version when the caller can read every Area it covered. Its `areaIds` name
 the previous scope. When `previous.applies` is true, the last approved
@@ -2165,6 +2165,7 @@ requirements. A `guidance` outcome lists applicable custom instructions.
 Production access and database migrations keep their specific approval
 requirements. Release publishing stays with the owner.
 
+Duplicate rules still apply to existing tasks in a disabled Area.
 When an active rule requires approval to retire a duplicate, Ntasks refuses
 the retirement and gives the approval reason to use. Call
 `request_human_approval` on the duplicate task with the exact

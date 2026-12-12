@@ -149,7 +149,8 @@ const PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
 
 /** The format of an Area ID. The caller must still check the Area exists and is accessible. */
 export function areaIdArg(value: unknown): AreaId {
-  if (typeof value !== 'string' || !PROJECT_ID.test(value)) refuse('invalid arguments: areaId (an exact Area ID)');
+  if (typeof value !== 'string' || !value.length || value.length > 128)
+    refuse('invalid arguments: areaId (an exact Area ID)');
   return value as AreaId;
 }
 

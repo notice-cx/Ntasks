@@ -321,9 +321,11 @@ holds nothing yet, through its restore routes
 2. It sends the copy's rows, each with every column as the store holds it,
    table by table in pages of at most 500 rows, and commits them. The store
    writes every row in one transaction, or none.
-3. It reads the store back through its backup route and compares it with the
-   file: an export through the import's verifier, a backup row by row. It
-   prints `0 differences.` when they match.
+3. It reads the store back through its backup route and compares each row
+   with the local copy. The comparison includes the expected pauses and
+   history events for restored permission grants. For a Beads export, it
+   also runs the export verifier on the stored tasks. It prints
+   `0 differences.` when the checks pass.
 
 The target store must have the same migrations as this checkout. The tool
 upgrades an older v1 backup locally before asking the target to load it. The credential needs the restore choice,

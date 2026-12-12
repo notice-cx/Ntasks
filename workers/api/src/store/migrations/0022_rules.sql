@@ -28,16 +28,22 @@ CREATE TABLE rule_events (
 ) STRICT;
 CREATE INDEX rule_events_by_rule ON rule_events(rule_id, seq DESC);
 
--- Editing never widens permission. Keep an existing restriction on its
--- original targets until the replacement is approved. A pause ends it.
+-- Keep an approved restriction on its original targets during review.
+-- A restore pause suspends a draft grant. An owner pause ends the restriction.
 CREATE VIEW effective_rules AS
 SELECT id, version, status, action, task_id, area_ids, definition FROM rules WHERE status = 'active'
 UNION ALL
 SELECT r.id, e.version, r.status, json_extract(e.snapshot,'$.action'),
        json_extract(e.snapshot,'$.taskId'), json_extract(e.snapshot,'$.areaIds'), e.snapshot
 FROM rules r JOIN rule_events e ON e.seq = (
-  SELECT seq FROM rule_events WHERE rule_id = r.id AND kind IN ('activated','paused')
+  SELECT seq FROM rule_events WHERE rule_id = r.id AND kind IN ('activated','paused','removed')
+    AND (kind <> 'paused' OR json_extract(snapshot,'$.restoreDraft') IS NOT 1)
   ORDER BY seq DESC LIMIT 1
 )
-WHERE r.status = 'draft' AND e.kind = 'activated'
-  AND json_extract(e.snapshot,'$.effect') IN ('ask','deny');
+WHERE r.status IN ('draft', 'paused') AND e.kind = 'activated'
+  AND json_extract(e.snapshot,'$.effect') IN ('ask','deny')
+  AND json_type(e.snapshot,'$.areaIds') = 'array'
+  AND (r.status = 'draft' OR EXISTS (
+    SELECT 1 FROM rule_events p WHERE p.rule_id = r.id AND p.version = r.version
+      AND p.kind = 'paused' AND json_extract(p.snapshot,'$.restoreDraft') IS 1
+  ));

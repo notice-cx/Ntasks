@@ -32,6 +32,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
     ruleActivity: (scope, limit) => rules.activity(scope, limit),
     listRules: (scope) => rules.list(scope),
     rule: (scope, id) => rules.get(scope, id),
+    ruleReviewTask: (taskId) => rules.reviewTask(taskId),
     createRule: (...args) => rules.create(...args),
     changeRule: (...args) => rules.change(...args),
     reviewRule: (...args) => rules.review(...args),

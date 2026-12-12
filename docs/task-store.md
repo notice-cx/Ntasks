@@ -176,7 +176,8 @@ itself, so an import can load a retired field with the values tasks had.
 Restoring a backup pauses automatic permissions, including drafts that
 could grant one. The restore records the pause and preserves the linked task
 and review history. A workspace owner must send the rule for review again.
-Restrictions and approval requirements survive the restore.
+Restrictions and approval requirements survive the restore, including the
+last approved restriction while a replacement permission is paused.
 
 A backup holds every row of one workspace's store, in the tables above but the two a load waits in, in
 their order, as stored ([API](api.md#backing-up-the-whole-store)). An import

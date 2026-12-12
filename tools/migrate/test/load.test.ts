@@ -9,6 +9,7 @@ import {
   BACKUP_FORMAT,
   BACKUP_TABLES,
   backupPageSql,
+  restoredRulePauseStatements,
   type BackupRow,
   type BackupRows,
   type BackupTable,
@@ -18,9 +19,10 @@ import { main, type Io } from '../src/cli.ts';
 import { openLocalStore, type LocalStore } from '../src/local-store.ts';
 import { planImport } from '../src/plan.ts';
 import { copyAsBackup } from '../src/load.ts';
-import { scenario } from './scenario.ts';
+import { ACME_ID, scenario, t } from './scenario.ts';
 
 const API = 'https://ntasks.test';
+const RESTORE_TIME = t(90);
 const TOKEN = 'ntasks_service.00000000-0000-4000-8000-000000000002.synthetic-secret';
 
 /**
@@ -28,11 +30,15 @@ const TOKEN = 'ntasks_service.00000000-0000-4000-8000-000000000002.synthetic-sec
  * them into `store` at the commit, and the backup route reads `store` back.
  * `drop` leaves one row of a table out at the commit, as a faulty store
  * would. `backup` refuses the backup route to the token, or fails it once
- * the load has landed.
+ * the load has landed. `afterCommit` can change rows before the read-back.
  */
 function standIn(
   store: LocalStore,
-  options: { readonly drop?: BackupTable; readonly backup?: 'refused' | 'fails-after-commit' } = {},
+  options: {
+    readonly drop?: BackupTable;
+    readonly backup?: 'refused' | 'fails-after-commit';
+    readonly afterCommit?: (store: LocalStore) => void;
+  } = {},
 ) {
   const { drop } = options;
   const requests: string[] = [];
@@ -76,6 +82,8 @@ function standIn(
         ) as Record<BackupTable, BackupRow[]>;
         if (drop !== undefined) tables[drop] = tables[drop].slice(1);
         store.load(tables as unknown as BackupRows);
+        for (const { sql, values } of restoredRulePauseStatements(RESTORE_TIME)) store.raw.prepare(sql).run(...values);
+        options.afterCommit?.(store);
         committed = true;
         load = null;
         const rows = Object.values(tables).reduce((sum, list) => sum + list.length, 0);
@@ -125,6 +133,40 @@ async function written(name: string, value: unknown): Promise<string> {
   return file;
 }
 
+async function backupWithRules() {
+  const source = await openLocalStore(':memory:', { create: true });
+  try {
+    const grant = {
+      id: 1,
+      version: 4,
+      status: 'active',
+      action: 'dismiss_stale_review',
+      task_id: 'acme-e1.1',
+      area_ids: JSON.stringify([ACME_ID]),
+      definition: '{"effect":"allow","repository":"example/app"}',
+    };
+    source.load({
+      ...planImport(scenario()).plan!,
+      rules: [grant],
+      rule_events: [
+        {
+          seq: 10,
+          rule_id: 1,
+          version: grant.version,
+          kind: 'activated',
+          actor: 'Workspace owner',
+          at: t(80),
+          detail: 'Approved for this repository.',
+          snapshot: grant.definition,
+        },
+      ],
+    });
+    return copyAsBackup(source, t(85));
+  } finally {
+    source.close();
+  }
+}
+
 describe('the load command', () => {
   it('loads an export from Beads into an empty store, and verifies the store against the export', async () => {
     const route = standIn(deployed);
@@ -139,14 +181,38 @@ describe('the load command', () => {
     expect(deployed.read('tasks').map((row) => row.id)).toEqual(plan!.tasks.map((row) => row.id).sort());
   });
 
-  it('loads a backup, row for row', async () => {
-    const source = await openLocalStore(':memory:', { create: true });
-    source.load(planImport(scenario()).plan!);
-    const backup = copyAsBackup(source, '2026-03-02T09:00:00.000Z');
-    source.close();
+  it('verifies a loaded backup with the expected restore pauses and every other row intact', async () => {
+    const backup = await backupWithRules();
     const loaded = await load(await written('backup.json', backup), standIn(deployed));
+    expect(loaded.err).toEqual([]);
     expect(loaded.code).toBe(0);
-    for (const table of BACKUP_TABLES) expect(deployed.read(table), table).toEqual(backup.tables[table]);
+    expect(loaded.out.at(-1)).toBe('0 differences.');
+    for (const table of BACKUP_TABLES) {
+      if (table !== 'rules' && table !== 'rule_events')
+        expect(deployed.read(table), table).toEqual(backup.tables[table]);
+    }
+    expect(deployed.read('rules')[0]).toMatchObject({ status: 'paused', version: 5 });
+    expect(deployed.read('rule_events')).toEqual([
+      backup.tables.rule_events[0],
+      expect.objectContaining({ rule_id: 1, version: 5, kind: 'paused', at: RESTORE_TIME }),
+    ]);
+  });
+
+  it('reports unexpected changes to a restored grant and its history', async () => {
+    const route = standIn(deployed, {
+      afterCommit: ({ raw }) => {
+        raw.exec(`
+          UPDATE rules SET definition = json_set(definition, '$.repository', 'example/other') WHERE id = 1;
+          UPDATE rule_events SET detail = 'Different approval' WHERE seq = 10;
+          UPDATE rule_events SET actor = 'Impersonator', at = 'yesterday' WHERE seq = 11;
+        `);
+      },
+    });
+    const loaded = await load(await written('backup.json', await backupWithRules()), route);
+    expect(loaded.code).toBe(1);
+    expect(loaded.err.join('\n')).toMatch(
+      /rules row .*definition.*rule_events row .*detail.*rule_events row .*actor, at/su,
+    );
   });
 
   it('sends nothing when the export does not import', async () => {

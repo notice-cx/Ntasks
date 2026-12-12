@@ -22,6 +22,8 @@ import {
   type RuleCheck,
   type Task,
 } from '@ntasks/domain';
+import { GATE_REASON_MAX } from '../noticeos-fields.ts';
+import { shortHash } from '../short-hash.ts';
 import type { Database, Statement } from './database.ts';
 import type { Reads } from './reads.ts';
 import type { Writes } from './writes.ts';
@@ -74,6 +76,14 @@ function catalogPermission(rule: CreateRuleInput) {
     REPOSITORY_NAME.test(rule.repository)
   );
 }
+
+const REVIEW_REQUESTS = `SELECT t.id, (t.status='closed' AND t.resolution IS 'done' AND (t.steps IS NOT NULL OR (
+  json_extract(t.metadata,'$.noticeos_maintenance.verification') IS 'person' AND
+  (t.type <> 'gate' OR json_extract(t.metadata,'$.noticeos_maintenance.permission') IS 'approved-scope-only')
+))) AS accepted
+FROM task_edges e JOIN tasks t ON t.id=e.depends_on_id
+WHERE e.task_id=? AND e.type='blocks' AND t.type IN ('gate','decision')`;
+
 function blocked(task: Task) {
   return (
     task.dependencies.some((link) => link.type === 'blocks' && link.status !== 'closed') ||
@@ -117,7 +127,20 @@ export async function checkDuplicateRetirement(db: Database, area: AreaId, id: s
   const denied = results.find((rule) => rule.effect !== 'ask');
   if (denied) invalid('Rule rule-' + denied.id + ' prohibits agents from retiring this duplicate.');
   const rules = results.map((r) => 'rule-' + r.id + ' v' + r.version).join(', ');
-  const reason = 'Retire ' + id + ' as a duplicate of ' + original + ' under ' + rules + '.';
+  const full = 'Retire ' + id + ' as a duplicate of ' + original + ' under ' + rules + '.';
+  // Keep the usual request readable. For large sets, bind the complete pair
+  // and every version to the request even when the visible IDs need shortening.
+  const display = (value: string) => (value.length > 140 ? value.slice(0, 110) + '…' + value.slice(-28) : value);
+  const reason =
+    full.length <= GATE_REASON_MAX
+      ? full
+      : 'Retire ' +
+        display(id) +
+        ' as a duplicate of ' +
+        display(original) +
+        ' (approval reference ' +
+        (await shortHash(full, 32)) +
+        ').';
   const approved = await db
     .prepare(
       `SELECT 1 FROM task_edges e JOIN tasks gate ON gate.id=e.depends_on_id
@@ -155,6 +178,13 @@ export class Rules {
       .prepare("SELECT * FROM rules WHERE status <> 'removed' ORDER BY id DESC")
       .all<Stored>();
     return results.filter((row) => visible(row, scope)).map((row) => unpack(row));
+  }
+  async reviewTask(taskId: string): Promise<Pick<Rule, 'status' | 'areaIds'> | null> {
+    const row = await this.db
+      .prepare('SELECT status,area_ids FROM rules WHERE task_id=?1')
+      .bind(taskId)
+      .first<Pick<Stored, 'status' | 'area_ids'>>();
+    return row ? { status: row.status, areaIds: JSON.parse(row.area_ids) as AreaId[] } : null;
   }
   private async row(scope: RuleAccess, id: string) {
     if (!RULE_ID.test(id)) return null;
@@ -199,7 +229,7 @@ export class Rules {
       row,
       events.map((item) => item.event),
     );
-    if (row.status !== 'draft') return rule;
+    if (row.status !== 'draft' && row.status !== 'paused') return rule;
     const previous = await this.db
       .prepare(
         `SELECT version,json_extract(snapshot,'$.instruction') AS instruction,
@@ -211,7 +241,7 @@ export class Rules {
       )
       .bind(row.id, JSON.stringify(scope.read))
       .first<{ version: number; instruction: string; summary: string; areas: string; applies: number }>();
-    if (!previous) return rule;
+    if (!previous || (row.status === 'paused' && previous.applies !== 1)) return rule;
     const { areas, applies, ...brief } = previous;
     return { ...rule, previous: { ...brief, areaIds: JSON.parse(areas) as AreaId[], applies: applies === 1 } };
   }
@@ -411,17 +441,7 @@ export class Rules {
   }
   private async reviewRequests(task: Task) {
     if (!task.dependencies.some((link) => link.type === 'blocks')) return [];
-    const { results } = await this.db
-      .prepare(
-        `SELECT t.id, (t.resolution IS 'done' AND (t.steps IS NOT NULL OR (
-           json_extract(t.metadata,'$.noticeos_maintenance.verification') IS 'person' AND
-           (t.type <> 'gate' OR json_extract(t.metadata,'$.noticeos_maintenance.permission') IS 'approved-scope-only')
-         ))) AS accepted
-       FROM task_edges e JOIN tasks t ON t.id=e.depends_on_id
-       WHERE e.task_id=? AND e.type='blocks' AND t.type IN ('gate','decision')`,
-      )
-      .bind(task.id)
-      .all<{ id: string; accepted: number }>();
+    const { results } = await this.db.prepare(REVIEW_REQUESTS).bind(task.id).all<{ id: string; accepted: number }>();
     return results;
   }
   private async eligibleTask(areaId: AreaId, taskId: string, actor: Actor): Promise<Task> {
@@ -452,8 +472,8 @@ export class Rules {
       areaId,
       details: text(details, 'details', 2048, true),
     }));
-    const task = await this.eligibleTask(prior.areaIds[0]!, prior.taskId, actor);
     const origin = await this.origin?.();
+    const task = await this.eligibleTask(prior.areaIds[0]!, prior.taskId, actor);
     const areas = await this.reads.listAreas();
     if (!prior.areaIds.every((areaId) => areas.some((a) => a.id === areaId && a.disabledAt === null)))
       invalid('A selected Area is no longer active.');
@@ -472,6 +492,15 @@ export class Rules {
       'activated',
       'Reviewed ' + prior.areaIds.length + (prior.areaIds.length === 1 ? ' Area.' : ' Areas.'),
       prior,
+    );
+    // A gate can reopen without changing the review task's version.
+    extra.unshift(
+      this.db
+        .prepare(
+          `INSERT INTO write_guard(ok,refusal)
+       SELECT NOT EXISTS (SELECT 1 FROM (${REVIEW_REQUESTS}) WHERE NOT accepted), 'version_conflict'`,
+        )
+        .bind(task.id),
     );
     await this.writes.writeTask(
       task.areaId,
@@ -499,7 +528,7 @@ export class Rules {
       .prepare(
         `SELECT * FROM effective_rules WHERE action=?1
       AND EXISTS(SELECT 1 FROM json_each(area_ids) WHERE value=?2)
-      AND EXISTS(SELECT 1 FROM areas WHERE id=?2 AND disabled_at IS NULL)
+      AND (action='retire_duplicate' OR EXISTS(SELECT 1 FROM areas WHERE id=?2 AND disabled_at IS NULL))
       AND (json_extract(definition,'$.repository') IS NULL OR lower(json_extract(definition,'$.repository'))=lower(?3)) ORDER BY id`,
       )
       .bind(input.action, input.areaId, input.repository ?? null)

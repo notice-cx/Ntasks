@@ -53,7 +53,7 @@ import {
 } from '@ntasks/domain';
 import { listed, type WorkArgs } from './args.ts';
 import { closeProof, gatedPullRequest, pullRequestUrl } from './delivery.ts';
-import { ruleView } from './rules.ts';
+import { checkRuleReviewAssignment } from './rules.ts';
 import { actorOf, mayReachArea, reachable, type Principal } from './auth.ts';
 import type { StoreEngine } from './engine/index.ts';
 import { fieldFilters, fieldValues, keepOpenWorkInTasks } from './engine/validate.ts';
@@ -729,14 +729,6 @@ export async function updateTask(
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
   if (replay !== null) return { project, result: replay };
-  if ((change.claim || change.status === 'in_progress') && typeof task.metadata.ruleId === 'string') {
-    const { rule, canReview } = await ruleView(context, task.metadata.ruleId);
-    if (rule.taskId === task.id && !canReview)
-      throw new Refused(
-        'forbidden',
-        'Only an agent with write access to every selected Area can claim this rule review.',
-      );
-  }
   for (const name of ['related', 'duplicates', 'supersedes'] as const) {
     if (change[name]?.includes(taskId))
       throw new Refused('invalid', `invalid arguments: ${name} (another task than this one)`);
@@ -769,6 +761,14 @@ export async function updateTask(
     retry,
     async (current) => {
       const write = planChange(context, current, checked, actor);
+      if (
+        checked.claim ||
+        write?.set?.status === 'in_progress' ||
+        (current.status === 'in_progress' &&
+          write?.set?.status === undefined &&
+          typeof write?.set?.assignee === 'string')
+      )
+        await checkRuleReviewAssignment(context, current.id, checked.claim === true);
       const comment =
         options?.browserAcceptanceEdit === true && checked.checks === undefined
           ? undefined

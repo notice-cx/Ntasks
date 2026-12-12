@@ -228,6 +228,7 @@ export type {
 } from './backup.ts';
 export { LOAD_PAGE, LoadRefused, sendLoad } from './load.ts';
 export type { LoadPost, LoadResult } from './load.ts';
+export { restoredRulePauseStatements } from './restore-rules.ts';
 export { GOAL_COMPARISONS, goalAttainment, goalIdOf } from './goals.ts';
 export type {
   CreateGoalInput,

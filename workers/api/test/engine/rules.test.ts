@@ -1,5 +1,7 @@
 import { RULE_CATALOG, type RuleAccess } from '@ntasks/domain';
 import { expect, it } from 'vitest';
+import { createEngine } from '../../src/engine/index.ts';
+import { storeDatabase } from '../store.ts';
 import { approvalWrite, declineWrite } from '../../src/owner-answers.ts';
 import { AGENT, engine, expectRefusal, newProject, OWNER } from './helpers.ts';
 
@@ -145,7 +147,10 @@ it('keeps review and direct approval separate and binds duplicate retirement to 
       actor,
     );
   const reason = 'Retire ' + copy.id + ' as a duplicate of ' + original.id + ' under ' + rule.id + ' v1.';
+  await tasks.updateArea(area, { disabled: true });
+  expect((await tasks.checkRules(agent, { areaId: area, action: input.action })).outcome).toBe('ask');
   expect((await expectRefusal(retire(original.id), 'invalid')).message).toContain(reason);
+  await tasks.updateArea(area, { disabled: false });
   const request = await tasks.writeTask(
     area,
     copy.id,
@@ -215,13 +220,33 @@ it('keeps review and direct approval separate and binds duplicate retirement to 
     actor,
   );
   const decision = question.created[0]!;
-  const decline = declineWrite(
+  const answer = approvalWrite(
     decision,
+    undefined,
+    { comments: [], blockers: [], dependents: [question.task], children: [] },
+    { at: decision.createdAt, actor: OWNER.name, proposalVersion: '1', workspaceOwner: true },
+  );
+  const approved = await tasks.writeTask(area, decision.id, answer!, OWNER);
+  const db = storeDatabase();
+  const concurrent = createEngine({
+    prepare: db.prepare.bind(db),
+    async batch<T>(statements: Parameters<typeof db.batch>[0]) {
+      await tasks.writeTask(area, decision.id, { expectedVersion: approved.task.version, reopen: true }, OWNER);
+      return db.batch<T>(statements);
+    },
+  });
+  const revisionReview = { ...review, version: revision.version };
+  await expectRefusal(concurrent.reviewRule(agent, revision.id, revisionReview, actor), 'version_conflict');
+  expect((await tasks.getTask(area, revision.taskId))?.status).toBe('in_progress');
+  expect((await tasks.rule(owner, revision.id))?.status).toBe('draft');
+  const reopened = (await tasks.getTask(area, decision.id))!;
+  const decline = declineWrite(
+    reopened,
     { comments: [], blockers: [], dependents: [question.task], children: [] },
     { at: decision.createdAt, actor: OWNER.name, proposalVersion: '1', workspaceOwner: true },
   );
   await tasks.writeTask(area, decision.id, decline!, OWNER);
-  await expectRefusal(tasks.reviewRule(agent, revision.id, { ...review, version: revision.version }, actor), 'invalid');
+  await expectRefusal(tasks.reviewRule(agent, revision.id, revisionReview, actor), 'invalid');
 
   const corrected = await tasks.changeRule(
     owner,

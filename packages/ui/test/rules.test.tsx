@@ -69,7 +69,9 @@ it('shows reviewed Area details and keeps a removed rule in activity', async () 
   expect(screen.getByRole('heading', { name: 'Example web app' })).toBeTruthy();
   expect(screen.getByText(/Latest report · Example web app/).textContent).toContain('blocked');
   fireEvent.click(screen.getByText('View approved rule'));
-  expect(screen.getByText('Keep renewal dates intact.').closest('details')?.open).toBe(true);
+  const approved = screen.getByText('Keep renewal dates intact.').closest('details')!;
+  expect(approved.open).toBe(true);
+  expect(approved.querySelector('a[href$="/web-r6n2"]')).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Pause rule' }));
   expect(
     await within(definition).findByRole('button', {

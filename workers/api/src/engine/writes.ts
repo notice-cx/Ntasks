@@ -2219,10 +2219,14 @@ export class Writes {
     );
   }
 
-  async #includesDraftReview(ids: readonly string[]): Promise<boolean> {
+  async #includesPendingRuleReview(ids: readonly string[]): Promise<boolean> {
     if (!ids.length) return false;
     return !!(await this.#db
-      .prepare("SELECT 1 FROM rules WHERE task_id IN (SELECT value FROM json_each(?)) AND status='draft' LIMIT 1")
+      .prepare(
+        `SELECT 1 FROM rules r JOIN tasks t ON t.id=r.task_id
+         WHERE r.task_id IN (SELECT value FROM json_each(?))
+           AND r.status IN ('draft','paused') AND t.status <> 'closed' LIMIT 1`,
+      )
       .bind(JSON.stringify(ids))
       .first());
   }
@@ -2298,11 +2302,8 @@ export class Writes {
       const closing = [{ taskId, write }, ...write.others]
         .filter((item) => item.write.close !== null || item.write.set.type !== undefined)
         .map((item) => item.taskId);
-      if (await this.#includesDraftReview(closing))
-        refuse(
-          'invalid',
-          'Review the linked draft with review_rule, or have the owner remove it. Closing a task cannot approve a rule.',
-        );
+      if (await this.#includesPendingRuleReview(closing))
+        refuse('invalid', 'Use review_rule for a draft. The owner can resume a paused rule or remove it.');
     }
     const change = await this.#prepare(areaId, current, write, actor, at, false, commentId, observedRevision);
     const others = await Promise.all(
@@ -2511,8 +2512,8 @@ export class Writes {
     const leaving = placements.filter(({ taskId }) => rows.get(taskId)!.area_id !== areaId);
     if (leaving.length > 0) {
       const leavingIds = leaving.map(({ taskId }) => taskId);
-      if (await this.#includesDraftReview(leavingIds))
-        refuse('invalid', 'A draft review must stay in its original Area while it is open.');
+      if (await this.#includesPendingRuleReview(leavingIds))
+        refuse('invalid', 'An open rule review must stay in its original Area.');
       const { results } = await this.#db
         .prepare(
           `SELECT c.id, c.parent_id FROM json_each(?1) w CROSS JOIN tasks c INDEXED BY tasks_by_parent

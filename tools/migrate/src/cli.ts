@@ -312,7 +312,7 @@ async function runLoad(
     );
     let read: Awaited<ReturnType<typeof verifyLoaded>>;
     try {
-      read = await verifyLoaded(rows, target);
+      read = await verifyLoaded(rows, copy, target);
     } catch (error) {
       io.err(
         `The load landed: the store at ${api} now holds the ${count(result.rows)} rows sent, so loading again is refused. ` +
@@ -322,6 +322,11 @@ async function runLoad(
         `Verify it when the store can be read: back it up with backup --api ${api} --token-file <file> --out <file>, ` +
           `restore that file into a new store copy with restore, then run verify --from ${from} --store <that copy>.`,
       );
+      if (rows.tables.rules.length > 0)
+        io.err(
+          'That comparison reports restore pauses as differences. A restored grant changes to paused, gains one version, ' +
+            'and receives a Workspace restore event with the same time as its updated definition.',
+        );
       return 1;
     }
     const { report, stored } = read;
@@ -329,11 +334,9 @@ async function runLoad(
     io.out('Tasks per project and status (file / store):');
     for (const entry of report.counts)
       io.out(`  ${entry.project}  ${entry.status}: ${count(entry.expected)} / ${count(entry.actual)}`);
-    // The store against the file itself: the export, through the import's verifier, or the backup, row by row.
+    // Backups were verified before sending. Exports also have an independent verifier for the imported tasks.
     const differences =
-      loaded.kind === 'export'
-        ? (await verify(loaded.data, plan!, (table) => stored.tables[table])).differences
-        : (await verifyBackup(loaded.data, (table) => stored.tables[table])).differences;
+      loaded.kind === 'export' ? (await verify(loaded.data, plan!, (table) => stored.tables[table])).differences : [];
     return printDifferences([...report.differences, ...differences], io);
   } finally {
     copy.close();

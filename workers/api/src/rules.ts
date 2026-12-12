@@ -10,6 +10,7 @@ import {
   type CreateRuleInput,
   type ReportRuleInput,
   type ReviewRuleInput,
+  type Rule,
   type RuleAccess,
 } from '@ntasks/domain';
 import { areaIdArg, choiceArg, integerArg, only, refuse, stringsArg, textArg, type Args } from './args.ts';
@@ -126,8 +127,26 @@ export async function ruleView(context: Reader, id: string) {
   const scope = await ruleAccess(context);
   const rule = await ruleOperation(() => context.engine.rule(scope, id));
   if (rule === null) throw new Refused('not_found', 'refused: no accessible Rule has that ID.');
-  const canReview = rule.status === 'draft' && scope.agent && rule.areaIds.every((id) => scope.write.includes(id));
-  return { rule, canReview };
+  return { rule, canReview: canReviewRule(rule, scope) };
+}
+
+function canReviewRule(rule: Pick<Rule, 'status' | 'areaIds'>, scope: RuleAccess) {
+  return rule.status === 'draft' && scope.agent && rule.areaIds.every((id) => scope.write.includes(id));
+}
+
+export async function checkRuleReviewAssignment(context: Reader, taskId: string, claim: boolean) {
+  const review = await context.engine.ruleReviewTask(taskId);
+  if (review === null) return;
+  if (!claim)
+    throw new Refused(
+      'state',
+      'An eligible agent must use claim_task to take a rule review. Release an existing claim before handing it on.',
+    );
+  if (!canReviewRule(review, await ruleAccess(context)))
+    throw new Refused(
+      'forbidden',
+      'Only an agent with write access to every selected Area can claim this rule review.',
+    );
 }
 
 export async function reviewRule(context: Reader, id: string, input: ReviewRuleInput, model?: string) {

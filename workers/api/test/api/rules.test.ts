@@ -14,7 +14,13 @@ const OWNER: Principal = {
 
 it('requires a browser owner for management and an authenticated agent with access to every Area to review', async () => {
   const owner = api({ principal: OWNER });
-  const [first, second] = await Promise.all([newProject(owner.engine), newProject(owner.engine)]);
+  const first = await owner.engine.createArea({
+    id: 'ops:legacy',
+    key: 'ops.example.com',
+    prefix: 'ops',
+    name: 'Operations',
+  });
+  const second = await newProject(owner.engine);
   const draft = {
     instruction: 'Ask before applying a database migration in either Area.',
     action: 'database_migration',
@@ -63,20 +69,50 @@ it('requires a browser owner for management and an authenticated agent with acce
     engine: owner.engine,
   });
   expect(await read(partial, 'get_rule', { rule: rule.id })).toMatchObject({ canReview: false });
+  const reviewTask = (await owner.engine.getTask(first.id, rule.taskId))!;
+  await owner.engine.writeTask(
+    first.id,
+    rule.taskId,
+    { expectedVersion: reviewTask.version, metadata: { ruleId: null } },
+    OWNER,
+  );
   await refusal(limited, 'claim_task', { task: rule.taskId });
   await refusal(limited, 'review_rule', { rule: rule.id, ...fields });
   expect((await get(owner, path)).body.rule).toMatchObject({ status: 'draft', version: rule.version });
 
+  for (const ruleId of [rule.id, 'rule-999999999999999']) {
+    const { task } = await owner.engine.createTask(
+      first.id,
+      { title: 'Imported task with a rule reference', metadata: { ruleId } },
+      OWNER,
+    );
+    await read(limited, 'claim_task', { task: task.id });
+  }
+
   const reviewer = api({ principal: { ...agent, areas: 'all' }, engine: owner.engine });
   expect(await read(reviewer, 'get_rule', { rule: rule.id })).toMatchObject({ canReview: true });
+  expect(
+    await refusal(reviewer, 'update_task', { task: rule.taskId, status: 'in_progress', assignee: agent.name }),
+  ).toContain('claim_task');
   await read(reviewer, 'claim_task', { task: rule.taskId });
-  await refusal(reviewer, 'review_rule', {
+  const successor: Principal = { ...agent, id: 'agent:successor', name: 'agent:Successor', areas: 'all' };
+  const nextReviewer = api({ principal: successor, engine: owner.engine });
+  expect(await refusal(reviewer, 'update_task', { task: rule.taskId, assignee: successor.name })).toContain(
+    'claim_task',
+  );
+  expect(await owner.engine.getTask(first.id, rule.taskId)).toMatchObject({
+    status: 'in_progress',
+    assignee: agent.name,
+  });
+  await read(reviewer, 'update_task', { task: rule.taskId, assignee: '' });
+  await read(nextReviewer, 'claim_task', { task: rule.taskId });
+  await refusal(nextReviewer, 'review_rule', {
     rule: rule.id,
     ...fields,
     summary: '## Why\n## Purpose\n## Scope\n## Execution',
   });
-  await refusal(reviewer, 'review_rule', { rule: rule.id, ...fields, adaptations: fields.adaptations.slice(0, 1) });
-  expect(await read(reviewer, 'review_rule', { rule: rule.id, ...fields })).toMatchObject({
+  await refusal(nextReviewer, 'review_rule', { rule: rule.id, ...fields, adaptations: fields.adaptations.slice(0, 1) });
+  expect(await read(nextReviewer, 'review_rule', { rule: rule.id, ...fields })).toMatchObject({
     rule: { status: 'active', adaptations: fields.adaptations },
   });
   const matching = await read(limited, 'check_rules', { area: first.id, action: 'database_migration' });
