@@ -80,16 +80,14 @@ export function FocusRoute() {
   const board = useBoard(filters);
   const hides = useAnswerHides();
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
-  const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
-  const [confirmed, setConfirmed] = useState<BoardTask | null>(null);
   const requestHeading = useCallback(
     (heading: HTMLHeadingElement | null) => {
       if (start !== null) heading?.focus();
     },
     [start],
   );
-  const [answerNeighbors, setAnswerNeighbors] = useState<
-    ReadonlyMap<string, { previous: string | null; next: string | null }>
+  const [handled, setHandled] = useState<
+    ReadonlyMap<string, { previous: string | null; next: string | null; confirmed: BoardTask | null }>
   >(() => new Map());
 
   const fetchedAt = (task: BoardTask) => board.projects.find((row) => row.key === task.project)?.fetchedAt ?? null;
@@ -105,13 +103,13 @@ export function FocusRoute() {
   function savedNeighbor(direction: 'previous' | 'next') {
     if (start === null) return;
     const visited = new Set([start]);
-    let id = answerNeighbors.get(start)?.[direction];
+    let id = handled.get(start)?.[direction];
     // A saved neighbor can itself have an answer, with a neighbor farther along the queue.
     while (id && !visited.has(id)) {
       const task = pending.find((entry) => entry.id === id);
       if (task) return task;
       visited.add(id);
-      id = answerNeighbors.get(id)?.[direction];
+      id = handled.get(id)?.[direction];
     }
   }
   const previousRequest = at < 0 ? savedNeighbor('previous') : previous;
@@ -124,7 +122,7 @@ export function FocusRoute() {
   usePageTitle(current ? requestQuestion(current) : 'Waiting for you', current ? 'Waiting for you' : undefined);
   const shownIds = new Set(queue.map((task) => task.id));
   // Answered here and gone from the list while its Undo runs: still one of this sitting's decisions.
-  const gone = [...handled].filter((id) => !shownIds.has(id)).length;
+  const gone = [...handled.keys()].filter((id) => !shownIds.has(id)).length;
   const total = queue.length + gone;
   const position = Math.min(total, passed + gone + 1);
   const areaRead = board.projects.find((row) => row.key === current?.project);
@@ -148,6 +146,9 @@ export function FocusRoute() {
   }
 
   const handledDirectly = start !== null && handled.has(start);
+  const confirmed = direct
+    ? handled.get(start)?.confirmed
+    : [...handled.values()].findLast((row) => row.confirmed)?.confirmed;
 
   let body;
   if (board.readFailure !== null) {
@@ -219,6 +220,18 @@ export function FocusRoute() {
       </div>
     );
   } else {
+    const remember = (confirmed: BoardTask | null) => {
+      setHandled((before) => {
+        const history = new Map(before);
+        // The queue shows the most recent confirmation, including after an undo and resend.
+        if (confirmed) history.delete(current.id);
+        return history.set(current.id, {
+          previous: previous?.id ?? null,
+          next: next?.id ?? null,
+          confirmed,
+        });
+      });
+    };
     body = (
       <FocusDecision
         key={`${current.id}:${current.proposalVersion ?? ''}`}
@@ -232,15 +245,8 @@ export function FocusRoute() {
           if (direct) void navigate(leave, { replace: true, state: backState });
           else setSkipped((ids) => new Set([...ids, current.id]));
         }}
-        onSent={() => {
-          setHandled((ids) => new Set([...ids, current.id]));
-          if (direct) {
-            setAnswerNeighbors((before) =>
-              new Map(before).set(current.id, { previous: previous?.id ?? null, next: next?.id ?? null }),
-            );
-          }
-        }}
-        onConfirmed={() => setConfirmed(current)}
+        onSent={() => remember(null)}
+        onConfirmed={() => remember(current)}
       />
     );
   }
@@ -263,10 +269,8 @@ export function FocusRoute() {
       </TopBar>
       <div className="mx-auto flex w-full max-w-[960px] gap-5 px-4 py-6 sm:px-6 lg:py-10" data-tasks-focus="">
         <div className="mx-auto flex w-full min-w-0 max-w-[640px] flex-col gap-4">
-          {confirmed && (!direct || confirmed.id === start) ? (
-            <ConfirmedImpact key={confirmed.id} task={confirmed} />
-          ) : null}
-          {handledDirectly && current === null && confirmed?.id !== start ? (
+          {confirmed ? <ConfirmedImpact key={confirmed.id} task={confirmed} /> : null}
+          {handledDirectly && current === null && !confirmed ? (
             <p className="m-0 rounded-lg border border-border bg-background px-4 py-3 text-sm text-ink-2" role="status">
               Answer pending
             </p>

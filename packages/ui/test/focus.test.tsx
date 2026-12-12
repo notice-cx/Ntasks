@@ -238,9 +238,18 @@ describe('focus', () => {
     fireEvent.click(screen.getByRole('link', { name: /Next request: Which sign-in methods/ }));
     fireEvent.click(await screen.findByRole('radio', { name: /Email link and password/ }));
     fireEvent.click(await enabledButton('Answer'));
+    expect(screen.getByText('Answer pending')).toBeTruthy();
+    await act(async () => {
+      vi.advanceTimersByTime(UNDO_WINDOW_MS + 10);
+    });
+    const latest = await screen.findByRole('region', { name: 'Decision result' });
+    expect(latest.textContent).toContain(task(api, 'web-d4x1')!.title);
     await act(() => router.navigate(-1));
 
     expect(router.state.location.search).toContain('task=web-g7p2');
+    const earlier = await screen.findByRole('region', { name: 'Decision result' });
+    expect(earlier.textContent).toContain(task(api, 'web-g7p2')!.title);
+    expect(screen.queryByText('Answer pending')).toBeNull();
     expect(screen.getByRole('link', { name: /Next request: Confirm the support address/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('link', { name: 'Back to queue' }));
     await screen.findByRole('region', { name: 'Waiting for you' });
