@@ -208,7 +208,7 @@ export {
   backupSelectSql,
   backupTableOf,
   collectBackup,
-  collectHistoricalBackup,
+  collectBackupPages,
   fromLegacyBackupRow,
   isBackupFormat,
   isBackupTable,
