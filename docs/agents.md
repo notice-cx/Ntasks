@@ -58,10 +58,15 @@ which Area it needs and why.
 </picture>
 
 Opening the link or pressing **Deny** leaves access unchanged. Adding Areas
-keeps the existing read or write level. To change that level or connect
-another workspace, authorize the client again. **A fresh OAuth approval
-replaces the previous selection** for that client and account. Include
-all the Areas you want to keep.
+keeps the existing read or write level and preserves access in other workspaces.
+
+### When to reconnect
+
+To change the access level or connect another workspace, authorize the
+client again. **A fresh OAuth approval replaces the previous selection**
+for that client and account. You can select [up to ten workspaces](sign-in.md#how-an-ai-agent-connects)
+in one approval. Include every workspace and Area you want to keep.
+The agent loses access to any you leave out.
 
 ## Set up with one command
 
