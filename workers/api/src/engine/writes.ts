@@ -2219,6 +2219,14 @@ export class Writes {
     );
   }
 
+  async #includesDraftReview(ids: readonly string[]): Promise<boolean> {
+    if (!ids.length) return false;
+    return !!(await this.#db
+      .prepare("SELECT 1 FROM rules WHERE task_id IN (SELECT value FROM json_each(?)) AND status='draft' LIMIT 1")
+      .bind(JSON.stringify(ids))
+      .first());
+  }
+
   async writeTask(
     areaId: AreaId,
     taskId: string,
@@ -2290,13 +2298,7 @@ export class Writes {
       const closing = [{ taskId, write }, ...write.others]
         .filter((item) => item.write.close !== null || item.write.set.type !== undefined)
         .map((item) => item.taskId);
-      if (
-        closing.length > 0 &&
-        (await this.#db
-          .prepare("SELECT 1 FROM rules WHERE task_id IN (SELECT value FROM json_each(?)) AND status='draft' LIMIT 1")
-          .bind(JSON.stringify(closing))
-          .first())
-      )
+      if (await this.#includesDraftReview(closing))
         refuse(
           'invalid',
           'Review the linked draft with review_rule, or have the owner remove it. Closing a task cannot approve a rule.',
@@ -2488,13 +2490,6 @@ export class Writes {
     );
     for (const placement of placements)
       if (rows.get(placement.taskId)!.version !== placement.expectedVersion) refuse('version_conflict');
-    if (
-      await this.#db
-        .prepare("SELECT 1 FROM rules WHERE task_id IN (SELECT value FROM json_each(?)) AND status='draft' LIMIT 1")
-        .bind(JSON.stringify(placements.map((p) => p.taskId)))
-        .first()
-    )
-      refuse('invalid', 'A draft review must stay in its original Area while it is open.');
     const placing = new Map(placements.map((placement) => [placement.taskId, placement]));
     await this.#existing(areaId, [
       ...new Set(placements.flatMap(({ parentId }) => (parentId === null || placing.has(parentId) ? [] : [parentId]))),
@@ -2515,12 +2510,15 @@ export class Writes {
     }
     const leaving = placements.filter(({ taskId }) => rows.get(taskId)!.area_id !== areaId);
     if (leaving.length > 0) {
+      const leavingIds = leaving.map(({ taskId }) => taskId);
+      if (await this.#includesDraftReview(leavingIds))
+        refuse('invalid', 'A draft review must stay in its original Area while it is open.');
       const { results } = await this.#db
         .prepare(
           `SELECT c.id, c.parent_id FROM json_each(?1) w CROSS JOIN tasks c INDEXED BY tasks_by_parent
            ON c.parent_id = w.value ORDER BY c.id`,
         )
-        .bind(JSON.stringify(leaving.map(({ taskId }) => taskId)))
+        .bind(JSON.stringify(leavingIds))
         .all<{ id: string; parent_id: string }>();
       const behind = results.find((child) => !placing.has(child.id));
       if (behind !== undefined)

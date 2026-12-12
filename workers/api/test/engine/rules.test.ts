@@ -30,7 +30,12 @@ it('limits a connected tool’s permission to the reviewed repository and stops 
     { action: 'dismiss_stale_review', effect: 'allow', areaIds: [area.id], repository, instruction },
     OWNER,
   );
+  const { task: parent } = await tasks.createTask(area.id, { title: 'Review repository policies' }, OWNER);
+  const placement = { taskId: draft.taskId, parentId: null, expectedVersion: 1 };
+  await expectRefusal(tasks.moveTasks((await newProject(tasks)).id, [placement], OWNER), 'invalid');
+  await tasks.moveTasks(area.id, [{ ...placement, parentId: parent.id }], OWNER);
   const review = (await tasks.getTask(area.id, draft.taskId))!;
+  expect(review.parentId).toBe(parent.id);
   await tasks.writeTask(
     area.id,
     review.id,
