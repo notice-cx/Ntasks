@@ -39,7 +39,7 @@ import {
 } from './access/github-app.ts';
 import { githubWebhookOf } from './access/github-webhook.ts';
 import { SCOPES, type Principal } from './auth.ts';
-import { pullRequestUrl, reportDelivery } from './delivery.ts';
+import { GITHUB_DELIVERY_ACTOR, pullRequestUrl, reportDelivery } from './delivery.ts';
 import { closeMerged, neverClosedByMerge, type WriteContext } from './task-writes.ts';
 
 /**
@@ -85,7 +85,7 @@ const PULL = /^https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/
 export function githubSender(workspaceId: string): Principal {
   return Object.freeze({
     id: `github:${workspaceId}`,
-    name: 'service:GitHub',
+    name: GITHUB_DELIVERY_ACTOR,
     scopes: [SCOPES.read, SCOPES.write],
     areas: 'all',
   });
@@ -296,11 +296,15 @@ export async function checkGitHubWork(
     const merge = state.mergeCommit?.toLowerCase();
     const commits = merge !== undefined && COMMIT_SHA.test(merge) ? [merge] : [];
     // GitHub's merge time, which tells a deploy that followed the merge from a preview before it.
-    const signal = { stage: 'merged' as const, pullRequests: [pull.url], commits };
+    const signal = {
+      stage: 'merged' as const,
+      pullRequests: [pull.url],
+      commits,
+      ...(state.mergedAt === null ? {} : { at: state.mergedAt }),
+    };
     // As a merge event would: first the work in progress the merge finishes closes, then the closed tasks move.
     merged += (await closeMerged(context, signal)).closed.length;
-    merged += (await reportDelivery(context, state.mergedAt === null ? signal : { ...signal, at: state.mergedAt }))
-      .length;
+    merged += (await reportDelivery(context, signal)).length;
   }
   // A task that just merged may have deployed before Ntasks heard of its merge.
   if (merged > 0) changes = await changesOf(engine, installations, Date.now(), detected, scan);

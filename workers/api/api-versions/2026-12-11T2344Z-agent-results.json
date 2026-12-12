@@ -1,0 +1,19 @@
+{
+  "added": "`GET /api/tasks/wins` includes a bounded list of agent results with evidence",
+  "routes": {
+    "GET /api/tasks/wins": {
+      "results": "array",
+      "results[]": "object",
+      "results[].kind": "string",
+      "results[].id": "string",
+      "results[].title": "string",
+      "results[].at": "string",
+      "results[].projectId": "string",
+      "results[].by": "string",
+      "results[].model": "null|string",
+      "results[].summary": "null|string",
+      "results[].link": "null|string",
+      "results[].check": "null|string"
+    }
+  }
+}

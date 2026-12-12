@@ -295,6 +295,13 @@ export interface TaskWrite {
   readonly reopen?: true;
   /** A comment added in the same change, such as the answer behind it. */
   readonly comment?: string;
+  /** A trusted GitHub merge recorded with a note while acceptance keeps the task open. Internal only. */
+  readonly githubMerge?: {
+    readonly pullRequest: string;
+    readonly commit: string;
+    readonly at: string;
+    readonly deployedAt?: string;
+  };
   /** How `comment` changes the task's pinned comments. Only with `comment`. */
   readonly pins?: CommentPins;
   /** The test run `comment` reports. Only with `comment`. */
@@ -542,7 +549,7 @@ export interface WorkItem {
 
 /** What the wins feed reads of one task (workers/api/src/wins.ts): a change
  * merged or live, a person's answer to its choices, or an epic or an approval
- * closed as done. No description or comments. */
+ * closed as done, or a task with close evidence. No description or comments. */
 export interface WinItem {
   readonly id: string;
   readonly areaId: AreaId;
@@ -553,6 +560,9 @@ export interface WinItem {
   readonly closedAt: string | null;
   readonly closedBy: string | null;
   readonly closedModel: string | null;
+  readonly closeReason?: string | null;
+  readonly closeLink?: string | null;
+  readonly closeTest?: TaskTestResult | null;
   /** The option a person chose, as the task records it, with `at` and `by`. */
   readonly choice: JsonObject | null;
   readonly pullRequest: string | null;

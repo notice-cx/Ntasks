@@ -39,7 +39,7 @@ const TasksBoard = lazy(() => import('./routes/TasksBoard'));
 const TaskRoute = lazy(() => import('./routes/TaskRoute'));
 const FocusRoute = lazy(() => import('./routes/FocusRoute'));
 const LiveRoute = lazy(() => import('./routes/LiveRoute'));
-const ProductivityRoute = lazy(() => import('./routes/ProductivityRoute'));
+const RecentActivityRoute = lazy(() => import('./routes/RecentActivityRoute'));
 const SettingsRoute = lazy(() => import('./routes/SettingsRoute'));
 const ProjectWorkRoute = lazy(() => import('./routes/ProjectWorkRoute'));
 const AreaRoute = lazy(() => import('./routes/AreaRoute'));
@@ -100,9 +100,9 @@ export function App({
                         <Route path="focus" element={<FocusRoute />} />
                         <Route path=":id" element={<TaskRoute />} />
                         <Route path="activity" element={<LiveRoute />} />
-                        <Route path="activity/recent" element={<ProductivityRoute recent />} />
+                        <Route path="activity/recent" element={<RecentActivityRoute />} />
                         <Route path="live" element={<LiveRoute />} />
-                        <Route path="productivity" element={<ProductivityRoute />} />
+                        <Route path="productivity" element={<MovedTo page="activityRecent" />} />
                         <Route path="areas" element={<MovedTo page="areas" />} />
                         <Route path="projects" element={<MovedTo page="areas" />} />
                         <Route path="settings/projects" element={<MovedTo page="areas" />} />
@@ -240,8 +240,8 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
   );
 }
 
-/** Older settings links keep their query, hash and navigation state. */
-function MovedTo({ page }: { page: 'areas' | 'members' }) {
+/** Older links keep their query, hash and navigation state. */
+function MovedTo({ page }: { page: 'areas' | 'members' | 'activityRecent' }) {
   const paths = usePaths();
   const { search, hash, state } = useLocation();
   return <Navigate to={{ pathname: paths[page], search, hash }} state={state} replace />;

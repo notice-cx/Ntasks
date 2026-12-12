@@ -34,9 +34,12 @@ export async function projectPageRoute(
   project: string,
 ): Promise<Response> {
   if (!isProjectId(project)) missingProject();
-  const query = queryOf(url, ['parent', 'cursor', 'limit']);
+  const query = queryOf(url, ['parent', 'cursor', 'limit', 'includeClosed']);
   const page = pageOf(query);
   if (query.parent !== undefined && !isTaskId(query.parent)) invalidRequest('parent must be a task ID');
+  const { includeClosed } = query;
+  if (includeClosed !== undefined && includeClosed !== 'true' && includeClosed !== 'false')
+    invalidRequest('includeClosed must be true or false');
   const reference = await projectReference(context, area, project);
   const namedParent = query.parent;
   const parent =
@@ -47,6 +50,7 @@ export async function projectPageRoute(
     await readBoundedProject(context, reference, {
       ...page,
       ...(parent === undefined ? {} : { parent }),
+      ...(includeClosed === undefined ? {} : { includeClosed: includeClosed === 'true' }),
     }),
   );
 }

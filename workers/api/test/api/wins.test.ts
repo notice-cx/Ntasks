@@ -247,6 +247,21 @@ describe('GET /api/tasks/wins', () => {
         AGENT,
       );
 
+    await engine.writeTask(
+      project.id,
+      (await make(project, 'Check the pilot report')).id,
+      {
+        expectedVersion: 1,
+        close: {
+          reason: 'Verified the report against the dry-run results.',
+          resolution: 'done',
+          link: 'https://example.com/pilot/report',
+          test: { command: 'pnpm test', result: 'passed' },
+        },
+      },
+      { name: 'agent:claude', model: 'claude-sonnet-5-5' },
+    );
+
     // Two tasks closed with one pull request, which merges.
     const first = await make(project, 'Wins feed page');
     const second = await make(project, 'Wins feed read');
@@ -320,6 +335,20 @@ describe('GET /api/tasks/wins', () => {
       totals: { shipped: 1, decided: 1, finished: 2, approved: 0 },
     });
     expect(body.wins.map((win) => win.kind)).toEqual(['finished', 'finished', 'decided', 'shipped']);
+    expect(body.results).toEqual([
+      {
+        kind: 'result',
+        id: expect.any(String),
+        title: 'Check the pilot report',
+        at: expect.any(String),
+        projectId: project.id,
+        by: 'agent:claude',
+        model: 'claude-sonnet-5-5',
+        summary: 'Verified the report against the dry-run results.',
+        link: 'https://example.com/pilot/report',
+        check: 'pnpm test',
+      },
+    ]);
     expect(body.wins[0]).toMatchObject({ title: 'Release the operator console', done: 1, projectAreaKey: project.key });
     expect(body.wins[1]).toMatchObject({ title: 'Productivity page', done: 2 });
     expect(body.wins[1]).not.toHaveProperty('projectAreaKey');

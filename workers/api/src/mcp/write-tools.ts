@@ -34,6 +34,7 @@ import {
   type TaskStatus,
 } from '@ntasks/domain';
 import {
+  acceptanceChecksArg,
   addsOrRemoves,
   assigneeArg,
   booleanArg,
@@ -460,7 +461,7 @@ const NEW_TASK = Object.freeze({
     additionalProperties: false,
     required: ['evidence'],
     description:
-      'Files it closed as done by you, for work already finished: the evidence, and what proves it, as close_task takes them.',
+      'Files it closed as done by you, for work already finished. File it open if any acceptance criteria are unchecked.',
     properties: {
       evidence: {
         type: 'string',
@@ -1016,6 +1017,28 @@ const NEW_PROJECT = Object.freeze({
     '(or of a task it depends on, blocks or was found from), else to the one Area you may file in.',
 });
 
+const ACCEPTANCE_CHECKS = {
+  type: 'array',
+  maxItems: TASK_LIMITS.acceptance,
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['criterion', 'evidence'],
+    properties: {
+      criterion: {
+        type: 'string',
+        maxLength: TASK_LIMITS.acceptance,
+        description: 'Copy the criterion text without its list marker or checkbox. Join wrapped lines with spaces.',
+      },
+      evidence: {
+        type: 'string',
+        maxLength: TASK_LIMITS.comment,
+        description: 'The proof or recorded reason for resolving the criterion.',
+      },
+    },
+  },
+};
+
 const UPDATE_TASK: TaskTool = Object.freeze({
   name: 'update_task',
   description:
@@ -1035,6 +1058,11 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       parent: { type: 'string', description: 'A parent task id, or "" for none.' },
       defer: { type: 'string', description: 'YYYY-MM-DD to hide it until then, or "" to clear.' },
       acceptance: { type: 'string', maxLength: TASK_LIMITS.acceptance },
+      checks: {
+        ...ACCEPTANCE_CHECKS,
+        description:
+          'Evidence for unchecked criteria removed, replaced or ticked by this edit, in their old order. Cite proof, a replacement task ID or an approved scope change.',
+      },
       notes: NOTES,
       design: DESIGN,
       estimate_minutes: {
@@ -1119,6 +1147,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       parent: args.parent === '' ? null : args.parent === undefined ? undefined : taskArg(args, 'parent'),
       defer: emptyIsNone(deferArg(args)),
       acceptance: textArg(args, 'acceptance', TASK_LIMITS.acceptance, false, true),
+      checks: acceptanceChecksArg(args),
       notes: textArg(args, 'notes', TASK_LIMITS.notes, false, true),
       design: textArg(args, 'design', TASK_LIMITS.design, false, true),
       estimateMinutes: estimateArg(args, 'estimate_minutes', true),
@@ -1721,6 +1750,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'close_task',
     description:
       'Close a task with the reason it is done, citing evidence, and pass commit, pr or link as its proof. ' +
+      'For a task with unchecked acceptance criteria, close it on its own and send evidence for each one in checks. ' +
       `tasks closes several with the same evidence, and with_children closes an epic's open tasks first; one call closes at most ${MANY} tasks in all. ` +
       'The answer lists unblocked: tasks these closes made ready, and closedEpics: the epics that closed themselves because their last open task closed. ' +
       'When nothing shipped, pass the resolution that says why; the reason still cites the evidence. ' +
@@ -1757,6 +1787,10 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           type: 'string',
           description: 'With done, for work no commit or pull request shows: a URL that shows it, such as a document.',
         },
+        checks: {
+          ...ACCEPTANCE_CHECKS,
+          description: 'With done on one task: evidence for all unchecked acceptance criteria, in their current order.',
+        },
         with_children: {
           type: 'boolean',
           description: 'true closes every open task under each one named first, with the same reason and proof.',
@@ -1783,6 +1817,10 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         ...(test === undefined ? {} : { test }),
       };
       const withChildren = booleanArg(args, 'with_children') === true;
+      if (given.checks !== undefined && (!one || withChildren))
+        refuse(
+          'invalid arguments: checks requires one task and closes no children. Close each task with its own evidence.',
+        );
       const detail = detailArg(args);
       const closed: Task[] = [];
       const epics = new Map<string, Task>();

@@ -66,7 +66,7 @@ A **task** is one piece of work. It has:
   70 characters;
 - a **description**: what to do, why, and where, in Markdown;
 - **acceptance**: the proof that the work is done, as a short checklist;
-- **notes**: what the people and agents working on it record as it moves,
+- **notes**: context, decisions and evidence for work already filed,
   such as progress and findings;
 - a **design**: how the work is to be built;
 - an **estimate**: how long the work should take, in whole minutes;
@@ -239,19 +239,21 @@ when adding it stays in its comments.
 An **epic** is a task whose work is done by its children. A child's id adds a
 number to its parent's: `web-a1b2` has the children `web-a1b2.1`, `web-a1b2.2`
 and so on. Work too large for one working session becomes an epic with
-children that each fit in one. An epic has no work of its own, so the write
-that closes its last open child closes the epic too, whoever or whatever
-closes that child: an agent, a person, a merge or a recorded answer. Its
-history names `service:Ntasks` as the closer, and its reason names the child
-that closed last. It closes as `no-longer-needed` when every one of its
-children closed as `wont-do` or `no-longer-needed`, and as `done`
-otherwise. An epic under another epic closes the same way, and the
-one above it is checked next. When a child reopens, or an open task is filed
-under it, an epic Ntasks closed reopens. An epic with no children never
-closes on its own, and neither does one labelled `keep-open`, which its holder
-closes or which closes once the label comes off. Closing an epic that Ntasks
-closed records that close in place of Ntasks's, with its own reason and
-proof.
+children that each fit in one. When its last open child closes, Ntasks
+closes the epic if it has no unchecked acceptance criteria and no
+`keep-open` label. The same rule applies if an agent, a person, a merge or
+a recorded answer closes the child. An epic with unchecked criteria stays
+open so an agent can verify and record evidence for the combined work.
+
+An automatic close names `service:Ntasks` as the closer and records what
+completed the epic, such as its last child closing. It records
+`no-longer-needed` when every child
+closed as `wont-do` or `no-longer-needed`, and as `done` otherwise. Ntasks
+checks the epic above it next. A child reopening or an open task being filed
+under the epic reopens an epic Ntasks closed. An epic with no children needs
+an explicit close. Removing `keep-open` lets Ntasks check the epic again.
+Closing an epic that Ntasks closed replaces its close with the sender's own
+reason and proof.
 
 The children of an epic share what they learn through the epic:
 
@@ -333,15 +335,21 @@ the change, or a link to what shows it, such as a document. A task, bug,
 feature or chore closed as done with none of them shows **No proof**.
 Decisions, approvals and epics need none.
 
+To close a task as done, record what verified each unchecked acceptance
+criterion. List items and other lines of acceptance text are criteria.
+Markdown headings introduced with `#` are skipped. Criteria marked `[x]` are
+already checked.
+Ntasks saves evidence for the unchecked criteria in a comment when the task
+closes. An agent can close finished work as soon as they have that evidence.
+
 ### Done on a person's call
 
 A person can close a task as done on their own judgement, even when some of
-its acceptance is unmet or no longer matters. Each line or list item of the
-task's acceptance is one **criterion**. The person ticks the criteria that are
-met; the rest are recorded as **waived**, with the person's reason if they
-give one. The task shows who accepted it and how many criteria they waived,
-and its history keeps the record. A person's acceptance counts as the task's
-proof.
+its acceptance is unmet or no longer matters. They tick the criteria they
+found met. Ntasks records the remaining criteria as **waived** and saves any
+reason the person gives. The task shows who accepted it and how many criteria
+they waived, and its history keeps the record. A person's acceptance counts
+as the task's proof.
 
 Only a person accepts a task this way. An agent's close as done names its
 proof, and never waives a criterion. An agent may record a person's
@@ -351,18 +359,19 @@ opens again, and the tasks waiting on it are told to wait.
 
 ### Closed by a merge
 
-A task someone holds is closed by its holder. When GitHub reports that a pull
-request merged into its repository's default branch, though, a task in
-progress whose work in hand names that pull request closes as done, even
-after the agent that held it has stopped. A merge into any other branch
-closes nothing. Its
-proof is the pull request and the merge commit, its history names
-`service:GitHub` as the closer, and a comment keeps the holder's last branch
-and next step. An epic, a person's request, a task waiting on an open
-approval or request to do steps, and a task with open tasks under it stay in
-progress. A task whose pull request covers only part of its work carries the
-label `keep-open`, and its holder closes it. A merge reported by an agent or
-a workflow, rather than by GitHub, closes nothing.
+When GitHub reports a merge into the default branch, Ntasks can close a task
+in progress whose work in hand names that pull request, even after its holder
+has stopped. The pull request and merge commit count as proof. The history
+names `service:GitHub` as the closer, and a comment keeps the holder's last
+branch and next step.
+
+A task with unchecked criteria stays open. The holder and work in hand stay
+on the task, and a GitHub comment records the pull request and merge commit
+for the agent verifying the remaining scope. Epics, people's requests, tasks
+waiting on open approvals or requests to do steps, and tasks with open
+children also stay open. Use `keep-open` when a merge covers only part of a
+task with no unchecked criteria. A reported merge from an agent or a workflow
+only moves delivery for work already closed.
 [API](api.md#work-still-in-progress-when-its-pull-request-merges) gives the
 rules.
 
@@ -388,8 +397,9 @@ reports for one of its tasks says it the first time. In an Area whose
 repositories differ, an owner says a repository with no deploy has its
 merges go live, and its tasks move from built straight to live. A change
 that went live where no signal reaches Ntasks, such as a deploy by hand, is
-moved by the person who knows: **Mark as live** on the closed task, or
-`report_delivery` naming the task.
+recorded by the person who knows. Use **Mark as live** on the closed task
+or `report_delivery` naming the task. In an Area without deploys the action
+reads **Mark as merged**.
 
 In the web app, **Activity → Live → Waiting to ship** shows work waiting
 for a merge or deploy. An explicit request for someone to approve a merge

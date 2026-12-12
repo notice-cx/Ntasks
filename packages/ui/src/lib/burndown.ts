@@ -1,5 +1,5 @@
 /**
- * What the Productivity page's burn-down draws from the days the server
+ * What the Recent activity page's burn-down draws from the days the server
  * counts (docs/api.md, "Burn-down"): each panel's scale, the days the axis
  * names, and the words for a day and for the change in open tasks.
  */

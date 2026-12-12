@@ -1,4 +1,4 @@
-import { Activity, ChartNoAxesColumn, History, House, List, Plus, Search, Settings } from 'lucide-react';
+import { Activity, History, House, List, Plus, Search, Settings } from 'lucide-react';
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { AreaIcon } from './AreaIcon';
 import { Count } from './ui/badge';
@@ -22,7 +22,7 @@ function WorkspaceSwitcher({ admin }: { admin: boolean }) {
   const path = appPathname(pathname);
   const sameInEvery =
     isHomeLocation(paths, location) ||
-    [paths.activity, paths.activityRecent, paths.live, paths.productivity].includes(path) ||
+    [paths.activity, paths.activityRecent, paths.live].includes(path) ||
     paths.isSettings(path);
   return (
     <Menu>
@@ -81,8 +81,7 @@ export function AppSidebar() {
   const scope = onBoard || onFocus ? areaFilter(params) : null;
   const onLive = pathname === paths.live || pathname === paths.activity;
   const onRecent = pathname === paths.activityRecent;
-  const onProductivity = pathname === paths.productivity;
-  const activityArea = onRecent || onProductivity ? areaFilter(params) : null;
+  const activityArea = onRecent ? areaFilter(params) : null;
   const activityScope = activityArea ? `?${new URLSearchParams({ area: activityArea })}` : '';
   const taskId = matchPath(`${paths.board}/:id`, pathname)?.params.id;
   const activeArea = areas.find((area) => {
@@ -145,9 +144,6 @@ export function AppSidebar() {
         </NavItem>
         <NavItem asChild icon={<History aria-hidden />} active={onRecent}>
           <Link to={`${paths.activityRecent}${activityScope}`}>Recent activity</Link>
-        </NavItem>
-        <NavItem asChild icon={<ChartNoAxesColumn aria-hidden />} active={onProductivity}>
-          <Link to={`${paths.productivity}${activityScope}`}>Productivity</Link>
         </NavItem>
       </NavSection>
       {areas.length > 0 ? (

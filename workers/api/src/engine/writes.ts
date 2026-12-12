@@ -4,6 +4,8 @@
 // loop.
 import {
   closedByNtasks,
+  COMMIT_SHA,
+  hasOutstandingAcceptance,
   epicChange,
   epicCloseReason,
   guardRefusalOf,
@@ -61,7 +63,7 @@ import {
   type TaskWrite,
   type WriteResult,
 } from '@ntasks/domain';
-import { githubPullOf } from '../delivery.ts';
+import { GITHUB_DELIVERY_ACTOR, githubPullOf, pullRequestUrl } from '../delivery.ts';
 import type { Bindable, Database, Statement } from './database.ts';
 import { checkedDisposition, ownerAnswerReview, MaintenanceReviews } from './maintenance.ts';
 import type { Reads } from './reads.ts';
@@ -142,12 +144,13 @@ interface PushedCommit {
   readonly pushedAt: string;
   /** A merge in the repository is the change going live, so the push shipped it. */
   readonly mergesLive: boolean;
+  readonly deployedAt?: string | null;
 }
 
 /** Where a task closed with a commit starts: at built, or where the push that brought its commit in left it. */
 function pushedStage(pushed: PushedCommit | null): DeliveryStage {
   if (pushed === null) return 'built';
-  return pushed.mergesLive ? 'live' : 'merged';
+  return pushed.mergesLive || pushed.deployedAt ? 'live' : 'merged';
 }
 
 /** The most open tasks one drop links to for naming it, which bounds the close's write. */
@@ -1059,9 +1062,9 @@ export class Writes {
 
   /**
    * The statements that close or reopen, on their own, the epics a write
-   * leaves with every task directly under them closed or with one open again
-   * (epicChange), each recorded as Ntasks's change, climbing to the epic
-   * each one is under; and the ids of those epics, deepest first. An epic
+   * leaves with their acceptance met and every child closed, or with one
+   * child open again (epicChange). Each is recorded as Ntasks's change,
+   * climbing to the epic each one is under. An epic
    * the write changes itself is among them only when the write takes its
    * keep-open label off (`unkept`): otherwise whoever writes an epic decides
    * it. The statements go after the write's own, in its batch, and fail it
@@ -1071,7 +1074,7 @@ export class Writes {
   async #epicsAfter(
     moved: readonly Moved[],
     at: string,
-    unkept: readonly string[] = [],
+    unkept: ReadonlyMap<string, string> = new Map(),
   ): Promise<{ readonly statements: Statement[]; readonly epics: string[] }> {
     const formerIds = moved.flatMap((task) => (task.formerId === undefined ? [] : [task.formerId]));
     // A task this write moves to another Area is read by its old id, and the batch gives it its new one.
@@ -1079,7 +1082,7 @@ export class Writes {
     const written = new Set([...moved.map((task) => task.id), ...formerIds]);
     const left = new Map<string, Placed>(moved.map((task) => [task.id, task]));
     // Each epic waits in the queue at most once, with the first cause that reached it.
-    const queue = new Map<string, EpicCause>(unkept.map((epicId) => [epicId, { kind: 'unkept' }]));
+    const queue = new Map<string, EpicCause>([...unkept.keys()].map((epicId) => [epicId, { kind: 'unkept' }]));
     const visit = (epicId: string | null, cause: EpicCause) => {
       if (epicId !== null && !written.has(epicId) && !queue.has(epicId)) queue.set(epicId, cause);
     };
@@ -1097,6 +1100,7 @@ export class Writes {
       readonly area_id: AreaId;
       readonly status: TaskStatus;
       readonly parent_id: string | null;
+      readonly acceptance: string;
       readonly closed_by: string | null;
       readonly assignee_for: string | null;
       readonly work: string;
@@ -1117,7 +1121,7 @@ export class Writes {
           await this.#db
             .prepare(
               // A move leaves an epic of another area; any other write's epics are in its area.
-              `SELECT area_id, status, parent_id, closed_by, assignee_for, work,
+              `SELECT area_id, status, parent_id, acceptance, closed_by, assignee_for, work,
                  EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?2) AS kept
                FROM tasks WHERE id = ?1 AND type = 'epic'`,
             )
@@ -1136,7 +1140,8 @@ export class Writes {
         .bind(epicId, excluded)
         .all<{ status: TaskStatus; resolution: TaskResolution | null }>();
       const kept = cause.kind !== 'unkept' && epic.kept === 1;
-      // At the batch, the tasks under the epic that this write does not change, how they closed, and its label must be as read.
+      const acceptance = unkept.get(epicId) ?? epic.acceptance;
+      // Check the children and the epic's own completion rules after the explicit changes in the batch.
       guards.set(
         epicId,
         this.#db
@@ -1144,7 +1149,8 @@ export class Writes {
             `INSERT INTO write_guard (ok, refusal)
              SELECT count(*) = ?3 AND coalesce(sum(status <> 'closed'), 0) = ?4
                AND coalesce(sum(status = 'closed' AND resolution NOT IN ('wont-do', 'no-longer-needed')), 0) = ?7
-               AND EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?5) = ?6, 'version_conflict'
+               AND EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?5) = ?6
+               AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND acceptance = ?8), 'version_conflict'
              FROM tasks INDEXED BY tasks_by_parent WHERE parent_id = ?1 AND id NOT IN (SELECT value FROM json_each(?2))`,
           )
           .bind(
@@ -1157,6 +1163,7 @@ export class Writes {
             results.filter(
               (row) => row.status === 'closed' && row.resolution !== 'wont-do' && row.resolution !== 'no-longer-needed',
             ).length,
+            acceptance,
           ),
       );
       const children = [
@@ -1170,6 +1177,7 @@ export class Writes {
           status: standing === undefined ? epic.status : standing.closed ? 'closed' : 'open',
           labels: kept ? [KEEP_OPEN] : [],
           closedBy: standing === undefined ? epic.closed_by : standing.closed ? NTASKS_ACTOR : null,
+          acceptance,
         },
         children,
       );
@@ -1527,6 +1535,36 @@ export class Writes {
       : { repository: row.repository, head: row.head, pushedAt: row.pushed_at, mergesLive: row.merges_live === 1 };
   }
 
+  /** A merge GitHub reported while this task still needed acceptance evidence. */
+  async #githubMergeOf(taskId: string, value: string): Promise<PushedCommit | null> {
+    const pullRequest = pullRequestUrl(value);
+    const pull = pullRequest === null ? null : githubPullOf(pullRequest);
+    if (pull === null) return null;
+    const row = await this.#db
+      .prepare(
+        `SELECT json_extract(e.changes, '$.githubMerge.commit') AS head,
+          json_extract(e.changes, '$.githubMerge.at') AS merged_at,
+          json_extract(e.changes, '$.githubMerge.deployedAt') AS deployed_at,
+          coalesce(r.merges_live, 0) AS merges_live
+         FROM task_events e INDEXED BY task_events_by_actor
+         LEFT JOIN repositories r ON r.name = ?3
+         WHERE e.task_id = ?1 AND e.actor = ?2 AND e.kind = 'updated'
+           AND json_extract(e.changes, '$.githubMerge.pullRequest') = ?4
+         ORDER BY e.at DESC, e.seq DESC LIMIT 1`,
+      )
+      .bind(taskId, GITHUB_DELIVERY_ACTOR, pull.repository, pullRequest)
+      .first<{ head: string; merged_at: string; deployed_at: string | null; merges_live: number }>();
+    return row === null
+      ? null
+      : {
+          repository: pull.repository,
+          head: row.head,
+          pushedAt: row.merged_at,
+          mergesLive: row.merges_live === 1,
+          deployedAt: row.deployed_at,
+        };
+  }
+
   async setGoalPlacement(
     areaId: AreaId,
     taskId: string,
@@ -1669,6 +1707,11 @@ export class Writes {
     const replayed = await this.#replay(retry, areaId);
     if (replayed !== null) return replayed;
     check.keepOpenWorkInTasks('notes', fields.notes);
+    if (fields.close !== null && hasOutstandingAcceptance(fields.acceptance))
+      refuse(
+        'invalid',
+        'The new task has unchecked acceptance criteria. File it open, or mark criteria you already verified with [x].',
+      );
     if ((boundedProject || review !== undefined) && area.disabledAt !== null)
       refuse('invalid', 'This Area is disabled and takes no new tasks.');
     if (fields.parentId !== null) await this.#existing(areaId, [fields.parentId]);
@@ -1950,7 +1993,33 @@ export class Writes {
     const at = this.#now();
     const commentId = write.comment === null ? null : crypto.randomUUID();
     const current = toTask(row);
-    const change = await this.#prepare(areaId, current, write, actor, at, false, commentId);
+    const observed = writeInput.githubMerge;
+    if (observed !== undefined) {
+      if (
+        actor.name !== GITHUB_DELIVERY_ACTOR ||
+        current.status === 'closed' ||
+        write.comment === null ||
+        write.close !== null
+      )
+        refuse('invalid', 'Only a trusted GitHub report can record a merge on an open task.');
+      if (githubPullOf(observed.pullRequest) === null || !COMMIT_SHA.test(observed.commit))
+        refuse('invalid', 'A trusted merge must identify a GitHub pull request and merge commit.');
+      check.instant(observed.at, 'GitHub merge time');
+      const prior = await this.#githubMergeOf(taskId, observed.pullRequest);
+      if (observed.deployedAt !== undefined) {
+        const deployed = check.instant(observed.deployedAt, 'GitHub deployment time');
+        if (
+          prior === null ||
+          prior.head !== observed.commit ||
+          prior.pushedAt !== observed.at ||
+          deployed < prior.pushedAt
+        )
+          refuse('invalid', 'A trusted deployment must follow its recorded merge.');
+      }
+      if (prior !== null && (observed.deployedAt === undefined || prior.deployedAt))
+        return { task: current, created: [], replayed: true };
+    }
+    const change = await this.#prepare(areaId, current, write, actor, at, false, commentId, observed);
     const others = await Promise.all(
       write.others.map(async (other) => {
         const found = rows.find((candidate) => candidate.id === other.taskId);
@@ -1966,7 +2035,11 @@ export class Writes {
     const edited = [{ task: current, write, plan: change }, ...others].filter(({ plan }) => !plan.commentOnly);
     const written = new Set(edited.map(({ task }) => task.id));
     const moved = edited.map(({ task, write }) => movedBy(task, write));
-    const unkept = edited.flatMap(({ task, write }) => (unkeptBy(task, write) ? [task.id] : []));
+    const unkept = new Map(
+      edited.flatMap(({ task, write }) =>
+        unkeptBy(task, write) ? [[task.id, write.set.acceptance ?? task.acceptance]] : [],
+      ),
+    );
     const { statements: settled, epics } = await this.#epicsAfter(moved, at, unkept);
     const beside = await Promise.all(others.map(({ plan }) => plan.statements(null, written)));
 
@@ -2310,6 +2383,7 @@ export class Writes {
     at: string,
     beside: boolean,
     commentId: string | null,
+    githubMerge?: TaskWrite['githubMerge'],
   ): Promise<{
     commentOnly: boolean;
     statements: (gate: GateWrite | null, written: ReadonlySet<string>) => Promise<Statement[]>;
@@ -2323,6 +2397,14 @@ export class Writes {
     if (claimsFollowUp) await this.maintenance.checkFollowUpClaim(taskId);
     const columns: Row = {};
     const changes: Record<string, Json> = {};
+    if (githubMerge !== undefined) {
+      changes.githubMerge = {
+        pullRequest: githubMerge.pullRequest,
+        commit: githubMerge.commit,
+        at: githubMerge.at,
+        ...(githubMerge.deployedAt === undefined ? {} : { deployedAt: githubMerge.deployedAt }),
+      };
+    }
     const change = (column: string, field: string, value: string | number | null, recorded: Json = value) => {
       columns[column] = value;
       changes[field] = recorded;
@@ -2343,7 +2425,6 @@ export class Writes {
       check.keepOpenWorkInTasks('notes', set.notes);
       change('notes', 'notes', set.notes);
     }
-    check.keepOpenWorkInTasks('comment', write.comment);
     if (set.design !== undefined) change('design', 'design', set.design);
     if (set.estimateMinutes !== undefined) change('estimate_minutes', 'estimateMinutes', set.estimateMinutes);
     if (set.type !== undefined) change('type', 'type', set.type);
@@ -2451,9 +2532,16 @@ export class Writes {
       };
       const { commit, pullRequest } = write.close;
       if (commit !== null || pullRequest !== null) {
-        // A commit pushed to a default branch before the close is merged already, as its push would have moved it.
-        const pushed = commit !== null && pullRequest === null ? await this.#pushOf(commit, at) : null;
-        const liveAt = pushed?.mergesLive === true ? pushed.pushedAt : null;
+        // A previously reported merge or default-branch push can predate the close.
+        const pushed =
+          pullRequest !== null
+            ? current.commentCount === 0
+              ? null
+              : await this.#githubMergeOf(current.id, pullRequest)
+            : commit === null
+              ? null
+              : await this.#pushOf(commit, at);
+        const liveAt = pushed?.mergesLive === true ? pushed.pushedAt : (pushed?.deployedAt ?? null);
         columns.delivery_stage = pushedStage(pushed);
         columns.delivery_commit = commit;
         columns.delivery_pull_request = pullRequest;

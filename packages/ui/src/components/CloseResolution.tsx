@@ -5,7 +5,7 @@ import { criteriaOf, isTaskId, type TaskResolution } from '@ntasks/domain';
 import { Button } from './ui/button';
 import { Field, Input, Textarea } from './ui/field';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './ui/menu';
-import { useAcceptTask, useCloseTask } from '../hooks/useTasks';
+import { useAcceptTask, useCapabilities, useCloseTask } from '../hooks/useTasks';
 import { ACCEPT_LABEL, NOT_DONE, RESOLUTION_LABELS, waivedCount, type NotDone } from '../lib/task-model';
 
 /** Each close where nothing shipped wears a glyph beside its words; none has a colour of its own. */
@@ -170,22 +170,38 @@ export function CloseNoteForm({
 export function CloseDoneForm({
   id,
   project,
+  acceptance,
   multiline = false,
   onDone,
 }: {
   id: string;
   project: string;
+  acceptance: string;
   /** A field of several lines, where the page has the room; a row takes one. */
   multiline?: boolean;
   onDone: () => void;
 }) {
   const close = useCloseTask();
+  const { acceptanceChecks } = useCapabilities();
+  const [checks, setChecks] = useState(() =>
+    acceptanceChecks
+      ? criteriaOf(acceptance)
+          .filter((c) => !c.ticked)
+          .map((c) => ({ criterion: c.text, evidence: '' }))
+      : [],
+  );
   const [reason, setReason] = useState('');
+  const incomplete = checks.length ? checks.some((check) => !check.evidence.trim()) : !reason.trim();
   async function submit(event?: FormEvent) {
     event?.preventDefault();
-    if (reason.trim() === '' || close.isPending) return;
+    if (incomplete || close.isPending) return;
     try {
-      await close.mutateAsync({ id, project, reason: reason.trim() });
+      await close.mutateAsync({
+        id,
+        project,
+        reason: checks.length ? 'Verified the remaining acceptance criteria.' : reason.trim(),
+        ...(checks.length ? { checks } : {}),
+      });
     } catch (error) {
       toast.error(error instanceof Error && error.message !== '' ? error.message : `Could not close ${id}`);
       return;
@@ -210,28 +226,43 @@ export function CloseDoneForm({
         }
       }}
     >
-      <Field label="Evidence" required className="min-w-0 flex-1 basis-64">
-        {multiline ? (
-          <Textarea
-            rows={2}
-            {...fieldProps}
-            onKeyDown={(event) => {
-              // Enter sends; Shift+Enter is a new line.
-              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-              event.preventDefault();
-              void submit();
-            }}
-          />
-        ) : (
-          <Input {...fieldProps} />
-        )}
-      </Field>
-      <Button
-        variant="primary"
-        type="submit"
-        disabled={close.isPending || reason.trim() === ''}
-        data-task-confirm="close"
-      >
+      {checks.length ? (
+        <fieldset className="m-0 grid min-w-0 basis-full gap-2 border-0 p-0">
+          <legend className="mb-2 text-sm font-medium">Evidence for each remaining requirement</legend>
+          {checks.map(({ criterion, evidence }, index) => (
+            <Field key={index} label={criterion} required className="min-w-0 [overflow-wrap:anywhere]">
+              <Textarea
+                autoFocus={index === 0}
+                rows={2}
+                value={evidence}
+                onChange={(event) =>
+                  setChecks(
+                    checks.map((check, i) => (i === index ? { criterion, evidence: event.target.value } : check)),
+                  )
+                }
+              />
+            </Field>
+          ))}
+        </fieldset>
+      ) : (
+        <Field label="Evidence" required className="min-w-0 flex-1 basis-64">
+          {multiline ? (
+            <Textarea
+              rows={2}
+              {...fieldProps}
+              onKeyDown={(event) => {
+                // Enter sends; Shift+Enter is a new line.
+                if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void submit();
+              }}
+            />
+          ) : (
+            <Input {...fieldProps} />
+          )}
+        </Field>
+      )}
+      <Button variant="primary" type="submit" disabled={close.isPending || incomplete} data-task-confirm="close">
         <Check aria-hidden strokeWidth={2} />
         {close.isPending ? 'Closing…' : 'Close task'}
       </Button>

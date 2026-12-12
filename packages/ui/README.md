@@ -53,8 +53,7 @@ With `basePath="/tasks"`:
 | A task | `/tasks/<id>`, such as `/tasks/web-b2r6` |
 | Focus | `/tasks/focus` |
 | Live | `/tasks/live`; `/tasks/activity` also opens the Live board |
-| Recent activity | `/tasks/activity/recent` |
-| Productivity | `/tasks/productivity` |
+| Recent activity | `/tasks/activity/recent` (also accepts `/tasks/productivity` and preserves its filters) |
 | Area Overview and Tasks | `/tasks/areas/<key>` and `/tasks/areas/<key>/tasks`; with `areaBasePath="/areas"`, both start at `/areas/<key>` |
 | Goal and Project | `/tasks/areas/<key>/goals/<id>` and `/tasks/areas/<key>/projects/<id>` |
 | Settings | `/tasks/settings/<tab>`: `workspace`, `areas`, `members`, `github`, `apps`, `services` or `you`. `/tasks/settings` opens `workspace`. |
@@ -208,7 +207,7 @@ draws the pages again.
 
 Every page sits in one frame (`src/App.tsx`): the sidebar
 (`src/components/AppSidebar.tsx`) with the workspace's icon and name, Home, Waiting
-for you, All tasks, the Live, Recent activity and Productivity pages, and each enabled Area, followed by Settings and
+for you, All tasks, Live and Recent activity, and each enabled Area, followed by Settings and
 the source-code link. Filter All tasks by assignee to see one person's or
 agent's work. With two or more workspaces, the name is a menu that
 switches between them and opens Settings. For a deployment admin the name is

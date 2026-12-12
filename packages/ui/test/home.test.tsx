@@ -88,6 +88,20 @@ function planningFixture() {
         at,
         kind: 'closed',
         summary: 'Recorded the results of the build checks.',
+        proof: { url: 'https://example.test/build-checks', label: 'Build report' },
+      },
+      {
+        seq: 2,
+        taskId: root.id,
+        areaKey: 'web',
+        areaName: seed.projects[0]!.displayName,
+        title: root.title,
+        actor: 'agent:example',
+        model: null,
+        at,
+        kind: 'closed',
+        deliveryStage: 'live',
+        summary: '**Published** the new sign-in page.',
         proof: null,
       },
     ],
@@ -107,7 +121,12 @@ it('opens the named decision and keeps measurement, Project delivery, and record
     expect(board).not.toHaveBeenCalled();
     expect((await api.task(waiting.id, 'web')).task.ready).toBe(false);
     expect((await api.task(independent.id, 'web')).task.ready).toBe(true);
+    expect(within(asks).getByRole('heading', { name: 'Which sign-in methods should the page offer?' })).toBeTruthy();
+    expect(within(asks).getByText('Filed by Claude')).toBeTruthy();
     expect(within(asks).getByText(/Recommended/)).toBeTruthy();
+    expect(
+      within(asks).getByText('One path to test. People without email access on this device wait for the link.'),
+    ).toBeTruthy();
     expect(within(asks).getByText(/Ready after answering.*Schedule the pilot sessions/)).toBeTruthy();
     expect(within(asks).queryByText(independent.title)).toBeNull();
     expect(within(asks).getByRole('navigation', { name: 'Decision context' }).textContent).toContain(
@@ -119,7 +138,13 @@ it('opens the named decision and keeps measurement, Project delivery, and record
     expect(within(areas).getByRole('img', { name: 'Phase complete' })).toBeTruthy();
     const outcomes = screen.getByRole('region', { name: 'Handled by agents' });
     expect(within(outcomes).getByRole('link', { name: phase.title }).getAttribute('href')).toBe(`/tasks/${phase.id}`);
-    expect(within(outcomes).getByText('Closed by example')).toBeTruthy();
+    const closure = within(outcomes).getByText('Closed by example').closest('li')!;
+    expect(closure.textContent).toMatch(/^Recorded the results/u);
+    expect(within(closure).getByRole('link', { name: 'Build report' }).getAttribute('href')).toBe(
+      'https://example.test/build-checks',
+    );
+    const shipped = within(outcomes).getByText('Closed by example · Live').closest('li')!;
+    expect(within(shipped).getByText('Published the new sign-in page.')).toBeTruthy();
 
     const review = within(asks).getByRole('link', { name: 'Review decision' });
     expect(review.getAttribute('href')).toBe(`/tasks/focus?area=web&task=${decision.id}`);
@@ -133,6 +158,7 @@ it('opens the named decision and keeps measurement, Project delivery, and record
     await waitFor(() => expect(decision.status).toBe('closed'));
     fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }));
     expect(await screen.findByText('Nothing needs your response.')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Connect an agent' })).toBeNull();
     expect((await api.task(waiting.id, 'web')).task.ready).toBe(true);
     expect((await api.task(independent.id, 'web')).task.ready).toBe(true);
   } finally {
@@ -147,7 +173,7 @@ it('refreshes Home and the sidebar together for remote changes while the tab is 
     const home = vi.fn(api.home!);
     const board = vi.fn(api.board);
     renderApp('/tasks', { ...api, home, board }, new QueryClient());
-    const waiting = () => screen.getByRole('link', { name: /Waiting for you/u });
+    const waiting = () => screen.getByRole('link', { name: /^Waiting for you/u });
     const ask = await screen.findByRole('region', { name: 'Waiting for you' });
     expect(home).toHaveBeenCalledTimes(1);
     expect(waiting().textContent).toContain('1');
@@ -156,7 +182,10 @@ it('refreshes Home and the sidebar together for remote changes while the tab is 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(HOME_POLL_MS + 10);
     });
-    await within(ask).findByText(independent.title);
+    expect((await within(ask).findByRole('link', { name: 'Open Waiting for you' })).getAttribute('href')).toBe(
+      '/tasks?view=waiting',
+    );
+    expect(within(ask).getAllByRole('heading', { level: 3 })).toHaveLength(1);
     expect(waiting().textContent).toContain('2');
     expect(home).toHaveBeenCalledTimes(2);
 
@@ -231,6 +260,9 @@ it('offers read-only viewers the exact task and lets an empty workspace stay on 
   fireEvent.click(screen.getByRole('link', { name: 'Home' }));
   const areas = await screen.findByRole('region', { name: 'Across your areas' });
   expect(within(areas).getByRole('link', { name: 'Example Support' })).toBeTruthy();
+  expect((await screen.findByRole('link', { name: 'Connect an agent' })).getAttribute('href')).toBe(
+    'https://ntasks.notice.cx/docs/agents#set-up-with-one-command',
+  );
 });
 
 it('opens an active Area outside the Home preview through the full Area list', async () => {

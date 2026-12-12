@@ -1,5 +1,5 @@
 /**
- * What the Productivity page shows of the wins the server reads (docs/api.md,
+ * What the Recent activity page shows of the wins the server reads (docs/api.md,
  * "Wins"): the day each win falls on, in the person's time zone, and the
  * words for it.
  */
@@ -7,8 +7,8 @@ import type { Win, WinsDay, WinsPage } from '../api/types';
 import { dayIn } from './dates';
 
 /** The wins of each day in `zone` that has any, newest day first, each day's newest win first. */
-export function winsByDay(wins: readonly Win[], zone: string): { day: string; wins: Win[] }[] {
-  const days = new Map<string, Win[]>();
+export function winsByDay<T extends Pick<Win, 'at'>>(wins: readonly T[], zone: string): { day: string; wins: T[] }[] {
+  const days = new Map<string, T[]>();
   for (const win of wins) {
     const day = dayIn(Date.parse(win.at), zone);
     const list = days.get(day);

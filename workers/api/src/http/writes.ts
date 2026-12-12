@@ -16,6 +16,7 @@ import {
   type TaskStatus,
 } from '@ntasks/domain';
 import {
+  acceptanceChecksArg,
   addsOrRemoves,
   assigneeArg,
   booleanArg,
@@ -46,6 +47,7 @@ import {
   workArgs,
   type Args,
 } from '../args.ts';
+import { SCOPES } from '../auth.ts';
 import { AREAS_PATH, areaView } from '../area-view.ts';
 import { strictJson } from '../mcp/protocol.ts';
 import { TASK_CHANGE_CLASSES } from '../noticeos-fields.ts';
@@ -286,7 +288,7 @@ export async function updateRoute(
 ): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'update_task', { task: taskId });
   // A claim also takes the helper the sender works through and its work details.
-  only(body, ['projectId', ...EDITABLE_FIELDS, 'for', 'work', 'next']);
+  only(body, ['projectId', ...EDITABLE_FIELDS, 'for', 'work', 'next', 'checks']);
   const namedArea = projectArg(body, 'projectId', 'http');
   if (body.next !== undefined) {
     only(body, ['projectId', 'next']);
@@ -325,6 +327,7 @@ export async function updateRoute(
     priority: priorityArg(body),
     title: textArg(body, 'title', TASK_LIMITS.title, false),
     description: textArg(body, 'description', TASK_LIMITS.description, false, true),
+    checks: acceptanceChecksArg(body),
     assignee: assigneeArg(body),
     parent: body.parent === '' ? null : await currentTaskArg(context, body, 'parent'),
     defer: emptyIsNone(deferArg(body)),
@@ -346,7 +349,9 @@ export async function updateRoute(
   setOrTakeOff(body, ['card', 'changeClass']);
   oneDueDate(change.dueAt, change.card);
   addsOrRemoves(change.addExternalLinks, change.removeExternalLinks, 'addExternalLinks and removeExternalLinks');
-  const { result } = await updateTask(context, namedArea, taskId, change, undefined, retry(body));
+  const { result } = await updateTask(context, namedArea, taskId, change, undefined, retry(body), {
+    browserAcceptanceEdit: context.principal.app === undefined && context.principal.scopes.includes(SCOPES.decide),
+  });
   const [task] = await webTasks([(await linksSeenBy(context)).task(result.task)], context.now());
   return writtenJson({ task }, result.replayed);
 }
@@ -506,7 +511,7 @@ export async function createAreaRoute(context: WriteContext, url: URL, request: 
  * `commit`, `pullRequest` or `link` records what proves it. */
 export async function closeRoute(context: WriteContext, url: URL, request: Request, taskId: string): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'close_task', { task: taskId });
-  only(body, ['projectId', 'reason', 'resolution', 'duplicateOf', 'commit', 'pullRequest', 'link']);
+  only(body, ['projectId', 'reason', 'resolution', 'duplicateOf', 'commit', 'pullRequest', 'link', 'checks']);
   const namedArea = projectArg(body, 'projectId', 'http');
   const duplicateOf = await currentTaskArg(context, body, 'duplicateOf');
   const given = closingArgs({ ...body, duplicateOf }, taskId, 'duplicateOf');

@@ -72,9 +72,32 @@ describe('the words and days of the wins', () => {
 });
 
 describe('recent activity', () => {
-  it('shows recorded counts and opens their dated evidence in Recent activity', async () => {
+  it('shows recorded counts and their dated evidence together in Recent activity', async () => {
     const api = createFixtureTasksApi();
     await api.choose('web-d4x1', 'web', 'a');
+    const wins = api.wins;
+    api.wins = async (options, signal) => {
+      const page = await wins(options, signal);
+      return {
+        ...page,
+        results: [
+          {
+            kind: 'result',
+            id: 'web-pilot',
+            title: 'Verify the pilot report',
+            at: new Date(
+              Date.parse(page.wins.find((entry) => entry.kind === 'decided')?.at ?? page.readAt) - 1_000,
+            ).toISOString(),
+            projectId: 'web',
+            by: 'agent:claude',
+            model: 'claude-sonnet-5-5',
+            summary: 'Reread the report against the dry run.',
+            link: 'https://example.com/pilot/report',
+            check: 'pnpm test',
+          },
+        ],
+      };
+    };
     renderApp('/tasks/productivity', api);
 
     const strip = await screen.findByRole('list', { name: 'Recorded outcomes by day' });
@@ -89,17 +112,26 @@ describe('recent activity', () => {
       ['Projects and epics finished', '0'],
       ['Approvals', '1'],
     ]);
-    expect(document.title).toBe('Productivity — Ntasks');
+    expect(document.title).toBe('Recent activity — Ntasks');
     // The fixture's merges are its first, so the page says from when they are recorded.
     expect(document.querySelector('[data-wins-note]')?.textContent).toMatch(
       /^Merges are recorded from \w{3}, \w{3} \d+\./,
     );
 
-    fireEvent.click(screen.getByRole('link', { name: 'Open recent activity' }));
     await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
-    expect(screen.queryByRole('region', { name: 'Open tasks' })).toBeNull();
+    expect(await screen.findByRole('region', { name: 'Open tasks' })).toBeTruthy();
     const kinds = [...document.querySelectorAll('[data-wins-row]')].map((row) => row.getAttribute('data-wins-row'));
-    expect(kinds).toEqual(['decided', 'shipped', 'shipped']);
+    expect(kinds).toEqual(['decided', 'result', 'shipped', 'shipped']);
+    const result = document.querySelector('[data-wins-row="result"]') as HTMLElement;
+    expect(result.textContent).toContain('Reread the report against the dry run.');
+    expect(within(result).getByText('Claude', { exact: true })).toBeTruthy();
+    expect(within(result).getByText('pnpm test').closest('details')?.open).toBe(false);
+    expect(within(result).getByRole('link', { name: 'View evidence' }).getAttribute('href')).toBe(
+      'https://example.com/pilot/report',
+    );
+    expect(within(result).getByRole('link', { name: 'Verify the pilot report' }).getAttribute('href')).toContain(
+      'web-pilot',
+    );
     const decided = document.querySelector('[data-wins-row="decided"]') as HTMLElement;
     expect(decided.textContent).toContain('Choose the sign-in methods the page offers');
     expect(decided.textContent).toContain('Chose Email link only');
@@ -226,7 +258,6 @@ describe("the viewer's time zone", () => {
     renderApp('/tasks/productivity', answered(), undefined, 'America/Los_Angeles');
     const strip = await screen.findByRole('list', { name: 'Recorded outcomes by day' });
     expect(within(strip).getAllByRole('listitem').at(-1)?.getAttribute('data-wins-day')).toBe('2026-11-09');
-    fireEvent.click(screen.getByRole('link', { name: 'Open recent activity' }));
     await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
     expect(groupOf(document.querySelector('[data-wins-row="decided"]'))).toBe('Mon, Nov 9');
   });

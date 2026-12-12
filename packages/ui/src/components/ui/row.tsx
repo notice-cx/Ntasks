@@ -8,7 +8,7 @@ import { cn } from '../../lib/utils';
  * A list row: one line, 36 px, divided by Border. Left to right: priority
  * mark, task id, status mark, title, its facts (labels, checks, comments,
  * what it waits on), then at the end the actions, the assignee and the age.
- * On a phone the id and the facts drop out; a row that answers in place
+ * On a phone the facts drop out and task lists can show the id under the title. A row that answers in place
  * wraps its answer onto a second line.
  */
 export function Row({
@@ -62,7 +62,13 @@ export function RowId({ className, ...props }: ComponentProps<'span'>) {
 }
 
 /** The title, truncated except in mobile rows that answer. Its link covers the row on mobile. */
-export function RowTitle({ className, children, to, ...props }: ComponentProps<'span'> & { to?: To }) {
+export function RowTitle({
+  className,
+  children,
+  to,
+  phoneDetail,
+  ...props
+}: ComponentProps<'span'> & { to?: To; phoneDetail?: string }) {
   return (
     <span
       className={cn(
@@ -82,6 +88,9 @@ export function RowTitle({ className, children, to, ...props }: ComponentProps<'
         >
           {children}
         </Link>
+      )}
+      {phoneDetail && (
+        <span className="nums block truncate text-meta font-normal text-ink-3 sm:hidden">{phoneDetail}</span>
       )}
     </span>
   );

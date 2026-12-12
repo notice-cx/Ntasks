@@ -54,7 +54,7 @@ list, and four failures recur:
 |---|---|
 | An agent says work is done and nothing shows it. | A close as done carries its proof: a commit, a pull request or a link. A task closed as done without one is shown as having no proof ([INV-7](#inv-7)). A commit or pull request then moves through built, merged and live as the repository reports it ([STATE-12](#state-12)). |
 | An agent approves its own action, or stretches a person's earlier yes. | Only a person answers a decision, grants an approval, ticks a step or accepts a task as done over criteria it does not meet ([AUTH-1](#auth-1), [AUTH-11](#auth-11)). An answer an agent passes on is recorded as relayed, pinned to the exact text the person saw, and can be disputed ([AUTH-3](#auth-3), [AUTH-5](#auth-5)). An approval covers its own request and nothing else, and retiring one grants nothing ([AUTH-6](#auth-6), [AUTH-7](#auth-7)). |
-| A new session loses what the last one was doing. | A claim records the holder's branch, pull request, session and next step, and a connecting agent is told the tasks it holds ([INV-10](#inv-10)). When the repository's host reports that the recorded pull request merged, the task closes even if its holder's session has stopped ([STATE-18](#state-18)). Each task in progress shows whether its holder is active, quiet or stalled, so work that stopped, or finished without a close, can be found ([STATE-20](#state-20)). |
+| A new session loses what the last one was doing. | A claim records the holder's branch, pull request, session and next step, and a connecting agent is told the tasks it holds ([INV-10](#inv-10)). When the repository's host reports that the recorded pull request merged, a task eligible for automatic closure can close even if its holder's session has stopped ([STATE-18](#state-18)). Each task in progress shows whether its holder is active, quiet or stalled, so work that stopped, or finished without a close, can be found ([STATE-20](#state-20)). |
 | Two agents do the same work. | One claim wins ([INV-1](#inv-1)), a claim never expires by time ([INV-2](#inv-2)), and the server works out which tasks are ready, so every agent asking gets the same answer ([INV-8](#inv-8)). |
 
 ### 1.1 Scope
@@ -487,6 +487,10 @@ from 1:
 `acceptance` stays free Markdown; the criteria are a reading of it
 ([OQ-24](open-questions.md#oq-24)).
 
+A server MAY check acceptance before closing a task. For this check, a
+criterion marked `[x]` or `[X]` in the task's acceptance is already checked.
+A criterion without that mark is outstanding.
+
 A person MAY close a task as done on their own call: they judge it done,
 although some of its criteria are unmet or no longer matter. The task's
 `closeAcceptance` records that close:
@@ -583,6 +587,11 @@ the server links as `related`. A server MUST refuse a close:
 A task it depends on MAY still be open. A commit, a pull request or a link
 MUST be refused on a close with any resolution but `done`.
 
+A server that checks acceptance MAY require evidence for every outstanding
+criterion on a close as `done`. It MUST match the evidence to the current
+criteria and record it in the same transaction as the close. A person's
+acceptance as done follows [STATE-15](#state-15).
+
 **STATE-8.** <a id="state-8"></a>Setting a status on a closed task reopens
 it. The reopen clears the close, its link and its delivery from the task;
 its history keeps them ([INV-9](#inv-9)).
@@ -605,16 +614,17 @@ tasks rely on it; such a link changes only the dropped task.
 **STATE-9.** <a id="state-9"></a>An epic MAY close once every child is
 closed, and a server SHOULD list the epics that can.
 
-**STATE-22.** <a id="state-22"></a>An epic is a container with no work of
-its own. When a change to an epic's children (a close, a reopen, a new
-child, or a child moved in or out) or the removal of the epic's `keep-open`
-label leaves the epic with at least one child and every child closed, the
-server MUST close the epic in the same transaction ([INV-5](#inv-5)),
-whoever made the change: a sender, a person, a verified merge
-([STATE-18](#state-18)) or a recorded answer. A child is a task directly
-under the epic; an epic under it counts as one child. Two changes that each
-close one of an epic's last two open children MUST still leave it closed.
-The close:
+**STATE-22.** <a id="state-22"></a>An epic groups related tasks. A child is
+a task directly under it. An epic under it counts as one child. A change to
+its children (a close, a reopen, a new child, or a child moved in or out) or
+the removal of `keep-open` can close the epic. The server MUST close it in
+the same transaction ([INV-5](#inv-5)) when it has at least one child,
+every child is closed and `keep-open` is absent. A server that checks
+acceptance includes one more condition: the epic has no outstanding
+criteria. These rules apply to any sender and to changes from a verified
+merge ([STATE-18](#state-18)) or a recorded answer. Two concurrent changes
+that close the last two open children of an eligible epic MUST still leave
+it closed. The close:
 
 - MUST record the actor the server records its own changes under as its
   closer, never the sender of the change ([AUTH-2](#auth-2)), with a reason
@@ -624,8 +634,7 @@ The close:
 - is as `no-longer-needed` when every child closed as `wont-do` or
   `no-longer-needed`, and as `done` otherwise;
 - carries no proof ([INV-7](#inv-7)), clears the epic's work in hand
-  ([STATE-13](#state-13)), and is not refused because someone holds the
-  epic or because of its acceptance.
+  ([STATE-13](#state-13)), and goes through even when someone holds the epic.
 
 An epic with no children, and an epic labelled `keep-open`, MUST NOT close
 this way. When the epic is a child of another epic, the server MUST then
@@ -674,9 +683,12 @@ close:
   steps that is still open, or a task with children that are not closed.
   Each of these stays in progress, held as it was.
 
-A report sent again finds the task closed, and closes nothing twice. Unlike
-other closes ([STATE-7](#state-7)), this one is not refused because
-someone else holds the task.
+A server that checks acceptance MUST leave a task with outstanding criteria
+in progress, with its holder and work in hand, and record the pull request
+and merge commit when it keeps a task open for that reason. Repeating a
+report for an unchanged task MUST preserve the original close or evidence
+as a single record. A verified merge can close eligible work while another
+sender holds it.
 
 ### 4.5 Approvals
 

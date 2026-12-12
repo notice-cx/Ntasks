@@ -1,36 +1,49 @@
-import { MarkdownText } from './tasks/task-markdown';
-import type { ProjectChild, ProjectPage, ProjectProgress } from '@ntasks/domain';
+import type { ProjectActivity, ProjectChild, ProjectPage, ProjectProgress } from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { ArrowRight, ChevronDown, ChevronRight, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, Plus, Target } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
-import { Kbd } from '../components/ui/kbd';
+import { AreaIcon } from '../components/AreaIcon';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { TaskComposer } from '../components/TaskComposer';
+import { Avatar } from '../components/ui/avatar';
 import { Count } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
+import { Kbd } from '../components/ui/kbd';
+import { SegmentedProgress } from '../components/ui/segmented-progress';
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { operationAvailable, useCapabilities, useCapabilitiesRead, useTaskAreas } from '../hooks/useTasks';
 import { useChangeFeed } from '../hooks/useChangeFeed';
+import { useMedia } from '../hooks/useMedia';
 import { useNow } from '../hooks/useNow';
 import { useShortcut } from '../hooks/useShortcut';
 import { ageMs, formatAge } from '../lib/format';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
-import { statusMarkOfStored } from '../lib/symbols';
+import { isAgentActor, statusMarkOfStored } from '../lib/symbols';
 import { actorLabel } from '../lib/task-model';
 import { cn } from '../lib/utils';
+import { goalTarget } from './GoalOutcome';
+import { MarkdownText, TaskPrefixesProvider } from './tasks/task-markdown';
+import './project-work.css';
 
-type Scope = { area: string; projectId: string };
+type Scope = { area: string; projectId: string; canFilter: boolean };
+type TaskVisibility = { showDone: boolean; decisions: ReadonlySet<string> };
 
-function useProjectPage(scope: Scope, parent?: string, enabled = true) {
+function useProjectPage(scope: Scope, showDone: boolean, parent?: string, enabled = true) {
   const api = useTasksApi();
+  const includeClosed = scope.canFilter && !showDone ? false : undefined;
   return useInfiniteQuery({
-    queryKey: ['tasks', scope.area, 'project', scope.projectId, parent ?? null],
+    queryKey: ['tasks', scope.area, 'project', scope.projectId, parent ?? null, includeClosed ?? null],
     queryFn: async ({ pageParam, signal }): Promise<ProjectPage> => {
-      const page = await api.getProject!(scope.area, scope.projectId, { parent, cursor: pageParam }, signal);
+      const page = await api.getProject!(
+        scope.area,
+        scope.projectId,
+        { parent, cursor: pageParam, includeClosed },
+        signal,
+      );
       return parent === undefined && pageParam === undefined
         ? page
         : { children: page.children, nextCursor: page.nextCursor };
@@ -38,39 +51,68 @@ function useProjectPage(scope: Scope, parent?: string, enabled = true) {
     enabled: !!api.getProject && enabled,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor,
+    placeholderData: (previous, query) =>
+      query?.queryKey[1] === scope.area &&
+      query.queryKey[3] === scope.projectId &&
+      query.queryKey[4] === (parent ?? null)
+        ? previous
+        : undefined,
   });
 }
 
 function ProgressCount({ progress }: { progress: ProjectProgress }) {
   return (
-    <span className="nums whitespace-nowrap text-meta text-ink-3">
-      {progress.done} of {progress.total} done
+    <span className="project-work-count nums">
+      <strong>{progress.done}</strong> of {progress.total} done
     </span>
   );
+}
+
+function finishedPhase(row: ProjectChild): boolean {
+  return !!row.progress && row.progress.total > 0 && row.progress.done === row.progress.total;
 }
 
 function TaskChildren({
   scope,
   result,
+  visibility,
   depth = 0,
+  autoOpen = true,
 }: {
   scope: Scope;
   result: ReturnType<typeof useProjectPage>;
+  visibility: TaskVisibility;
   depth?: number;
+  autoOpen?: boolean;
 }) {
-  const rows = result.data?.pages.flatMap((page) => page.children) ?? [];
-  const currentPhase =
-    depth === 0
-      ? rows.find(
-          (row) => row.hasChildren && row.status !== 'closed' && row.progress && row.progress.done < row.progress.total,
-        )
+  const rows =
+    result.data?.pages
+      .flatMap((page) => page.children)
+      .filter(
+        (row) =>
+          row.hasChildren || (!visibility.decisions.has(row.id) && (visibility.showDone || row.status !== 'closed')),
+      ) ?? [];
+  const phases = rows.filter((row) => row.progress !== null && row.hasChildren);
+  const hasPhaseHeadings = depth === 0 && (phases.length > 1 || phases.some(finishedPhase));
+  // Open one branch at each of the first two levels and fetch other branches on demand.
+  const current =
+    autoOpen && depth < 2
+      ? rows.find((row) => row.hasChildren && row.status !== 'closed' && !finishedPhase(row))
       : undefined;
   return (
     <>
       {rows.length > 0 && (
-        <ul className="m-0 list-none p-0">
+        <ul className="project-work-rows">
           {rows.map((row) => (
-            <WorkRow key={row.id} row={row} scope={scope} depth={depth} initiallyOpen={row.id === currentPhase?.id} />
+            <WorkRow
+              key={row.id}
+              row={row}
+              scope={scope}
+              visibility={visibility}
+              depth={depth}
+              phaseHeading={hasPhaseHeadings && row.hasChildren && row.progress !== null}
+              initiallyOpen={row.id === current?.id}
+            />
           ))}
         </ul>
       )}
@@ -83,22 +125,40 @@ function TaskChildren({
         />
       ) : result.isPending ? (
         <PageSkeleton shape="list" />
+      ) : result.hasNextPage ? (
+        <Button size="sm" className="mt-3" disabled={result.isFetching} onClick={() => void result.fetchNextPage()}>
+          Show more tasks
+        </Button>
       ) : (
-        result.hasNextPage && (
-          <Button size="sm" disabled={result.isFetchingNextPage} onClick={() => void result.fetchNextPage()}>
-            Show more tasks
-          </Button>
+        rows.length === 0 && (
+          <p className="mt-4 text-label text-ink-3">
+            {visibility.showDone ? 'No tasks to show.' : 'No open tasks to show.'}
+          </p>
         )
       )}
     </>
   );
 }
 
-function NestedWork({ scope, parent, depth }: { scope: Scope; parent: string; depth: number }) {
-  const read = useProjectPage(scope, parent);
+function NestedWork({
+  scope,
+  parent,
+  depth,
+  visibility,
+  autoOpen,
+  phaseHeading,
+}: {
+  scope: Scope;
+  parent: string;
+  depth: number;
+  visibility: TaskVisibility;
+  autoOpen: boolean;
+  phaseHeading: boolean;
+}) {
+  const read = useProjectPage(scope, visibility.showDone, parent);
   return (
-    <div className={cn('border-s border-border', depth <= 3 && 'ms-2 ps-2 sm:ms-4 sm:ps-3')}>
-      <TaskChildren scope={scope} result={read} depth={depth} />
+    <div className={cn(depth <= 3 && 'project-work-indent', phaseHeading && 'project-work-branch')}>
+      <TaskChildren scope={scope} result={read} depth={depth} visibility={visibility} autoOpen={autoOpen} />
     </div>
   );
 }
@@ -106,67 +166,139 @@ function NestedWork({ scope, parent, depth }: { scope: Scope; parent: string; de
 function WorkRow({
   row,
   scope,
+  visibility,
   depth,
+  phaseHeading,
   initiallyOpen,
 }: {
   row: ProjectChild;
   scope: Scope;
+  visibility: TaskVisibility;
   depth: number;
+  phaseHeading: boolean;
   initiallyOpen: boolean;
 }) {
   const paths = usePaths();
-  const [open, setOpen] = useState(initiallyOpen);
+  const [expanded, setExpanded] = useState<boolean>();
+  const open = expanded ?? initiallyOpen;
   const phase = row.progress;
-  const complete = phase !== null && phase.total > 0 && phase.done === phase.total;
-  const status = row.awaitingHuman
-    ? 'waiting'
-    : row.status === 'open' && !row.ready && !phase
-      ? 'blocked'
-      : statusMarkOfStored(row.status);
-  const ready = !phase && !row.awaitingHuman && row.ready && row.status === 'open';
-  const muted = phase ? !complete : row.resolution !== 'done';
+  const complete = finishedPhase(row);
+  let status = statusMarkOfStored(row.status);
+  if (complete) status = 'done';
+  else if (row.awaitingHuman) status = 'waiting';
+  else if (status !== 'parked' && (row.blocked || row.needsDecision)) status = 'blocked';
+  else if (phase && status === 'open' && (phase.done > 0 || (phase.inProgress ?? 0) > 0)) status = 'in-progress';
+  const muted = !complete && row.resolution !== 'done';
+  const actor = row.status === 'closed' ? (row.closedBy ?? row.assignee) : row.assignee;
+  const name = actor && actorLabel(actor);
   const toggle = row.hasChildren && (
     <button
       type="button"
       aria-expanded={open}
       aria-label={`${open ? 'Collapse' : 'Expand'} ${row.title}`}
-      onClick={() => setOpen(!open)}
-      className="grid size-9 shrink-0 place-items-center rounded-md text-ink-3 hover:bg-hover hover:text-ink"
+      onClick={() => setExpanded(!open)}
+      className="project-work-expand"
     >
       {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
     </button>
   );
   return (
-    <li className={phase ? 'mt-4' : ''}>
+    <li className={cn(phaseHeading && 'project-work-phase')}>
       <div
         className={cn(
-          'flex min-w-0 items-center gap-2 border-b border-border',
-          phase ? 'min-h-12 py-1 border-s-2 border-s-transparent bg-surface px-2 sm:px-3' : 'h-9 px-1',
-          complete && 'border-s-done bg-done/5',
+          'project-work-row',
+          phaseHeading && 'project-work-phase-heading',
+          phaseHeading && complete && 'project-work-phase-done',
         )}
       >
-        <StatusMark status={complete ? 'done' : status} muted={muted} size={phase ? 18 : 14} />
+        {!phaseHeading && toggle}
+        {!phaseHeading && depth > 0 && !row.hasChildren && <span aria-hidden className="project-work-connector" />}
+        <StatusMark
+          status={status}
+          label={row.needsDecision && status === 'blocked' ? null : undefined}
+          muted={muted}
+          size={phaseHeading ? 18 : 13}
+        />
         <Link
-          className={cn(
-            'min-w-0 flex-1 text-ink hover:underline',
-            phase ? 'text-base font-semibold [overflow-wrap:anywhere]' : 'truncate text-label',
-          )}
-          title={row.title}
+          className="project-work-task"
+          title={`${row.title} (${row.id})`}
+          aria-description={row.id}
           to={paths.task(row.id)}
         >
           {row.title}
         </Link>
-        <span className="max-w-[30%] truncate text-meta text-ink-3">{row.id}</span>
-        {ready && <span className="text-meta font-medium text-ink-2">Ready</span>}
-        {phase ? (
+        {phaseHeading && phase ? (
           <ProgressCount progress={phase} />
-        ) : (
-          row.assignee && <span className="max-w-24 truncate text-meta text-ink-3">{actorLabel(row.assignee)}</span>
-        )}
-        {toggle}
+        ) : row.needsDecision && status === 'blocked' ? (
+          <span className="project-work-need">Needs decision</span>
+        ) : actor && name ? (
+          <span className="project-work-assignee" title={name}>
+            <Avatar name={name} agent={isAgentActor(actor)} size={18} decorative />
+            <span className="project-work-assignee-name">{name}</span>
+          </span>
+        ) : null}
+        {phaseHeading && toggle}
       </div>
-      {open && <NestedWork scope={scope} parent={row.id} depth={depth + 1} />}
+      {open && row.hasChildren && (
+        <NestedWork
+          scope={scope}
+          parent={row.id}
+          depth={depth + 1}
+          visibility={{ ...visibility, showDone: visibility.showDone || complete || row.status === 'closed' }}
+          autoOpen={initiallyOpen}
+          phaseHeading={phaseHeading}
+        />
+      )}
     </li>
+  );
+}
+
+function activityVerb(change: ProjectActivity) {
+  if (change.choice) return `chose “${change.choice.label}” for`;
+  if (change.claimed) return 'started';
+  switch (change.action) {
+    case 'closed':
+      return change.resolution === 'done' ? 'completed' : 'closed';
+    case 'commented':
+      return 'commented on';
+    default:
+      return change.action;
+  }
+}
+
+function ProjectChanges({ changes }: { changes: readonly ProjectActivity[] }) {
+  const paths = usePaths();
+  const now = useNow();
+  const seen = new Set<string>();
+  const recent = changes
+    .filter(({ taskId }) => {
+      if (seen.has(taskId)) return false;
+      seen.add(taskId);
+      return true;
+    })
+    .slice(0, 5);
+  return (
+    <section className="project-work-changes" aria-label="Recent changes">
+      <h2>Recent changes</h2>
+      <ul className="project-work-rows">
+        {recent.map((change) => {
+          const actor = change.choice?.by ?? change.actor;
+          const name = actorLabel(actor);
+          return (
+            <li key={change.seq}>
+              <Avatar name={name} agent={isAgentActor(actor)} size={18} decorative />
+              <Link to={paths.task(change.taskId)} title={change.title}>
+                <strong>{name}</strong> {activityVerb(change)} {change.title}
+                {change.resolution === 'duplicate' && ' as a duplicate'}
+              </Link>
+              <time dateTime={change.at} className="nums">
+                {formatAge(ageMs(now, change.at))}
+              </time>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 
@@ -176,15 +308,19 @@ export default function ProjectWorkRoute() {
   const capabilities = useCapabilities(area);
   const paths = usePaths();
   const location = useLocation();
-  const now = useNow();
+  const wide = useMedia('(min-width: 64rem)');
   const areas = useTaskAreas();
+  const prefixes = useMemo(() => new Set(areas.data?.map(({ prefix }) => prefix)), [areas.data]);
   const selectedArea = areas.data?.find((item) => item.key === area || item.areaId === area);
   const [composing, setComposing] = useState(false);
-  const scope = { area, projectId };
+  const [showDone, setShowDone] = useState(false);
+  const scope = { area, projectId, canFilter: capabilities.projectTaskVisibility === true };
   const access = useCapabilitiesRead();
-  const result = useProjectPage(scope, undefined, capabilities.boundedProjects === true);
+  const result = useProjectPage(scope, showDone, undefined, capabilities.boundedProjects === true);
   const first = result.data?.pages[0];
   const project = first?.project;
+  const description = project?.description.trim();
+  const longDescription = !!description && (description.length > 480 || description.split('\n').length > 8);
   useChangeFeed([{ project: area, lastSeq: first?.lastSeq }], areas.data);
   usePageTitle(project?.title ?? 'Project');
   const canCreate = !!project && !!selectedArea && !selectedArea.disabled && operationAvailable(capabilities, 'create');
@@ -192,19 +328,51 @@ export default function ProjectWorkRoute() {
   useShortcut('c', compose, canCreate && !composing);
   const decisions = first?.decisions ?? [];
   const changes = first?.changes ?? [];
-  const back = paths.area(area);
+  const visibility = { showDone, decisions: new Set(decisions.map(({ id }) => id)) };
+  const decisionCount = first?.decisionCount ?? decisions.length;
   const focus = (id: string) => `${paths.focus}?${new URLSearchParams({ area, task: id })}`;
   const currentArea = project && areas.data?.find((item) => item.areaId === project.areaId);
   if (project && currentArea && (project.id !== projectId || currentArea.key !== area)) {
     return <Navigate replace to={paths.boundedProject(currentArea.key, project.id)} state={location.state} />;
   }
+  const waiting = decisions.length > 0 && (
+    <section className="project-work-decisions" aria-label="Waiting for you">
+      <h2>
+        <StatusMark status="waiting" label={null} /> Waiting for you <Count value={decisionCount} tone="wait" />
+      </h2>
+      {decisions.map((decision) => {
+        const question = decision.question ?? decision.title;
+        return (
+          <article className="project-work-decision" key={decision.id}>
+            <h3>{question}</h3>
+            {decision.blocks && <p>Blocks {decision.blocks}</p>}
+            <Link to={focus(decision.id)} state={{ returnTo: location.pathname }}>
+              {decision.kind === 'approval'
+                ? 'Review approval'
+                : decision.kind === 'request'
+                  ? 'Review request'
+                  : 'Review decision'}
+              <span className="sr-only"> {question}</span>
+              <ArrowRight aria-hidden size={15} />
+            </Link>
+          </article>
+        );
+      })}
+      {decisionCount > decisions.length && (
+        <Link to={`${paths.focus}?${new URLSearchParams({ area })}`} state={{ returnTo: location.pathname }}>
+          Review Area requests <ArrowRight aria-hidden size={15} />
+        </Link>
+      )}
+    </section>
+  );
   return (
     <>
       <TopBar
         title={
-          <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-label text-ink-3">
-            <Link to={back} className="truncate font-medium text-ink hover:underline">
-              {selectedArea?.name ?? area}
+          <nav aria-label="Breadcrumb" className="project-work-breadcrumb">
+            <Link to={paths.area(area)}>
+              {selectedArea && <AreaIcon area={selectedArea} size={20} />}
+              <span>{selectedArea?.name ?? area}</span>
             </Link>
             <ChevronRight aria-hidden size={14} />
             Project
@@ -214,9 +382,15 @@ export default function ProjectWorkRoute() {
         {canCreate && (
           <>
             <BarSpacer />
-            <Button size="sm" onClick={compose} aria-keyshortcuts="C">
+            <Button
+              variant="primary"
+              onClick={compose}
+              aria-label="New task"
+              aria-keyshortcuts="C"
+              className="max-sm:w-9 max-sm:px-0"
+            >
               <Plus aria-hidden />
-              New task <Kbd className="max-sm:hidden">C</Kbd>
+              <span className="max-sm:hidden">New task</span> <Kbd className="max-sm:hidden">C</Kbd>
             </Button>
           </>
         )}
@@ -229,7 +403,7 @@ export default function ProjectWorkRoute() {
           prefill={{ project: selectedArea.key, parent: project.id }}
         />
       )}
-      <div className="mx-auto w-full max-w-[1184px] px-4 py-6 sm:px-7 sm:py-9 xl:px-10">
+      <div className="project-work">
         {access.isError && !access.data ? (
           <ReadFailed
             title="Couldn’t check Project access"
@@ -254,105 +428,71 @@ export default function ProjectWorkRoute() {
           )
         ) : (
           <>
-            <header className="border-b border-border pb-5 sm:pb-7">
-              <h1 className="m-0 text-[28px]/tight font-semibold tracking-[-0.035em] text-ink sm:text-[36px]/tight [overflow-wrap:anywhere]">
-                {project.title}
-              </h1>
-              <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-label font-medium">
-                {project.goal && (
-                  <Link
-                    to={paths.areaGoal(currentArea?.key ?? area, project.goal.id)}
-                    className="min-w-0 text-accent-text hover:underline [overflow-wrap:anywhere]"
-                  >
-                    {project.goal.title}
-                  </Link>
-                )}
-                <Link to={paths.task(project.id)} className="text-ink-2 hover:text-ink hover:underline">
-                  Open Project task
-                </Link>
-              </div>
-              {project.description && (
-                <p className="mt-2 mb-0 max-w-prose whitespace-pre-line text-sm text-ink-2 [overflow-wrap:anywhere]">
-                  {project.description}
-                </p>
-              )}
-              {project.acceptance?.trim() && (
-                <section aria-label="Done when" className="mt-4 max-w-prose">
-                  <h2 className="mb-1 text-label font-semibold text-ink">Done when</h2>
-                  <MarkdownText source={project.acceptance} className="text-sm text-ink-2" />
-                </section>
+            <header className="project-work-intro">
+              <h1>{project.title}</h1>
+              {description && (
+                <TaskPrefixesProvider value={prefixes}>
+                  {longDescription ? (
+                    <details className="project-work-description">
+                      <summary>Project description</summary>
+                      <MarkdownText source={description} className="project-work-markdown" />
+                    </details>
+                  ) : (
+                    <MarkdownText source={description} className="project-work-description project-work-markdown" />
+                  )}
+                </TaskPrefixesProvider>
               )}
             </header>
-            <div className="mt-6 grid min-w-0 items-start gap-y-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:gap-x-8">
-              {decisions.length > 0 && (
-                <aside className="border-s-2 border-wait ps-4 lg:col-start-2 lg:row-start-1">
-                  <h2 className="m-0 flex items-center gap-2 text-label font-medium text-wait-text">
-                    <StatusMark status="waiting" label={null} />
-                    Waiting for you <Count value={first?.decisionCount ?? decisions.length} tone="wait" />
-                  </h2>
-                  {decisions.map((decision) => (
-                    <Link
-                      key={decision.id}
-                      to={focus(decision.id)}
-                      state={{ returnTo: location.pathname }}
-                      className="mt-2 flex min-h-9 items-center justify-between gap-2 text-base font-medium text-ink hover:underline [overflow-wrap:anywhere]"
-                    >
-                      {decision.title}
-                      <ArrowRight aria-hidden size={16} className="shrink-0 text-accent-text" />
-                    </Link>
-                  ))}
-                  {(first?.decisionCount ?? 0) > decisions.length && (
-                    <Link
-                      className="text-label text-accent-text hover:underline"
-                      to={`${paths.focus}?${new URLSearchParams({ area })}`}
-                      state={{ returnTo: location.pathname }}
-                    >
-                      Review Area requests
-                    </Link>
-                  )}
-                </aside>
-              )}
-              <section className="min-w-0 lg:col-start-1 lg:row-start-1 lg:row-span-2" aria-label="Task progress">
-                <div className="flex items-baseline justify-between gap-3">
-                  <h2 className="m-0 text-base font-semibold text-ink">Task progress</h2>
+            <div className="project-work-layout">
+              {!wide && waiting}
+              <section aria-label="Task progress" className="project-work-progress">
+                <div className="project-work-progress-heading">
+                  <h2>Task progress</h2>
                   <ProgressCount progress={project.progress} />
                 </div>
-                <progress
-                  aria-label="Completed delivery tasks"
-                  className="mt-2 block h-1.5 w-full overflow-hidden rounded-full border-0 bg-border [&::-webkit-progress-bar]:bg-border [&::-webkit-progress-value]:bg-done [&::-moz-progress-bar]:bg-done"
-                  value={project.progress.done}
-                  max={Math.max(1, project.progress.total)}
-                />
-                {project.progress.retired > 0 && (
-                  <p className="mt-2 text-meta text-ink-3">{project.progress.retired} retired</p>
-                )}
-                <TaskChildren scope={scope} result={result} />
-                {first?.children.length === 0 && <p className="text-label text-ink-3">No tasks in this Project.</p>}
+                <SegmentedProgress progress={project.progress} label="Delivery task progress" />
+                <div className="project-work-visibility">
+                  {project.progress.retired > 0 && <span>{project.progress.retired} retired</span>}
+                  <button type="button" onClick={() => setShowDone(!showDone)} aria-pressed={showDone}>
+                    {showDone ? 'Hide done' : 'Show done'}
+                  </button>
+                </div>
+                <TaskChildren scope={scope} result={result} visibility={visibility} />
               </section>
-              {changes.length > 0 && (
-                <section className="border-t border-border pt-4 lg:col-start-2" aria-label="Recent changes">
-                  <h2 className="mb-2 mt-0 text-base font-semibold text-ink">Recent changes</h2>
-                  <ul className="m-0 list-none p-0">
-                    {changes.slice(0, 5).map((change) => (
-                      <li className="mb-2 flex items-baseline gap-3" key={change.seq}>
-                        <Link
-                          to={paths.task(change.taskId)}
-                          className="min-w-0 flex-1 text-label text-ink-2 hover:underline [overflow-wrap:anywhere]"
-                        >
-                          <strong className="block font-medium text-ink">{change.title}</strong>
-                          <span className="text-meta text-ink-3">
-                            {actorLabel(change.choice?.by ?? change.actor)}{' '}
-                            {change.choice ? <>chose “{change.choice.label}”</> : change.action}
-                          </span>
-                        </Link>
-                        <time dateTime={change.at} className="nums shrink-0 text-meta text-ink-3">
-                          {formatAge(ageMs(now, change.at))}
-                        </time>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
+              {((wide && waiting) || project.goal || changes.length > 0) && (
+                <aside className="project-work-rail" aria-label="Project context">
+                  {wide && waiting}
+                  {project.goal && (
+                    <section className="project-work-goal" aria-label="Goal">
+                      <h2>
+                        <Target aria-hidden size={15} /> Goal
+                      </h2>
+                      <Link to={paths.areaGoal(currentArea?.key ?? area, project.goal.id)}>
+                        {project.goal.title} <ArrowUpRight aria-hidden size={14} />
+                      </Link>
+                      {project.goal.criterion && (
+                        <p>
+                          {project.goal.criterion.measure} {goalTarget(project.goal.criterion, true)}
+                        </p>
+                      )}
+                    </section>
+                  )}
+                  {changes.length > 0 && <ProjectChanges changes={changes} />}
+                </aside>
               )}
+              <footer className="project-work-details">
+                {project.acceptance?.trim() && (
+                  <details>
+                    <summary>Done when</summary>
+                    <TaskPrefixesProvider value={prefixes}>
+                      <MarkdownText source={project.acceptance} className="mt-2 text-sm text-ink-2" />
+                    </TaskPrefixesProvider>
+                  </details>
+                )}
+                <Link to={paths.task(project.id)}>
+                  Open Project task <ArrowUpRight aria-hidden size={14} />
+                </Link>
+              </footer>
             </div>
           </>
         )}

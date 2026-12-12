@@ -100,6 +100,7 @@ function MemberRow({ member }: { member: WorkspaceMember }) {
       <Button
         size="sm"
         disabled={remove.isPending}
+        aria-label={`Remove ${member.name} from this workspace`}
         data-confirm-remove=""
         onClick={() =>
           remove.mutate(member.userId, {
@@ -115,7 +116,7 @@ function MemberRow({ member }: { member: WorkspaceMember }) {
       </Button>
     </>
   ) : (
-    <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+    <Button size="sm" variant="ghost" aria-label={`Remove ${member.name}`} onClick={() => setConfirming(true)}>
       Remove
     </Button>
   );

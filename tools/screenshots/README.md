@@ -8,7 +8,7 @@ its features in [The web app](../../docs/web-app.md#walkthroughs).
 
 ```sh
 pnpm screenshots          # every still picture
-pnpm screenshots design   # only the ones named: hero, board, task, focus, live, phone, sign-in, agent-access, design
+pnpm screenshots design   # only the ones named: hero, goal, project, project-task, board, task, focus, live, phone, sign-in, agent-access, design
 ```
 
 Run it from the repository root after a change to a page the pictures show.
@@ -16,14 +16,17 @@ It writes WebP files to `docs/images/`:
 
 | File | Shows |
 |---|---|
-| `hero-light.webp`, `hero-dark.webp` | Home's waiting requests and first Area card, 1100 by 736 pixels before framing, with a transparent margin so the frame shows on GitHub's light and dark pages |
-| `board-light.webp`, `board-dark.webp` | The Tasks board, 1100 pixels wide: the sidebar, Waiting for you, then every group to Done |
+| `hero-light.webp`, `hero-dark.webp` | Home's leading request and the Area cards, 1100 by 736 pixels before framing, with a transparent margin so the frame shows on GitHub's light and dark pages |
+| `goal-light.webp`, `goal-dark.webp` | The sign-in Goal in the Example web app Area, with its 34-second baseline and the Project that contributes to it |
+| `project-light.webp`, `project-dark.webp` | The sign-in Project, with its completed phase and open work |
+| `project-task-light.webp`, `project-task-dark.webp` | Screen-reader task `web-k3m9.2` in that Project, with its acceptance criteria and the agent's progress |
+| `board-light.webp`, `board-dark.webp` | All tasks, 1100 pixels wide, with Waiting for you, the status groups and the sign-in Project's progress |
 | `task-light.webp`, `task-dark.webp` | The page of task `web-b2r6`, 1100 pixels wide, whose description uses headings, lists, a code block and a task-id link |
-| `focus-light.webp`, `focus-dark.webp` | Focus on the decision `web-d4x1`, 1100 pixels wide: its card with three options |
-| `live-light.webp`, `live-dark.webp` | The Live page's board, 1100 pixels wide, with two cards in each column |
-| `phone-light.webp`, `phone-dark.webp` | Home's waiting requests and first Area card, 390 by 940 pixels |
+| `focus-light.webp`, `focus-dark.webp` | Focus on the sign-in question, 1100 pixels wide, with three options and links to adjacent requests |
+| `live-light.webp`, `live-dark.webp` | The Live board, 1100 pixels wide, with distinct labels for work waiting to ship and two live changes |
+| `phone-light.webp`, `phone-dark.webp` | Home's leading request and both example Areas, 390 by 940 pixels |
 | `sign-in-light.webp`, `sign-in-dark.webp` | The Worker's sign-in page, 560 pixels wide |
-| `agent-access-light.webp`, `agent-access-dark.webp` | The Worker's agent approval page for an invented agent and the two example Areas, 560 pixels wide |
+| `agent-access-light.webp`, `agent-access-dark.webp` | The Worker's approval page for an invented agent, with its requested access, return address and two example Areas, 560 pixels wide |
 | `design-light.webp`, `design-dark.webp` | The design gallery at `/design`, 1440 pixels wide and as tall as the page |
 
 The desktop pictures are 1100 pixels wide so that their text stays readable
@@ -87,11 +90,12 @@ Area waits for a deploy.
 pnpm screenshots fit
 ```
 
-Checks that every page fits a phone's screen, and draws no picture. It opens
-Home, the board's views, Focus, Live, Recent activity, Productivity, each Settings tab and every
+Checks the listed fixture views at phone widths without saving pictures. It opens
+Home, the board's views, Focus, Live, Recent activity, each Settings tab and every
 task the board links to, 320 and 390 pixels wide on an emulated touch screen.
-A page fails when:
+The sign-in Goal and Project are included. A page fails when:
 
+- a rounded panel uses a decorative edge accent;
 - it is wider than the screen, as the invented tasks draw it;
 - it is wider than the screen once the text people and agents write is as
   long as real tasks hold it: each decision option becomes a 66-character

@@ -5,7 +5,14 @@
  * Statuses, types and link types stay strings here: a value this build has
  * never seen is drawn as itself instead of breaking the page.
  */
-import type { ProjectProgress, TaskPlanningContext, TaskResolution, TaskStep, TaskWork } from '@ntasks/domain';
+import type {
+  AcceptanceCheck,
+  ProjectProgress,
+  TaskPlanningContext,
+  TaskResolution,
+  TaskStep,
+  TaskWork,
+} from '@ntasks/domain';
 
 export type { StepMark, StepMarking, TaskStep } from '@ntasks/domain';
 
@@ -321,6 +328,20 @@ export interface FinishedWin {
 
 export type Win = ShippedWin | DecidedWin | FinishedWin;
 
+/** An agent's completed task with a recorded artifact or passing check. */
+export interface AgentResult {
+  readonly kind: 'result';
+  readonly id: string;
+  readonly title: string;
+  readonly at: string;
+  readonly projectId: string;
+  readonly by: string;
+  readonly model: string | null;
+  readonly summary: string | null;
+  readonly link: string | null;
+  readonly check: string | null;
+}
+
 /** One UTC day's wins, by kind. */
 export interface WinsDay {
   /** YYYY-MM-DD. */
@@ -354,6 +375,8 @@ export interface WinsPage {
   readonly days: readonly WinsDay[];
   /** Every win, newest first. */
   readonly wins: readonly Win[];
+  /** Up to eight agent results per day in this page's Area and time window. */
+  readonly results?: readonly AgentResult[];
 }
 
 /** One day of the burn-down. Every count is null on a day that ended before anything was recorded. */
@@ -485,6 +508,8 @@ export interface TasksCapabilities {
   /** The server advertises a read of work directly waiting on a decision. */
   decisionImpact?: boolean;
   boundedProjects?: boolean;
+  projectTaskVisibility?: boolean;
+  acceptanceChecks?: boolean;
   /** The server accepts canonical Area routes and task scope. */
   areas?: boolean;
   areaSearch?: boolean;
@@ -635,8 +660,9 @@ export interface NewExternalLink {
   kind?: string;
 }
 
-/** How a close ended when it is not done, and for a duplicate the other task. */
+/** Evidence for checked work, or the resolution when nothing shipped. */
 export interface CloseOptions {
+  checks?: readonly AcceptanceCheck[];
   resolution?: TaskResolution;
   duplicateOf?: string;
 }

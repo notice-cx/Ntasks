@@ -1,7 +1,7 @@
 import type { DecisionImpactPage } from './engine.ts';
 import type { Goal } from './goals.ts';
 import type { ProjectId } from './projects.ts';
-import type { AreaId, ProjectProgress, TaskResolution, TaskStatus } from './task.ts';
+import type { AreaId, DeliveryStage, ProjectProgress, TaskResolution, TaskStatus } from './task.ts';
 
 export interface HomeAsk {
   readonly taskId: string;
@@ -11,6 +11,7 @@ export interface HomeAsk {
   readonly kind: 'approve' | 'answer' | 'choose' | 'do' | 'done';
   readonly canDecide: boolean;
   readonly question: string;
+  readonly filedBy?: string;
   readonly context: string | null;
   readonly recommendation: { readonly key: string; readonly label: string; readonly detail: string | null } | null;
   readonly impact: DecisionImpactPage['tasks'];
@@ -56,6 +57,7 @@ export interface HomeOutcome {
   readonly kind: 'closed' | 'updated' | 'commented';
   /** The reason for closing without marking the task done. */
   readonly resolution?: TaskResolution;
+  readonly deliveryStage?: DeliveryStage;
   readonly summary: string | null;
   readonly proof: { readonly url: string; readonly label: string } | null;
 }
@@ -63,6 +65,8 @@ export interface HomeOutcome {
 export interface HomePage {
   readonly asks: readonly HomeAsk[];
   readonly moreAsks: boolean;
+  /** Whether any Area included in this summary contains a task. */
+  readonly hasTasks?: boolean;
   readonly areas: readonly HomeArea[];
   readonly outcomes: readonly HomeOutcome[];
   readonly canDecide: boolean;

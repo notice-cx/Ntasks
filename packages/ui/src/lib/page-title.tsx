@@ -53,5 +53,7 @@ export function TitleProvider({ onTitle, children }: { onTitle?: (title: string)
 export function usePageTitle(lead: string, ...rest: readonly (string | null | undefined | false)[]): void {
   const set = useContext(TitleSetter);
   const title = pageTitle(lead, ...rest);
-  useEffect(() => set(title), [set, title]);
+  useEffect(() => {
+    set(title);
+  }, [set, title]);
 }

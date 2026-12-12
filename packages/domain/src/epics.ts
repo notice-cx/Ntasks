@@ -1,8 +1,9 @@
 /**
- * An epic is a container with no work of its own (STATE-22,
- * spec/protocol.md): once every task under it is closed, the server closes
- * it in the same write, and reopens it when one of them is open again.
+ * An epic groups related work (STATE-22, spec/protocol.md). Once every task
+ * under it is closed and its own criteria are met, the server can close it
+ * in the same write and reopen it when one of them is open again.
  */
+import { hasOutstandingAcceptance } from './criteria.ts';
 import type { TaskResolution, TaskStatus, TaskType } from './task.ts';
 
 /** The actor Ntasks records the changes it makes on its own under, such as an epic it closes. */
@@ -33,13 +34,14 @@ export interface EpicFacts {
   readonly status: TaskStatus;
   readonly labels: readonly string[];
   readonly closedBy: string | null;
+  readonly acceptance: string;
 }
 
 /**
  * What a write does to the task its children are under: closes it, with the
  * resolution its children give, when it is an open epic not labelled
- * keep-open with at least one task under it and every one closed; reopens it
- * when it is an epic Ntasks closed and one of them is open; else nothing.
+ * keep-open with no outstanding acceptance and at least one task under it,
+ * all closed. Reopens an epic Ntasks closed if one child is open.
  */
 export function epicChange(
   epic: EpicFacts,
@@ -48,7 +50,8 @@ export function epicChange(
   if (epic.type !== 'epic') return null;
   const open = children.some((child) => !child.closed);
   if (epic.status === 'closed') return epic.closedBy === NTASKS_ACTOR && open ? 'reopen' : null;
-  if (children.length === 0 || open || epic.labels.includes(KEEP_OPEN)) return null;
+  if (children.length === 0 || open || epic.labels.includes(KEEP_OPEN) || hasOutstandingAcceptance(epic.acceptance))
+    return null;
   return { close: epicResolution(children.map((child) => child.resolution ?? 'done')) };
 }
 

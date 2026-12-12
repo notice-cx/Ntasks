@@ -14,7 +14,7 @@ repositories your agents work in.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-shipped-dark.webp">
-  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Waiting for you lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
+  <img src="images/walkthrough-shipped-light.webp" width="800" alt="Live lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
 </picture>
 
 The site's [Built to live diagram](https://ntasks.notice.cx/#built-to-live)
@@ -86,9 +86,16 @@ move it from there:
   for tasks already waiting for a merge, such as those closed before GitHub
   was connected.
 - **A merge whose event never came.** A task still in progress whose work
-  names a pull request closes as done when Ntasks asks GitHub and finds it
-  merged, as the merge event would have closed it. Ntasks asks when the app
-  is installed and on each of its other checks.
+  names a pull request follows the same [rules for a verified merge](concepts.md#closed-by-a-merge)
+  when Ntasks asks GitHub and finds it merged. Ntasks asks when the app is
+  installed and on each of its other checks.
+- **Acceptance is still outstanding.** A verified merge can leave the task
+  open and record the pull request, merge commit and time. Closing with
+  evidence for the criteria and the same pull request then starts at Merged.
+  If a GitHub deployment webhook for that commit follows the merge while the
+  task is still open, Ntasks can record it too. The later close starts at
+  Live when that deployment counts for the Area. A task labelled
+  `keep-open` follows the ordinary delivery path after its holder closes it.
 
 ## Projects without pull requests
 
@@ -96,9 +103,9 @@ Where you and your agents commit straight to the default branch and push it
 yourself, a task moves through the same stages:
 
 1. **Built** when an agent closes it with its commit. The Live page says
-   Not pushed yet.
+   Push not recorded.
 2. **Merged** when you push: GitHub sends the push, and every task closed
-   with one of its commits moves on. The Live page says Not deployed yet.
+   with one of its commits moves on. The Live page says Deploy not recorded.
 3. **Live** when the deploy of the push passes, such as Cloudflare's
    `Workers Builds:` check on its newest commit. That check ships every
    commit of the push, so it moves all of their tasks.
@@ -149,7 +156,7 @@ an Area with **Changes go live by a deploy** turned on, in Settings,
 Areas. In any other Area it stops at Merged. A task whose repository
 is ticked under **Merges go live** moves to Live on either signal. A change
 that went live with no deploy GitHub reports is moved with **Mark as live**
-on its task page, or `report_delivery` naming the task by id.
+on its task page, or `report_delivery` naming the task by id. For an Area without deploys the action reads **Mark as merged**.
 
 ## Approve a pull request in Ntasks
 

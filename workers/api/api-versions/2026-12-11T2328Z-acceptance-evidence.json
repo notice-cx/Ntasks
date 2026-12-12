@@ -1,0 +1,8 @@
+{
+  "added": "The acceptanceChecks capability advertises checks on POST /api/tasks/:id/close. Each check gives the current criterion and its evidence in criterion order. A close as done records the evidence as a task comment. PATCH /api/tasks/:id takes the same checks when an API edit removes, replaces or ticks unchecked criteria, and records the evidence with the edit. Verified merges and epic rollups leave tasks with unchecked criteria open.",
+  "routes": {
+    "GET /api/tasks/capabilities": {
+      "acceptanceChecks": "boolean"
+    }
+  }
+}

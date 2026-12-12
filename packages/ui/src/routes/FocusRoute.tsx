@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronLeft, Inbox, SendHorizontal } from 'lucide-react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { Check, ChevronLeft, ChevronRight, Inbox, SendHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { TaskChoiceKey } from '../api/types';
 import { PageSkeleton, ReadFailed } from '../components/surface';
@@ -11,7 +11,6 @@ import { Kbd } from '../components/ui/kbd';
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useBoard } from '../hooks/useBoard';
-import { useOperatorHome } from '../hooks/useOperatorHome';
 import { useNow } from '../hooks/useNow';
 import {
   operationAvailable,
@@ -19,14 +18,17 @@ import {
   useCapabilities,
   useDecisionImpact,
   useInboxAnswer,
+  useTask,
   useTaskAreas,
   verbReason,
 } from '../hooks/useTasks';
 import { boardFiltersOf } from '../lib/board-read';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { takesOwnKeys } from '../lib/symbols';
+import { sorted, sortOf } from '../lib/task-sort';
 import { actorLabel, askVerb, isGate, type BoardTask, type InboxAsk } from '../lib/task-model';
 import { areaFilter, usePaths } from '../lib/paths';
+import { requestQuestion } from './tasks/ask-queue';
 import { AutoMergeNote, PerformedButton, PerformedForm } from './tasks/ask-actions';
 import { cardOptions, DecisionAnswer } from './tasks/decision-card';
 import { DecisionImpact } from './tasks/decision-impact';
@@ -62,8 +64,13 @@ export function FocusRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const paths = usePaths();
-  const leave = returnPath(location.state, paths.waiting);
-  const backLabel = leave === paths.home ? 'Back to Home' : leave === paths.waiting ? 'Back to queue' : 'Back';
+  const queueParams = new URLSearchParams(params);
+  queueParams.delete('task');
+  queueParams.set('view', 'waiting');
+  const origin = returnPath(location.state, '');
+  const leave = origin || `${paths.board}?${queueParams}`;
+  const backLabel =
+    origin === paths.home ? 'Back to Home' : origin === '' || origin === paths.waiting ? 'Back to queue' : 'Back';
   const scope = areaFilter(params);
   const areas = useTaskAreas();
   const area = areas.data?.find((entry) => entry.key === scope || entry.areaId === scope)?.key ?? scope;
@@ -74,35 +81,58 @@ export function FocusRoute() {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const [handled, setHandled] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmed, setConfirmed] = useState<BoardTask | null>(null);
+  const requestHeading = useRef<HTMLHeadingElement>(null);
+  const [answerNeighbors, setAnswerNeighbors] = useState<{
+    readonly id: string;
+    readonly previous: string | null;
+    readonly next: string | null;
+  } | null>(null);
 
   const fetchedAt = (task: BoardTask) => board.projects.find((row) => row.key === task.project)?.fetchedAt ?? null;
-  const queue = board.inbox.filter((task) => !hides(task.id, fetchedAt(task)));
-  const at = start === null ? -1 : queue.findIndex((task) => task.id === start);
-  const ordered = at <= 0 ? queue : [...queue.slice(at), ...queue.slice(0, at)];
-  const pending = ordered.filter((task) => !skipped.has(task.id));
+  const queue = sorted(
+    board.inbox.filter((task) => !hides(task.id, fetchedAt(task))),
+    sortOf(params),
+  );
+  const pending = queue.filter((task) => !skipped.has(task.id));
+  const at = start === null ? 0 : pending.findIndex((task) => task.id === start);
+  const current = pending[at] ?? null;
+  const currentId = current?.id;
+  useLayoutEffect(() => {
+    if (currentId !== undefined && start === currentId) requestHeading.current?.focus();
+  }, [currentId, start]);
+  const previous = at > 0 ? pending[at - 1] : undefined;
+  const next = at >= 0 ? pending[at + 1] : undefined;
+  const afterAnswer = answerNeighbors?.id === start ? answerNeighbors : null;
+  const previousRequest = previous ?? pending.find((task) => task.id === afterAnswer?.previous);
+  const nextRequest = next ?? pending.find((task) => task.id === afterAnswer?.next);
+  const direct = start !== null;
+  const returnIds = direct ? [start, nextRequest?.id, previousRequest?.id].filter(Boolean) : [];
+  const backState = { queueReturnIds: returnIds };
   // Passed with Not now and still waiting: the sitting is not over, only paused.
-  const passed = ordered.length - pending.length;
-  const current = start === null ? (pending[0] ?? null) : (pending.find((task) => task.id === start) ?? null);
-  const after = start === null ? (pending[1] ?? null) : null;
-  usePageTitle(current?.title ?? 'Waiting for you', current ? 'Waiting for you' : undefined);
+  const passed = queue.length - pending.length;
+  usePageTitle(current ? requestQuestion(current) : 'Waiting for you', current ? 'Waiting for you' : undefined);
   const shownIds = new Set(queue.map((task) => task.id));
   // Answered here and gone from the list while its Undo runs: still one of this sitting's decisions.
   const gone = [...handled].filter((id) => !shownIds.has(id)).length;
   const total = queue.length + gone;
-  const position = Math.min(total, ordered.length - pending.length + gone + 1);
+  const position = Math.min(total, passed + gone + 1);
   const areaRead = board.projects.find((row) => row.key === current?.project);
-  const home = useOperatorHome({ enabled: false });
-  const project = home.data?.asks.find((ask) => ask.taskId === current?.id && ask.areaKey === current.project)?.project;
+  const detail = useTask(current?.id ?? '', current?.project ?? null);
+  const project = detail.data?.planning?.project;
   const parent = current?.parent ? areaRead?.epicNames.get(current.parent) : undefined;
   const context =
     current && project
       ? { name: project.title, href: paths.boundedProject(current.project, project.id) }
-      : current?.parent && parent
+      : current?.parent && parent && detail.data?.planning === undefined
         ? { name: parent, href: paths.task(current.parent) }
         : null;
-  const reviewRows =
-    current && start !== null ? [current, ...queue.filter((task) => task.id !== current.id)].slice(0, 5) : [];
-  const direct = start !== null;
+
+  function reviewLink(task: BoardTask) {
+    const search = new URLSearchParams(params);
+    search.set('task', task.id);
+    return { pathname: paths.focus, search: `?${search}` };
+  }
+
   const handledDirectly = start !== null && handled.has(start);
 
   let body;
@@ -165,7 +195,9 @@ export function FocusRoute() {
                 </Button>
               ) : null}
               <Button variant="primary" asChild>
-                <Link to={leave}>{backLabel}</Link>
+                <Link to={leave} state={backState}>
+                  {backLabel}
+                </Link>
               </Button>
             </div>
           }
@@ -177,16 +209,19 @@ export function FocusRoute() {
       <FocusDecision
         key={`${current.id}:${current.proposalVersion ?? ''}`}
         task={current}
+        headingRef={requestHeading}
         areaName={areaRead?.name ?? current.project}
         context={context}
-        after={after}
         writable={areaRead?.ok === true}
         nowMs={now}
         onSkip={() => {
-          if (direct) void navigate(leave, { replace: true });
+          if (direct) void navigate(leave, { replace: true, state: backState });
           else setSkipped((ids) => new Set([...ids, current.id]));
         }}
-        onSent={() => setHandled((ids) => new Set([...ids, current.id]))}
+        onSent={() => {
+          setHandled((ids) => new Set([...ids, current.id]));
+          if (direct) setAnswerNeighbors({ id: current.id, previous: previous?.id ?? null, next: next?.id ?? null });
+        }}
         onConfirmed={() => setConfirmed(current)}
       />
     );
@@ -202,35 +237,13 @@ export function FocusRoute() {
         ) : null}
         <BarSpacer />
         <Button variant="ghost" asChild>
-          <Link to={leave}>
+          <Link to={leave} state={backState}>
             <ChevronLeft aria-hidden />
             {backLabel}
           </Link>
         </Button>
       </TopBar>
       <div className="mx-auto flex w-full max-w-[960px] gap-5 px-4 py-6 sm:px-6 lg:py-10" data-tasks-focus="">
-        {reviewRows.length > 1 ? (
-          <nav aria-label="Other requests" className="hidden w-52 shrink-0 self-start lg:block">
-            <ul className="m-0 list-none p-0">
-              {reviewRows.map((task) => {
-                const nextParams = new URLSearchParams(params);
-                nextParams.set('task', task.id);
-                return (
-                  <li key={task.id}>
-                    <Link
-                      to={{ pathname: paths.focus, search: `?${nextParams}` }}
-                      state={location.state}
-                      aria-current={task.id === start ? 'page' : undefined}
-                      className="block rounded-md px-2.5 py-2 text-sm text-ink-2 no-underline hover:bg-hover aria-[current=page]:bg-hover aria-[current=page]:font-medium aria-[current=page]:text-ink [overflow-wrap:anywhere]"
-                    >
-                      {task.title}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
-        ) : null}
         <div className="mx-auto flex w-full min-w-0 max-w-[640px] flex-col gap-4">
           {confirmed && (!direct || confirmed.id === start) ? (
             <ConfirmedImpact key={confirmed.id} task={confirmed} />
@@ -241,6 +254,30 @@ export function FocusRoute() {
             </p>
           ) : null}
           {body}
+          {(previousRequest || nextRequest) && (
+            <nav aria-label="Review requests" className="grid grid-cols-2 gap-3">
+              {[previousRequest, nextRequest].map((task, index) => {
+                if (!task) return <span key={index} />;
+                const label = index === 0 ? 'Previous request' : 'Next request';
+                const Icon = index === 0 ? ChevronLeft : ChevronRight;
+                return (
+                  <Link
+                    key={index}
+                    to={reviewLink(task)}
+                    state={location.state}
+                    aria-label={`${label}: ${requestQuestion(task)}`}
+                    className="flex min-h-11 min-w-0 items-start gap-1.5 rounded-lg border border-border px-2.5 py-2 text-label text-ink no-underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+                  >
+                    <Icon size={15} aria-hidden className="mt-0.5 shrink-0 text-ink-3" />
+                    <span className="min-w-0 [overflow-wrap:anywhere]">
+                      <span className="block text-meta text-ink-3">{label}</span>
+                      {requestQuestion(task)}
+                    </span>
+                  </Link>
+                );
+              })}
+            </nav>
+          )}
         </div>
       </div>
     </>
@@ -256,9 +293,9 @@ export function FocusRoute() {
  */
 function FocusDecision({
   task,
+  headingRef,
   areaName,
   context,
-  after,
   writable,
   nowMs,
   onSkip,
@@ -266,9 +303,9 @@ function FocusDecision({
   onConfirmed,
 }: {
   task: BoardTask;
+  headingRef: Ref<HTMLHeadingElement>;
   areaName: string;
   context: { name: string; href: string } | null;
-  after: BoardTask | null;
   writable: boolean;
   nowMs: number;
   onSkip: () => void;
@@ -403,9 +440,13 @@ function FocusDecision({
           <span>{task.id}</span>
           {waited !== null ? <span className="ms-auto">{formatAge(waited)}</span> : null}
         </div>
-        <h1 className="m-0 mt-2.5 text-heading text-ink [overflow-wrap:anywhere]">
+        <h1
+          ref={headingRef}
+          tabIndex={-1}
+          className="m-0 mt-2.5 text-heading text-ink [overflow-wrap:anywhere] focus:outline-none"
+        >
           <Link to={paths.task(task.id)} className="text-ink no-underline underline-offset-3 hover:underline">
-            {task.title}
+            {requestQuestion(task)}
           </Link>
         </h1>
         {task.description.trim() ? (
@@ -418,9 +459,6 @@ function FocusDecision({
         <div className="mt-4">
           {choices ? (
             <div className="flex flex-col gap-3" data-focus-options="">
-              {choices.question !== task.title ? (
-                <p className="m-0 text-sm font-medium text-ink [overflow-wrap:anywhere]">{choices.question}</p>
-              ) : null}
               <DecisionAnswer
                 choices={choices}
                 value={option}
@@ -536,14 +574,6 @@ function FocusDecision({
           )}
         </div>
       </section>
-      {after ? (
-        <p className="m-0 flex min-w-0 items-center gap-2 px-1 text-label text-ink-3" data-focus-after="">
-          <span className="shrink-0 font-medium">Next</span>
-          <Link to={paths.task(after.id)} className="min-w-0 truncate text-ink-2 no-underline hover:text-ink">
-            {after.title}
-          </Link>
-        </p>
-      ) : null}
     </>
   );
 }

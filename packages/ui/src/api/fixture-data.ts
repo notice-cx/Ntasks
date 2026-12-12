@@ -3,7 +3,7 @@
  * task the pages draw, with times relative to `nowMs` so ages read the same
  * on any day. Nothing here describes a real project, person or task.
  */
-import type { HomeArea, HomeOutcome } from '@ntasks/domain';
+import type { Goal, HomeArea, HomeOutcome, HomeProject, ProjectId } from '@ntasks/domain';
 import type {
   ConnectedApp,
   DetectedDeploy,
@@ -143,7 +143,7 @@ function history(nowMs: number, project: string, count: number, oldest: number):
   });
 }
 
-export function fixtureSeed(nowMs: number): FixtureSeed {
+export function fixtureSeed(nowMs: number, planning = false): FixtureSeed {
   const at = (ago: number) => new Date(nowMs - ago).toISOString();
   const day = (ahead: number) => new Date(nowMs + ahead * DAY).toISOString().slice(0, 10);
   const base = taskAt(nowMs);
@@ -543,6 +543,63 @@ export function fixtureSeed(nowMs: number): FixtureSeed {
     ['docs', []],
   ]);
 
+  if (planning) {
+    // Keep the guide's completed phase on the Project without adding old work to the board.
+    const phase = base('web', 'web-k3m9.5', 'Prepare pilot accounts', {
+      issueType: 'epic',
+      parent: 'web-k3m9',
+      createdAt: at(11 * DAY),
+      ...closed(9 * DAY, CLAUDE, 'The pilot accounts are ready.'),
+    });
+    tasks.push(
+      phase,
+      base('web', 'web-k3m9.5.1', 'Verify the pilot accounts can sign in', {
+        parent: phase.id,
+        createdAt: at(11 * DAY),
+        ...closed(9 * DAY, CLAUDE, 'Signed in with both pilot accounts.', {
+          closeLink: 'https://example.com/sign-in/pilot-accounts',
+        }),
+      }),
+    );
+    const root = tasks.find(({ id }) => id === 'web-k3m9')!;
+    const criterion = {
+      measure: 'Median sign-in time',
+      population: 'Returning testers',
+      unit: 'seconds',
+      comparison: 'lt',
+      target: 30,
+    } as const;
+    const goal: Goal = {
+      id: 'f6b3dddd-adfb-4279-bf26-dd001a493c23' as Goal['id'],
+      areaId: projects[0]!.projectId as Goal['areaId'],
+      title: 'Help returning testers sign in faster',
+      criterion,
+      criterionVersion: 1,
+      version: 2,
+      attainment: 'missed',
+      createdAt: at(12 * DAY),
+      updatedAt: at(DAY),
+      latestObservation: {
+        version: 2,
+        criterionVersion: 1,
+        value: 34,
+        population: criterion.population,
+        unit: criterion.unit,
+        source: 'https://example.com/sign-in/pilot-baseline',
+        actor: CLAUDE,
+        observedAt: at(DAY),
+        recordedAt: at(DAY),
+      },
+    };
+    const project: HomeProject = {
+      id: root.id as ProjectId,
+      title: root.title,
+      status: 'open',
+      progress: { done: 2, total: 5, retired: 0, inProgress: 1, blocked: 2 },
+      phases: [{ id: phase.id, title: phase.title, status: 'closed', progress: { done: 1, total: 1, retired: 0 } }],
+    };
+    return { projects, tasks, comments, fields, aliases: new Map(), home: { planning: { web: { goal, project } } } };
+  }
   return { projects, tasks, comments, fields, aliases: new Map() };
 }
 

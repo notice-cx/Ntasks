@@ -200,6 +200,7 @@ describe('tools/list', () => {
       'create_tasks.tasks.done',
       ...WORK_ARGS.map((name) => `claim_task.${name}`),
       'claim_task.detail',
+      'update_task.checks',
       'update_task.notes',
       'update_task.design',
       'update_task.estimate_minutes',
@@ -225,6 +226,7 @@ describe('tools/list', () => {
       'close_task.commit',
       'close_task.pr',
       'close_task.link',
+      'close_task.checks',
       'close_task.with_children',
       'close_task.test',
       'close_task.detail',
@@ -3054,7 +3056,91 @@ describe('request_human_action', () => {
   });
 });
 
+describe('update_task acceptance evidence', () => {
+  it('requires evidence in the old order only for unchecked criteria that disappear', async () => {
+    const project = await newProject(engine);
+    const keyboard = 'Keyboard navigation works.';
+    const mobile = 'Mobile layout fits.';
+    const retained = 'Saved drafts load.';
+    const existing = await task(project, {
+      title: 'Publish the guide',
+      acceptance: `- ${keyboard}\n- ${mobile}\n- ${retained}`,
+    });
+    const base = { task: existing.id, workspace: WORKSPACE.id };
+    const acceptance = `- ${retained}\n- [x] ${mobile}\n- Publish the launch brief.`;
+    const checks = [
+      { criterion: keyboard, evidence: 'Moved this requirement to the accessibility task.' },
+      { criterion: mobile, evidence: 'Verified at 360px.\n\n> The screenshot shows no overflow.' },
+    ];
+
+    for (const provided of [
+      undefined,
+      checks.toReversed(),
+      [...checks, { criterion: retained, evidence: 'Passed.' }],
+    ]) {
+      const sentence = await refusal(target, 'update_task', { ...base, acceptance, checks: provided });
+      expect(sentence).toContain(keyboard);
+      expect(sentence).toContain(mobile);
+    }
+    expect(await current(project, existing.id)).toMatchObject({
+      version: existing.version,
+      acceptance: existing.acceptance,
+      commentCount: 0,
+    });
+
+    const update = { ...base, acceptance, checks, idempotency_key: key() };
+    await write(target, 'update_task', update);
+    expect(await write(target, 'update_task', update)).toMatchObject({ replayed: true });
+    const [comment] = await engine.listComments(project.id, existing.id);
+    expect(comment?.text).toContain('Revised acceptance criteria');
+    expect(comment?.text).toContain(`Criterion 1: ${keyboard}`);
+    expect(comment?.text).toContain(`Criterion 2: ${mobile}`);
+    expect(await current(project, existing.id)).toMatchObject({ acceptance, commentCount: 1 });
+
+    await write(target, 'update_task', {
+      ...base,
+      acceptance: `- Share release notes.\n- Publish the launch brief.\n- ${retained}\n- [x] ${mobile}`,
+    });
+    expect(await engine.listComments(project.id, existing.id)).toHaveLength(1);
+  });
+});
+
 describe('close_task', () => {
+  it('requires current evidence for every unchecked criterion before closing as done', async () => {
+    const project = await newProject(engine);
+    const { id, version } = await task(project, {
+      title: 'Verify the dashboard',
+      acceptance: '- [x] The page loads.\n- [ ] Keyboard navigation works.\nMobile layout fits.',
+    });
+    const close = { task: id, reason: 'Verified.', commit: '4f2a9c1' };
+    const keyboard = { criterion: 'Keyboard navigation works.', evidence: 'Tabbed through the links in order.' };
+    const mobile = { criterion: 'Mobile layout fits.', evidence: 'Checked at 360px. No overflow.' };
+    for (const checks of [
+      undefined,
+      [keyboard],
+      [mobile, keyboard],
+      [keyboard, { ...mobile, criterion: 'Old text.' }],
+    ]) {
+      expect(await refusal(target, 'close_task', { workspace: WORKSPACE.id, ...close, checks })).toContain(
+        'needs evidence for every unchecked acceptance criterion',
+      );
+    }
+    expect(await current(project, id)).toMatchObject({ version, status: 'open', commentCount: 0 });
+
+    const verified = { ...close, checks: [keyboard, mobile], idempotency_key: key() };
+    expect(await write(target, 'close_task', verified)).toMatchObject({ status: 'closed' });
+    expect(await write(target, 'close_task', verified)).toMatchObject({ status: 'closed', replayed: true });
+    const [comment] = await engine.listComments(project.id, id);
+    expect(comment?.text).toContain(`Criterion 2: ${keyboard.criterion}\n> ${keyboard.evidence}`);
+    expect(comment?.text).toContain(`Criterion 3: ${mobile.criterion}\n> ${mobile.evidence}`);
+    expect(await current(project, id)).toMatchObject({
+      version: version + 1,
+      status: 'closed',
+      commentCount: 1,
+      acceptance: '- [x] The page loads.\n- [x] Keyboard navigation works.\nMobile layout fits.',
+    });
+  });
+
   it('closes with the reason, crediting the closer and model, and keeps the card it shipped with', async () => {
     const project = await newProject(engine);
     const { id } = await task(project);
@@ -3240,6 +3326,7 @@ describe('create_task with claim and done', () => {
       project: project.id,
       title: 'Fixed the broken link',
       type: 'bug',
+      acceptance: '- [x] The link opens the guide.',
       done: { evidence: 'Fixed in 4f2a9c1.', commit: '4F2A9C1' },
     });
     expect(filed).toMatchObject({
@@ -3265,6 +3352,7 @@ describe('create_task with claim and done', () => {
     expect(await refused({ claim: true, done })).toMatch(/^invalid arguments: claim and done /u);
     expect(await refused({ done, approval: 'Approve it.' })).toMatch(/^invalid arguments: done and approval /u);
     expect(await refused({ done, labels: ['human'] })).toMatch(/^refused: /u);
+    expect(await refused({ done, acceptance: '- [ ] The link opens the guide.' })).toContain('unchecked acceptance');
     const waiting = await task(project, { title: 'Waits on an approval' });
     const { created } = await engine.writeTask(
       project.id,

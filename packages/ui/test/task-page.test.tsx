@@ -53,6 +53,52 @@ describe('a task page', () => {
     expect(within(path).getByText('web-b2r6')).toBeTruthy();
   });
 
+  it('puts release impact before Answer and keeps only distinct links in Links', async () => {
+    const api = createFixtureTasksApi();
+    const decision = task(api, 'docs-r4s9')!;
+    const related = task(api, 'docs-n6j1')!;
+    decision.title = decision.choices!.question;
+    decision.dependencies = [{ id: related.id, type: 'related', title: related.title, status: related.status }];
+    renderApp(`/tasks/${decision.id}`, api);
+    const affected = await screen.findByRole('link', { name: 'Write the API reference' });
+    const answer = screen.getByRole('button', { name: 'Answer' });
+    expect(affected.compareDocumentPosition(answer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getAllByRole('heading', { name: decision.title })).toHaveLength(1);
+    const links = document.querySelector('[data-task-links]') as HTMLElement;
+    expect(within(links).getByRole('link', { name: new RegExp(related.title, 'u') })).toBeTruthy();
+    expect(within(links).queryByRole('link', { name: 'Write the API reference' })).toBeNull();
+  });
+
+  it('shows why an approval is disabled for a read-only visitor', async () => {
+    const api = createFixtureTasksApi();
+    renderApp('/tasks/web-g7p2', {
+      ...api,
+      capabilities: async () => ({ ...(await api.capabilities()), writable: false, operations: [] }),
+    });
+    expect(await screen.findByText('Read-only: tasks cannot be changed here.')).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('allows retry with task read diagnostics out of the way', async () => {
+    const api = createFixtureTasksApi();
+    let available = false;
+    renderApp('/tasks/web-b2r6', {
+      ...api,
+      task: async (...args) => {
+        if (!available) throw new ApiError('Example task read failed at the store.', 503, 'unavailable');
+        return api.task(...args);
+      },
+    });
+    const failure = await screen.findByRole('alert');
+    expect(within(failure).getByText("Couldn't load this task")).toBeTruthy();
+    const details = within(failure).getByText('Error details').closest('details')!;
+    expect(details.open).toBe(false);
+    expect(details.textContent).toContain('Example task read failed at the store.');
+    available = true;
+    fireEvent.click(within(failure).getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'Fix the broken reset link in the welcome email' })).toBeTruthy();
+  });
+
   it('shows the helper a held task’s holder works through, its work details and its last activity', async () => {
     renderApp('/tasks/web-k3m9.2');
     await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' });

@@ -68,6 +68,17 @@ describe('marking a closed task live by hand', () => {
   const stageOn = (region: HTMLElement) =>
     region.querySelector('[data-task-delivery]')?.getAttribute('data-task-delivery');
 
+  it('labels the action Merged for a built task in an Area without a deployment', async () => {
+    const api = createFixtureTasksApi();
+    await api.updateProject('web', { deploys: false });
+    renderApp(`/tasks/${BUILT}`, api);
+    const closed = await screen.findByRole('region', { name: 'Closed as Done' });
+    fireEvent.click(within(closed).getByRole('button', { name: 'Mark as merged' }));
+    const bar = await taskBar();
+    await waitFor(() => expect(stageOn(bar)).toBe('merged'));
+    expect(within(closed).queryByRole('button', { name: 'Mark as merged' })).toBeNull();
+  });
+
   it('moves a built task to Live, and is not offered once it is Live or where Merged is the last stage', async () => {
     const api = createFixtureTasksApi();
     const { unmount } = renderApp(`/tasks/${BUILT}`, api);

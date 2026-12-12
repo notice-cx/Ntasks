@@ -454,6 +454,9 @@ export type WinRow = Pick<
   | 'closed_at'
   | 'closed_by'
   | 'closed_model'
+  | 'close_reason'
+  | 'close_link'
+  | 'close_test'
   | 'choice'
   | 'delivery_pull_request'
   | 'delivery_commit'
@@ -474,6 +477,9 @@ export function toWin(row: WinRow, done: number): WinItem {
     closedAt: row.closed_at,
     closedBy: row.closed_by,
     closedModel: row.closed_model,
+    closeReason: row.close_reason,
+    closeLink: row.close_link,
+    closeTest: row.close_test === null ? null : (JSON.parse(row.close_test) as TaskTestResult),
     choice: row.choice === null ? null : (JSON.parse(row.choice) as JsonObject),
     pullRequest: row.delivery_pull_request,
     commit: row.delivery_commit,

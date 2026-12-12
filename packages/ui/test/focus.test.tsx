@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProjectId } from '@ntasks/domain';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { UNDO_WINDOW_MS } from '@/lib/answer-queue';
 import { enabledButton, renderApp } from './render';
@@ -148,18 +149,59 @@ describe('focus', () => {
     expect(current()).toBe('web-q8n5');
   });
 
-  it('keeps the exact request and returns to its filtered queue', async () => {
+  it('leads with the question and returns focus to the same row in the filtered queue', async () => {
     renderApp('/tasks?view=waiting&area=docs');
+    const question = 'Where should the API reference live?';
     const queue = await screen.findByRole('region', { name: 'Waiting for you' });
-    const request = queue.querySelector('[data-inbox-row="docs-r4s9"] a')!;
-    const name = request.querySelector('span')!.textContent;
+    const request = within(queue).getByRole('link', { name: /Where should the API reference live/ });
     fireEvent.click(request);
-    await waitFor(() => expect(current()).toBe('docs-r4s9'));
-    expect(screen.getByRole('heading', { name: name ?? undefined })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: question })).toBeTruthy();
+    expect(current()).toBe('docs-r4s9');
     const back = screen.getByRole('link', { name: 'Back' });
     expect(back.getAttribute('href')).toBe('/tasks?view=waiting&area=docs');
     fireEvent.click(back);
-    expect(await screen.findByRole('region', { name: 'Waiting for you' })).toBeTruthy();
+    const returned = await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(document.activeElement).toBe(
+      within(returned).getByRole('link', { name: /Where should the API reference live/ }),
+    );
+  });
+
+  it('reviews adjacent eligible requests in the same filtered list and returns to a neighbor after answering', async () => {
+    renderApp('/tasks?view=waiting&area=web&priority=high');
+    const queue = await screen.findByRole('region', { name: 'Waiting for you' });
+    fireEvent.click(within(queue).getByRole('link', { name: /Which sign-in methods should the page offer/ }));
+    expect(await screen.findByRole('heading', { name: 'Which sign-in methods should the page offer?' })).toBeTruthy();
+    const navigation = screen.getByRole('navigation', { name: 'Review requests' });
+    expect(within(navigation).queryByRole('link', { name: /Next request/ })).toBeNull();
+    const previous = within(navigation).getByRole('link', { name: /Previous request/ });
+    expect(previous.getAttribute('href')).toContain('priority=high');
+    fireEvent.click(previous);
+    await waitFor(() => expect(current()).toBe('web-g7p2'));
+    fireEvent.click(screen.getByRole('link', { name: /Next request: Which sign-in methods should the page offer/ }));
+    await waitFor(() => expect(current()).toBe('web-d4x1'));
+    fireEvent.click(screen.getByRole('radio', { name: /Email link and password/ }));
+    fireEvent.click(await enabledButton('Answer'));
+    fireEvent.click(screen.getByRole('link', { name: 'Back' }));
+    const returned = await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(document.activeElement?.closest('[data-inbox-row]')?.getAttribute('data-inbox-row')).toBe('web-g7p2');
+    expect(returned.querySelector('[data-inbox-row="web-d4x1"]')).toBeNull();
+  });
+
+  it('links an uncached nested request to its bounded Project', async () => {
+    const api = createFixtureTasksApi();
+    task(api, 'web-d4x1')!.parent = 'web-k3m9.1';
+    const read = vi.fn(async (...args: Parameters<typeof api.task>) => ({
+      ...(await api.task(...args)),
+      planning: {
+        project: { id: 'web-k3m9' as ProjectId, title: 'Launch the new sign-in' },
+        goal: null,
+      },
+    }));
+    renderApp('/tasks/focus?area=web&task=web-d4x1', { ...api, task: read });
+    const project = await screen.findByRole('link', { name: 'Launch the new sign-in' });
+    expect(project.getAttribute('href')).toBe('/areas/web/projects/web-k3m9');
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(read.mock.calls[0]?.slice(0, 2)).toEqual(['web-d4x1', 'web']);
   });
 
   it('does not replace an unavailable direct request with an unrelated approval', async () => {

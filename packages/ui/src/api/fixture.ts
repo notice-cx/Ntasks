@@ -20,6 +20,8 @@ import {
   zoneDays,
   isExternalLinkKind,
   isTaskId,
+  isTaskStatus,
+  isTaskType,
   markedStep,
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
@@ -187,6 +189,7 @@ export function createFixtureTasksApi({
 } {
   const spaces = given ?? fixtureWorkspaces(now(), seed);
   const offersHome = spaces.some((item) => item.seed.home !== undefined);
+  const offersPlanning = spaces.some((item) => item.seed.home?.planning !== undefined);
   let selected: string | null = spaces[0]?.workspaceId ?? null;
   /** The time zone the person chose in Settings; null uses the browser's. */
   let timeZone: string | null = null;
@@ -771,6 +774,7 @@ export function createFixtureTasksApi({
           title: task.title,
           kind,
           question: task.choices?.question ?? task.title,
+          ...(task.filedBy ? { filedBy: task.filedBy } : {}),
           context: task.description || null,
           recommendation: recommendation
             ? {
@@ -818,12 +822,107 @@ export function createFixtureTasksApi({
     return copy({
       asks: asks.slice(0, 3),
       moreAsks: asks.length > 3,
+      hasTasks: state.tasks.some((task) => areas.some((area) => area.key === task.project)),
       areas,
       outcomes: (state.home?.outcomes ?? []).filter((outcome) => areaByKey.has(outcome.areaKey)).slice(0, 3),
       canDecide: true,
       canManageAreas: workspace.role === 'owner',
     });
   }
+
+  const planning: Pick<TasksApi, 'areaOverview' | 'goalDetail' | 'getProject'> = {
+    async areaOverview(key, page) {
+      reach();
+      const areaId = project(key).projectId as AreaId;
+      const selected = state.home?.planning?.[key];
+      const goal = selected?.goal;
+      const root = selected?.project;
+      const summary = root && { id: root.id, areaId, title: root.title, status: root.status, progress: root.progress };
+      const roots = state.tasks.filter((task) => task.project === key && task.parent === null);
+      const item = (task: FixtureTask) => ({
+        id: task.id,
+        title: task.title,
+        type: isTaskType(task.issueType) ? task.issueType : ('task' as const),
+        status: isTaskStatus(task.status) ? task.status : ('open' as const),
+        resolution: task.resolution ?? null,
+        project: task.id === summary?.id ? summary : null,
+      });
+      return copy({
+        areaId,
+        goals:
+          goal && page?.goalId !== 'loose'
+            ? [
+                {
+                  goal,
+                  roots: { items: roots.filter(({ id }) => id === root?.id).map(item), nextCursor: null },
+                },
+              ]
+            : [],
+        loose:
+          page?.goalId && page.goalId !== 'loose'
+            ? null
+            : {
+                items: roots.filter((task) => task.id !== root?.id && task.status !== 'closed').map(item),
+                nextCursor: null,
+              },
+        nextCursor: null,
+        lastSeq: changes.at(-1)?.seq ?? 0,
+        updatedAt: goal?.updatedAt ?? null,
+      });
+    },
+    async goalDetail(key, id) {
+      reach();
+      const goal = state.home?.planning?.[key]?.goal;
+      if (!goal || goal.id !== id) throw new ApiError('Goal not found.', 404, 'not_found');
+      return copy({ goal, history: [], next: null });
+    },
+    async getProject(key, id, { parent, includeClosed }) {
+      reach();
+      const areaId = project(key).projectId as AreaId;
+      const selected = state.home?.planning?.[key];
+      const summary = selected?.project;
+      if (!summary || summary.id !== id) throw new ApiError('Project not found.', 404, 'not_found');
+      const root = find(id, key);
+      const children = state.tasks
+        .filter((task) => task.parent === (parent ?? id))
+        .flatMap((task) => {
+          const phase = summary.phases.find((row) => row.id === task.id);
+          if (includeClosed === false && task.status === 'closed' && !phase) return [];
+          return [
+            {
+              id: task.id,
+              title: task.title,
+              type: isTaskType(task.issueType) ? task.issueType : ('task' as const),
+              status: isTaskStatus(task.status) ? task.status : ('open' as const),
+              ready: ready(task),
+              awaitingHuman: inboxAsk(withLinks(task)) !== null,
+              hasChildren: state.tasks.some((child) => child.parent === task.id),
+              resolution: task.resolution ?? null,
+              assignee: task.assignee,
+              progress: phase?.progress ?? null,
+            },
+          ];
+        });
+      const goal = selected?.goal;
+      return copy({
+        ...(parent === undefined
+          ? {
+              project: {
+                id: summary.id,
+                title: summary.title,
+                status: summary.status,
+                progress: summary.progress,
+                areaId,
+                description: root.description,
+                goal: goal ?? null,
+              },
+            }
+          : {}),
+        children,
+        nextCursor: null,
+      });
+    },
+  };
 
   return {
     get state() {
@@ -883,6 +982,7 @@ export function createFixtureTasksApi({
       return listed(workspace);
     },
     ...(offersHome ? { home } : {}),
+    ...(offersPlanning ? planning : {}),
     async capabilities() {
       reach();
       return {
@@ -890,6 +990,7 @@ export function createFixtureTasksApi({
         writable: true,
         projectSelection: true,
         decisionImpact: true,
+        ...(offersPlanning ? { boundedProjects: true, projectTaskVisibility: true } : {}),
         operations: FIXTURE_OPERATIONS,
         reason: null,
       };
@@ -1080,7 +1181,12 @@ export function createFixtureTasksApi({
       reach();
       const task = find(id, key);
       const { prefix, logicalKey } = project(task.project);
+      const selected = state.home?.planning?.[logicalKey];
+      const root = selected?.project;
+      const planned = root?.id === task.id ? root : homeProjectFor(task, root);
+      const goal = selected?.goal;
       return copy({
+        ...(planned ? { planning: { project: { id: planned.id, title: planned.title }, goal: goal ?? null } } : {}),
         project: logicalKey,
         prefix,
         repo: '',

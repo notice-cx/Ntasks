@@ -1,4 +1,4 @@
-import type { GoalHistoryEntry, GoalObservation } from '@ntasks/domain';
+import type { AreaRoot, GoalHistoryEntry, GoalObservation } from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Target } from 'lucide-react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
@@ -10,22 +10,25 @@ import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
 import type { BoardArea } from '../lib/board-read';
 import { useNow } from '../hooks/useNow';
+import { useAnswerHides } from '../hooks/useTasks';
 import { calendarDay, dayIn, useTimeZone } from '../lib/dates';
 import { httpUrl } from '../lib/custom-fields';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { actorLabel } from '../lib/task-model';
 import { PlanningRoots } from './AreaPlanning';
+import { PlanningWaiting } from './AreaOverviewSections';
 import { PlanningRequest } from './PlanningRequest';
-import { CriterionLine, GoalAssessment, measurement } from './GoalOutcome';
+import { CriterionLine, GoalHeading, measurement } from './GoalOutcome';
 
-const BODY = 'mx-auto w-full max-w-[880px] min-w-0 px-4 pt-5 pb-10 sm:px-7 sm:pt-7';
+const BODY = 'planning-frame';
 
 export default function GoalRoute() {
   const { goal: id = '' } = useParams();
   const area = useOutletContext<BoardArea>();
   const api = useTasksApi();
   const paths = usePaths();
+  const hides = useAnswerHides();
   const read = useInfiniteQuery({
     queryKey: ['tasks', area.key, 'goal', id],
     queryFn: ({ pageParam, signal }) => api.goalDetail!(area.key, id, pageParam, signal),
@@ -79,75 +82,96 @@ export default function GoalRoute() {
       : entry.version !== goal.latestObservation?.version,
   );
   return (
-    <article className={`${BODY} grid gap-6`} data-goal-detail="">
-      <div className="grid min-w-0 gap-2">
-        {back}
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-border pb-4">
-          <h2 className="m-0 min-w-0 text-[22px]/7 font-semibold tracking-[-0.025em] text-ink [overflow-wrap:anywhere] sm:text-[28px]/9">
-            {goal.title}
-          </h2>
-          <GoalAssessment goal={goal} />
+    <div className={BODY}>
+      <article className="planning-page" data-goal-detail="" aria-labelledby={`goal-${goal.id}`}>
+        <div className="planning-goal">
+          {back}
+          <GoalHeading
+            goal={goal}
+            evidence={
+              goal.latestObservation && (
+                <Evidence
+                  observation={goal.latestObservation}
+                  showPopulation={goal.latestObservation.population !== goal.criterion.population}
+                />
+              )
+            }
+          />
         </div>
-      </div>
-      <div className="grid min-w-0 gap-5 sm:grid-cols-2 sm:gap-8">
-        <section aria-labelledby="goal-criterion" className="grid min-w-0 content-start gap-2">
-          <h3 id="goal-criterion" className="m-0 text-label font-semibold text-ink">
-            Success criterion
-          </h3>
-          <CriterionLine criterion={goal.criterion} />
-        </section>
-        {goal.latestObservation !== null ? (
-          <section aria-labelledby="goal-evidence" className="grid min-w-0 content-start gap-2">
-            <h3 id="goal-evidence" className="m-0 text-label font-semibold text-ink">
-              Latest evidence
-            </h3>
-            <Evidence observation={goal.latestObservation} />
-          </section>
+        <PlanningRoots
+          key={goal.id}
+          area={area.key}
+          group={goal.id}
+          waiting={(roots) => {
+            const tasks = goalWaiting(area, roots).filter((task) => !hides(task.id, area.fetchedAt));
+            return tasks.length ? <PlanningWaiting tasks={tasks} epicNames={area.epicNames} /> : null;
+          }}
+        />
+        <div className="planning-request">
+          <PlanningRequest key={area.key + goal.id} area={area.key} goal={goal} />
+        </div>
+        {history.length > 0 || read.hasNextPage ? (
+          <details className="min-w-0 border-t border-border pt-2">
+            <summary className="min-h-10 cursor-pointer py-2 text-label font-semibold text-ink">
+              Earlier criteria and evidence
+            </summary>
+            <ol className="m-0 list-none divide-y divide-border p-0">
+              {history.map((entry) => (
+                <HistoryRow key={entry.version} entry={entry} />
+              ))}
+            </ol>
+            {read.isFetchNextPageError ? (
+              <ReadFailed
+                title="Couldn't load earlier evidence"
+                error={read.error}
+                retrying={read.isFetchingNextPage}
+                onRetry={() => void read.fetchNextPage()}
+              />
+            ) : read.hasNextPage ? (
+              <Button
+                size="sm"
+                className="mt-2"
+                disabled={read.isFetchingNextPage}
+                onClick={() => void read.fetchNextPage()}
+              >
+                Show earlier entries
+              </Button>
+            ) : null}
+          </details>
         ) : null}
-      </div>
-      <PlanningRoots key={goal.id} area={area.key} group={goal.id} />
-      <PlanningRequest key={area.key + goal.id} area={area.key} goal={goal} />
-      {history.length > 0 || read.hasNextPage ? (
-        <details className="min-w-0 border-t border-border pt-2">
-          <summary className="min-h-10 cursor-pointer py-2 text-label font-semibold text-ink">
-            Earlier criteria and evidence
-          </summary>
-          <ol className="m-0 list-none divide-y divide-border p-0">
-            {history.map((entry) => (
-              <HistoryRow key={entry.version} entry={entry} />
-            ))}
-          </ol>
-          {read.isFetchNextPageError ? (
-            <ReadFailed
-              title="Couldn't load earlier evidence"
-              error={read.error}
-              retrying={read.isFetchingNextPage}
-              onRetry={() => void read.fetchNextPage()}
-            />
-          ) : read.hasNextPage ? (
-            <Button
-              size="sm"
-              className="mt-2"
-              disabled={read.isFetchingNextPage}
-              onClick={() => void read.fetchNextPage()}
-            >
-              Show earlier entries
-            </Button>
-          ) : null}
-        </details>
-      ) : null}
-    </article>
+      </article>
+    </div>
   );
 }
 
-function Evidence({ observation }: { observation: GoalObservation }) {
+function goalWaiting(area: BoardArea, roots: readonly AreaRoot[]) {
+  if (area.waiting.length === 0 || roots.length === 0) return [];
+  const children = new Map<string, string[]>();
+  for (const task of area.tasks) {
+    if (task.parent === null) continue;
+    const siblings = children.get(task.parent);
+    if (siblings) siblings.push(task.id);
+    else children.set(task.parent, [task.id]);
+  }
+  const included = new Set<string>();
+  const pending = roots.map((root) => root.id);
+  while (pending.length > 0) {
+    const id = pending.pop()!;
+    if (included.has(id)) continue;
+    included.add(id);
+    pending.push(...(children.get(id) ?? []));
+  }
+  return area.waiting.filter((task) => included.has(task.id));
+}
+
+function Evidence({ observation, showPopulation = true }: { observation: GoalObservation; showPopulation?: boolean }) {
   const url = httpUrl(observation.source);
   return (
     <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
       <strong className="nums text-[20px]/6 font-semibold text-ink">
         {measurement(observation.value, observation.unit)}
       </strong>
-      <span className="text-meta text-ink-3">{observation.population}</span>
+      {showPopulation ? <span className="text-meta text-ink-3">{observation.population}</span> : null}
       <span className="text-meta text-ink-3">
         Observed <GoalDate at={observation.observedAt} /> · recorded by {actorLabel(observation.actor)}
       </span>

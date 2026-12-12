@@ -8,6 +8,7 @@
 import type {
   Area,
   BackupRows,
+  TaskWrite,
   BackupTable,
   DeliveryMove,
   DeliveryOptions,
@@ -19,13 +20,22 @@ import type {
 import { DurableObject } from 'cloudflare:workers';
 import { serveApi } from '../api.ts';
 import { tellGitHub } from '../approval-github.ts';
-import type { Principal } from '../auth.ts';
-import { reportDelivery } from '../delivery.ts';
+import { mayReachArea, type Principal } from '../auth.ts';
+import { githubPullOf, reportDelivery } from '../delivery.ts';
+import { deliverySignal } from '../engine/validate.ts';
 import { createEngine } from '../engine/index.ts';
 import { checkGitHubWork, type DeployScan } from '../github-check.ts';
 import { heldBy, runTaskTool, type ToolAnswer } from '../mcp/server.ts';
 import { Refused } from '../refused.ts';
-import { closeMerged, type ApprovalAnswer, type MergeCloses } from '../task-writes.ts';
+import {
+  actorOf,
+  changing,
+  closeMerged,
+  fromEngine,
+  type ApprovalAnswer,
+  type MergeCloses,
+  type WriteContext,
+} from '../task-writes.ts';
 import { storeName, type Workspace } from '../workspaces.ts';
 import { readBackupPage, type BackupAnswer } from './backup.ts';
 import { cachedReads } from './cache.ts';
@@ -58,6 +68,25 @@ export const GITHUB_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
 /** The storage key of how many checks in a row GitHub missed a read in. */
 const GITHUB_RETRIES = 'githubRetries';
 const GITHUB_DEPLOY_CONTINUATION = 'githubDeployContinuation';
+
+const PENDING_GITHUB_KEYS = 'pending-github-deploy-keys';
+const PENDING_GITHUB_LIMIT = 128;
+const PENDING_GITHUB_AGE_MS = 7 * 24 * 60 * MINUTE_MS;
+
+interface PendingGitHubKey {
+  readonly key: string;
+  readonly until: number;
+}
+
+interface PendingGitHubMerge {
+  readonly task: string;
+  readonly area: Area['id'];
+  readonly merge: NonNullable<TaskWrite['githubMerge']>;
+}
+
+function pendingGitHubKey(repository: string, commit: string): string {
+  return `pending-github-deploy:${repository}:${commit}`;
+}
 
 interface GitHubDeployContinuation extends DeployScan {
   readonly retry: boolean;
@@ -268,6 +297,101 @@ export class TaskStore extends DurableObject<Env> {
     return heldBy({ engine: this.tasks, principal });
   }
 
+  /** Temporary exact-SHA lookup for tasks whose merge preceded acceptance. A
+   * deployment received after the merge consumes it and leaves proof in task history. */
+  async #rememberPendingGitHubMerge(task: Task, merge: PendingGitHubMerge['merge']): Promise<void> {
+    const repository = githubPullOf(merge.pullRequest)?.repository;
+    if (repository === undefined) return;
+    const key = pendingGitHubKey(repository, merge.commit);
+    const now = Date.now();
+    await this.ctx.storage.transaction(async (txn) => {
+      const index = (await txn.get<PendingGitHubKey[]>(PENDING_GITHUB_KEYS)) ?? [];
+      const listed = index.find((entry) => entry.key === key && entry.until > now);
+      const pending = listed ? ((await txn.get<PendingGitHubMerge[]>(key)) ?? []) : [];
+      if (pending.some((entry) => entry.task === task.id)) return;
+
+      const recent = index.filter((entry) => entry.until > now);
+      if (listed === undefined) recent.push({ key, until: now + PENDING_GITHUB_AGE_MS });
+      const kept = recent.slice(-PENDING_GITHUB_LIMIT);
+      const drop = index.filter((entry) => entry.key !== key && !kept.some((entryKept) => entryKept.key === entry.key));
+      if (drop.length > 0) await txn.delete(drop.map((entry) => entry.key));
+      await txn.put(PENDING_GITHUB_KEYS, kept);
+      await txn.put(key, [...pending, { task: task.id, area: task.areaId, merge }]);
+    });
+  }
+
+  async #deployPendingGitHubMerges(
+    context: WriteContext,
+    signal: DeliverySignal,
+    options: DeliveryOptions | undefined,
+  ): Promise<void> {
+    if (signal.stage !== 'live' || signal.repository === undefined) return;
+    const now = context.now();
+    const deployedAt = signal.at && signal.at < now ? signal.at : now;
+    const actor = actorOf(context.principal, undefined);
+    const index = (await this.ctx.storage.get<PendingGitHubKey[]>(PENDING_GITHUB_KEYS)) ?? [];
+    for (const commit of signal.commits) {
+      const key = pendingGitHubKey(signal.repository, commit);
+      if (!index.some((entry) => entry.key === key && entry.until > Date.now())) continue;
+      const pending = await this.ctx.storage.get<PendingGitHubMerge[]>(key);
+      if (pending === undefined) continue;
+      const remaining: PendingGitHubMerge[] = [];
+      for (const { task, area, merge } of pending) {
+        if (
+          !mayReachArea(context.principal, area, 'write') ||
+          deployedAt < merge.at ||
+          (signal.mergedBy !== undefined && signal.mergedBy < merge.at)
+        ) {
+          remaining.push({ task, area, merge });
+          continue;
+        }
+        let current = await this.tasks.getTask(area, task);
+        if (current === null) {
+          const [moved] = await this.tasks.formerIds([task]);
+          if (moved && !mayReachArea(context.principal, moved.areaId, 'write')) {
+            remaining.push({ task, area, merge });
+            continue;
+          }
+          if (moved) current = await this.tasks.getTask(moved.areaId, moved.taskId);
+        }
+        if (current === null || current.status === 'closed') continue;
+        let project = await this.tasks.area(current.areaId);
+        if (project === null) continue;
+        if (
+          !project.deploys &&
+          options?.turnOnDeploys !== undefined &&
+          !options.turnOnDeploys.except.includes(project.id)
+        )
+          project = await this.tasks.updateArea(project.id, { deploys: true });
+        if (!project.deploys) continue;
+        await changing(context, project, current, actor, undefined, async (latest) =>
+          latest.status === 'closed'
+            ? null
+            : {
+                expectedVersion: latest.version,
+                comment: `GitHub reported that ${merge.commit} deployed while this task was waiting for acceptance.`,
+                githubMerge: { ...merge, deployedAt },
+              },
+        );
+      }
+      await this.ctx.storage.transaction(async (txn) => {
+        // Another verified merge for this SHA may have arrived while the writes ran.
+        const standing = (await txn.get<PendingGitHubMerge[]>(key)) ?? [];
+        const kept = [...remaining, ...standing.filter((entry) => !pending.some((item) => item.task === entry.task))];
+        if (kept.length > 0) {
+          await txn.put(key, kept);
+        } else {
+          const indexed = (await txn.get<PendingGitHubKey[]>(PENDING_GITHUB_KEYS)) ?? [];
+          await txn.delete(key);
+          await txn.put(
+            PENDING_GITHUB_KEYS,
+            indexed.filter((entry) => entry.key !== key),
+          );
+        }
+      });
+    }
+  }
+
   /** Answers a signal GitHub sent, for `principal`, the workspace's GitHub
    * webhook once the Worker checked a delivery's signature (github.ts): a
    * merge first closes the tasks in progress whose work names its pull
@@ -290,15 +414,20 @@ export class TaskStore extends DurableObject<Env> {
         new Set((await this.tasks.listAreas()).filter((area) => area.deploys).map((area) => area.id));
       const before = options?.turnOnDeploys === undefined ? null : await deployed();
       const context = { engine: this.tasks, principal, now: () => new Date().toISOString() };
-      const closes = await closeMerged(context, signal);
-      const moved = await reportDelivery(context, signal, undefined, options);
+      const trusted = deliverySignal(signal);
+      const closes = await closeMerged(context, trusted, (task, merge) =>
+        this.#rememberPendingGitHubMerge(task, merge),
+      );
+      await this.#deployPendingGitHubMerges(context, trusted, options);
+      const moved = await reportDelivery(context, trusted, undefined, options);
       // A merge may have deployed before its event came, and a deploy may ship earlier merges than the one it names.
       if (moved.length > 0) await this.#checkGitHubIn(CHECK_DELAY_MS);
       const after = before === null ? null : await deployed();
       return { moved, turnedOn: after === null ? [] : [...after].filter((id) => !before?.has(id)), ...closes };
     } catch (error) {
-      if (error instanceof Refused) return { refused: error.detail };
-      throw error;
+      const failure = fromEngine(error);
+      if (failure instanceof Refused) return { refused: failure.detail };
+      throw failure;
     }
   }
 

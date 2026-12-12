@@ -3,6 +3,7 @@ import {
   Fragment,
   startTransition,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useOptimistic,
   useRef,
@@ -53,7 +54,7 @@ import { areaFilter, isHomeLocation, setAreaFilter, usePaths } from '../lib/path
 import { PRIORITY_LABELS, STATUS_MARK_LABELS, type StatusMark as StatusMarkKey } from '../lib/symbols';
 import { actorKey, byDefaultOrder } from '@ntasks/domain';
 import { actorLabel, PRIORITY_BANDS, TASK_STATUSES, type BoardTask } from '../lib/task-model';
-import { WaitingGroup } from './tasks/ask-queue';
+import { queueReturnIds, WaitingGroup } from './tasks/ask-queue';
 import { EpicsSummary, EpicsView } from './tasks/epics-view';
 import { isInNext } from './tasks/next';
 import { SortMenu } from './tasks/sort-menu';
@@ -390,17 +391,15 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
       epics === null ? (
         <EmptyState icon={<CircleAlert />} title="This Area's tasks could not be read" />
       ) : (
-        <EpicsView read={epics} q={filters.q} sort={sort} nowMs={now} onClearSearch={() => setParam('q', '')} />
+        <EpicsView read={epics} q={filters.q} sort={sort} nowMs={now} />
       );
   } else {
     body = (
       <Groups
         board={board}
-        scoped={project !== null}
         view={view}
         filters={filters}
         narrowedByFields={Object.keys(fieldFilters).length > 0}
-        onClear={clearFilters}
         hides={hides}
         now={now}
         sort={sort}
@@ -469,22 +468,18 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
 /** The board's groups in the view's order, each folding, each showing 25 rows a press. */
 function Groups({
   board,
-  scoped,
   view,
   filters,
   narrowedByFields,
-  onClear,
   hides,
   now,
   sort,
 }: {
   board: Board;
-  scoped: boolean;
   view: TaskView;
   filters: BoardFilters;
   /** A filter by custom field holds, which the server applied. */
   narrowedByFields: boolean;
-  onClear: () => void;
   hides: (id: string, fetchedAt: number | null) => boolean;
   now: number;
   /** The order chosen in the Sort menu; null keeps each group's own. */
@@ -496,6 +491,20 @@ function Groups({
   const [searchFolds, setSearchFolds] = useState<ReadonlySet<StatusMarkKey>>(() => new Set());
   const [folded, setFolded] = searched ? [searchFolds, setSearchFolds] : [boardFolds, setBoardFolds];
   const [shown, setShown] = useState<Partial<Record<string, number>>>({});
+  const location = useLocation();
+  const groupsRef = useRef<HTMLDivElement>(null);
+  const restored = useRef<string | null>(null);
+  const returnIds = view === 'waiting' ? queueReturnIds(location.state) : [];
+  useLayoutEffect(() => {
+    const region = groupsRef.current;
+    if (!region || returnIds.length === 0 || restored.current === location.key) return;
+    const rows = [...region.querySelectorAll<HTMLElement>('[data-inbox-row]')];
+    const previous = returnIds
+      .map((id) => rows.find((row) => row.dataset.inboxRow === id))
+      .find((row) => row !== undefined);
+    (previous?.querySelector('a') ?? rows[0]?.querySelector('a') ?? region).focus();
+    restored.current = location.key;
+  });
   // A change of view or order draws a screen of rows at once and the rest just after, so the rows a
   // person sees change within a frame however many the groups hold.
   const layout = `${view}:${sort?.by ?? ''}:${sort?.direction ?? ''}`;
@@ -566,32 +575,27 @@ function Groups({
     return { ...contextOf(task), age, ...(since === null ? {} : { ageTitle: `Created ${age} ago` }) };
   };
   const marks = VIEW_GROUPS[view].filter((mark) => groups[mark].length > 0);
-  const narrowed =
+  const filtered =
     narrowedByFields ||
-    filters.q.trim() !== '' ||
     FILTER_NAMES.some(
-      (name) => (!scoped || name !== 'project') && (name === 'label' ? filters.label !== '' : filters[name] !== 'all'),
+      (name) => name !== 'project' && (name === 'label' ? filters.label !== '' : filters[name] !== 'all'),
     );
 
   if (marks.length === 0 && grouped.next.length === 0) {
     if (board.searching) return <EmptyState icon={<Search />} title="Searching…" />;
-    return narrowed ? (
-      <EmptyState
-        icon={<Search />}
-        title="No tasks match these filters"
-        action={
-          <Button size="sm" onClick={onClear}>
-            Clear filters
-          </Button>
-        }
-      />
-    ) : (
-      <EmptyState
-        icon={<Inbox />}
-        title={
-          view === 'waiting' ? 'Nothing is waiting for you' : view === 'done' ? 'No tasks done lately' : 'No tasks yet'
-        }
-      />
+    if (searched && board.searchFailure !== null) return null;
+    const area = board.catalog.data?.find(({ key, areaId }) => key === filters.project || areaId === filters.project);
+    let title: string;
+    if (searched) title = view === 'waiting' ? 'No requests match this search' : 'No tasks match this search';
+    else if (filtered || (filters.project !== 'all' && !area))
+      title = view === 'waiting' ? 'No requests match these filters' : 'No tasks match these filters';
+    else if (view === 'waiting') {
+      title = area ? `Nothing is waiting for you in ${area.name}` : 'Nothing is waiting for you';
+    } else title = view === 'done' ? 'No tasks done lately' : 'No tasks yet';
+    return (
+      <div ref={groupsRef} tabIndex={view === 'waiting' ? -1 : undefined}>
+        <EmptyState icon={searched || filtered ? <Search /> : <Inbox />} title={title} />
+      </div>
     );
   }
 
@@ -610,7 +614,7 @@ function Groups({
       </div>
     ) : null;
 
-  const showNext = view === 'all' && (grouped.next.length > 0 || !narrowed);
+  const showNext = view === 'all' && grouped.next.length > 0;
   const nextLimit = shown.next ?? PAGE_ROWS;
   const nextGroup = () => {
     const rows = sorted(grouped.next, sort);
@@ -618,29 +622,24 @@ function Groups({
     return (
       <section aria-label="Next" data-group="next">
         <GroupHeader mark={<ListOrdered aria-hidden size={15} />} label="Next" count={rows.length} />
-        {rows.length === 0 ? (
-          <p className="m-0 border-b border-border px-5.5 py-2 text-sm text-ink-3 max-sm:px-4">
-            Add tasks for agents to pick up next.
-          </p>
-        ) : (
-          <>
-            {rows.slice(0, drawnRows).map((task) => (
-              <TaskRow key={task.id} task={task} context={contextOf(task)} />
-            ))}
-            {more('next', rows.length, nextLimit, drawnRows)}
-          </>
-        )}
+        {rows.slice(0, drawnRows).map((task) => (
+          <TaskRow key={task.id} task={task} context={contextOf(task)} />
+        ))}
+        {more('next', rows.length, nextLimit, drawnRows)}
       </section>
     );
   };
   return (
-    <div className="pb-6" data-task-groups="">
+    <div ref={groupsRef} tabIndex={view === 'waiting' ? -1 : undefined} className="pb-6" data-task-groups="">
       {showNext && !marks.includes('waiting') ? nextGroup() : null}
       {marks.map((mark) => {
         const rows = groups[mark];
         const limit = shown[mark] ?? PAGE_ROWS;
         if (mark === 'waiting') {
-          const drawnRows = take(rows.length, limit);
+          const returnIndex = returnIds.map((id) => rows.findIndex((row) => row.id === id)).find((index) => index >= 0);
+          const throughReturn = Math.ceil(((returnIndex ?? -1) + 1) / PAGE_ROWS) * PAGE_ROWS;
+          const waitingLimit = Math.max(limit, throughReturn);
+          const drawnRows = take(rows.length, waitingLimit);
           return (
             <Fragment key={mark}>
               <WaitingGroup
@@ -651,7 +650,7 @@ function Groups({
                 areaScope={filters.project === 'all' ? null : filters.project}
                 contextOf={waitingContextOf}
                 writable={actionable}
-                more={more(mark, rows.length, limit, drawnRows)}
+                more={more(mark, rows.length, waitingLimit, drawnRows)}
               />
               {showNext ? nextGroup() : null}
             </Fragment>
@@ -938,7 +937,9 @@ function ActiveFilters({
       };
     }),
   ].filter((entry) => entry !== null);
-  if (set.length === 0 && filters.q.trim() === '') return null;
+  const searching = filters.q.trim() !== '';
+  const searchOnly = searching && set.every(({ name }) => name === 'project');
+  if (set.length === 0 && !searching) return null;
   return (
     <div
       className="flex flex-wrap items-center gap-1.5 border-b border-border px-5.5 py-1.5 max-sm:px-4"
@@ -955,9 +956,15 @@ function ActiveFilters({
           <Badge icon={<X aria-hidden size={12} className="text-ink-3" />}>{entry.text}</Badge>
         </button>
       ))}
-      <Button variant="ghost" size="sm" onClick={onClear}>
-        Clear filters
-      </Button>
+      {searchOnly ? (
+        <Button variant="ghost" size="sm" onClick={() => onPick('q', '')}>
+          Clear search
+        </Button>
+      ) : set.length + Number(searching) > 1 ? (
+        <Button variant="ghost" size="sm" onClick={onClear}>
+          Clear filters
+        </Button>
+      ) : null}
     </div>
   );
 }

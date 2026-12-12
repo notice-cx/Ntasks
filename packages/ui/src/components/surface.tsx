@@ -17,11 +17,13 @@ export function ReadFailed({
   error,
   retrying,
   onRetry,
+  collapseDetails = false,
 }: {
   title: string;
   error: unknown;
   retrying: boolean;
   onRetry: () => void;
+  collapseDetails?: boolean;
 }) {
   if (needsSignIn(error)) return <SignIn />;
   const said = error instanceof Error && error.message !== '' ? error.message : null;
@@ -35,7 +37,16 @@ export function ReadFailed({
         <CircleAlert aria-hidden size={16} className="mt-0.5 shrink-0 text-ink-2" />
         <div className="flex min-w-0 flex-col gap-1">
           <span className="text-sm font-medium text-ink">{title}</span>
-          {said ? <span className="text-meta text-ink-3 [overflow-wrap:anywhere]">{said}</span> : null}
+          {said ? (
+            collapseDetails ? (
+              <details className="text-meta text-ink-3 [overflow-wrap:anywhere]">
+                <summary className="w-fit cursor-pointer">Error details</summary>
+                <p className="mt-1 mb-0">{said}</p>
+              </details>
+            ) : (
+              <span className="text-meta text-ink-3 [overflow-wrap:anywhere]">{said}</span>
+            )
+          ) : null}
         </div>
       </div>
       <Button type="button" size="sm" disabled={retrying} onClick={onRetry}>

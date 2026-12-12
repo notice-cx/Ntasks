@@ -437,7 +437,8 @@ describe('the cost of each read', () => {
         const { status, body } = await get(target, `/api/areas/${big.id}/overview`);
         expect(status).toBe(200);
         const { items, nextCursor } = body.loose as AreaRootsPage;
-        expect(items).toHaveLength(4);
+        expect(items[0]?.project).toBeDefined();
+        expect(items.filter((item) => !item.project)).toHaveLength(4);
         expect(items.every(({ status }) => status !== 'closed' && status !== 'deferred')).toBe(true);
         expect(nextCursor).not.toBeNull();
         return items.length;

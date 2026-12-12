@@ -188,6 +188,8 @@ A border is 1 px of Border. A control or panel draws it as an inset ring
 (`inset-ring inset-ring-border`), which takes no layout space; a divider
 between rows or regions is `border-b border-border`.
 Never use a left border as an accent on a rounded rectangle.
+Use the status mark and text for state. The shared phone fit check inspects
+rendered panel borders, including logical start and end borders.
 
 | Elevation | Classes | Use |
 |---|---|---|
@@ -565,7 +567,8 @@ group that folds starts with a chevron and is a button with `aria-expanded`.
 ### Home
 
 Home uses three sections in reading order. Waiting for you leads with the
-question, a recorded recommendation and work the answer releases. Across
+first request, a recorded recommendation and work the answer releases.
+One primary button opens it. More requests link to the full queue. Across
 your areas gives Goal measurements their units and targets, and shows
 Project phases with counts of completed tasks. Handled by agents names the
 actor and action and links to the task or recorded proof. The sections use
@@ -576,7 +579,7 @@ the same order on a phone.
 `AppShell` puts a 236 px `Sidebar` on Canvas beside the page on Background.
 The sidebar holds `SidebarHeader` (the workspace's icon and name, and the
 search button), `NavItem`s (a 16 px icon, a name and a count; the current
-one on Hover). Home, Waiting for you and All tasks appear together. The Activity group has direct links to Live, Recent activity and Productivity.
+one on Hover). Home, Waiting for you and All tasks appear together. The Activity group has direct links to Live and Recent activity.
 Only Waiting for you carries a count. A `NavSection` lists Areas using
 `ProjectBadge` (the icon read from an Area's website, or its prefix's
 first letter in a ringed square) and `SidebarSpacer`, which pushes Settings
@@ -739,10 +742,9 @@ Stalled, with the holder's last activity, in place of Active.
 
 Live under Activity at `/tasks/live` also opens at `/tasks/activity`.
 Board opens first and List uses `?view=list`. `Tabs` at the end of the top bar
-switch them. The row below the bar shows each activity group's count on
-desktop and phone (`6 active`, `3 quiet`, `50 stalled`). On the board each
-count opens the List view, which groups the tasks it counts, keeping
-the rest of the address. While the page is
+switch them. On Board, the row below the bar shows the nonzero activity
+counts on desktop and phone (`6 active`, `3 quiet`, `50 stalled`).
+List shows counts in the corresponding group headings. While the page is
 open the change feed is asked every 5 seconds instead of every 30, so a card
 moves within seconds of the change.
 
@@ -764,9 +766,11 @@ days unless the address says `?shipped=day`.
 | Waiting to ship | tasks in progress with a pull request recorded on their work, closed tasks waiting for a merge, and merged tasks waiting for a deploy, whenever they closed | latest activity for tasks still in progress or latest delivery time for closed tasks, newest first | 5, 3 on a phone |
 | Live | closed tasks whose change went live, and merged tasks of an Area that does not deploy, that reached that stage in the last 24 hours or 7 days | latest stage reached first | 4, 2 on a phone |
 
-A card in Waiting to ship says the step left in Text 3: Not merged yet, Not
-pushed yet for a task closed with a commit and no pull request, as in an Area that commits straight to its default branch, or Not deployed yet. A
-merge or a push moves a card within the column; a deploy, or a merge in an Area that does not deploy, moves it to Live.
+A neutral card in Waiting to ship gives the missing evidence in Text 3.
+It says Push not recorded for a commit without a pull request, Merge not
+recorded for a pull request or Deploy not recorded for merged work.
+A recorded merge or push moves a card within the column. A deploy, or a
+merge in an Area that does not deploy, moves it to Live.
 
 A decision or an approval ships no code and has no card in the closed
 columns. A board with no card in any column shows `EmptyState`'s No tasks in
@@ -850,7 +854,12 @@ Text 3.
 
 Area links in the sidebar open `/areas/<key>`. The Area
 name and icon sit above the Overview and Tasks links. Overview groups Projects
-and standalone work by Goal, then shows work without a Goal. **Waiting for you**
+and standalone work by Goal, then shows work without a Goal. A Goal has a
+heading, a target and a sourced reading when available. Projects have
+distinct titles, summaries and progress bars. A phase has a disclosure
+control and a count. A completed phase keeps its checkmark and count when
+collapsed. Task rows show a disclosure only when they have children. Closed
+tasks start hidden. A phone places Project decisions before the task tree. **Waiting for you**
 links to requests a person needs to answer. On narrow screens it sits above
 the work list. The section is hidden when nobody needs to respond. Tasks opens
 the Area's board at `/areas/<key>/tasks`, which has the same status groups and
@@ -907,14 +916,13 @@ many closed this week. An Area with neither epics nor such tasks shows
 `EmptyState`'s No epics in this Area; a search that matches no epic, No
 epics match this search with Clear search.
 
-### Productivity
+### Recent activity
 
-Productivity at `/tasks/productivity` shows recorded outcomes for seven days
-from `GET /api/tasks/wins` ([Wins](api.md#wins)) and the eight-week chart of
-open tasks. Live, Recent activity and Productivity share the Activity
-group in the sidebar. The Area menu selects All Areas or an Area and keeps
-the choice in the address as `?area=`. **Open recent activity** carries the
-same Area into its dated outcomes.
+Recent activity at `/tasks/activity/recent` combines seven days of outcomes
+from `GET /api/tasks/wins` ([Wins](api.md#wins)), the eight-week open
+tasks chart and the dated records behind the counts. The Area menu sets
+`?area=` for the whole page. `/tasks/productivity` redirects here and
+preserves the selection.
 
 The seven days, today and the six before it in the person's time zone
 ([Dates](#dates)), open with four totals: changes shipped, decisions answered,
@@ -924,10 +932,10 @@ by day) names each day and its count of changes shipped, decisions answered,
 and Projects and epics finished. Its bar shows shipped in Done under
 decided in Text 2, each against the busiest day, with green rings for
 completed Projects and epics. A day with no outcomes
-shows a dash. Today's cell is ringed in Accent. When no merges are known
+shows a dash. Today uses Accent soft and `aria-current="date"`. When no merges are known
 before the week, the earliest recorded merge date appears beneath the strip.
 
-Below the weekly counts, Open tasks
+Beside the weekly counts on wide screens and below them on small screens, Open tasks
 (`BurndownChart.tsx`, from `GET /api/tasks/burndown`,
 [Burn-down](api.md#burn-down)) shows the open workload of the last eight
 weeks for the Area in view: context for the wins, not a score. Its
@@ -958,10 +966,10 @@ skeleton the chart's height holds its place; a failed read shows
 `ReadFailed` there, with Retry. The weekly outcomes and the chart load
 independently.
 
-### Recent activity
+#### Activity by day
 
-Recent activity at `/tasks/activity/recent` reads decisions, deliveries and
-completed Projects and epics by day. Its Area menu sets the same filter as Productivity.
+Agent results link to the task and show available proof. They leave the
+weekly totals unchanged.
 Each day with recorded outcomes appears newest first under a `GroupHeader` naming the day
 (`Tue, Nov 10`), its count and, from 640 px wide, its wins in words (`42
 shipped, 10 decided`). A day shows eight wins, then Show more, a `ghost`

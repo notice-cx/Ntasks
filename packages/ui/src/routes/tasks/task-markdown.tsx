@@ -27,10 +27,9 @@ import rehypeHighlight from 'rehype-highlight';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
-import remarkParse from 'remark-parse';
-import { unified, type Plugin } from 'unified';
+import type { Plugin } from 'unified';
 import type { Element, ElementContent, Root as HastRoot, Text } from 'hast';
-import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
+import type { Nodes as MdastNodes } from 'mdast';
 import bash from 'highlight.js/lib/languages/bash';
 import css from 'highlight.js/lib/languages/css';
 import diff from 'highlight.js/lib/languages/diff';
@@ -46,6 +45,7 @@ import { Check, Image as ImageIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { CopyButton } from '../../components/ui/copy-button';
 import { LINK_CLASS as LINK } from '../../components/ui/linked-text';
+import { parseMarkdown, scriptOrStyleAfter } from '../../lib/markdown-preview';
 import { usePaths, type AppPaths } from '../../lib/paths';
 import { cn } from '../../lib/utils';
 import { webAddresses } from '../../lib/web-links';
@@ -59,38 +59,6 @@ const LANGUAGES = { bash, css, diff, javascript, json, markdown, python, sql, ty
 
 const TASK_ID = /\b[a-z0-9]+-[a-z0-9]+(?:\.[0-9]+)*\b/g;
 const LABELLED = /^(\s*)(WHAT|WHY|WHERE|FIX|HOW):\s*/;
-
-function scriptOrStyleAfter(raw: string, inside: string | null): string | null {
-  const tag = inside ?? raw.match(/^<(script|style)\b/i)?.[1]?.toLowerCase();
-  if (!tag) return null;
-  // A Markdown HTML block can include more text on the closing tag's line.
-  const closes = tag === 'script' ? /<\/script\s*>/i : /<\/style\s*>/i;
-  return closes.test(raw) ? null : tag;
-}
-
-const markdownParser = unified().use(remarkParse).use(remarkGfm);
-
-/** Readable text for a collapsed comment, including link labels and code. */
-export function markdownPlainText(source: string): string {
-  function words(node: MdastNodes): string {
-    if ('children' in node) {
-      const inline = node.type === 'paragraph' || node.type === 'heading' || node.type === 'tableCell';
-      let inside: string | null = null;
-      const pieces: string[] = [];
-      for (const child of node.children) {
-        if (child.type === 'html') inside = scriptOrStyleAfter(child.value, inside);
-        else if (inside === null) pieces.push(words(child));
-      }
-      return pieces.join(inline ? '' : ' ');
-    }
-    if (node.type === 'image' || node.type === 'imageReference') return node.alt ?? '';
-    if (node.type === 'break') return ' ';
-    return 'value' in node && node.type !== 'html' ? node.value : '';
-  }
-  return words(markdownParser.parse(source) as MdastRoot)
-    .replace(/\s+/gu, ' ')
-    .trim();
-}
 
 // ---------------------------------------------------------------------------
 // Checklists: counted and ticked from the same reading of the Markdown that
@@ -112,7 +80,7 @@ function checkboxes(source: string): Checkbox[] {
     }
     if ('children' in node) for (const child of node.children) visit(child);
   };
-  visit(markdownParser.parse(source) as MdastRoot);
+  visit(parseMarkdown(source));
   return found;
 }
 

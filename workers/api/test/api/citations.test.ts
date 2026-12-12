@@ -78,6 +78,7 @@ describe('a write citing what its next reader cannot check', () => {
     const closed = await write<Written>(target, 'close_task', {
       task: filed.id,
       reason: 'Landed in 4f2a9c1; pnpm test passes.',
+      checks: [{ criterion: '`pnpm test` passes', evidence: 'The suite passed on 4f2a9c1.' }],
       commit: '4f2a9c1',
     });
     expect(closed).not.toHaveProperty('warnings');

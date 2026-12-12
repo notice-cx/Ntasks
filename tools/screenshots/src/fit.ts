@@ -8,7 +8,8 @@
  *   option labels, a task's id), since the invented tasks keep theirs short;
  * - every text field draws its text at 16 px or more, since Safari on a phone
  *   zooms in on a smaller one when it takes focus and the page then scrolls
- *   sideways.
+ *   sideways;
+ * - rounded panels have no decorative edge accents.
  *
  * `pnpm screenshots fit` runs it from the repository root. It prints each
  * page that fails with what runs past the screen's edge, and exits with 1
@@ -32,8 +33,9 @@ const PAGES = [
   '/tasks/live',
   '/tasks/focus',
   '/tasks/activity/recent',
-  '/tasks/productivity',
   '/areas/web',
+  '/areas/web/goals/f6b3dddd-adfb-4279-bf26-dd001a493c23',
+  '/areas/web/projects/web-k3m9',
   '/areas/web/tasks',
   ...SETTINGS_TABS.map((tab) => `/tasks/settings/${tab}`),
 ];
@@ -73,6 +75,28 @@ const MEASURE = `(() => {
     .map((field) => field.tagName.toLowerCase() + ' "' + (field.getAttribute('aria-label') || field.getAttribute('placeholder') || field.name || '') + '" at ' + getComputedStyle(field).fontSize);
   return { width: document.documentElement.scrollWidth, coarse: matchMedia('(pointer: coarse)').matches, past, small };
 })()`;
+
+/** Inspect rendered panel borders so aliases and logical CSS properties are checked alike. */
+const PANEL_ACCENTS = `[...document.querySelectorAll('[data-ntasks] :is(a, article, aside, details, div, header, li, section, ul)')]
+  .filter((panel) => panel.getClientRects().length > 0)
+  .flatMap((panel) => {
+    const style = getComputedStyle(panel);
+    const corners = ['TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'];
+    if (corners.every((corner) => parseFloat(style['border' + corner + 'Radius']) === 0)) return [];
+    const edges = ['Top', 'Right', 'Bottom', 'Left'].map((side) => ({
+      side: side.toLowerCase(),
+      width: parseFloat(style['border' + side + 'Width']),
+      color: style['border' + side + 'Color'],
+    }));
+    const label = panel.querySelector('h2, h3, h4')?.textContent ?? panel.textContent ?? '';
+    return edges.filter((edge) => {
+      if (edge.width === 0 || edge.color === 'rgba(0, 0, 0, 0)') return false;
+      const others = edges.filter((other) => other !== edge);
+      return (edge.width > 1 && others.every((other) => other.width < edge.width)) ||
+        (others.every((other) => other.width === edge.width && other.color === others[0].color) &&
+          edge.color !== others[0].color);
+    }).map((edge) => edge.side + ' border accent on "' + label.trim().replace(/\\s+/g, ' ').slice(0, 60) + '"');
+  })`;
 
 /** Runs in the page: makes the text people and agents write as long as real tasks hold it. */
 const LENGTHEN = `(() => {
@@ -124,6 +148,7 @@ async function check(tab: Tab, address: string, width: number): Promise<string[]
     throw new Error('Chrome did not emulate a touch screen, so the text field sizes cannot be checked.');
   if (drawn.width > width) failures.push(`${drawn.width} px wide: ${drawn.past.join('; ')}`);
   for (const field of drawn.small) failures.push(`zooms in on ${field}`);
+  failures.push(...(await evaluate<string[]>(tab, PANEL_ACCENTS)));
   await evaluate(tab, LENGTHEN);
   const lengthened = await evaluate<Measure>(tab, MEASURE);
   if (lengthened.width > width && drawn.width <= width) {

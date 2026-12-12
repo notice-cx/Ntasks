@@ -226,22 +226,36 @@ describe('the Live board', () => {
     // The docs project does not deploy, so its merged work is live.
     expect(await boardCards('Live')).toEqual(['web-j6y4', 'docs-y5u2']);
     const waiting = document.querySelector('[data-board-card="web-k3m9.1"]') as HTMLElement;
-    expect(waiting.getAttribute('data-status-tint')).toBe('done');
-    expect(waiting.querySelector('[data-live-context]')?.textContent).toBe('Not merged yet');
+    expect(waiting.hasAttribute('data-status-tint')).toBe(false);
+    expect(waiting.querySelector('[data-live-context]')?.textContent).toBe('Merge not recorded');
     const held = document.querySelector('[data-board-card="web-k3m9.2"]') as HTMLElement;
-    expect(held.getAttribute('data-status-tint')).toBe('in-progress');
-    expect(held.querySelector('[data-live-context]')?.textContent).toBe('Not merged yet');
+    expect(held.hasAttribute('data-status-tint')).toBe(false);
+    expect(held.querySelector('[data-live-context]')?.textContent).toBe('Merge not recorded');
     expect(within(held).getByRole('button', { name: 'Codex' })).toBeTruthy();
     expect(within(held).getByRole('link', { name: '#42' }).getAttribute('href')).toBe(
       'https://github.example.com/example/web/pull/42',
     );
+    const summary = screen.getByRole('group', { name: 'Work in progress by activity' });
+    expect(summary.textContent).toContain('1 stalled');
+    expect(summary.textContent).not.toContain('0 quiet');
+    expect(within(summary).queryByRole('link')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'List' }));
     expect(await liveRows('Active')).toEqual(['web-k3m9.2']);
     expect(document.querySelector('[data-live-board]')).toBeNull();
-    // Back on the board, a count in the top bar opens the List view too.
-    fireEvent.click(screen.getByRole('button', { name: 'Board' }));
-    fireEvent.click(await screen.findByRole('link', { name: '1 stalled' }));
+    expect(screen.queryByRole('group', { name: 'Work in progress by activity' })).toBeNull();
     expect(await liveRows('Stalled')).toEqual(['web-w6n2']);
+  });
+
+  it('distinguishes a missing push from a missing deploy', async () => {
+    const seed = fixtureSeed(Date.now());
+    const built = seed.tasks.find((entry) => entry.id === 'web-k3m9.1')!;
+    built.delivery = { ...built.delivery!, pullRequest: null };
+    const shipping = seed.tasks.find((entry) => entry.id === 'web-j6y4')!;
+    shipping.delivery = { ...shipping.delivery!, stage: 'merged', liveAt: null };
+    renderApp('/tasks/live', createFixtureTasksApi({ seed }));
+    const waiting = await screen.findByRole('region', { name: 'Waiting to ship' });
+    expect(within(waiting).getByText('Push not recorded')).toBeTruthy();
+    expect(within(waiting).getByText('Deploy not recorded')).toBeTruthy();
   });
 
   it('moves an in-progress card when its holder records a pull request', async () => {
@@ -306,16 +320,6 @@ describe('the Live board', () => {
     expect((await screen.findByRole('tooltip')).textContent).toBe('Codex · codex-example');
   });
 
-  it('says a task closed with a commit and no pull request is not pushed yet', async () => {
-    const seed = fixtureSeed(Date.now());
-    const built = seed.tasks.find((entry) => entry.id === 'web-k3m9.1') as FixtureTask;
-    built.delivery = { ...built.delivery!, pullRequest: null };
-    renderApp('/tasks/live', createFixtureTasksApi({ seed }));
-    expect(await boardCards('Waiting to ship')).toContain('web-k3m9.1');
-    const card = document.querySelector('[data-board-card="web-k3m9.1"]') as HTMLElement;
-    expect(card.querySelector('[data-live-context]')?.textContent).toBe('Not pushed yet');
-  });
-
   it('shows the latest tasks in a column and counts the rest', async () => {
     const seed = fixtureSeed(Date.now());
     const model = seed.tasks.find((entry) => entry.id === 'docs-n6j1') as FixtureTask;
@@ -374,9 +378,9 @@ describe('the Live board', () => {
     expect(await boardCards('Live')).toEqual(['web-j6y4', 'docs-y5u2']);
   });
 
-  it('opens the List from a top-bar count, keeping the Live column’s window for the way back', async () => {
+  it('keeps the Live column’s time window while switching between Board and List', async () => {
     renderApp('/tasks/live?shipped=day');
-    fireEvent.click(await screen.findByRole('link', { name: '1 stalled' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'List' }));
     expect(await liveRows('Stalled')).toEqual(['web-w6n2']);
     fireEvent.click(screen.getByRole('button', { name: 'Board' }));
     const live = await screen.findByRole('region', { name: 'Live' });

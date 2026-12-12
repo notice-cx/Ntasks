@@ -22,6 +22,8 @@ import { httpUrl, SIGNAL_ITEMS } from './engine/validate.ts';
 import { Refused } from './refused.ts';
 import type { WriteContext } from './task-writes.ts';
 
+export const GITHUB_DELIVERY_ACTOR = 'service:GitHub';
+
 /** A GitHub pull request's path, with anything after its number. */
 const GITHUB_PULL = /^\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+)\/pull\/(\d{1,9})(?:\/.*)?$/u;
 

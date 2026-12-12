@@ -4,6 +4,7 @@
 import { NEXT_LABEL, type Area, type Goal, type Task, type TaskEngine } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { SCOPES } from '../../src/auth.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
 import { api, callTool, get, granted, ORIGIN, read, READER, send, worker, WRITER, type TestApi } from './helpers.ts';
 
@@ -739,31 +740,76 @@ describe('POST /api/tasks/:id/comments', () => {
   });
 });
 
+describe('PATCH /api/tasks/:id acceptance evidence', () => {
+  it('keeps interactive checkbox edits and requires evidence from API callers', async () => {
+    const criterion = 'The link opens the guide.';
+    const before = await task({ title: 'Show the guide', acceptance: `- [ ] ${criterion}` });
+    const patch = { projectId: project.id, acceptance: `- [x] ${criterion}` };
+    const path = `/api/tasks/${before.id}`;
+    const person = {
+      ...WRITER,
+      id: 'writer-person',
+      name: 'Alex',
+      person: 'Alex',
+      scopes: [...WRITER.scopes, SCOPES.decide],
+    };
+    const browser = api({ principal: person, engine });
+    const app = api({ principal: { ...person, app: 'connected-app' }, engine });
+    for (const caller of [target, app]) {
+      expect(await send(caller, 'PATCH', path, patch)).toMatchObject({
+        status: 409,
+        body: { detail: expect.stringContaining(criterion) },
+      });
+    }
+    expect(await send(browser, 'PATCH', path, patch)).toMatchObject({ status: 200 });
+    expect(await send(browser, 'PATCH', path, { ...patch, acceptance: before.acceptance })).toMatchObject({
+      status: 200,
+    });
+    expect(await engine.listComments(project.id, before.id)).toHaveLength(0);
+
+    expect(
+      await send(target, 'PATCH', path, {
+        ...patch,
+        checks: [{ criterion, evidence: 'Opened the link and saw the guide.' }],
+      }),
+    ).toMatchObject({ status: 200, body: { task: { acceptance: patch.acceptance } } });
+    expect(await engine.listComments(project.id, before.id)).toMatchObject([
+      { text: expect.stringContaining('Revised acceptance criteria') },
+    ]);
+  });
+});
+
 describe('POST /api/tasks/:id/close', () => {
   it('refuses each kind of delivery proof when the close is not done', async () => {
-    const before = await task();
+    const before = await task({ title: 'Show the guide', acceptance: 'The link opens the guide.' });
     const path = `/api/tasks/${before.id}/close`;
+    const drop = { projectId: project.id, reason: 'Dropped.', resolution: 'wont-do' };
     for (const proof of [
       { commit: 'a1b2c3d' },
       { pullRequest: 'https://github.com/example/example/pull/1' },
       { link: 'https://example.com/evidence' },
+      { checks: [{ criterion: 'The link opens the guide.', evidence: 'Opened the link.' }] },
     ]) {
-      expect(
-        await send(target, 'POST', path, {
-          projectId: project.id,
-          reason: 'Dropped.',
-          resolution: 'wont-do',
-          ...proof,
-        }),
-      ).toMatchObject({ status: 400, body: { error: 'invalid_request' } });
+      expect(await send(target, 'POST', path, { ...drop, ...proof })).toMatchObject({
+        status: 400,
+        body: { error: 'invalid_request' },
+      });
     }
     expect(await current(before.id)).toEqual(before);
+    expect(await send(target, 'POST', path, drop)).toMatchObject({
+      status: 200,
+      body: { task: { status: 'closed', resolution: 'wont-do' } },
+    });
   });
 
   it('closes a task once per retry key, and refuses a second close', async () => {
-    const { id } = await task();
+    const { id } = await task({ title: 'Show the guide', acceptance: 'The link opens the guide.' });
     const headers = { 'idempotency-key': key() };
-    const body = { projectId: project.id, reason: 'Done in a1b2c3d.' };
+    const body = {
+      projectId: project.id,
+      reason: 'Done in a1b2c3d.',
+      checks: [{ criterion: 'The link opens the guide.', evidence: 'Opened the link and saw the guide.' }],
+    };
     const first = await send(target, 'POST', `/api/tasks/${id}/close`, body, headers);
     expect(first.status).toBe(200);
     expect(first.body.task).toMatchObject({

@@ -19,14 +19,14 @@ function rowIds(group: HTMLElement): string[] {
 const group = (name: string) => screen.findByRole('region', { name });
 
 describe('the board', () => {
-  it('opens on what waits for you, then Next and each status in its own group', async () => {
+  it('opens on what waits for you, then each status without an empty Next group', async () => {
     renderApp('/tasks');
     const waiting = await group('Waiting for you');
     // Approvals first among equal urgency, then the oldest question.
     expect(rowIds(waiting)).toEqual(['web-g7p2', 'web-d4x1', 'docs-r4s9', 'web-q8n5']);
     expect(within(waiting).getByText('4')).toBeTruthy();
     const order = [...document.querySelectorAll('[data-group]')].map((section) => section.getAttribute('data-group'));
-    expect(order).toEqual(['waiting', 'next', 'in-progress', 'open', 'blocked', 'parked', 'done']);
+    expect(order).toEqual(['waiting', 'in-progress', 'open', 'blocked', 'parked', 'done']);
   });
 
   it('lists every other task once, in the group its status mark names', async () => {
@@ -45,6 +45,51 @@ describe('the board', () => {
     expect(all).not.toContain('web-d4x1');
     expect(all).not.toContain('web-g7p2');
     expect(new Set(all).size).toBe(all.length);
+  });
+
+  it('uses a registered Project’s delivery count and destination', async () => {
+    const api = createFixtureTasksApi();
+    const root = api.state.tasks.find((task) => task.id === 'web-k3m9')!;
+    root.acceptance = '- [ ] A sign-in works.';
+    renderApp('/tasks', {
+      ...api,
+      board: async (...args) => {
+        const board = await api.board(...args);
+        return {
+          ...board,
+          epics:
+            board.epics?.map((entry) =>
+              entry.id === root.id ? { ...entry, projectProgress: { done: 3, total: 5, retired: 0 } } : entry,
+            ) ?? null,
+        };
+      },
+    });
+    const open = await group('Open');
+    const row = open.querySelector<HTMLElement>('[data-task-row="web-k3m9"]')!;
+    expect(within(row).getByRole('link', { name: root.title }).getAttribute('href')).toBe(
+      '/areas/web/projects/web-k3m9',
+    );
+    expect(within(row).getByText('3 of 5 done')).toBeTruthy();
+    expect(within(row).queryByRole('img', { name: '1 of 4 done' })).toBeNull();
+    expect(within(row).queryByLabelText('0 of 1 checks done')).toBeNull();
+  });
+
+  it('offers one search reset while keeping the selected Area', async () => {
+    renderApp('/tasks?view=waiting&area=docs&q=nothing-like-this');
+    expect(await screen.findByText('No requests match this search')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    const waiting = await group('Waiting for you');
+    expect(rowIds(waiting)).toEqual(['docs-r4s9']);
+  });
+
+  it('names the Area when no requests are waiting there', async () => {
+    const api = createFixtureTasksApi();
+    const request = api.state.tasks.find((task) => task.id === 'docs-r4s9')!;
+    request.status = 'closed';
+    renderApp('/tasks?view=waiting&area=docs', api);
+    expect(await screen.findByText(/^Nothing is waiting for you in /)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
   it('shows on a held task’s row the helper its holder works through and when the holder last wrote to it', async () => {
@@ -97,7 +142,7 @@ describe('the board', () => {
     await waitFor(() => expect(rowIds(blocked).sort()).toEqual(['docs-k8f2', 'docs-w8e3', 'web-k3m9.3', 'web-k3m9.4']));
     expect(screen.queryByRole('region', { name: 'Open' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Clear Status: Blocked' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Status: Blocked' }));
     expect(await group('Open')).toBeTruthy();
   });
 
@@ -486,10 +531,10 @@ describe("the board's search", () => {
     await group('Open');
     search('nothing like this');
     expect(await screen.findByText('Searching…')).toBeTruthy();
-    expect(screen.queryByText('No tasks match these filters')).toBeNull();
+    expect(screen.queryByText('No tasks match this search')).toBeNull();
     await waitFor(() => expect(pending).toHaveLength(1));
     act(() => pending[0]!());
-    expect(await screen.findByText('No tasks match these filters')).toBeTruthy();
+    expect(await screen.findByText('No tasks match this search')).toBeTruthy();
 
     failing = true;
     search('nothing like that');
@@ -512,7 +557,7 @@ describe('the sidebar', () => {
     const activity = within(sidebar.getByRole('region', { name: 'Activity' }));
     expect(activity.getByRole('link', { name: 'Live' }).getAttribute('href')).toBe('/tasks/live');
     expect(activity.getByRole('link', { name: 'Recent activity' }).getAttribute('href')).toBe('/tasks/activity/recent');
-    expect(activity.getByRole('link', { name: 'Productivity' }).getAttribute('href')).toBe('/tasks/productivity');
+    expect(activity.queryByRole('link', { name: 'Productivity' })).toBeNull();
     const area = sidebar.getByRole('link', { name: 'Example web app' });
     expect(area.getAttribute('href')).toBe('/areas/web');
     expect(area.getAttribute('aria-current')).toBe('page');

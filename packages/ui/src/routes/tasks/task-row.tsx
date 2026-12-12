@@ -12,6 +12,7 @@ import {
   Clock,
   Copy,
   Ellipsis,
+  FolderKanban,
   Hand,
   Link as LinkIcon,
   ListChecks,
@@ -32,12 +33,12 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../../c
 import { Row, RowActions, RowAge, RowAnswer, RowId, RowMeta, RowSpacer, RowTitle } from '../../components/ui/row';
 import { ActivityMark, PriorityMark, StatusMark, TypeMark } from '../../components/ui/symbols';
 import { EpicBadge } from '../../components/EpicBadge';
-import { NEXT_LABEL } from '@ntasks/domain';
+import { NEXT_LABEL, type ProjectProgress } from '@ntasks/domain';
 import type { TasksCapabilities } from '../../api/types';
 import { fieldAvailable, operationAvailable, useClaimTask, useUpdateTask, verbReason } from '../../hooks/useTasks';
 import { copyText } from '../../lib/clipboard';
 import { calendarDay, useTimeZone } from '../../lib/dates';
-import { ageMs, formatAge, formatMinutes } from '../../lib/format';
+import { ageMs, formatAge, formatInt, formatMinutes } from '../../lib/format';
 import { activityOf } from '../../lib/live';
 import {
   isAgentActor,
@@ -77,7 +78,7 @@ export interface RowContext {
   statuses: ReadonlyMap<string, string>;
   /** The tasks a pending approval holds. */
   held: ReadonlySet<string>;
-  epicProgress: ReadonlyMap<string, { closed: number; total: number }>;
+  epicProgress: ReadonlyMap<string, { closed: number; total: number; projectProgress?: ProjectProgress }>;
   /** Its project's read answered and this sign-in may write, so its actions can run. */
   actionable: boolean;
   /** Who holds work on the board, offered first when a task is assigned. */
@@ -125,7 +126,7 @@ function RowFacts({ task, mark, context }: { task: BoardTask; mark: StatusMarkKe
   const type = typeMarkFor(task.issueType, task.awaitType, (task.steps ?? null) !== null);
   const labels = task.labels.filter((label) => label !== 'human' && label !== NEXT_LABEL).slice(0, 2);
   const progress = task.issueType === 'epic' ? context.epicProgress.get(task.id) : undefined;
-  const checks = checklistCount(task.acceptance);
+  const checks = progress?.projectProgress ? null : checklistCount(task.acceptance);
   const waits = mark === 'blocked' ? waitingOn(task, context.statuses) : [];
   const dropped = task.status === 'closed' ? [] : (task.reliesOnDropped ?? []);
   const zone = useTimeZone();
@@ -152,7 +153,11 @@ function RowFacts({ task, mark, context }: { task: BoardTask; mark: StatusMarkKe
           {label}
         </Badge>
       ))}
-      {progress ? <Progress done={progress.closed} total={progress.total} className="max-sm:hidden" /> : null}
+      {progress?.projectProgress ? (
+        <RowMeta>{deliveryCount(progress.projectProgress)}</RowMeta>
+      ) : progress ? (
+        <Progress done={progress.closed} total={progress.total} className="max-sm:hidden" />
+      ) : null}
       {checks && mark !== 'done' ? (
         <RowMeta aria-label={`${checks.done} of ${checks.total} checks done`}>
           <ListChecks aria-hidden />
@@ -213,6 +218,10 @@ function RowFacts({ task, mark, context }: { task: BoardTask; mark: StatusMarkKe
   );
 }
 
+function deliveryCount({ done, total }: ProjectProgress) {
+  return `${formatInt(done)} of ${formatInt(total)} done`;
+}
+
 /** Who holds the task, as an avatar named for a screen reader. */
 function Holder({ task }: { task: BoardTask }) {
   if (!task.assignee) return null;
@@ -242,6 +251,7 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
   });
   const mark = statusMarkFor(task, context.statuses, context.held);
   const tint = statusTint(mark, task.resolution);
+  const progress = task.issueType === 'epic' ? context.epicProgress.get(task.id)?.projectProgress : undefined;
   const done = task.status === 'closed';
   const can = {
     claim:
@@ -291,13 +301,21 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
         data-task-row={task.id}
         tint={tint}
         onKeyDown={onKeyDown}
-        className={task.issueType === 'epic' ? 'bg-surface' : undefined}
+        className={task.issueType === 'epic' ? 'bg-surface max-sm:h-12' : 'max-sm:h-12'}
       >
         <PriorityMark priority={task.priority} />
         <RowId>{task.id}</RowId>
         <StatusMark status={mark} muted={tint === 'closed'} />
-        {task.issueType === 'epic' ? <EpicBadge /> : null}
-        <RowTitle to={paths.task(task.id)} className={task.issueType === 'epic' ? 'font-semibold' : undefined}>
+        {progress ? (
+          <Badge icon={<FolderKanban aria-hidden size={12} />}>Project</Badge>
+        ) : task.issueType === 'epic' ? (
+          <EpicBadge />
+        ) : null}
+        <RowTitle
+          to={progress ? paths.boundedProject(task.project, task.id) : paths.task(task.id)}
+          className={task.issueType === 'epic' ? 'font-semibold' : undefined}
+          phoneDetail={progress ? `${task.id} · ${deliveryCount(progress)}` : task.id}
+        >
           {task.title}
         </RowTitle>
         <RowFacts task={task} mark={mark} context={context} />
@@ -335,7 +353,12 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
       {form === 'park' ? <ParkForm task={task} onDone={() => setForm(null)} /> : null}
       {form === 'close' ? (
         <RowPanel>
-          <CloseDoneForm id={task.id} project={task.project} onDone={() => setForm(null)} />
+          <CloseDoneForm
+            id={task.id}
+            project={task.project}
+            acceptance={task.acceptance}
+            onDone={() => setForm(null)}
+          />
         </RowPanel>
       ) : null}
       {closeAs.box ? <RowPanel>{closeAs.box}</RowPanel> : null}
@@ -402,7 +425,9 @@ export const WaitingRow = memo(function WaitingRow({
         <PriorityMark priority={task.priority} />
         <RowId>{task.id}</RowId>
         <StatusMark status="waiting" />
-        <RowTitle to={paths.task(task.id)}>{task.title}</RowTitle>
+        <RowTitle to={paths.task(task.id)} phoneDetail={task.id}>
+          {task.title}
+        </RowTitle>
         <RowSpacer />
         <RowAnswer>{buttons}</RowAnswer>
         <RowActions className="ms-0">

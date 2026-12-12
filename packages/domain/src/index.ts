@@ -19,7 +19,7 @@ export { closedByNtasks, epicChange, epicCloseReason, epicResolution, KEEP_OPEN,
 export type { EpicCause, EpicChild, EpicFacts } from './epics.ts';
 export { releaseComment } from './release.ts';
 export type { FreedTask } from './release.ts';
-export { criteriaOf } from './criteria.ts';
+export { criteriaOf, verifiedChecklist, hasOutstandingAcceptance, type AcceptanceCheck } from './criteria.ts';
 export { overlappingTouches } from './touches.ts';
 export { addDays, isDay, isTimeZone, zoneDays } from './days.ts';
 export type { ZoneDays } from './days.ts';

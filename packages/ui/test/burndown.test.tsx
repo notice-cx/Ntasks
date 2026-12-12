@@ -43,7 +43,7 @@ function tableRows(section: HTMLElement): string[][] {
 
 const readout = (section: HTMLElement) => section.querySelector('[data-burndown-readout]')?.textContent;
 
-describe('work trends in Productivity', () => {
+describe('work trends in Recent activity', () => {
   it('shows every day of the eight weeks, today first in words, and a day pointed at or stepped to', async () => {
     const api = createFixtureTasksApi();
     const page = await api.burndown({ timeZone: 'UTC' });

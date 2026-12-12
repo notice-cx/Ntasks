@@ -82,7 +82,7 @@ describe('bounded Projects', () => {
     expect(page.children).toMatchObject([
       { id: build.id, progress: { done: 1, total: 1, retired: 0 }, resolution: 'done', hasChildren: true },
     ]);
-    expect(page.decisions).toEqual([{ id: ask.id, title: ask.title }]);
+    expect(page.decisions).toEqual([{ id: ask.id, title: ask.title, question: 'When should the pilot start?' }]);
     expect(page.decisionCount).toBe(1);
     expect(page.changes).toContainEqual(
       expect.objectContaining({ taskId: saved.id, title: saved.title, actor: OWNER.name, action: 'closed' }),
@@ -104,6 +104,19 @@ describe('bounded Projects', () => {
       nextCursor: null,
     });
     expect(await read(target, 'get_bounded_project', { ...readProject, parent: pilot.id })).toEqual(phase);
+    const currentWork = (await get(target, `${projectPath}?limit=1&includeClosed=false`))
+      .body as unknown as ProjectPage;
+    expect(currentWork.project?.progress).toMatchObject({ done: 1, total: 2 });
+    expect(currentWork.children).toMatchObject([{ id: build.id, status: 'closed', hasChildren: true }]);
+    expect(currentWork.nextCursor).toBe(build.id);
+    const hidden = (await get(target, `${projectPath}?parent=${build.id}&includeClosed=false`)).body;
+    expect(hidden).toEqual({ children: [], nextCursor: null });
+    expect(
+      await read(target, 'get_bounded_project', { ...readProject, parent: build.id, include_closed: false }),
+    ).toEqual(hidden);
+    expect((await get(target, `${projectPath}?parent=${build.id}`)).body.children).toMatchObject([
+      { id: saved.id, closedBy: OWNER.name },
+    ]);
     expect((await get(target, projectPath + '?parent=' + unrelated.id)).status).toBe(404);
     expect(await refusal(target, 'get_bounded_project', { ...readProject, parent: unrelated.id })).toContain(
       'This Project is unavailable.',
@@ -141,6 +154,18 @@ describe('bounded Projects', () => {
         choice: { option: 'a', label: 'Tuesday', by: OWNER.name },
       }),
     );
+    await target.engine.writeTask(
+      area.id,
+      invite.id,
+      { expectedVersion: invite.version, set: { assignee: OWNER.name, status: 'in_progress' } },
+      OWNER,
+    );
+    expect((await get(target, projectPath)).body).toMatchObject({
+      project: { progress: { done: 1, inProgress: 1, total: 2 } },
+      changes: expect.arrayContaining([
+        expect.objectContaining({ taskId: invite.id, actor: OWNER.name, claimed: true }),
+      ]),
+    });
   });
 
   it('keeps a Project through a cross-Area root move and removes the designation on nesting or type change', async () => {
@@ -195,7 +220,8 @@ describe('bounded Projects', () => {
     const toReader = api({ engine: target.engine, principal: granted({ [to.id]: 'read' }) });
     const fromReader = api({ engine: target.engine, principal: granted({ [from.id]: 'read' }) });
     expect((await get(toReader, oldPath)).body).toMatchObject({
-      project: { id: current, areaId: to.id, progress: { total: 1 } },
+      project: { id: current, areaId: to.id, progress: { blocked: 1, total: 1 } },
+      decisions: [{ id: moved.moved[decision.id], title: decision.title, blocks: notes.title }],
     });
     expect((await get(fromReader, oldPath)).status).toBe(404);
     expect(await read(toReader, 'get_bounded_project', { area: from.id, project: initial.id })).toMatchObject({
@@ -208,7 +234,11 @@ describe('bounded Projects', () => {
     const phasePage = await get(toReader, `${oldPath}?parent=${phase.id}`);
     expect(phasePage).toMatchObject({
       status: 200,
-      body: { children: expect.arrayContaining([expect.objectContaining({ id: moved.moved[notes.id] })]) },
+      body: {
+        children: expect.arrayContaining([
+          expect.objectContaining({ id: moved.moved[notes.id], blocked: true, needsDecision: true }),
+        ]),
+      },
     });
     expect(await read(toReader, 'get_bounded_project', oldPhase)).toEqual({
       ...phasePage.body,
