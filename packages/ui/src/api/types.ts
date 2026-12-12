@@ -7,6 +7,7 @@
  */
 import type {
   AcceptanceCheck,
+  ClosedChildrenPage,
   ProjectProgress,
   TaskPlanningContext,
   TaskResolution,
@@ -14,7 +15,7 @@ import type {
   TaskWork,
 } from '@ntasks/domain';
 
-export type { StepMark, StepMarking, TaskStep } from '@ntasks/domain';
+export type { ClosedChildrenPage, StepMark, StepMarking, TaskStep } from '@ntasks/domain';
 
 /** Option keys, in the order options are shown. */
 export const TASK_CHOICE_KEYS = ['a', 'b', 'c', 'd', 'e', 'f'] as const;
@@ -478,6 +479,7 @@ export interface ParentContext {
 
 /** One task and its comments: the task page's read. */
 export interface LiveTaskDetail {
+  closedChildren?: ClosedChildrenPage;
   actors?: readonly TaskActor[];
   project: string;
   prefix: string;

@@ -401,7 +401,7 @@ async function taskDetail(context: ReadContext, area: Area, taskId: string): Pro
     linksSeenBy(context),
     engine.parentContext(area.id, taskId),
   ]);
-  const { task, planning } = detail ?? notFound(`no task ${taskId} in project ${area.id}`);
+  const { task, planning, hasClosedChildren } = detail ?? notFound(`no task ${taskId} in project ${area.id}`);
   const readAt = now();
   const [[view], proposalVersion] = await Promise.all([webTasks([links.task(task)], readAt), proposalVersionOf(task)]);
   return json({
@@ -412,11 +412,18 @@ async function taskDetail(context: ReadContext, area: Area, taskId: string): Pro
     task: view,
     comments: comments.map(commentView),
     parent: parent === null ? null : parentView(parent),
+    ...(hasClosedChildren ? { closedChildren: await engine.closedChildren(area.id, taskId) } : {}),
     planning,
     actors: [],
     proposal: proposalOf(task),
     proposalVersion,
   });
+}
+
+export async function closedChildrenRoute(context: ReadContext, url: URL, taskId: string): Promise<Response> {
+  const query = queryOf(url, ['project', 'after']);
+  const area = await taskAreaOf(context, query.project);
+  return json(await context.engine.closedChildren(area.id, taskId, query.after));
 }
 
 /** GET /api/tasks/:id/decision-impact: the work directly waiting on a decision. */
@@ -487,6 +494,7 @@ function departureSeenBy(principal: Principal, event: TaskEvent): TaskEvent {
  * close, or a person's answer, pick, dismissal or dispute. */
 export type TaskPart =
   | 'history'
+  | 'closed-children'
   | 'decision-impact'
   | 'comments'
   | 'close'
@@ -501,7 +509,7 @@ export type TaskPart =
  * names, or null for another path. */
 export function taskPath(pathname: string): { readonly taskId: string; readonly part: TaskPart | null } | null {
   const match =
-    /^\/api\/tasks\/([^/]+)(?:\/(history|comments|close|respond|choose|dismiss|dispute|accept|release|decision-impact))?$/u.exec(
+    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|comments|close|respond|choose|dismiss|dispute|accept|release|decision-impact))?$/u.exec(
       pathname,
     );
   if (!match || !isTaskId(match[1])) return null;

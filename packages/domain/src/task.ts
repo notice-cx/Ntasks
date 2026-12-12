@@ -539,6 +539,8 @@ export interface EpicProgress {
 
 /** Delivery work at every depth under a Project's epic or one of its phases. */
 export interface ProjectProgress {
+  /** All descendants are closed but the Project's own acceptance still needs evidence. */
+  readonly needsVerification?: boolean;
   readonly done: number;
   /** Tasks closed as done and tasks still open. */
   readonly total: number;

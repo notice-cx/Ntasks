@@ -188,7 +188,12 @@ function pageOf(
     }),
     nextCursor: rows.length > limit ? rootCursor(shown.at(-1)!, position) : null,
     ...(rows.length > limit
-      ? { moreProjects: rows[limit]!.project === 1 && !['closed', 'deferred'].includes(rows[limit]!.status) }
+      ? {
+          moreProjects:
+            rows[limit]!.project === 1 &&
+            !['closed', 'deferred'].includes(rows[limit]!.status) &&
+            !progress.get(rows[limit]!.id)?.needsVerification,
+        }
       : {}),
   };
 }
@@ -245,8 +250,8 @@ export async function readAreaOverview(
     rootLimit + 1,
   );
   const epics = [
-    ...(loose?.rows.slice(0, loose.limit) ?? []),
-    ...[...grouped.values()].flatMap((rows) => rows.slice(0, rootLimit)),
+    ...(loose?.rows.slice(0, loose.limit + 1) ?? []),
+    ...[...grouped.values()].flatMap((rows) => rows.slice(0, rootLimit + 1)),
   ]
     .map(projectId)
     .filter((id) => id !== null);

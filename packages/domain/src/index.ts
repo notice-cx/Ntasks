@@ -139,6 +139,7 @@ export type {
   CreateAreaInput,
   CreateTaskInput,
   DecisionImpactPage,
+  ClosedChildrenPage,
   DecisionImpactQuery,
   DefineFieldInput,
   DeliveryMove,

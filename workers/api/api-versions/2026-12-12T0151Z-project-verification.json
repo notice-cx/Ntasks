@@ -1,0 +1,30 @@
+{
+  "added": "Project progress signals when all descendants are closed and the Project still needs acceptance evidence. Project pages return active children first, then completed children with their closure times, newest first. Task detail includes a first page of completed children when available. The closed-children route pages their history.",
+  "routes": {
+    "GET /api/areas/:areaId/projects/:projectId": { "children[].closedAt": "absent|string" },
+    "GET /api/tasks/:id": { "closedChildren": "absent|@closedChildren" },
+    "GET /api/tasks/:id/closed-children": {
+      "items": "array",
+      "items[]": "object",
+      "items[].id": "string",
+      "items[].issueType": "string",
+      "items[].title": "string",
+      "items[].closedAt": "string",
+      "items[].resolution": "null|string",
+      "nextCursor": "null|string"
+    }
+  },
+  "shapes": {
+    "closedChildren": {
+      "items": "array",
+      "items[]": "object",
+      "items[].id": "string",
+      "items[].issueType": "string",
+      "items[].title": "string",
+      "items[].closedAt": "string",
+      "items[].resolution": "null|string",
+      "nextCursor": "null|string"
+    },
+    "projectProgress": { "needsVerification": "absent|boolean" }
+  }
+}

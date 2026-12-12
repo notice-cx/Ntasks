@@ -211,7 +211,7 @@ export class MaintenanceReviews {
 
   async list(
     area: AreaId | readonly AreaId[],
-    { after, limit }: { after: number; limit: number },
+    { after, limit, verifyFor }: { after: number; limit: number; verifyFor?: string },
   ): Promise<MaintenanceInbox> {
     if (
       !Number.isSafeInteger(after) ||
@@ -224,18 +224,23 @@ export class MaintenanceReviews {
     }
     const workspace = typeof area !== 'string';
     if (workspace && area.length === 0) return { reviews: [], next: null };
-    const { results } = await this.db
-      .prepare(workspace ? WORKSPACE_PAGE : `SELECT ${FIELDS} ${pendingIn('?1')}`)
-      .bind(workspace ? JSON.stringify(area) : area, after, limit + 1)
-      .all<SourceRow>();
+    const areas = workspace ? area : [area];
+    const [{ results }, [projectToVerify]] = await Promise.all([
+      this.db
+        .prepare(workspace ? WORKSPACE_PAGE : `SELECT ${FIELDS} ${pendingIn('?1')}`)
+        .bind(workspace ? JSON.stringify(area) : area, after, limit + 1)
+        .all<SourceRow>(),
+      after === 0 && verifyFor ? this.reads.projectsToVerify(areas, verifyFor) : [],
+    ]);
     const reviews = results.slice(0, limit).map((row) => {
       const review = toReview(row);
       return workspace ? { ...review, areaId: row.areaId } : review;
     });
     const next = results.length > limit ? (reviews.at(-1)?.id ?? null) : null;
-    if (after > 0 || reviews.length > 0) return { reviews, next };
-    const recheck = await this.reads.recheck(workspace ? area : [area]);
-    return recheck === null ? { reviews, next } : { reviews, next, recheck };
+    const inbox = { reviews, next, ...(projectToVerify && { projectToVerify }) };
+    if (after > 0 || reviews.length > 0) return inbox;
+    const recheck = await this.reads.recheck(areas);
+    return recheck === null ? inbox : { ...inbox, recheck };
   }
 
   async pending(areaId: string, id: number): Promise<MaintenanceReview | null> {

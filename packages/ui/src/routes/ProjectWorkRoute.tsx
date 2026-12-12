@@ -23,27 +23,20 @@ import { ageMs, formatAge } from '../lib/format';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { isAgentActor, statusMarkOfStored } from '../lib/symbols';
-import { actorLabel } from '../lib/task-model';
+import { actorLabel, closedTaskOrder, RESOLUTION_LABELS } from '../lib/task-model';
 import { cn } from '../lib/utils';
 import { goalTarget } from './GoalOutcome';
 import { MarkdownText, TaskPrefixesProvider } from './tasks/task-markdown';
 import './project-work.css';
 
-type Scope = { area: string; projectId: string; canFilter: boolean };
-type TaskVisibility = { showDone: boolean; decisions: ReadonlySet<string> };
+type Scope = { area: string; projectId: string };
 
-function useProjectPage(scope: Scope, showDone: boolean, parent?: string, enabled = true) {
+function useProjectPage(scope: Scope, parent?: string, enabled = true) {
   const api = useTasksApi();
-  const includeClosed = scope.canFilter && !showDone ? false : undefined;
   return useInfiniteQuery({
-    queryKey: ['tasks', scope.area, 'project', scope.projectId, parent ?? null, includeClosed ?? null],
+    queryKey: ['tasks', scope.area, 'project', scope.projectId, parent ?? null],
     queryFn: async ({ pageParam, signal }): Promise<ProjectPage> => {
-      const page = await api.getProject!(
-        scope.area,
-        scope.projectId,
-        { parent, cursor: pageParam, includeClosed },
-        signal,
-      );
+      const page = await api.getProject!(scope.area, scope.projectId, { parent, cursor: pageParam }, signal);
       return parent === undefined && pageParam === undefined
         ? page
         : { children: page.children, nextCursor: page.nextCursor };
@@ -51,12 +44,6 @@ function useProjectPage(scope: Scope, showDone: boolean, parent?: string, enable
     enabled: !!api.getProject && enabled,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor,
-    placeholderData: (previous, query) =>
-      query?.queryKey[1] === scope.area &&
-      query.queryKey[3] === scope.projectId &&
-      query.queryKey[4] === (parent ?? null)
-        ? previous
-        : undefined,
   });
 }
 
@@ -68,37 +55,29 @@ function ProgressCount({ progress }: { progress: ProjectProgress }) {
   );
 }
 
-function finishedPhase(row: ProjectChild): boolean {
-  return !!row.progress && row.progress.total > 0 && row.progress.done === row.progress.total;
-}
-
 function TaskChildren({
   scope,
   result,
-  visibility,
+  decisions,
   depth = 0,
   autoOpen = true,
 }: {
   scope: Scope;
   result: ReturnType<typeof useProjectPage>;
-  visibility: TaskVisibility;
+  decisions: ReadonlySet<string>;
   depth?: number;
   autoOpen?: boolean;
 }) {
-  const rows =
-    result.data?.pages
-      .flatMap((page) => page.children)
-      .filter(
-        (row) =>
-          row.hasChildren || (!visibility.decisions.has(row.id) && (visibility.showDone || row.status !== 'closed')),
-      ) ?? [];
+  const children = result.data?.pages.flatMap((page) => page.children) ?? [];
+  const visible = children.filter((row) => row.hasChildren || !decisions.has(row.id));
+  const rows = [
+    ...visible.filter((row) => row.status !== 'closed'),
+    ...visible.filter((row) => row.status === 'closed').sort(closedTaskOrder),
+  ];
   const phases = rows.filter((row) => row.progress !== null && row.hasChildren);
-  const hasPhaseHeadings = depth === 0 && (phases.length > 1 || phases.some(finishedPhase));
+  const hasPhaseHeadings = depth === 0 && (phases.length > 1 || phases.some((row) => row.status === 'closed'));
   // Open one branch at each of the first two levels and fetch other branches on demand.
-  const current =
-    autoOpen && depth < 2
-      ? rows.find((row) => row.hasChildren && row.status !== 'closed' && !finishedPhase(row))
-      : undefined;
+  const current = autoOpen && depth < 2 ? rows.find((row) => row.hasChildren && row.status !== 'closed') : undefined;
   return (
     <>
       {rows.length > 0 && (
@@ -108,7 +87,7 @@ function TaskChildren({
               key={row.id}
               row={row}
               scope={scope}
-              visibility={visibility}
+              decisions={decisions}
               depth={depth}
               phaseHeading={hasPhaseHeadings && row.hasChildren && row.progress !== null}
               initiallyOpen={row.id === current?.id}
@@ -130,11 +109,7 @@ function TaskChildren({
           Show more tasks
         </Button>
       ) : (
-        rows.length === 0 && (
-          <p className="mt-4 text-label text-ink-3">
-            {visibility.showDone ? 'No tasks to show.' : 'No open tasks to show.'}
-          </p>
-        )
+        rows.length === 0 && <p className="mt-4 text-label text-ink-3">No tasks to show.</p>
       )}
     </>
   );
@@ -144,21 +119,21 @@ function NestedWork({
   scope,
   parent,
   depth,
-  visibility,
+  decisions,
   autoOpen,
   phaseHeading,
 }: {
   scope: Scope;
   parent: string;
   depth: number;
-  visibility: TaskVisibility;
+  decisions: ReadonlySet<string>;
   autoOpen: boolean;
   phaseHeading: boolean;
 }) {
-  const read = useProjectPage(scope, visibility.showDone, parent);
+  const read = useProjectPage(scope, parent);
   return (
     <div className={cn(depth <= 3 && 'project-work-indent', phaseHeading && 'project-work-branch')}>
-      <TaskChildren scope={scope} result={read} depth={depth} visibility={visibility} autoOpen={autoOpen} />
+      <TaskChildren scope={scope} result={read} depth={depth} decisions={decisions} autoOpen={autoOpen} />
     </div>
   );
 }
@@ -166,14 +141,14 @@ function NestedWork({
 function WorkRow({
   row,
   scope,
-  visibility,
+  decisions,
   depth,
   phaseHeading,
   initiallyOpen,
 }: {
   row: ProjectChild;
   scope: Scope;
-  visibility: TaskVisibility;
+  decisions: ReadonlySet<string>;
   depth: number;
   phaseHeading: boolean;
   initiallyOpen: boolean;
@@ -182,14 +157,20 @@ function WorkRow({
   const [expanded, setExpanded] = useState<boolean>();
   const open = expanded ?? initiallyOpen;
   const phase = row.progress;
-  const complete = finishedPhase(row);
+  const closed = row.status === 'closed';
+  const retired =
+    closed && row.resolution !== 'done'
+      ? row.resolution === null
+        ? 'Closed'
+        : RESOLUTION_LABELS[row.resolution]
+      : null;
   let status = statusMarkOfStored(row.status);
-  if (complete) status = 'done';
-  else if (row.awaitingHuman) status = 'waiting';
-  else if (status !== 'parked' && (row.blocked || row.needsDecision)) status = 'blocked';
-  else if (phase && status === 'open' && (phase.done > 0 || (phase.inProgress ?? 0) > 0)) status = 'in-progress';
-  const muted = !complete && row.resolution !== 'done';
-  const actor = row.status === 'closed' ? (row.closedBy ?? row.assignee) : row.assignee;
+  if (!closed) {
+    if (row.awaitingHuman) status = 'waiting';
+    else if (status !== 'parked' && (row.blocked || row.needsDecision)) status = 'blocked';
+    else if (phase && status === 'open' && (phase.done > 0 || (phase.inProgress ?? 0) > 0)) status = 'in-progress';
+  }
+  const actor = closed ? (row.closedBy ?? row.assignee) : row.assignee;
   const name = actor && actorLabel(actor);
   const toggle = row.hasChildren && (
     <button
@@ -208,25 +189,23 @@ function WorkRow({
         className={cn(
           'project-work-row',
           phaseHeading && 'project-work-phase-heading',
-          phaseHeading && complete && 'project-work-phase-done',
+          closed && 'project-work-row-closed',
         )}
       >
         {!phaseHeading && toggle}
         {!phaseHeading && depth > 0 && !row.hasChildren && <span aria-hidden className="project-work-connector" />}
         <StatusMark
           status={status}
-          label={row.needsDecision && status === 'blocked' ? null : undefined}
-          muted={muted}
+          label={retired || (row.needsDecision && status === 'blocked') ? null : undefined}
+          muted={retired !== null}
           size={phaseHeading ? 18 : 13}
         />
-        <Link
-          className="project-work-task"
-          title={`${row.title} (${row.id})`}
-          aria-description={row.id}
-          to={paths.task(row.id)}
-        >
-          {row.title}
-        </Link>
+        <div className="project-work-task">
+          <Link title={`${row.title} (${row.id})`} aria-description={row.id} to={paths.task(row.id)}>
+            {row.title}
+          </Link>
+          {retired && <span className="project-work-retired">{retired}</span>}
+        </div>
         {phaseHeading && phase ? (
           <ProgressCount progress={phase} />
         ) : row.needsDecision && status === 'blocked' ? (
@@ -244,7 +223,7 @@ function WorkRow({
           scope={scope}
           parent={row.id}
           depth={depth + 1}
-          visibility={{ ...visibility, showDone: visibility.showDone || complete || row.status === 'closed' }}
+          decisions={decisions}
           autoOpen={initiallyOpen}
           phaseHeading={phaseHeading}
         />
@@ -313,14 +292,13 @@ export default function ProjectWorkRoute() {
   const prefixes = useMemo(() => new Set(areas.data?.map(({ prefix }) => prefix)), [areas.data]);
   const selectedArea = areas.data?.find((item) => item.key === area || item.areaId === area);
   const [composing, setComposing] = useState(false);
-  const [showDone, setShowDone] = useState(false);
-  const scope = { area, projectId, canFilter: capabilities.projectTaskVisibility === true };
+  const scope = { area, projectId };
   const access = useCapabilitiesRead();
-  const result = useProjectPage(scope, showDone, undefined, capabilities.boundedProjects === true);
+  const result = useProjectPage(scope, undefined, capabilities.boundedProjects === true);
   const first = result.data?.pages[0];
   const project = first?.project;
-  const description = project?.description.trim();
-  const longDescription = !!description && (description.length > 480 || description.split('\n').length > 8);
+  const description = project?.description;
+  const acceptance = project?.acceptance;
   useChangeFeed([{ project: area, lastSeq: first?.lastSeq }], areas.data);
   usePageTitle(project?.title ?? 'Project');
   const canCreate = !!project && !!selectedArea && !selectedArea.disabled && operationAvailable(capabilities, 'create');
@@ -328,7 +306,7 @@ export default function ProjectWorkRoute() {
   useShortcut('c', compose, canCreate && !composing);
   const decisions = first?.decisions ?? [];
   const changes = first?.changes ?? [];
-  const visibility = { showDone, decisions: new Set(decisions.map(({ id }) => id)) };
+  const decisionIds = new Set(decisions.map(({ id }) => id));
   const decisionCount = first?.decisionCount ?? decisions.length;
   const focus = (id: string) => `${paths.focus}?${new URLSearchParams({ area, task: id })}`;
   const currentArea = project && areas.data?.find((item) => item.areaId === project.areaId);
@@ -430,18 +408,22 @@ export default function ProjectWorkRoute() {
           <>
             <header className="project-work-intro">
               <h1>{project.title}</h1>
-              {description && (
-                <TaskPrefixesProvider value={prefixes}>
-                  {longDescription ? (
-                    <details className="project-work-description">
-                      <summary>Project description</summary>
-                      <MarkdownText source={description} className="project-work-markdown" />
-                    </details>
-                  ) : (
-                    <MarkdownText source={description} className="project-work-description project-work-markdown" />
-                  )}
-                </TaskPrefixesProvider>
-              )}
+              <TaskPrefixesProvider value={prefixes}>
+                {description?.trim() && (
+                  <MarkdownText source={description} className="project-work-description project-work-markdown" />
+                )}
+                {acceptance?.trim() && (
+                  <section className="mt-4 max-w-[75ch]">
+                    <h2 className="m-0 text-sm font-semibold text-ink">Done when</h2>
+                    {project.progress.needsVerification && (
+                      <p className="mt-1 mb-0 text-label text-ink-2">
+                        Needs verification. All tasks are closed and these criteria still need evidence.
+                      </p>
+                    )}
+                    <MarkdownText source={acceptance} className="mt-2 project-work-markdown" />
+                  </section>
+                )}
+              </TaskPrefixesProvider>
             </header>
             <div className="project-work-layout">
               {!wide && waiting}
@@ -451,13 +433,10 @@ export default function ProjectWorkRoute() {
                   <ProgressCount progress={project.progress} />
                 </div>
                 <SegmentedProgress progress={project.progress} label="Delivery task progress" />
-                <div className="project-work-visibility">
-                  {project.progress.retired > 0 && <span>{project.progress.retired} retired</span>}
-                  <button type="button" onClick={() => setShowDone(!showDone)} aria-pressed={showDone}>
-                    {showDone ? 'Hide done' : 'Show done'}
-                  </button>
-                </div>
-                <TaskChildren scope={scope} result={result} visibility={visibility} />
+                {project.progress.retired > 0 && (
+                  <p className="project-work-retired-count nums">{project.progress.retired} retired</p>
+                )}
+                <TaskChildren scope={scope} result={result} decisions={decisionIds} />
               </section>
               {((wide && waiting) || project.goal || changes.length > 0) && (
                 <aside className="project-work-rail" aria-label="Project context">
@@ -481,14 +460,6 @@ export default function ProjectWorkRoute() {
                 </aside>
               )}
               <footer className="project-work-details">
-                {project.acceptance?.trim() && (
-                  <details>
-                    <summary>Done when</summary>
-                    <TaskPrefixesProvider value={prefixes}>
-                      <MarkdownText source={project.acceptance} className="mt-2 text-sm text-ink-2" />
-                    </TaskPrefixesProvider>
-                  </details>
-                )}
                 <Link to={paths.task(project.id)}>
                   Open Project task <ArrowUpRight aria-hidden size={14} />
                 </Link>

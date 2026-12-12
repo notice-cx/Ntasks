@@ -166,7 +166,9 @@ const AREAS = `WITH shown AS MATERIALIZED (
   SELECT id, area_id, title, status FROM (
     SELECT t.id, t.area_id, t.title, t.status, row_number() OVER (
       PARTITION BY t.area_id
-      ORDER BY CASE t.status WHEN 'in_progress' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
+      ORDER BY (EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id)
+        AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = t.id AND c.status <> 'closed')),
+        CASE t.status WHEN 'in_progress' THEN 0 WHEN 'open' THEN 1 ELSE 2 END,
         t.priority, t.created_at, t.id
     ) AS preference
     FROM projects project CROSS JOIN tasks t ON t.id = project.root_task_id

@@ -9,6 +9,7 @@ import {
   type Goal,
   type ProjectChild,
   type ProjectPage,
+  type ProjectSummary,
 } from '@ntasks/domain';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed, type FixtureTask } from '@/api/fixture-data';
@@ -323,21 +324,78 @@ describe('the Epics tab', () => {
 
 describe('the project overview', () => {
   it('opens from the sidebar and links to epic detail with progress and child task statuses', async () => {
-    renderApp('/tasks', createFixtureTasksApi({ seed: epicSeed() }));
+    const seed = epicSeed();
+    const completed = seed.tasks.find((task) => task.id === 'web-k3m9.1')!;
+    const closedAt = new Date(Date.now() - HOUR).toISOString();
+    const history: FixtureTask[] = [
+      {
+        ...completed,
+        id: 'web-k3m9.6',
+        title: 'Retire the temporary redirect',
+        closedAt,
+        resolution: 'no-longer-needed',
+      },
+      { ...completed, id: 'web-k3m9.5', title: 'Verify the new route', closedAt },
+      completed,
+      {
+        ...completed,
+        id: 'web-k3m9.7',
+        title: 'Draft the sign-in checklist',
+        closedAt: new Date(Date.now() - 30 * DAY).toISOString(),
+      },
+      {
+        ...completed,
+        id: 'web-k3m9.8',
+        title: 'Read the old sign-in test results',
+        closedAt: new Date(Date.now() - 60 * DAY).toISOString(),
+      },
+    ];
+    seed.tasks.push(...history.filter((row) => row.id !== completed.id));
+    const base = createFixtureTasksApi({ seed });
+    const closed = history.map(({ id, title, issueType, resolution, closedAt }) => ({
+      id,
+      title,
+      issueType,
+      resolution: resolution ?? null,
+      closedAt: closedAt!,
+    }));
+    const closedChildren = vi.fn(async () => ({ items: closed.slice(4), nextCursor: null }));
+    renderApp('/tasks', {
+      ...base,
+      task: async (...args) => {
+        const detail = await base.task(...args);
+        return detail.task.id === 'web-k3m9'
+          ? { ...detail, closedChildren: { items: closed.slice(0, 4), nextCursor: 'older' } }
+          : detail;
+      },
+      closedChildren,
+    });
     const sidebar = await screen.findByRole('navigation', { name: 'Ntasks' });
     fireEvent.click(await within(sidebar).findByRole('link', { name: /Example web app/ }));
     const epics = await screen.findByRole('region', { name: 'Open epics' });
     expect(epics.querySelector('[data-project-epic="web-k3m9"] [data-project-epic-progress]')?.textContent).toBe(
-      '1 of 4 done',
+      '5 of 8 done',
     );
     const waiting = screen.getByRole('region', { name: 'Waiting for you' });
     expect(within(waiting).getByRole('link', { name: /Approve sending the new sign-in page/ })).toBeTruthy();
     expect(within(waiting).queryByRole('link', { name: /Remove the old sign-in page/ })).toBeNull();
     fireEvent.click(within(epics).getByRole('link', { name: /Ship the new sign-in page/ }));
-    await screen.findByRole('heading', { name: 'Ship the new sign-in page' });
-    const children = screen.getByRole('region', { name: 'Tasks' });
-    expect(within(children).getByRole('img', { name: '1 of 4 done, 1 in progress, 2 blocked' })).toBeTruthy();
-    expect(within(children).getByRole('link', { name: /Remove the old sign-in page/ })).toBeTruthy();
+    await screen.findByRole('heading', { level: 1, name: 'Ship the new sign-in page' });
+    const children = await screen.findByRole('region', { name: 'Tasks' });
+    expect(within(children).getByRole('img', { name: '5 of 8 done, 1 in progress, 2 blocked' })).toBeTruthy();
+    expect(
+      [...children.querySelectorAll('[data-linked-task]')].map((row) => row.getAttribute('data-linked-task')),
+    ).toEqual(['web-k3m9.2', 'web-k3m9.3', 'web-k3m9.4', 'web-k3m9.6', 'web-k3m9.5', 'web-k3m9.1', 'web-k3m9.7']);
+    const delivered = within(children).getByRole('link', { name: /Verify the new route/ });
+    expect(delivered.getAttribute('data-status-tint')).toBe('closed');
+    expect(within(delivered).getByRole('img', { name: 'Done' })).toBeTruthy();
+    const retired = within(children).getByRole('link', { name: /Retire the temporary redirect/ });
+    expect(within(retired).getByRole('img', { name: 'Closed' })).toBeTruthy();
+    expect(within(children).queryByRole('button', { name: /Show done/ })).toBeNull();
+    expect(closedChildren).not.toHaveBeenCalled();
+    fireEvent.click(within(children).getByRole('button', { name: 'Show more' }));
+    expect(await within(children).findByRole('link', { name: /Read the old sign-in test results/ })).toBeTruthy();
+    expect(closedChildren).toHaveBeenCalledWith('web-k3m9', 'web', 'older', expect.any(AbortSignal));
   });
 
   it('tints a closed epic’s breadcrumb bar green and keeps its Epic badge by the title', async () => {
@@ -389,9 +447,26 @@ it('groups Project and loose work by Goal while showing its measurement separate
   } as const;
   const id = goalIdOf('c3333333-0000-4000-8000-000000000001');
   const projectId = 'web-e1';
+  const verificationId = 'web-e6';
+  const completedId = 'web-e7';
   const areaId = 'a1111111-0000-4000-8000-000000000001' as AreaId;
   const recordedAt = '2026-11-07T15:00:00.000Z';
-  if (id === null || !isProjectId(projectId)) throw new Error('Invalid planning fixture');
+  if (id === null || !isProjectId(projectId) || !isProjectId(verificationId) || !isProjectId(completedId))
+    throw new Error('Invalid planning fixture');
+  const verification: ProjectSummary = {
+    id: verificationId,
+    areaId,
+    title: 'Check the saved meal rollout',
+    status: 'open',
+    progress: { done: 51, total: 51, retired: 0, needsVerification: true },
+  };
+  const completed: ProjectSummary = {
+    id: completedId,
+    areaId,
+    title: 'Prepare the rollout',
+    status: 'closed',
+    progress: { done: 2, total: 2, retired: 0 },
+  };
   const goal: Goal = {
     id,
     areaId,
@@ -439,6 +514,22 @@ it('groups Project and loose work by Goal while showing its measurement separate
                 progress: { done: 3, total: 5, retired: 0 },
               },
             },
+            {
+              id: verification.id,
+              title: verification.title,
+              type: 'epic',
+              status: verification.status,
+              resolution: null,
+              project: verification,
+            },
+            {
+              id: completed.id,
+              title: completed.title,
+              type: 'epic',
+              status: completed.status,
+              resolution: 'done',
+              project: completed,
+            },
           ],
         },
       },
@@ -477,6 +568,19 @@ it('groups Project and loose work by Goal while showing its measurement separate
     capabilities: async () => ({ ...(await base.capabilities()), boundedProjects: true }),
     areaOverview: vi.fn(async (_key: string, page?: { cursor?: string }) => (page?.cursor ? more : overview)),
     goalDetail: async () => ({ goal, history: [], next: null }),
+    getProject: async (): Promise<ProjectPage> => ({
+      project: {
+        ...verification,
+        description:
+          '## Pilot results\n\n' +
+          'The research team measured repeat meal logging with the pilot group.\n\n'.repeat(9) +
+          'Read the [complete results](https://example.com/pilot).',
+        acceptance: 'Verify the result across the full pilot group.',
+        goal: { id, title: goal.title },
+      },
+      children: [],
+      nextCursor: null,
+    }),
   };
   renderApp('/areas/web', api);
   const group = await screen.findByRole('region', { name: goal.title });
@@ -485,6 +589,16 @@ it('groups Project and loose work by Goal while showing its measurement separate
   const project = within(group).getByRole('link', { name: /Launch saved meals/ });
   expect(project.getAttribute('href')).toBe('/areas/web/projects/web-e1');
   expect(within(project).getByText('3 of 5 done')).toBeTruthy();
+  expect(within(group).getByRole('heading', { name: /^Projects\s*1$/ })).toBeTruthy();
+  const toVerify = within(group).getByRole('region', { name: 'Needs verification' });
+  expect(within(toVerify).getByRole('link', { name: verification.title }).getAttribute('href')).toBe(
+    '/areas/web/projects/web-e6',
+  );
+  expect(within(group).queryByText('51 of 51 done')).toBeNull();
+  const history = within(group).getByText(/Closed work/);
+  expect(history.closest('details')?.open).toBe(false);
+  fireEvent.click(history);
+  expect(within(group).getByRole('link', { name: completed.title })).toBeTruthy();
   expect(screen.getByRole('link', { name: /Audit site navigation/ }).getAttribute('href')).toBe('/tasks/web-e2');
 
   fireEvent.click(within(group).getByRole('button', { name: 'Show more work' }));
@@ -515,9 +629,18 @@ it('groups Project and loose work by Goal while showing its measurement separate
       .getByRole('link', { name: 'Tasks' })
       .getAttribute('href'),
   ).toBe('/areas/web/tasks');
+
+  const goalVerification = screen.getByRole('region', { name: 'Needs verification' });
+  fireEvent.click(within(goalVerification).getByRole('link', { name: verification.title }));
+  expect(await screen.findByRole('heading', { name: 'Pilot results' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'complete results' }).getAttribute('href')).toBe('https://example.com/pilot');
+  expect(screen.getByRole('heading', { name: 'Done when' })).toBeTruthy();
+  expect(screen.getByText('Verify the result across the full pilot group.')).toBeTruthy();
+  expect(screen.getByText(/^Needs verification\./)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Open Project task' }).getAttribute('href')).toBe('/tasks/web-e6');
 });
 
-it('renders Project Markdown and lets people reveal completed tasks', async () => {
+it('renders Project Markdown and puts closed tasks after active siblings at each level', async () => {
   const base = createFixtureTasksApi();
   const areaId = 'a1111111-0000-4000-8000-000000000001' as AreaId;
   const id = 'web-e1';
@@ -539,8 +662,26 @@ it('renders Project Markdown and lets people reveal completed tasks', async () =
     id: 'web-a2',
     title: 'Prepare the pilot',
     type: 'epic',
+    status: 'open',
+    resolution: null,
     hasChildren: true,
+    progress: { done: 2, total: 2, retired: 0 },
+  };
+  const completedPhase: ProjectChild = {
+    ...done,
+    id: 'web-a4',
+    title: 'Set up pilot accounts',
+    type: 'epic',
+    hasChildren: true,
+    closedAt: '2026-11-09T09:00:00Z',
     progress: { done: 1, total: 1, retired: 0 },
+  };
+  const retired: ProjectChild = {
+    ...done,
+    id: 'web-a5',
+    title: 'Update the old form',
+    resolution: 'no-longer-needed',
+    closedAt: '2026-11-09T10:00:00Z',
   };
   const open: ProjectChild = {
     ...done,
@@ -550,16 +691,31 @@ it('renders Project Markdown and lets people reveal completed tasks', async () =
     resolution: null,
     assignee: 'agent:Codex',
   };
+  const older: ProjectChild = {
+    ...done,
+    id: 'web-a2.1',
+    title: 'Draft the instructions',
+    closedAt: '2026-11-08T09:00:00Z',
+  };
+  const recent: ProjectChild = {
+    ...done,
+    id: 'web-a2.2',
+    title: 'Check the instructions',
+    closedAt: '2026-11-09T09:00:00Z',
+  };
+  const decision: ProjectChild = {
+    ...open,
+    id: 'web-a2.3',
+    title: 'Choose the start date',
+    type: 'decision',
+    status: 'open',
+  };
   const api = {
     ...base,
     capabilities: async () => ({ ...(await base.capabilities()), boundedProjects: true, projectTaskVisibility: true }),
-    getProject: async (
-      _key: string,
-      _id: string,
-      page: { includeClosed?: boolean | undefined; parent?: string | undefined },
-    ): Promise<ProjectPage> =>
+    getProject: vi.fn(async (_key: string, _id: string, page: { parent?: string | undefined }): Promise<ProjectPage> =>
       page.parent === phase.id
-        ? { children: [{ ...done, id: 'web-a4', title: 'Prepare the instructions' }], nextCursor: null }
+        ? { children: [older, recent, decision], nextCursor: null }
         : {
             project: {
               id,
@@ -567,25 +723,45 @@ it('renders Project Markdown and lets people reveal completed tasks', async () =
               title: 'Run a pilot',
               status: 'open',
               goal: null,
-              progress: { done: 2, inProgress: 1, total: 3, retired: 0 },
+              progress: { done: 4, inProgress: 1, total: 5, retired: 1 },
               description: '## Pilot evidence\n\nCheck the [results](https://example.com/pilot).',
               acceptance: '- [x] Collect the feedback',
             },
-            children: page.includeClosed === false ? [phase, open] : [done, phase, open],
+            children: [done, phase, retired, completedPhase, open],
             nextCursor: null,
           },
+    ),
   };
   renderApp(`/areas/web/projects/${id}`, api);
   expect(await screen.findByRole('heading', { name: 'Pilot evidence' })).toBeTruthy();
   expect(screen.getByRole('link', { name: 'results' }).getAttribute('href')).toBe('https://example.com/pilot');
   expect(screen.getByRole('progressbar', { name: 'Delivery task progress' }).getAttribute('aria-valuetext')).toBe(
-    '2 of 3 done, 1 in progress',
+    '4 of 5 done, 1 in progress',
   );
-  expect(screen.queryByRole('link', { name: done.title })).toBeNull();
-  const expand = screen.getByRole('button', { name: 'Expand Prepare the pilot' });
-  expect(expand.getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(expand);
-  expect(await screen.findByRole('link', { name: 'Prepare the instructions' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Show done' }));
-  expect(await screen.findByRole('link', { name: done.title })).toBeTruthy();
+  const progress = within(screen.getByRole('region', { name: 'Task progress' }));
+  await progress.findByRole('link', { name: older.title });
+  expect(progress.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    phase.title,
+    decision.title,
+    recent.title,
+    older.title,
+    open.title,
+    retired.title,
+    completedPhase.title,
+    done.title,
+  ]);
+  expect(progress.getByText('No longer needed')).toBeTruthy();
+  const closedRow = progress.getByRole('link', { name: done.title }).closest('li')!;
+  expect(within(closedRow).getByRole('img', { name: 'Done' })).toBeTruthy();
+  expect(progress.queryByRole('button', { name: /^(show|hide) done$/i })).toBeNull();
+  expect(api.getProject).toHaveBeenCalledWith(
+    'web',
+    id,
+    { parent: phase.id, cursor: undefined },
+    expect.any(AbortSignal),
+  );
+  fireEvent.click(progress.getByRole('button', { name: 'Collapse Prepare the pilot' }));
+  expect(progress.queryByRole('link', { name: older.title })).toBeNull();
+  fireEvent.click(progress.getByRole('button', { name: 'Expand Prepare the pilot' }));
+  expect(await progress.findByRole('link', { name: older.title })).toBeTruthy();
 });

@@ -38,6 +38,7 @@ import type {
   AreaEdit,
   BurndownPage,
   ChangesPage,
+  ClosedChildrenPage,
   CloseOptions,
   ConnectedApp,
   DetectedDeploy,
@@ -119,6 +120,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** One project's closed tasks whose change is built or merged, whenever they closed. */
   delivery(project: string, signal?: AbortSignal): Promise<LiveTasksPayload>;
   task(id: string, project: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
+  closedChildren?(id: string, project: string, after: string, signal?: AbortSignal): Promise<ClosedChildrenPage>;
   /** A task link whose original Area is absent from the caller's catalog. */
   formerTask?(id: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
   listProjects?(area: string, cursor?: string, signal?: AbortSignal): Promise<ProjectsPage>;
@@ -737,6 +739,7 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
     formerTask: (id, signal) => scope().formerTask(id, signal),
     listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
     getProject: (area, id, page, signal) => scope().getProject!(area, id, page, signal),
+    closedChildren: (id, project, after, signal) => scope().closedChildren!(id, project, after, signal),
     decisionImpact: (id, project, options, signal) => scope().decisionImpact!(id, project, options, signal),
     search: (text, signal, area) => scope().search(text, signal, area),
     fields: (project, signal) => scope().fields(project, signal),
@@ -1029,6 +1032,11 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       return read<LiveTaskDetail>(`${taskPath(id)}?${params}`, `Task ${id}`, signal);
     },
     formerTask,
+    async closedChildren(id, project, after, signal) {
+      const params = new URLSearchParams(await queryScope(project, signal));
+      params.set('after', after);
+      return read<ClosedChildrenPage>(`${taskPath(id)}/closed-children?${params}`, 'Completed tasks', signal);
+    },
     async listProjects(area, cursor, signal) {
       const id = await areaId(area, signal);
       const query = cursor === undefined ? '' : `?${new URLSearchParams({ cursor })}`;

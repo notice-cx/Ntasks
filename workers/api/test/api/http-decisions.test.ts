@@ -435,7 +435,7 @@ describe('answers while an agent is disconnected', () => {
     });
   });
 
-  it('offers an old task to recheck only when there are no pending reviews', async () => {
+  it('suggests a Project to verify and keeps pending reviews and old-task rechecks', async () => {
     const localTime = clock('2026-09-01T12:00:00.000Z');
     const local = createEngine(storeDatabase(), { now: localTime.now });
     const [area, archived, privateArea] = await Promise.all([newProject(local), newProject(local), newProject(local)]);
@@ -475,13 +475,41 @@ describe('answers while an agent is disconnected', () => {
     expect(
       (await send(owner, 'POST', `/api/tasks/${decision.id}/choose`, { projectId: area.id, option: 'a' })).status,
     ).toBe(200);
+    const criterion = 'Returning users can sign in with a screen reader.';
+    const { task: launch } = await local.createBoundedProject(
+      area.id,
+      { title: 'Improve sign-in accessibility', acceptance: criterion },
+      OWNER,
+    );
+    const { task: phase } = await local.createTask(
+      area.id,
+      { title: 'Sign-in form', type: 'epic', parentId: launch.id },
+      OWNER,
+    );
+    const { task: child } = await local.createTask(
+      area.id,
+      { title: 'Label the sign-in form', parentId: phase.id },
+      OWNER,
+    );
+    expect(
+      await read(writer, 'close_task', {
+        task: child.id,
+        reason: 'Verified the form has a label.',
+        link: 'https://example.com/verification',
+      }),
+    ).toMatchObject({
+      closedEpics: [{ id: phase.id }],
+      projectsToVerify: [{ id: launch.id, areaId: area.id, title: launch.title }],
+    });
 
     const meter = newMeter();
     const agent = api({ meter, now: localTime.now, principal });
     const waiting = await read<MaintenanceInbox>(agent, 'list_maintenance_reviews', {});
     expect(waiting.reviews).toEqual([expect.objectContaining({ taskId: decision.id })]);
+    expect(waiting.projectToVerify).toEqual({ id: launch.id, areaId: area.id, title: launch.title });
     expect(waiting).not.toHaveProperty('recheck');
-    expect(meter).toMatchObject({ statements: 1, rowsWritten: 0 });
+    expect(meter.rowsWritten).toBe(0);
+    expect(meter.statements).toBeLessThanOrEqual(3);
     await local.resolveMaintenance(
       area.id,
       waiting.reviews[0]!.id,
@@ -497,15 +525,27 @@ describe('answers while an agent is disconnected', () => {
     expect(fallback).toEqual({
       reviews: [],
       next: null,
+      projectToVerify: { id: launch.id, areaId: area.id, title: launch.title },
       recheck: { taskId: candidate.id, areaId: area.id, title: candidate.title, lastActivityAt: evidenceAt },
     });
-    expect(meter).toMatchObject({ statements: 2, rowsWritten: 0 });
+    expect(meter.rowsWritten).toBe(0);
+    expect(meter.statements).toBeLessThanOrEqual(4);
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', { after: waiting.reviews[0]!.id })).toEqual({
       reviews: [],
       next: null,
     });
     expect(meter).toMatchObject({ statements: 1, rowsWritten: 0 });
+
+    const reader = api({ engine: local, principal: granted({ [area.id]: 'read' }) });
+    expect(await read(reader, 'list_maintenance_reviews', { area: area.id })).not.toHaveProperty('projectToVerify');
+    expect(
+      await read(writer, 'close_task', {
+        task: launch.id,
+        reason: 'Verified sign-in with the returning-user fixture.',
+        checks: [{ criterion, evidence: 'Signed in with the fixture using a screen reader.' }],
+      }),
+    ).toMatchObject({ status: 'closed' });
 
     const recheckComment = await read<{ commentId: string; replayed: boolean }>(writer, 'comment_on_task', evidence);
     expect(recheckComment).toMatchObject({ replayed: false });
@@ -516,7 +556,7 @@ describe('answers while an agent is disconnected', () => {
     });
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', {})).toEqual({ reviews: [], next: null });
-    expect(meter).toMatchObject({ statements: 2, rowsWritten: 0 });
+    expect(meter).toMatchObject({ statements: 3, rowsWritten: 0 });
   });
 });
 
@@ -1116,6 +1156,58 @@ describe('POST /api/tasks/:id/accept', () => {
     (await get(target, `/api/tasks/${id}?project=${project.id}`)).body.proposalVersion as string;
   const accept = async (id: string, body: Record<string, unknown>) =>
     post(`/api/tasks/${id}/accept`, { proposalVersion: await shownOn(id), ...body });
+
+  it('keeps a Project open when work reopens beneath a manually closed phase', async () => {
+    const criterion = 'Returning users can sign in with a screen reader.';
+    const { task: launch } = await engine.createBoundedProject(
+      project.id,
+      { title: 'Improve sign-in accessibility', acceptance: criterion },
+      OWNER,
+    );
+    const { task: phase } = await task({
+      title: 'Improve the sign-in form',
+      type: 'epic',
+      parentId: launch.id,
+      labels: [],
+    });
+    const { task: leaf } = await task({ title: 'Label the sign-in form', parentId: phase.id, labels: [] });
+    const { task: finished } = await engine.writeTask(
+      project.id,
+      leaf.id,
+      { expectedVersion: leaf.version, close: { resolution: 'done', reason: 'Added a form label.' } },
+      OWNER,
+    );
+    expect((await post(`/api/tasks/${phase.id}/close`, { reason: 'Verified the form has a label.' })).status).toBe(200);
+    const { task: reopened } = await engine.writeTask(
+      project.id,
+      leaf.id,
+      { expectedVersion: finished.version, reopen: true },
+      OWNER,
+    );
+    expect((await current(phase.id)).status).toBe('closed');
+
+    const refused = { status: 409, body: { error: 'task_refused', detail: expect.stringContaining(leaf.id) } };
+    expect(await accept(launch.id, { met: [1] })).toMatchObject(refused);
+    const proof = {
+      reason: 'Checked the sign-in outcome.',
+      checks: [{ criterion, evidence: 'Signed in with a screen reader using the fixture.' }],
+    };
+    expect(await post(`/api/tasks/${launch.id}/close`, proof)).toMatchObject(refused);
+    const agent = api({ engine, principal: WRITER, now: time.now });
+    expect((await callTool(agent, 'close_task', { task: launch.id, ...proof })).refused).toContain(leaf.id);
+    expect((await current(launch.id)).status).toBe('open');
+
+    await engine.writeTask(
+      project.id,
+      leaf.id,
+      { expectedVersion: reopened.version, close: { resolution: 'done', reason: 'Fixed the accessible label.' } },
+      OWNER,
+    );
+    expect(await post(`/api/tasks/${launch.id}/close`, proof)).toMatchObject({
+      status: 200,
+      body: { task: { status: 'closed' } },
+    });
+  });
 
   it('closes the task as done by the person, whoever holds it, each criterion met or waived, with their reason', async () => {
     const { task: work } = await engine.createTask(
