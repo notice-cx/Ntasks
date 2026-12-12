@@ -243,6 +243,13 @@ owner's to merge ([above](#never-without-the-owners-explicit-approval)).
    delivery stage is missing the merge. If a human decision or missing
    permission blocks progress, record the blocker and next action on the task.
 
+Before opening a pull request, read the diff and check `git diff --stat`
+against its base. Group adjacent changes that a reviewer can verify as one
+outcome. Split independent features and large batches of generated images
+from implementation changes. Keep a behavior, its tests and the contract
+it changes together. If a reviewer reports partial coverage, identify what
+they skipped and get that work reviewed before treating it as approved.
+
 The maintainers' agents share CodeRabbit's review allowance. Collect every
 fix known for a pull request into one commit and one push. A nit or a Docstring Coverage
 warning alone is answered on its thread or folded into the next push, never
