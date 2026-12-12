@@ -73,11 +73,14 @@ jobs:
             about an outcome. Follow with a concrete example or reason. A component
             name, variable or description of an edit is not a judgment.
 
-            For approval, pick the one to three most important risks. Explain what
-            could go wrong and why the case you traced works. For example,
-            "**A retry won't charge the customer twice.** If the connection drops
-            after payment, retrying returns the original receipt." Use only
-            examples from this change. Skip generic praise and implementation lists.
+            For approval, keep the entire explanation under 90 words. Choose one
+            or two important risks. For each use one bold sentence describing the
+            outcome and one sentence showing why, in a concrete scenario.
+            Example style: "**A retry won't charge the customer twice.** If the
+            connection drops after payment, retrying returns the original receipt."
+            Use only examples from this change. Limit conclusions to the specific
+            cases checked. Never promise future correctness. Omit code references,
+            edit summaries, praise and repeated conclusions from approvals.
 
             For changes, give each blocker a bullet. Say who is affected, how to
             reproduce it, what should happen instead and what needs to change.
@@ -85,8 +88,8 @@ jobs:
             For incomplete reviews, say what you couldn't verify, why that matters
             and what evidence would let you finish. Distinguish a gap from a bug.
 
-            Use everyday words. Put necessary technical references last, in inline
-            code. Distinguish reading code from running a test. Omit raw HTML,
+            Use everyday words. Never imply a test ran when you only read code.
+            Skip the review process narrative. Omit raw HTML,
             links, mentions, fenced code and indented paragraphs.
             Return changes for confirmed blockers, incomplete for missing context or
             partial coverage, and approve only after reviewing the entire change
