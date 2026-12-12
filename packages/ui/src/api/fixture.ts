@@ -783,12 +783,16 @@ export function createFixtureTasksApi({
       const above = moving[at]!;
       moving.push(...state.tasks.filter((row) => row.parent === above.id && !moving.includes(row)));
     }
-    if (state.rules?.some((rule) => rule.status === 'draft' && moving.some((task) => task.id === rule.taskId)))
-      throw new ApiError('A draft review must stay in its original Area while it is open.', 409, 'task_refused');
     const under = parent === null ? null : find(parent, key);
     if (under !== null && moving.includes(under))
       throw new ApiError(`${under.id} is one of the tasks moving, so they cannot move under it.`, 409, 'cycle');
     const leaving = new Set(moving.filter((task) => task.project !== key).map((task) => task.id));
+    if (
+      state.rules?.some(
+        (rule) => rule.status === 'draft' && leaving.has(state.aliases?.get(rule.taskId) ?? rule.taskId),
+      )
+    )
+      throw new ApiError('A draft review must stay in its original Area while it is open.', 409, 'task_refused');
     const left = state.tasks.find((row) => !moving.includes(row) && row.parent !== null && leaving.has(row.parent));
     if (left !== undefined)
       throw new ApiError(`${left.parent} has tasks under it: move them with it.`, 409, 'task_refused');
