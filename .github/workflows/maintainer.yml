@@ -11,7 +11,7 @@ on:
 permissions:
   contents: read
   pull-requests: read
-  checks: write
+  statuses: write
 
 jobs:
   verify:
@@ -24,11 +24,12 @@ jobs:
           script: |
             const run = context.payload.workflow_run;
             const repo = context.repo;
-            const name = 'Maintainer sign-off';
-            async function publish(sha, conclusion, summary) {
-              await github.rest.checks.create({
-                ...repo, name, head_sha: sha, status: 'completed', conclusion,
-                output: {title: summary, summary},
+            // A custom check can land in a superseded workflow run and disappear
+            // from the merge box. A commit status stays with the revision.
+            async function publish(sha, state, description) {
+              await github.rest.repos.createCommitStatus({
+                ...repo, sha, state, description, context: 'Maintainer sign-off',
+                target_url: `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`,
               });
             }
             // GitHub admits PRs to the queue only after their individual checks.
