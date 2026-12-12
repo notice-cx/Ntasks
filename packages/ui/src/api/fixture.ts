@@ -1156,8 +1156,14 @@ export function createFixtureTasksApi({
               if (change.operation === 'resume') return draftRule(previous, previous);
               const status = change.operation === 'remove' ? 'removed' : 'paused';
               const at = new Date(now()).toISOString();
+              if (previous.status === 'draft' && status === 'removed') {
+                const review = data.tasks.find((task) => task.id === previous.taskId);
+                if (review && review.status !== 'closed')
+                  close(review, 'The owner removed the rule.', 'no-longer-needed');
+              }
               const rule: Rule = {
                 ...previous,
+                ...(previous.previous && { previous: { ...previous.previous, applies: false } }),
                 status,
                 version: previous.version + 1,
                 updatedAt: at,
