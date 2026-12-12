@@ -328,6 +328,22 @@ describe('a write that names only what it needs', () => {
     for (const prefix of [project.prefix, other.prefix]) expect(unnamed).toContain(`prefix ${prefix}`);
   });
 
+  it('requires an exact Area ID when one accessible key is another Area’s prefix', async () => {
+    const area = await newProject(engine);
+    const other = await engine.createArea({
+      id: crypto.randomUUID(),
+      name: 'Other',
+      key: area.prefix,
+      prefix: 'other' + area.prefix,
+    });
+    await expect(refusal(target, 'create_task', { area: area.prefix, title: 'Which Area?' })).resolves.toContain(
+      'Area ID',
+    );
+    expect(await everyTask(engine, other.id)).toEqual([]);
+    const result = await write<{ id: string }>(target, 'create_task', { area: area.id, title: 'Explicit destination' });
+    expect(result.id.startsWith(area.prefix + '-')).toBe(true);
+  });
+
   it('answers the same new task sent again without a key with its first result, while it is unchanged and for a day', async () => {
     const project = await newProject(engine);
     const args = { project: project.id, title: 'Once' };
@@ -1032,6 +1048,30 @@ describe('a create whose blocked task keeps changing', () => {
 });
 
 describe('create_tasks', () => {
+  it('never lets a rejected entry or conflicting parents choose the Area for other tasks', async () => {
+    const a = await newProject(engine);
+    const b = await newProject(engine);
+    const first = await task(a);
+    const second = await task(b);
+    const tasks = [{ title: 'Child', parent: first.id }, { title: 'Independent work' }];
+    await expect(
+      refusal(target, 'create_tasks', { tasks: [...tasks, { title: 'Other child', parent: second.id }] }),
+    ).resolves.toContain('area');
+    await expect(
+      refusal(target, 'create_tasks', { tasks: [{ title: 'Missing', parent: a.prefix + '-missing' }, tasks[1]] }),
+    ).resolves.toContain('missing');
+    expect(await everyTask(engine, a.id)).toHaveLength(1);
+    const result = await write<{ results: unknown[] }>(target, 'create_tasks', {
+      tasks: [{ title: '', parent: second.id }, { ...tasks[0], related: [second.id] }, tasks[1]],
+    });
+    expect(result.results).toMatchObject([
+      { error: expect.any(String) },
+      { id: first.id + '.1' },
+      { id: expect.stringMatching('^' + a.prefix + '-') },
+    ]);
+    expect(await everyTask(engine, b.id)).toHaveLength(1);
+  });
+
   it('files several tasks in order, an entry naming an earlier one by its place', async () => {
     const project = await newProject(engine);
     const args = {

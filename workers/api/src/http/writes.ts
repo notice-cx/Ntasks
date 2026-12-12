@@ -493,8 +493,8 @@ export async function createAreaRoute(context: WriteContext, url: URL, request: 
   const clash = (projects: readonly Area[]): Area | 'prefix' | 'key' | null => {
     const same = projects.find((row) => row.prefix === prefix);
     if (same && retry({}) !== undefined && same.key === key && same.name === name) return same;
-    if (same) return 'prefix';
-    return projects.some((row) => row.key === key) ? 'key' : null;
+    if (same || projects.some((row) => row.key === prefix)) return 'prefix';
+    return projects.some((row) => row.key === key || row.prefix === key) ? 'key' : null;
   };
   const found = clash(await context.engine.listAreas());
   if (typeof found === 'string') throw taken(found);

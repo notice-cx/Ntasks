@@ -212,10 +212,14 @@ those tools, give identical values if you send both names.
 be left out by a sender who reaches one workspace ([above](#workspaces)).
 
 A tool that takes a task ID can usually infer the Area from the ID's
-prefix. With no `area`, `create_task` and `create_tasks` use the Area of
-the parent or the first task named in `depends_on`, `blocks` or
-`discovered_from`. Without one of those links, they use the only writable
-Area. If several are writable, the refusal lists their keys and prefixes.
+prefix. If an Area key also names another accessible Area's prefix, use the
+Area ID. With no `area`, `create_task` and `create_tasks` infer the destination
+from the parent or tasks named in `depends_on`, `blocks` or `discovered_from`.
+A batch has one destination. If those references name different Areas or
+the first reference cannot be verified, specify `area` or split the batch
+by Area. With an explicit destination, an invalid entry fails individually.
+Without those references the tools use the only writable Area. If several
+are writable, the refusal lists their keys and prefixes.
 A task outside the sender's accessible Areas gets the same refusal as a
 task that does not exist.
 
@@ -1629,7 +1633,8 @@ that does the same thing, so it keeps [the same rules](#the-rules-a-write-keeps)
 
 A refused Area creation names the body field at fault in `field`.
 An invalid name, prefix or key returns `400` with `invalid_request`.
-A prefix or key already used in the workspace returns `409` with
+A prefix or key matching either the prefix or the key of an existing Area
+in the workspace returns `409` with
 `area_exists`, or `project_exists` on the legacy route. A prefix may be
 reused in another workspace. If an Area already has this exact name, prefix
 and key, a request with `Idempotency-Key` returns it with status `201`

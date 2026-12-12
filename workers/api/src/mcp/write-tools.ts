@@ -87,6 +87,7 @@ import {
 } from '../noticeos-fields.ts';
 import { Refused } from '../refused.ts';
 import {
+  areaAnchors,
   bindRetry,
   canonical,
   closeTask,
@@ -492,19 +493,6 @@ const NEW_TASK = Object.freeze({
   },
 });
 const CREATE_FIELDS: readonly string[] = Object.freeze(Object.keys(NEW_TASK));
-
-/** The links of a new task that stay in its project, so name its project as its parent does. */
-const IN_PROJECT_LINKS = Object.freeze(['depends_on', 'blocks', 'discovered_from'] as const);
-
-/** The task ids a new task names that stay in its project: its parent, then its links that do. */
-function anchorsOf(entry: unknown): unknown[] {
-  if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [];
-  const row = entry as Args;
-  return [
-    row.parent,
-    ...IN_PROJECT_LINKS.flatMap((kind) => (Array.isArray(row[kind]) ? (row[kind] as unknown[]) : [])),
-  ];
-}
 
 /**
  * The call's arguments as its retry record keeps them: all but the key, and
@@ -1422,7 +1410,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const model = modelArg(args);
       const detail = detailArg(args);
       const retry = await retryRequest(context, 'create_task', args);
-      const named = await namedAreaOf(context, await projectForNew(context, args, anchorsOf(args)), 'write');
+      const named = await namedAreaOf(context, await projectForNew(context, args, areaAnchors(task)), 'write');
       const open = await openTasksOf(context, named.id);
       const { project, result } = await createTask(context, named.id, task, model, retry);
       const id = result.task.id;
@@ -1446,7 +1434,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'create_tasks',
     description:
-      `Create up to ${BATCH} tasks in one call, each with create_task's fields. Read get_task_guide and use get_task_template for the matching templates. ` +
+      `Create up to ${BATCH} tasks in one Area per call, each with create_task's fields. Read get_task_guide and use get_task_template for the matching templates. ` +
       'A parent or link may name another ' +
       'task of the same call by its place, counting from zero: #0 for the first, #1 for the second, earlier or later. ' +
       'The answer has a result per task, in the call’s order: a task refused does not stop the rest, and the same call sent again never files one twice.',
@@ -1491,7 +1479,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const retry = await retryRequest(context, 'create_tasks', args);
       const project = await namedAreaOf(
         context,
-        await projectForNew(context, args, entries.flatMap(anchorsOf)),
+        await projectForNew(context, args, planned.flatMap(areaAnchors)),
         'write',
       );
       const entry = async (generation: number, index: number): Promise<RetryRequest> => ({

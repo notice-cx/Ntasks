@@ -30,11 +30,18 @@ export async function areaOf(
   legacyRefusals = false,
 ): Promise<Area> {
   const areas = reachable(principal, await engine.listAreas());
-  const area =
-    areas.find((candidate) => candidate.id === named) ??
-    (by === 'name'
-      ? (areas.find((candidate) => candidate.key === named) ?? areas.find((candidate) => candidate.prefix === named))
-      : undefined);
+  let area = areas.find((candidate) => candidate.id === named);
+  if (!area && by === 'name') {
+    const key = areas.find((candidate) => candidate.key === named);
+    const prefix = areas.find((candidate) => candidate.prefix === named);
+    if (key && prefix && key.id !== prefix.id)
+      throw new Refused(
+        'invalid',
+        'invalid arguments: area (this key matches another Area’s prefix. Use the Area ID from list_areas.)',
+        'This key matches another Area’s prefix. Use the Area ID from /api/areas.',
+      );
+    area = key ?? prefix;
+  }
   if (!area) {
     if (!legacyRefusals) throw new Refused('not_found', 'refused: no Area with that ID or name.');
     throw new Refused(
