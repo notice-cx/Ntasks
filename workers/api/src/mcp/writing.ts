@@ -5,7 +5,7 @@
  * from Beads carry long titles and inline commands.
  */
 
-import { markdownParts } from '../markdown.ts';
+import { markdownParts } from '@ntasks/domain';
 
 /** The most characters a title has: what a list row shows whole. */
 export const TITLE_MOST = 70;

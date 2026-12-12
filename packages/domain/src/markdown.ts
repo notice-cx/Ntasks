@@ -2,14 +2,24 @@
 const FENCE = /^\s*(`{3,}|~{3,})(.*)$/u;
 
 /** Markdown's prose lines, and each fenced block's info string and lines. */
-export function markdownParts(markdown: string): {
+export function markdownParts(
+  markdown: string,
+  { skipComments = false } = {},
+): {
   readonly prose: readonly string[];
   readonly blocks: readonly { readonly info: string; readonly lines: readonly string[] }[];
 } {
   const prose: string[] = [];
   const blocks: { info: string; lines: string[] }[] = [];
+  let inComment = false;
   let open: { marker: string; info: string; lines: string[] } | null = null;
   for (const line of markdown.replace(/\r\n?/gu, '\n').split('\n')) {
+    // A fence inside a comment is inert and vice versa. Work checks still
+    // inspect hidden notes, so only visible-text checks skip comments.
+    if (skipComments && open === null && (inComment || /^ {0,3}<!--/u.test(line))) {
+      inComment = !line.includes('-->');
+      continue;
+    }
     const fence = FENCE.exec(line);
     if (open === null) {
       if (fence === null) prose.push(line);

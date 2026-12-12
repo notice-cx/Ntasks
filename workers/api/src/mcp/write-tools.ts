@@ -1033,7 +1033,8 @@ const ACCEPTANCE_CHECKS = {
       evidence: {
         type: 'string',
         maxLength: TASK_LIMITS.comment,
-        description: 'The proof or recorded reason for resolving the criterion.',
+        description:
+          'Name the check, observed result and coverage, or cite the replacement task or superseding decision.',
       },
     },
   },
@@ -1789,7 +1790,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         },
         checks: {
           ...ACCEPTANCE_CHECKS,
-          description: 'With done on one task: evidence for all unchecked acceptance criteria, in their current order.',
+          description:
+            'With done on one task, give evidence for each unchecked criterion in order. Separate verified matches from saves, samples and unchecked results.',
         },
         with_children: {
           type: 'boolean',

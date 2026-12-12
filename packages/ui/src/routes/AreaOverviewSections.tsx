@@ -8,7 +8,7 @@ import { SegmentedProgress } from '../components/ui/segmented-progress';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
 import { ageMs, formatAge, formatInt } from '../lib/format';
-import { markdownPlainText } from '../lib/markdown-preview';
+import { markdownFirstParagraph, markdownPlainText } from '../lib/markdown-preview';
 import { usePaths } from '../lib/paths';
 import { STATUS_MARK_LABELS, statusMarkOfStored, statusTint } from '../lib/symbols';
 import { actorLabel, askVerb, type BoardTask } from '../lib/task-model';
@@ -63,7 +63,9 @@ function ProjectPanel({ area, project }: { area: string; project: ProjectSummary
   const title = useId();
   const { progress } = project;
   const mark = statusMarkOfStored(project.status);
-  const description = project.description ? markdownPlainText(project.description) : '';
+  const description = project.description
+    ? markdownFirstParagraph(project.description) || markdownPlainText(project.description)
+    : '';
   return (
     <li className="planning-project">
       <Link

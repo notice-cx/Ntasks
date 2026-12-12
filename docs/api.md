@@ -527,9 +527,10 @@ retry keeps the same receipt ([retrying a write](#retrying-a-write)).
 - **Lint**: `create_task`, `create_tasks` and `update_task` return `lint`
   when it finds something: in `missing`, what the task's type expects that
   it still lacks, and advice. A bug lacks `## Steps to Reproduce` when its
-  description never names it, and a bug, task, feature or epic lacks
-  `acceptance` when that field is blank, as the
-  [rules for writing a task](concepts.md#writing-a-task) ask. Advice names a
+  description never names it. A bug, task, feature or ordinary epic lacks
+  `acceptance` when that field is blank. A [Project](#bounded-projects)
+  checks the brief's sections instead. See the
+  [rules for writing a task](concepts.md#writing-a-task). Advice names a
   title over 70 characters or holding a command, a file path or a commit
   hash; a description that writes a command inline, or has a fenced block
   with no language tag or a `$` prompt; a description whose first line
@@ -609,6 +610,11 @@ checkbox, and `evidence`, the verified result or a link to it. Send them in
 the order on the task. Ntasks records this evidence in the same write as
 the close. A task with no outstanding criteria needs no checks. A task
 created with `done` must have no outstanding criteria.
+
+Give the check, observed result and scope of each claim. Distinguish
+successful writes from results that met the criterion. Identify samples
+and unchecked cases. Ntasks checks the criterion text, order and presence
+of evidence. The caller verifies that the evidence supports the claim.
 
 The same `checks` format applies to `update_task` and API edits that remove,
 reword, replace or tick unchecked criteria. Supply only those affected, in their
@@ -1789,17 +1795,29 @@ same `parent` to read more. Creation takes `epic` alone to adopt an existing
 epic, or `title` and `description` for a new Project. Set `include_project`
 on `get_task` to read `projectSummary` for a root epic.
 
-Open the description with who needs what and why. Add the scope, relevant
-decisions and approved references. File individual deliverables as child
-tasks. If the combined work needs a separate check, file a child task
-that depends on the relevant work and close it with evidence.
+The [Project template](agents.md#task-templates) uses three level-two
+Markdown headings in order, `## Purpose`, `## Scope` and `## Execution`.
+Keep decisions and approved references in the brief. File individual
+deliverables as child tasks. If the combined work needs a separate check,
+file a child task that depends on the relevant work and close it with evidence.
+
+On MCP, `create_bounded_project` (including promotion) and the initial
+`get_bounded_project` response that includes `project` return
+`lint.missing`. It lists missing, empty or out-of-order sections.
+The format check looks for the headings and at least one letter or
+number in each section outside fenced examples and comment blocks.
+An empty array reports a format match. It says nothing about accuracy
+or readability. Continuation pages omit
+the check. On a Project edit, `update_task` reports gaps in its usual
+advice. Read the Project back for an explicit result. This advice does
+not block writes or change how a Project closes.
 
 For example, a request to create a Project can use this body.
 
 ```json
 {
   "title": "Launch saved meals",
-  "description": "Returning cooks can save a meal and reopen it without entering each ingredient again. The first release covers private meals on the web."
+  "description": "## Purpose\nCooks retype every ingredient each time they make the same meal. They should be able to reopen it in one step.\n\n## Scope\nThe first release covers private meals on the web. Sharing is outside this release.\n\n## Execution\nUse the existing meal editor. A returning cook sees the same ingredients and portions after signing in again."
 }
 ```
 

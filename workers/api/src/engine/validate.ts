@@ -13,6 +13,7 @@ import {
   isTaskResolution,
   isTaskStatus,
   isTaskType,
+  markdownParts,
   TASK_LIMITS,
   TASK_PRIORITY,
   TaskRefused,
@@ -51,8 +52,6 @@ import {
   type TaskWrite,
   type WorkDetail,
 } from '@ntasks/domain';
-
-import { markdownParts } from '../markdown.ts';
 
 export function invalid(message: string): never {
   throw new TaskRefused('invalid', message);

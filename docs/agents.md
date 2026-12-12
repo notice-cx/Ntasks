@@ -178,9 +178,9 @@ the same Markdown files here:
 
 - [Goal](../skills/ntasks/templates/goal.md) describes a measured outcome
   with an agreed target. Use it with `create_goal`.
-- [Project](../skills/ntasks/templates/project.md) describes the user
-  outcome, scope and relevant references of a bounded effort. Use it
-  with `create_bounded_project`.
+- [Project](../skills/ntasks/templates/project.md) gives a bounded effort
+  three sections, Purpose, Scope and Execution. Use it with
+  `create_bounded_project`.
 - [Task](../skills/ntasks/templates/task.md) describes an outcome, its
   reason and the proof that it is done. Use this template for an epic
   too, setting `type: "epic"` and linking its children.
@@ -260,10 +260,22 @@ under “Launch saved meals”. Pass the launch epic's ID as `epic` to
 stay in place. Read the task again to verify the inherited Project. Leave
 recurring maintenance grouped as it is and keep independent tasks in the Area.
 
-Start a short Project description with the user outcome, such as
-“Returning cooks can save a meal and reopen it without entering each
-ingredient again.” State what this release covers. Before promoting an
-epic or revising a legacy brief, match its requirements to existing tasks
+Keep the three Markdown headings in the Project description, in order.
+
+- `## Purpose` gives the reason for the work and the user outcome in one
+  short paragraph. Area and Goal previews show the first paragraph.
+  For example, “Cooks retype every ingredient each time they make the
+  same meal. They should be able to reopen it in one step.”
+- `## Scope` names the boundaries, decisions and approved references.
+- `## Execution` explains the approach and how to recognize success.
+  Keep the work list and its status on the tasks.
+
+Read the saved description with `get_bounded_project`. The first page
+[checks its structure](api.md#bounded-projects). Review the content
+against the approved scope and inspect the rendered result before making
+a claim about readability.
+
+Before promoting an epic or revising a legacy brief, match its requirements to existing tasks
 and file any missing work. If the combined work needs a separate
 check, file a child task for it and link the work it depends on. Give that
 task acceptance criteria and record the evidence before closing it.
@@ -286,6 +298,14 @@ text and `evidence` for the result, replacement task or decision. On
 task open if a required result is still unverified. Merges and the last
 child closing both leave outstanding criteria for the agent to check.
 See [proof of work done](api.md#proof-of-work-done).
+
+Name the standard and an observable pass condition before starting.
+For a batch, first check that an example missing the required property
+fails. Compare distinct IDs with the intended set, including later pages.
+Report what was saved, what was checked and how many matched. For example,
+“Saved and read back 10 of 10 briefs. None had the three required headings.
+I inspected two rendered previews.” A sample supports a claim about the
+sample only.
 
 Once connected, an agent works in a few calls. These are examples with
 invented ids:

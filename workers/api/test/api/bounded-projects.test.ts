@@ -59,11 +59,16 @@ describe('bounded Projects', () => {
 
     const detail = await read<{ planning: { rootEpic: { id: string } } }>(target, 'get_task', { task: invite.id });
     expect(detail.planning.rootEpic).toEqual({ id: launch.id, title: launch.title });
-    const promotion = await write<{ project: ProjectSummary }>(target, 'create_bounded_project', {
-      area: area.key,
-      epic: detail.planning.rootEpic.id,
-    });
+    const promotion = await write<{ project: ProjectSummary; lint: { missing: string[] } }>(
+      target,
+      'create_bounded_project',
+      {
+        area: area.key,
+        epic: detail.planning.rootEpic.id,
+      },
+    );
     expect(promotion.project).toMatchObject({ id: launch.id, progress: { done: 1, total: 2, retired: 0 } });
+    expect(promotion.lint).toEqual({ missing: ['## Purpose', '## Scope', '## Execution'] });
     const epics = (await get(target, '/api/tasks?project=' + area.id)).body.epics as { id: string }[];
     expect(epics.find(({ id }) => id === launch.id)).toMatchObject({
       total: 2,
@@ -77,7 +82,10 @@ describe('bounded Projects', () => {
     expect(first.status).toBe(200);
     const page = first.body as unknown as ProjectPage;
     const readProject = { area: area.prefix, project: launch.id };
-    expect(await read(target, 'get_bounded_project', { ...readProject, limit: 1 })).toEqual(first.body);
+    expect(await read(target, 'get_bounded_project', { ...readProject, limit: 1 })).toEqual({
+      ...first.body,
+      lint: promotion.lint,
+    });
     expect(page.project).toMatchObject({ ...promotion.project, description: 'Pilot repeat meals.' });
     expect(page.children).toMatchObject([
       { id: pilot.id, progress: { done: 0, total: 1, retired: 0 }, hasChildren: true },
@@ -216,6 +224,17 @@ describe('bounded Projects', () => {
         expect.objectContaining({ id: request!.id, kind: 'request' }),
         expect.objectContaining({ id: approval!.id, kind: 'approval' }),
       ]),
+    });
+
+    const brief = '## Purpose\nFind repeat meals faster.\n\n## Scope\nSaved meals.';
+    expect(await write(target, 'update_task', { task: launch.id, description: brief })).toMatchObject({
+      lint: { missing: ['## Execution'] },
+    });
+    const completedBrief = brief + '\n\n## Execution\nRun the pilot.';
+    await write(target, 'update_task', { task: launch.id, description: completedBrief });
+    expect(await read(target, 'get_bounded_project', readProject)).toMatchObject({
+      project: { description: completedBrief },
+      lint: { missing: [] },
     });
   });
 

@@ -250,6 +250,7 @@ describe('lint', () => {
       [bare.id]: ['acceptance'],
       [epic.id]: ['acceptance'],
       [bug.id]: ['## Steps to Reproduce'],
+      [bounded.id]: ['## Purpose', '## Scope', '## Execution'],
     });
   });
 });

@@ -29,8 +29,10 @@ meals. It inherits its Area's permissions. An agent can turn a top-level
 epic into a Project, keeping its task ID, children, links and history.
 Phases use nested epics. Tasks and subtasks can nest further.
 
-The Project description gives the user outcome, scope and relevant
-references. If the outcome needs a separate check, a child task records
+The Project description uses three Markdown sections. **Purpose** gives
+the reason for the work and the intended user outcome. **Scope** names the boundaries and relevant references.
+**Execution** describes the approach and what success looks like.
+If the outcome needs a separate check, a child task records
 what to verify and the evidence. Ntasks closes the Project when its last
 open child closes and all work under it is closed, unless the Project is
 labelled `keep-open`. Open work returning to a closed Project reopens it.
@@ -148,7 +150,10 @@ and [`get_task_guide`](api.md#the-mcp-endpoint) gives agents these rules:
 Creating or changing a task answers with advice when:
 
 - it is a bug whose description never names `## Steps to Reproduce`, or a
-  bug, task, feature or epic with no acceptance;
+  bug, task, feature or non-Project epic with no acceptance;
+- it is a Project whose description lacks a section of the
+  [Project template](agents.md#task-templates), has an empty section
+  or puts the sections out of order;
 - its title is longer than 70 characters or holds a command, a file path or
   a commit hash;
 - its description writes a command inline, has a fenced block with no

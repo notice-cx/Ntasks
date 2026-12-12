@@ -12,6 +12,7 @@ import {
   isTaskResolution,
   isTaskStatus,
   isTaskType,
+  missingProjectSections,
   missingSections,
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
@@ -586,15 +587,15 @@ export class Reads {
     if (taskIds.length === 0) return missing;
     const { results } = await this.#db
       .prepare(
-        `SELECT t.id, t.type, t.description, t.acceptance
+        `SELECT t.id, t.type, t.description, t.acceptance, p.root_task_id AS projectId
          FROM ${among('?2')} CROSS JOIN tasks t ON t.id = wanted.id
          LEFT JOIN projects p ON p.root_task_id = t.id
-         WHERE t.area_id = ?1 AND p.root_task_id IS NULL`,
+         WHERE t.area_id = ?1`,
       )
       .bind(areaId, JSON.stringify(taskIds))
-      .all<Pick<Task, 'id' | 'type' | 'description' | 'acceptance'>>();
+      .all<Pick<Task, 'id' | 'type' | 'description' | 'acceptance'> & { projectId: string | null }>();
     for (const task of results) {
-      const sections = missingSections(task);
+      const sections = task.projectId === null ? missingSections(task) : missingProjectSections(task.description);
       if (sections.length > 0) missing.set(task.id, sections);
     }
     return missing;

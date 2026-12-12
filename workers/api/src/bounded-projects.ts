@@ -92,5 +92,5 @@ export async function createBoundedProject(
   if (!isProjectId(result.task.id)) missingProject();
   const currentArea = result.task.areaId === areaId ? areaId : await areaForProjects(context, result.task.areaId);
   const project = (await context.engine.boundedProjectSummary(currentArea, result.task.id)) ?? missingProject();
-  return { project, replayed: result.replayed };
+  return { project, description: result.task.description, replayed: result.replayed };
 }
