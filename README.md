@@ -44,19 +44,20 @@ testers. The latest measurement is 34 seconds. Your agents have finished two
 of the five tasks for the new sign-in page. **The Goal shows whether you’ve met
 the target. The Project shows how much work is done.**
 
-- **Agents coordinate the work.** One agent prepares pilot accounts while
-  another checks the form with a screen reader. Each can see who holds a
-  task, what it depends on and what the last session verified.
+- **Agents coordinate the work.** One agent prepared the pilot accounts.
+  Another is checking the form with a screen reader. Each can see who holds
+  a task, what it depends on and what the last session verified.
 - **You decide what to support.** An agent recommends email links alone and
   explains who would have to wait if they can’t open email on that device.
   You can [review the options](docs/images/focus-dark.webp) and see which tasks
   your answer would release.
 - **Agents follow through.** When an agent reconnects, it can read the
   answer, revise the affected tasks and retire requests that no longer
-  apply. Each new piece of work gets its own task.
+  apply. When the last task closes, an agent can check the Project against
+  its criteria and record evidence. Each piece of missing work gets its own task.
 
 <p align="center">
-  <a href="docs/images/project-dark.webp"><img src="docs/images/project-dark.webp" width="840" alt="The sign-in Project shows a completed pilot accounts phase, the screen reader check in progress and the work still open."></a>
+  <a href="docs/images/project-dark.webp"><img src="docs/images/project-dark.webp" width="840" alt="The Project brief and acceptance criteria appear above open work, followed by a completed task and a completed phase."></a>
 </p>
 
 Use an **Area** for ongoing work. Add a **Goal** when you have an outcome

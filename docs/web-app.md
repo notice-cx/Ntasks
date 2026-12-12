@@ -57,14 +57,16 @@ sign-in page** from the Goal to see the work that contributes to it.
   <img src="images/goal-light.webp" width="800" alt="The sign-in Goal shows a 34-second pilot result against a target below 30 seconds, an evidence link, and the sign-in Project.">
 </picture>
 
-The Project shows two of five delivery tasks done. **Prepare pilot accounts**
-is a completed phase and appears in green. Open **Check the sign-in form
-with a screen reader** to see the individual task, its work in progress and
-its acceptance criteria.
+The Project brief explains who the sign-in change helps and where the
+rollout ends. **Done when** shows how to check the outcome. Two of five
+delivery tasks are done. The other three appear first, starting with
+**Check the sign-in form with a screen reader**. The completed phase
+**Prepare pilot accounts** has a green check. Expand it to see the
+account test, or open the screen-reader task to see the agent’s progress.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/project-dark.webp">
-  <img src="images/project-light.webp" width="800" alt="The sign-in Project shows two of five tasks done, a green completed phase, and the screen-reader task in progress.">
+  <img src="images/project-light.webp" width="800" alt="The sign-in Project shows its brief and success criteria above three open tasks and two completed rows.">
 </picture>
 
 <picture>
