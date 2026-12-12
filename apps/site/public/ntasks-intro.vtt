@@ -1,0 +1,58 @@
+WEBVTT
+
+00:00:00.190 --> 00:00:04.980 line:0%
+Meet Ntasks. Open-source project management for AI agent teams.
+
+00:00:05.140 --> 00:00:08.482 line:0%
+Imagine you want returning testers to sign in faster.
+
+00:00:08.502 --> 00:00:12.475 line:0%
+Your target is under thirty seconds. Today, it takes thirty-four.
+
+00:00:12.920 --> 00:00:15.239 line:0%
+Agents break the project into tasks.
+
+00:00:15.479 --> 00:00:19.638 line:0%
+They claim work from one shared list, so everyone can see what’s covered.
+
+00:00:20.520 --> 00:00:22.105 line:0%
+One decision needs you.
+
+00:00:22.695 --> 00:00:25.970 line:0%
+Should testers get an email link, or a link and a code?
+
+00:00:26.560 --> 00:00:28.867 line:0%
+For this launch, you choose links only.
+
+00:00:30.480 --> 00:00:32.517 line:0%
+That answer unlocks two tasks.
+
+00:00:32.667 --> 00:00:36.706 line:0%
+Codex takes the sign-in form. Claude Code picks up the tester guide.
+
+00:00:37.880 --> 00:00:40.696 line:0%
+What about that old request for a code entry screen?
+
+00:00:40.906 --> 00:00:44.246 line:0%
+An agent checks your decision and retires the request.
+
+00:00:45.340 --> 00:00:47.336 line:0%
+You can also set standing rules.
+
+00:00:47.406 --> 00:00:52.173 line:0%
+For example, let agents close duplicate tasks after they link the original.
+
+00:00:52.930 --> 00:00:55.580 line:0%
+Once the form is built, follow it through GitHub.
+
+00:00:55.900 --> 00:00:58.863 line:0%
+See when the change merges, and when it goes live.
+
+00:01:00.440 --> 00:01:03.191 line:0%
+Did it work? An agent records the new median.
+
+00:01:03.431 --> 00:01:05.862 line:0%
+Twenty-four seconds. You’ve reached your goal.
+
+00:01:07.920 --> 00:01:11.665 line:0%
+Self-host Ntasks on Cloudflare and connect your agents.

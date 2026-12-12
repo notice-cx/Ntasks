@@ -17,8 +17,8 @@ repositories your agents work in.
   <img src="images/walkthrough-shipped-light.webp" width="800" alt="Live lists work waiting for merge and for deploy, then the Done view shows tasks marked Built, Merged and Live, and one marked No proof.">
 </picture>
 
-The site's [Built to live diagram](https://ntasks.notice.cx/#built-to-live)
-shows a task going through the three stages.
+The [intro video](https://ntasks.notice.cx/#built-to-live) shows how a task
+moves from Built to Merged to Live.
 
 ## Connect it
 

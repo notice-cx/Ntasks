@@ -4,9 +4,6 @@ import '@fontsource-variable/stack-sans-notch/index.css';
 import './tokens.css';
 import './landing.css';
 
-// The landing page's theme switch, copy buttons, walkthrough tabs and the
-// start of the two loop diagrams. The page reads fully without this script.
-
 // The key VitePress keeps the docs' theme choice under, so the landing page
 // and the docs show the same theme: 'dark', 'light', or 'auto' for the
 // system's preference.
@@ -23,8 +20,7 @@ function savedTheme(): string {
 }
 
 /** Draws the page in the saved or system theme, and names the switch's next theme for screen readers. */
-function applyTheme(): void {
-  const saved = savedTheme();
+function applyTheme(saved = savedTheme()): void {
   const dark = saved === 'dark' || (saved !== 'light' && systemDark.matches);
   document.documentElement.classList.toggle('dark', dark);
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-theme-switch]')) {
@@ -41,14 +37,12 @@ function switchTheme(): void {
     localStorage.setItem(THEME_KEY, next);
   } catch {
     // Without storage the choice lasts until the page is left.
-    document.documentElement.classList.toggle('dark', dark);
-    return;
   }
-  applyTheme();
+  applyTheme(next);
 }
 
 applyTheme();
-systemDark.addEventListener('change', applyTheme);
+systemDark.addEventListener('change', () => applyTheme());
 window.addEventListener('storage', (event) => {
   if (event.key === THEME_KEY) applyTheme();
 });
@@ -60,15 +54,16 @@ const copiedStatus = document.querySelector('[data-copied-status]');
 
 /** Copies the button's command, and says whether it worked in the page's status region. */
 async function copy(button: HTMLButtonElement): Promise<void> {
+  const code = button.closest('.command')?.querySelector('code');
+  if (!code) return;
   try {
     // navigator.clipboard is missing outside a secure context, such as a
     // preview served over plain http; reading writeText then throws too.
-    await navigator.clipboard.writeText(button.dataset.copy ?? '');
+    await navigator.clipboard.writeText(code.textContent ?? '');
   } catch {
     // Select the command instead, so a copy shortcut takes it.
-    const code = button.closest('.command')?.querySelector('code');
-    if (code) getSelection()?.selectAllChildren(code);
-    if (copiedStatus) copiedStatus.textContent = 'Copying failed. The command is selected; copy it with your keyboard.';
+    getSelection()?.selectAllChildren(code);
+    if (copiedStatus) copiedStatus.textContent = 'Copying failed. Use your keyboard to copy the selected command.';
     return;
   }
   button.classList.add('copied');
@@ -83,20 +78,49 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-copy]')
   button.addEventListener('click', () => void copy(button));
 }
 
-// Each loop diagram plays only while it is on screen, so a reader who
-// scrolls to it sees it from its first stage.
-for (const flow of document.querySelectorAll<HTMLElement>('[data-flow]')) {
-  flow.dataset.paused = '';
-  new IntersectionObserver(
-    ([entry]) => {
-      if (entry?.isIntersecting) delete flow.dataset.paused;
-      else flow.dataset.paused = '';
-    },
-    { threshold: 0.35 },
-  ).observe(flow);
+const watch = document.querySelector<HTMLAnchorElement>('[data-watch]');
+const dialog = document.querySelector('dialog');
+const video = dialog?.querySelector('video');
+if (watch && dialog && video) {
+  watch.addEventListener('click', (event) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    dialog.showModal();
+    video.src = watch.href;
+    video.play().catch(() => {
+      // Playback may need a second gesture. The native controls remain available.
+    });
+  });
+  dialog.addEventListener('close', () => video.pause());
 }
 
-// The walkthrough tabs, as the ARIA tabs pattern describes: arrow keys,
+// This example stays in the browser. An answer releases work without completing it.
+const decision = document.querySelector<HTMLFormElement>('#decision');
+const result = document.querySelector<HTMLElement>('.result');
+if (decision && result) {
+  const showAnswer = (answer: string | null) => {
+    const answered = answer !== null;
+    decision.hidden = answered;
+    result.hidden = !answered;
+    for (const state of document.querySelectorAll<HTMLElement>('[data-state]')) {
+      state.textContent = answered ? 'Ready' : 'Blocked';
+    }
+    if (answered) {
+      result.querySelector('[data-choice]')!.textContent = answer;
+      result.querySelector('h3')?.focus({ preventScroll: true });
+    } else {
+      decision.querySelector<HTMLInputElement>('input:checked')?.focus({ preventScroll: true });
+    }
+  };
+  decision.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const method = new FormData(decision).get('method');
+    showAnswer(method === 'links' ? 'email links only' : 'email links and codes');
+  });
+  result.querySelector('[data-reset]')?.addEventListener('click', () => showAnswer(null));
+}
+
+// The product tour tabs, as the ARIA tabs pattern describes: arrow keys,
 // Home and End move between tabs, and the chosen tab's panel shows.
 for (const list of document.querySelectorAll<HTMLElement>('[data-tabs]')) {
   const tabs = [...list.querySelectorAll<HTMLButtonElement>('[role="tab"]')];

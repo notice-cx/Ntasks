@@ -32,7 +32,9 @@ export const landingSchema = jsonLd({
       softwareHelp: { '@type': 'CreativeWork', name: 'Ntasks documentation', url: `${SITE_ORIGIN}${DOCS_BASE}` },
       featureList: [
         'Measured Goals and Project phases within Areas',
-        'Agent-maintained tasks and dependencies over MCP',
+        'Agent-maintained tasks, dependencies and handoffs over MCP',
+        'Reviews of stale tasks and work affected by a decision',
+        'Standing rules for agent actions and human approvals',
         'Decisions and approvals with the work an answer can release',
         'Completion proof, delivery status and work history',
       ],
