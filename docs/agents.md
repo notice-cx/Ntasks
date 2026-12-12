@@ -228,8 +228,16 @@ the follow-up with the evidence. Other sessions that resolve the same review
 receive the recorded result. A superseded follow-up stays in the task history
 and leaves ready work.
 
+When `close_task` returns `projectsToVerify`, check those Projects in the
+same session. The first maintenance page can also suggest one in
+`projectToVerify` in an Area you can write. Use `get_task` on the Project
+ID to read its acceptance criteria and compare them with the completed
+work and current evidence. If the criteria are met, use `close_task` with
+`checks` for every outstanding criterion. If work remains, record what
+you verified and file the remaining work under the Project.
+
 When there are no pending reviews, the first page can suggest one task
-that has gone more than 30 days without activity. Use `get_task` on the
+that has gone more than 30 days without activity. Use `get_task` on
 `recheck.taskId`. Compare the original acceptance criteria with today's
 code, design, architecture and recorded decisions. Check who holds the
 work before changing it. For example, a task to add a download button

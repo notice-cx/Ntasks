@@ -40,6 +40,7 @@ import {
   burndownRoute,
   capabilities,
   changesRoute,
+  closedChildrenRoute,
   decisionImpactRoute,
   fieldsRoute,
   gatePath,
@@ -210,6 +211,8 @@ function routesOf(pathname: string): Routes | null {
       return { GET: (context, url) => historyRoute(context, url, taskId) };
     case 'decision-impact':
       return { GET: (context, url) => decisionImpactRoute(context, url, taskId) };
+    case 'closed-children':
+      return { GET: (context, url) => closedChildrenRoute(context, url, taskId) };
     case 'comments':
       return { POST: (context, url, request) => commentRoute(context, url, request, taskId) };
     case 'close':

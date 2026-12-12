@@ -1170,9 +1170,9 @@ export async function closeTask(
         `${id} waits on approval ${named}. Approve it first.`,
       );
     }
-    const children = await context.engine.listBoard(project.id, { statuses: OPEN_STATUSES, parentId: id });
+    const children = await context.engine.openDescendantIds(project.id, id, TASK_LIMITS.page);
     if (children.length > 0) {
-      const named = listed(children.map((child) => child.id));
+      const named = listed(children);
       throw refused(
         `refused: ${id} has open children: ${named}. Close them first, or give them another parent with update_task.`,
         `${id} has open tasks under it: ${named}.`,

@@ -41,7 +41,7 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
   {
     name: 'get_bounded_project',
     description:
-      'Read a Project with its progress, Goal, pending decisions, recent changes and a page of direct children. ' +
+      'Read a Project with its progress, Goal, pending decisions, recent changes and a page of direct children. Open work comes first, then closed work by newest closure. ' +
       'Set parent to a child phase or task to read its children. Continue that page with nextCursor.',
     inputSchema: schema(
       {
@@ -61,7 +61,7 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
       const project = taskArg(args, 'project');
       if (!isProjectId(project)) missingProject();
       const limit = integerArg(args, 'limit', 1, TASK_LIMITS.page, PROJECT_PAGE_SIZE);
-      const cursor = args.cursor === undefined ? undefined : taskArg(args, 'cursor');
+      const cursor = textArg(args, 'cursor', 512, false);
       const parent = args.parent === undefined ? undefined : taskArg(args, 'parent');
       const includeClosed = booleanArg(args, 'include_closed');
       const reference = await projectReference(context, namedArea, project, true);
@@ -76,7 +76,8 @@ export const BOUNDED_PROJECT_TOOLS: readonly TaskTool[] = [
   {
     name: 'create_bounded_project',
     description:
-      'Use get_task_template with type project. Pass an existing epic alone to keep its tasks and history, or a new title with scope, references and acceptance. File each deliverable as a child task.',
+      'Use get_task_template with type project. Pass an existing epic alone to keep its tasks and history, or provide a title, a short Markdown brief and separate Project acceptance criteria. ' +
+      'Open the brief with the user outcome, then give the scope and references someone will need later. File each deliverable as a child task and keep its checks there.',
     inputSchema: schema(
       {
         area: AREA,

@@ -15,6 +15,7 @@ import {
   burndownWindow,
   canQueueNext,
   criteriaOf,
+  hasOutstandingAcceptance,
   isDay,
   isTimeZone,
   zoneDays,
@@ -360,6 +361,7 @@ export function createFixtureTasksApi({
     }
     const pending = [id];
     const seen = new Set<string>();
+    let open = false;
     let done = 0,
       total = 0,
       retired = 0,
@@ -371,6 +373,7 @@ export function createFixtureTasksApi({
       seen.add(parent);
       for (const task of children.get(parent) ?? []) {
         pending.push(task.id);
+        if (task.status !== 'closed') open = true;
         if (!(PROVED_TYPES as readonly string[]).includes(task.issueType)) continue;
         if (task.status === 'closed' && (task.resolution ?? 'done') !== 'done') {
           retired++;
@@ -382,7 +385,14 @@ export function createFixtureTasksApi({
         else if (task.status === 'in_progress') inProgress++;
       }
     }
-    return { done, total, retired, inProgress, blocked };
+    const root = state.tasks.find((task) => task.id === id);
+    const needsVerification =
+      root &&
+      (root.status === 'open' || root.status === 'in_progress') &&
+      seen.size > 1 &&
+      !open &&
+      hasOutstandingAcceptance(root.acceptance);
+    return { done, total, retired, inProgress, blocked, ...(needsVerification ? { needsVerification: true } : {}) };
   }
 
   function currentProject(key: string): HomeProject | null {
@@ -949,6 +959,7 @@ export function createFixtureTasksApi({
               ready: ready(task),
               awaitingHuman: inboxAsk(withLinks(task)) !== null,
               hasChildren,
+              closedAt: task.closedAt,
               resolution: task.resolution ?? null,
               assignee: task.assignee,
               progress: task.issueType === 'epic' ? progressUnder(task.id) : null,
@@ -966,6 +977,7 @@ export function createFixtureTasksApi({
                 progress: summary.progress,
                 areaId,
                 description: root.description,
+                acceptance: root.acceptance,
                 goal: goal ?? null,
               },
             }

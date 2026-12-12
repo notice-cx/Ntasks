@@ -129,6 +129,52 @@ function ProjectPanel({ area, project }: { area: string; project: ProjectSummary
   );
 }
 
+export function PlanningVerification({ area, projects }: { area: string; projects: readonly ProjectSummary[] }) {
+  const paths = usePaths();
+  const heading = useId();
+  if (projects.length === 0) return null;
+  return (
+    <section aria-labelledby={heading}>
+      <h3 id={heading} className="m-0 text-sm font-semibold text-ink">
+        Needs verification
+      </h3>
+      <p className="mt-1 mb-2 text-label text-ink-2">All tasks are closed. The outcomes still need evidence.</p>
+      <ul className="planning-task-list">
+        {projects.map((project) => (
+          <li key={project.id}>
+            <Link to={paths.boundedProject(area, project.id)} className="planning-task-link">
+              <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{project.title}</span>
+              <ArrowRight aria-hidden size={15} className="shrink-0 text-ink-3" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+export function PlanningClosedWork({
+  area,
+  projects,
+  tasks = [],
+}: {
+  area: string;
+  projects: readonly ProjectSummary[];
+  tasks?: readonly AreaRoot[];
+}) {
+  const count = projects.length + tasks.length;
+  if (count === 0) return null;
+  return (
+    <details className="planning-history">
+      <summary>
+        Closed work <span className="nums text-ink-3">{formatInt(count)}</span>
+      </summary>
+      <PlanningProjects area={area} title="Closed Projects" projects={projects} count={formatInt(projects.length)} />
+      <PlanningTasks title="Closed tasks" tasks={tasks} />
+    </details>
+  );
+}
+
 export function PlanningTasks({ title, tasks }: { title: string; tasks: readonly AreaRoot[] }) {
   const paths = usePaths();
   const heading = useId();

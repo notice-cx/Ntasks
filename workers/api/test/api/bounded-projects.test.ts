@@ -80,7 +80,7 @@ describe('bounded Projects', () => {
     expect(await read(target, 'get_bounded_project', { ...readProject, limit: 1 })).toEqual(first.body);
     expect(page.project).toMatchObject({ ...promotion.project, description: 'Pilot repeat meals.' });
     expect(page.children).toMatchObject([
-      { id: build.id, progress: { done: 1, total: 1, retired: 0 }, resolution: 'done', hasChildren: true },
+      { id: pilot.id, progress: { done: 0, total: 1, retired: 0 }, hasChildren: true },
     ]);
     expect(page.decisions).toEqual([{ id: ask.id, title: ask.title, question: 'When should the pilot start?' }]);
     expect(page.decisionCount).toBe(1);
@@ -88,10 +88,18 @@ describe('bounded Projects', () => {
       expect.objectContaining({ taskId: saved.id, title: saved.title, actor: OWNER.name, action: 'closed' }),
     );
     expect(page.changes?.some(({ taskId }) => taskId === unrelated.id)).toBe(false);
-    expect(page.nextCursor).toBe(build.id);
+    expect(page.nextCursor).toBe(pilot.id);
     const following = (await get(target, projectPath + '?cursor=' + page.nextCursor)).body;
     expect(following).toEqual({
-      children: [expect.objectContaining({ id: pilot.id, progress: { done: 0, total: 1, retired: 0 } })],
+      children: [
+        expect.objectContaining({
+          id: build.id,
+          progress: { done: 1, total: 1, retired: 0 },
+          resolution: 'done',
+          closedAt: expect.any(String),
+          hasChildren: true,
+        }),
+      ],
       nextCursor: null,
     });
     expect(await read(target, 'get_bounded_project', { ...readProject, cursor: page.nextCursor })).toEqual(following);
@@ -104,11 +112,13 @@ describe('bounded Projects', () => {
       nextCursor: null,
     });
     expect(await read(target, 'get_bounded_project', { ...readProject, parent: pilot.id })).toEqual(phase);
-    const currentWork = (await get(target, `${projectPath}?limit=1&includeClosed=false`))
-      .body as unknown as ProjectPage;
+    const currentWork = (await get(target, `${projectPath}?includeClosed=false`)).body as unknown as ProjectPage;
     expect(currentWork.project?.progress).toMatchObject({ done: 1, total: 2 });
-    expect(currentWork.children).toMatchObject([{ id: build.id, status: 'closed', hasChildren: true }]);
-    expect(currentWork.nextCursor).toBe(build.id);
+    expect(currentWork.children).toMatchObject([
+      { id: pilot.id },
+      { id: build.id, status: 'closed', hasChildren: true },
+    ]);
+    expect(currentWork.nextCursor).toBeNull();
     const hidden = (await get(target, `${projectPath}?parent=${build.id}&includeClosed=false`)).body;
     expect(hidden).toEqual({ children: [], nextCursor: null });
     expect(

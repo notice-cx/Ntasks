@@ -62,18 +62,6 @@
   margin-top: 8px;
 }
 
-[data-ntasks] .project-work-description summary {
-  width: fit-content;
-  padding-block: 4px;
-  color: var(--ink-2);
-  font-size: 13px;
-  cursor: pointer;
-}
-
-[data-ntasks] details.project-work-description > .project-work-markdown {
-  margin-top: 6px;
-}
-
 [data-ntasks] .project-work-markdown {
   color: var(--ink-2);
   font-size: 15px;
@@ -131,26 +119,11 @@
   font-weight: inherit;
 }
 
-[data-ntasks] .project-work-visibility {
-  display: flex;
-  min-height: 24px;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 12px;
+[data-ntasks] .project-work-retired-count {
+  margin: 4px 0 0;
   color: var(--ink-3);
   font-size: 12px;
-}
-
-[data-ntasks] .project-work-visibility button {
-  min-height: 24px;
-  padding-inline: 4px;
-  border-radius: 4px;
-  color: var(--ink-2);
-  cursor: pointer;
-}
-
-[data-ntasks] .project-work-visibility button:hover {
-  color: var(--accent-text);
+  text-align: end;
 }
 
 [data-ntasks] .project-work-rows {
@@ -160,6 +133,7 @@
 }
 
 [data-ntasks] .project-work-progress > .project-work-rows {
+  margin-top: 12px;
   border-top: 1px solid var(--border);
 }
 
@@ -181,6 +155,16 @@
   font-weight: 500;
 }
 
+[data-ntasks] .project-work-row-closed {
+  color: var(--ink-2);
+}
+
+[data-ntasks] .project-work-retired {
+  display: block;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
 [data-ntasks] .project-work-phase + li {
   margin-top: 17px;
 }
@@ -199,10 +183,6 @@
 
 [data-ntasks] .project-work-phase-heading a {
   font-weight: 600;
-}
-
-[data-ntasks] .project-work-phase-done {
-  background: color-mix(in srgb, var(--done) 5%, var(--background));
 }
 
 [data-ntasks] .project-work-expand {
@@ -379,25 +359,6 @@
   font-size: 12px;
   line-height: 18px;
   white-space: nowrap;
-}
-
-[data-ntasks] .project-work-details {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 6px 16px;
-  color: var(--ink-3);
-  font-size: 13px;
-}
-
-[data-ntasks] .project-work-details details {
-  min-width: 0;
-  flex: 1;
-}
-
-[data-ntasks] .project-work-details summary {
-  width: fit-content;
-  cursor: pointer;
 }
 
 [data-ntasks] .project-work-details a {

@@ -15,7 +15,6 @@ import { invalidRequest, json, queryOf, wholeOf, writtenJson } from './respond.t
 import { writeOf } from './writes.ts';
 
 function pageOf(query: Readonly<Record<string, string>>): ProjectListQuery {
-  if (query.cursor !== undefined && !isTaskId(query.cursor)) invalidRequest('cursor must come from a Project page');
   return {
     limit: wholeOf(query, 'limit', 1, TASK_LIMITS.page, PROJECT_PAGE_SIZE),
     ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
@@ -24,6 +23,7 @@ function pageOf(query: Readonly<Record<string, string>>): ProjectListQuery {
 
 export async function projectListRoute(context: RouteContext, url: URL, area: string): Promise<Response> {
   const page = pageOf(queryOf(url, ['cursor', 'limit']));
+  if (page.cursor !== undefined && !isTaskId(page.cursor)) invalidRequest('cursor must come from a Project page');
   return json(await context.engine.listBoundedProjects(await areaForProjects(context, area), page));
 }
 

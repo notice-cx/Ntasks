@@ -607,7 +607,7 @@ describe('the cost of each read', () => {
     const pageCost = await costOf(async () =>
       expect(await target.engine.boundedProject(big.id, projectId, { limit: 1 })).toMatchObject({
         project: { progress: { done: 3, total: 5, retired: 1 } },
-        children: [{ id: build.id, progress: { done: 2, total: 2, retired: 0 } }],
+        children: [{ id: pilot.id, progress: { done: 1, total: 3, retired: 1 } }],
       }),
     );
     expect(pageCost.statements).toBeLessThanOrEqual(7);
@@ -646,15 +646,15 @@ describe('the cost of each read', () => {
 
     const continuations = async () => ({
       next: await costOf(async () =>
-        expect(await target.engine.boundedProject(big.id, projectId, { cursor: build.id, limit: 1 })).toEqual({
-          children: [expect.objectContaining({ id: pilot.id, progress: { done: 1, total: 3, retired: 1 } })],
+        expect(await target.engine.boundedProject(big.id, projectId, { cursor: pilot.id, limit: 1 })).toEqual({
+          children: [expect.objectContaining({ id: build.id, progress: { done: 2, total: 2, retired: 0 } })],
           nextCursor: null,
         }),
       ),
       phase: await costOf(async () =>
-        expect(await target.engine.boundedProject(big.id, projectId, { parent: pilot.id, limit: 1 })).toEqual({
-          children: [expect.objectContaining({ id: timing.id, progress: null })],
-          nextCursor: timing.id,
+        expect(await target.engine.boundedProject(big.id, projectId, { parent: build.id, limit: 1 })).toEqual({
+          children: [expect.objectContaining({ id: save.id, progress: null })],
+          nextCursor: null,
         }),
       ),
     });
@@ -666,21 +666,21 @@ describe('the cost of each read', () => {
          INSERT INTO tasks (id, area_id, parent_id, type, status, priority, title, created_at, updated_at)
          SELECT ?1 || '-buried' || i, ?2, ?3, 'task', 'open', 2, 'Unrelated phase work', ?4, ?4 FROM n`,
       )
-      .bind(big.prefix, big.id, build.id, NOW)
+      .bind(big.prefix, big.id, pilot.id, NOW)
       .run();
     const after = await continuations();
     expect(after.next.rowsRead).toBeLessThanOrEqual(before.next.rowsRead + 4);
     expect(after.phase.rowsRead).toBeLessThanOrEqual(before.phase.rowsRead + 4);
     expect(after.phase.statements).toBe(3);
 
-    const fullBefore = await costOf(() => target.engine.getTask(big.id, timing.id));
+    const fullBefore = await costOf(() => target.engine.getTask(big.id, save.id));
     await db
       .prepare(
         `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 100)
          INSERT INTO task_comments (id, task_id, author, text, created_at)
          SELECT ?1 || '-review-' || i, ?1, 'seed', 'Review note ' || i, ?2 FROM n`,
       )
-      .bind(timing.id, NOW)
+      .bind(save.id, NOW)
       .run();
     await db
       .prepare(
@@ -688,9 +688,9 @@ describe('the cost of each read', () => {
          INSERT INTO task_external_links (task_id, url, title, kind, created_at)
          SELECT ?1, 'https://example.com/review/' || i, 'Review ' || i, 'document', ?2 FROM n`,
       )
-      .bind(timing.id, NOW)
+      .bind(save.id, NOW)
       .run();
-    const fullAfter = await costOf(() => target.engine.getTask(big.id, timing.id));
+    const fullAfter = await costOf(() => target.engine.getTask(big.id, save.id));
     const withHistory = await continuations();
     console.log(
       JSON.stringify({

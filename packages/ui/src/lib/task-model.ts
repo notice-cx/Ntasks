@@ -33,6 +33,18 @@ export function statusKey(stored: string): StatusKey | null {
   return TASK_STATUSES.find((status) => status.stored === stored)?.key ?? null;
 }
 
+/** Most recent closes first, with undated work last and ties ordered by descending task ID. */
+export function closedTaskOrder(
+  a: { id: string; closedAt?: string | null },
+  b: { id: string; closedAt?: string | null },
+): number {
+  const aAt = Date.parse(a.closedAt ?? '');
+  const bAt = Date.parse(b.closedAt ?? '');
+  const aTime = Number.isNaN(aAt) ? -Infinity : aAt;
+  const bTime = Number.isNaN(bAt) ? -Infinity : bAt;
+  return bTime - aTime || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
 /** Priority 0 to 4 as the pages word it. */
 export const PRIORITY_BANDS = ['top', 'high', 'normal', 'low', 'lowest'] as const;
 export type PriorityBand = (typeof PRIORITY_BANDS)[number];

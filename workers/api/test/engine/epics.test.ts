@@ -321,6 +321,34 @@ describe('an epic closes when its last open task does', () => {
 });
 
 describe('an epic that stays open', () => {
+  it('settles a Project around reopened work under a manually closed phase', async () => {
+    const tasks = engine();
+    const area = await newProject(tasks);
+    const { task: project } = await tasks.createBoundedProject(area.id, { title: 'Release' }, OWNER);
+    const phase = await make(tasks, area.id, { title: 'Improve sign-in', type: 'epic', parentId: project.id });
+    const nested = await make(tasks, area.id, { title: 'Label the form', parentId: phase.id });
+    const sibling = await make(tasks, area.id, { title: 'Update the release notes', parentId: project.id });
+
+    await close(tasks, area.id, nested.id);
+    await close(tasks, area.id, phase.id);
+    await reopen(tasks, area.id, nested.id);
+    await close(tasks, area.id, sibling.id);
+
+    expect(await read(tasks, area.id, project.id)).toMatchObject({ status: 'open' });
+    const result = await close(tasks, area.id, nested.id);
+    expect(result.epics?.map(({ id, status }) => [id, status])).toEqual([[project.id, 'closed']]);
+    expect(await read(tasks, area.id, phase.id)).toMatchObject({ status: 'closed', close: { by: AGENT.name } });
+
+    await reopen(tasks, area.id, nested.id);
+    expect(await read(tasks, area.id, project.id)).toMatchObject({ status: 'open' });
+    await close(tasks, area.id, nested.id);
+    await close(tasks, area.id, project.id);
+    await reopen(tasks, area.id, nested.id);
+
+    expect(await read(tasks, area.id, project.id)).toMatchObject({ status: 'closed', close: { by: AGENT.name } });
+    expect(await read(tasks, area.id, phase.id)).toMatchObject({ status: 'closed', close: { by: AGENT.name } });
+  });
+
   it('with no task under it, even once its only task moves out', async () => {
     const tasks = engine();
     const project = await newProject(tasks);

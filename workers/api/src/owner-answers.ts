@@ -43,7 +43,6 @@ import {
   actorOf,
   changing,
   isDecision,
-  OPEN_STATUSES,
   recorded,
   retryOf,
   type ApprovalAnswer,
@@ -279,8 +278,8 @@ function withPrevious(previous: JsonObject | undefined): Json[] {
 
 // ─── Building one write ───────────────────────────────────────────────────────
 
-/** What a decision reads besides its task: the comments, and in full the open
- * tasks it waits on and that wait on it through blocks links, and its open children. */
+/** What a decision reads besides its task: the comments, the open tasks it
+ * waits on and that wait on it through blocks links, and open descendant IDs. */
 export interface Surroundings {
   readonly comments: readonly TaskComment[];
   readonly blockers: readonly Task[];
@@ -1397,7 +1396,7 @@ async function surroundings(context: WriteContext, project: Area, task: Task): P
   const [comments, read, children] = await Promise.all([
     engine.listComments(project.id, task.id),
     Promise.all(pages.map((page) => engine.getTasks(project.id, page))),
-    engine.listBoard(project.id, { statuses: OPEN_STATUSES, parentId: task.id }),
+    engine.openDescendantIds(project.id, task.id, TASK_LIMITS.page),
   ]);
   const tasks = read.flat();
   const byId = new Map(tasks.map((entry) => [entry.id, entry]));
@@ -1406,7 +1405,7 @@ async function surroundings(context: WriteContext, project: Area, task: Task): P
     comments,
     blockers: found(blockerIds),
     dependents: found(dependentIds),
-    children: children.map((child) => child.id),
+    children,
   };
 }
 

@@ -8,7 +8,13 @@ import { Button } from '../components/ui/button';
 import { planningRefresh } from '../hooks/useOperatorHome';
 import { formatInt } from '../lib/format';
 import { usePaths } from '../lib/paths';
-import { PlanningChanges, PlanningProjects, PlanningTasks } from './AreaOverviewSections';
+import {
+  PlanningChanges,
+  PlanningClosedWork,
+  PlanningProjects,
+  PlanningTasks,
+  PlanningVerification,
+} from './AreaOverviewSections';
 import { GoalHeading } from './GoalOutcome';
 import { PlanningRequest } from './PlanningRequest';
 
@@ -127,13 +133,17 @@ export function PlanningRoots({
 
   const loaded = pages.data?.pages;
   const roots = [...(preview?.items ?? []), ...(loaded?.flatMap((page) => page?.items ?? []) ?? [])];
-  const projects = roots.flatMap((root) => (root.project === null || root.status === 'closed' ? [] : [root.project]));
+  const openProjects = roots.flatMap((root) =>
+    root.project === null || root.status === 'closed' ? [] : [root.project],
+  );
+  const projects = openProjects.filter((project) => !project.progress.needsVerification);
+  const verification = openProjects.filter((project) => project.progress.needsVerification);
   const tasks = roots.filter((root) => root.project === null && root.status !== 'closed');
   const closed = roots.filter((root) => root.status === 'closed');
   const closedProjects = closed.flatMap((root) => (root.project === null ? [] : [root.project]));
   const last = loaded?.at(-1) ?? preview;
   const hasMore = last?.nextCursor != null;
-  const moreProjects = last?.moreProjects ?? hasMore;
+  const moreProjects = last?.moreProjects === true;
   const side = typeof waiting === 'function' ? waiting(roots) : waiting;
   const pagination = pages.isError ? (
     <ReadFailed
@@ -175,28 +185,20 @@ export function PlanningRoots({
         </div>
       ) : null}
       {side ? <div className="planning-work-waiting">{side}</div> : null}
-      {tasks.length > 0 || pagination || changes || closed.length > 0 ? (
+      {verification.length > 0 || tasks.length > 0 || pagination || changes || closed.length > 0 ? (
         <div className="planning-work-secondary">
+          <PlanningVerification area={area} projects={verification} />
           <PlanningTasks
             title={group === 'loose' ? 'Other tasks in this Area' : 'Other tasks toward this Goal'}
             tasks={tasks}
           />
           {pagination}
           {changes}
-          {closed.length > 0 ? (
-            <details className="planning-history">
-              <summary>
-                Closed work <span className="nums text-ink-3">{formatInt(closed.length)}</span>
-              </summary>
-              <PlanningProjects
-                area={area}
-                title="Closed Projects"
-                projects={closedProjects}
-                count={formatInt(closedProjects.length)}
-              />
-              <PlanningTasks title="Closed tasks" tasks={closed.filter((root) => root.project === null)} />
-            </details>
-          ) : null}
+          <PlanningClosedWork
+            area={area}
+            projects={closedProjects}
+            tasks={closed.filter((root) => root.project === null)}
+          />
         </div>
       ) : null}
     </div>

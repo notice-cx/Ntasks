@@ -29,7 +29,16 @@ import {
   type TaskResolution,
 } from '@ntasks/domain';
 import { ApiError } from '../api/client';
-import type { LiveEpic, LiveTask, ParentContext, TaskActor, TaskChoiceKey, TaskComment, TaskArea } from '../api/types';
+import type {
+  ClosedChildrenPage,
+  LiveEpic,
+  LiveTask,
+  ParentContext,
+  TaskActor,
+  TaskChoiceKey,
+  TaskComment,
+  TaskArea,
+} from '../api/types';
 import { AcceptanceFields, AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
 import { TaskComposer } from '../components/TaskComposer';
 import { EpicBadge } from '../components/EpicBadge';
@@ -195,6 +204,7 @@ export function TaskRoute() {
           parent={parent}
           parentTitle={parentTitle}
           epic={epics.find((epic) => epic.id === task.id) ?? null}
+          closedChildren={detail.data.closedChildren}
           siblings={siblings}
           epics={epics}
           nowMs={now}
@@ -271,6 +281,7 @@ function TaskPage({
   parent,
   parentTitle,
   epic,
+  closedChildren,
   siblings,
   epics,
   nowMs,
@@ -291,6 +302,7 @@ function TaskPage({
   parentTitle: string | null;
   /** This task's own progress, when it is an epic. */
   epic: LiveEpic | null;
+  closedChildren: ClosedChildrenPage | undefined;
   siblings: readonly LiveTask[];
   epics: readonly LiveEpic[];
   nowMs: number;
@@ -797,8 +809,12 @@ function TaskPage({
             }
           />
           {hasAnswer ? decisionImpact : null}
-          {task.issueType === 'epic' || siblings.some((row) => row.parent === task.id) ? (
-            <EpicTasks key={task.id} id={task.id} epic={epic} siblings={siblings} />
+          {task.issueType === 'epic' ||
+          (closedChildren?.items.length ?? 0) > 0 ||
+          siblings.some(
+            (row) => row.parent === task.id && (row.status !== 'closed' || closedChildren === undefined),
+          ) ? (
+            <EpicTasks id={task.id} project={key} epic={epic} siblings={siblings} closedChildren={closedChildren} />
           ) : null}
           <TaskLinks
             task={task}

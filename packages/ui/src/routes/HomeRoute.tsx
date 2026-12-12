@@ -316,7 +316,7 @@ function AreaCard({ area }: { area: HomeArea }) {
 
 function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: string }) {
   const paths = usePaths();
-  const { done, total } = project.progress;
+  const { done, needsVerification, total } = project.progress;
   return (
     <div className="min-w-0 p-3.5">
       <p className="m-0 flex items-center gap-1.5 text-meta font-medium text-ink-3">
@@ -328,16 +328,24 @@ function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: s
             {project.title}
           </Link>
         </h4>
-        <span className="nums whitespace-nowrap text-meta text-ink-2">
-          {formatInt(done)} of {formatInt(total)} done
+        <span className="text-meta text-ink-2">
+          {needsVerification ? (
+            'Needs verification'
+          ) : total > 0 ? (
+            <span className="nums whitespace-nowrap">
+              {formatInt(done)} of {formatInt(total)} done
+            </span>
+          ) : (
+            'No delivery tasks'
+          )}
         </span>
       </div>
-      {total > 0 ? (
+      {!needsVerification && total > 0 ? (
         <div aria-hidden className="mt-2 mb-2 h-1.25 overflow-hidden rounded-full bg-border-strong">
           <div className="h-full rounded-full bg-done" style={{ width: `${progressShare(done, total) * 100}%` }} />
         </div>
       ) : null}
-      {project.phases.length > 0 ? (
+      {!needsVerification && project.phases.length > 0 ? (
         <ul className="m-0 grid list-none gap-1 p-0">
           {project.phases.map((phase) => {
             const complete = phase.progress.total > 0 && phase.progress.done === phase.progress.total;

@@ -66,6 +66,7 @@ export interface ProjectChild {
   readonly resolution: TaskResolution | null;
   readonly assignee: string | null;
   readonly closedBy?: string;
+  readonly closedAt?: string | null;
   /** A dependency on an unclosed task holds the work. */
   readonly blocked?: boolean;
   /** The work depends directly on an unanswered decision. */

@@ -195,10 +195,10 @@ async function drive(): Promise<readonly Sample[]> {
     parent: epic,
     card: { valuePerMonth: 40, likelihood: 0.2, reviewMinutes: 5, daysToSignal: 7, measurability: 'unmeasured' },
   });
-  const again = await create({ title: 'Write the launch post again' });
+  const again = await create({ title: 'Write the launch post again', parent: epic });
   const later = await create({ title: 'Plan the follow-up' });
   const linked = await create({ title: 'Write the notes', parent: epic });
-  const unproved = await create({ title: 'Tidy the folder', acceptance: 'The folder has an index.' });
+  const unproved = await create({ title: 'Tidy the folder', parent: epic, acceptance: 'The folder has an index.' });
   const decision = await create({ title: 'Ship on Monday?', type: 'decision', labels: ['human'] });
   const declined = await create({ title: 'Translate the post', labels: ['human'] });
   // It waits on the translation, so it relies on a dropped task once the translation is dismissed below.
@@ -253,7 +253,12 @@ async function drive(): Promise<readonly Sample[]> {
   await as('PATCH /api/tasks/:id', task(later), inProject({ defer: '2026-12-01' }));
   await tool(owner, 'link_tasks', { task: date, to: post, type: 'merges-after' });
   const checked = (
-    await tool(owner, 'create_task', { project: projectId, title: 'Check the links', model: 'claude-sonnet-5-5' })
+    await tool(owner, 'create_task', {
+      project: projectId,
+      title: 'Check the links',
+      parent: epic,
+      model: 'claude-sonnet-5-5',
+    })
   ).id as string;
   // Through a helper agent and a session, with a test run on the comment and on the close.
   await tool(owner, 'claim_task', {
@@ -316,7 +321,10 @@ async function drive(): Promise<readonly Sample[]> {
   const projectPath = `${plans}/${epic}`;
   await as('GET /api/tasks/:id', `${task(post)}?area=${projectId}`);
   await as(`POST ${plan}`, plans, { epicId: epic });
-  const nextLaunch = idOf(await as(`POST ${plan}`, plans, { title: 'Prepare the next launch' }), 'project');
+  const nextLaunch = idOf(
+    await as(`POST ${plan}`, plans, { title: 'Prepare the next launch', acceptance: 'The launch is ready.' }),
+    'project',
+  );
   await as(`GET ${plan}`, `${plans}?limit=1`);
   const phase = await create({ title: 'Publish the release', type: 'epic', parent: epic });
   await as(
@@ -527,8 +535,19 @@ async function drive(): Promise<readonly Sample[]> {
   // An epic finished, so the wins feed answers every kind of win: a change shipped, an answer and an epic.
   const wrapUp = await create({ title: 'Wrap up the launch', type: 'epic' });
   const recap = await create({ title: 'Write the recap', parent: wrapUp });
-  for (const id of [recap, wrapUp, nextLaunch])
+  for (const id of [recap, wrapUp])
     await as('POST /api/tasks/:id/close', task(id, '/close'), inProject({ reason: 'Done.' }));
+  const review = await create({ title: 'Review the launch plan', parent: nextLaunch });
+  await as('POST /api/tasks/:id/close', task(review, '/close'), inProject({ reason: 'Plan reviewed.' }));
+  await as(projectRoute, `${plans}/${nextLaunch}`);
+  await as(
+    'POST /api/tasks/:id/close',
+    task(nextLaunch, '/close'),
+    inProject({
+      reason: 'Launch plan verified.',
+      checks: [{ criterion: 'The launch is ready.', evidence: 'Checked the plan.' }],
+    }),
+  );
   // The pull request and the agent's commit closed above merge.
   await as('POST /api/delivery', '/api/delivery', {
     repository: 'example/launch',
@@ -960,6 +979,30 @@ async function drive(): Promise<readonly Sample[]> {
     body: JSON.stringify(inProject({ met: [], proposalVersion: await shownOn(grants) })),
   });
   await keep(samples, 'POST /api/tasks/:id/accept', task(grants, '/accept'), acceptedInApp);
+  for (const id of [released, independent]) {
+    await as(
+      'POST /api/tasks/:id/close',
+      task(id, '/close'),
+      inProject({ reason: 'Checked on the pilot.', link: proof }),
+    );
+  }
+  const childRoute = 'GET /api/tasks/:id/closed-children';
+  const childPath = task(epic, `/closed-children?area=${projectId}`);
+  const history = await as(childRoute, childPath);
+  expect((await as('GET /api/tasks/:id', `${task(epic)}?area=${projectId}`)).closedChildren).toEqual(history);
+  const tail = await as(childRoute, `${childPath}&after=${String(history.nextCursor)}`);
+  expect(tail.nextCursor).toBeNull();
+  const completed = [
+    ...(history.items as { id: string; closedAt: string }[]),
+    ...(tail.items as { id: string; closedAt: string }[]),
+  ];
+  expect(new Set(completed.map(({ id }) => id)).size).toBe(completed.length);
+  expect(completed.map(({ closedAt }) => closedAt)).toEqual(
+    completed
+      .map(({ closedAt }) => closedAt)
+      .sort()
+      .reverse(),
+  );
   // A task the owner held and frees on their own call.
   const freed = (await tool(owner, 'create_task', { project: projectId, title: 'Rebuild the home page' })).id as string;
   await tool(owner, 'claim_task', { task: freed, next: 'Write the hero copy' });

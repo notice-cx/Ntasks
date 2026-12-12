@@ -1,16 +1,21 @@
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { LiveEpic, LiveTask } from '../../api/types';
+import { retryRead } from '../../api/client';
+import { useTasksApi } from '../../api/context';
+import type { ClosedChildrenPage, LiveEpic, LiveTask } from '../../api/types';
 import { EpicBadge } from '../../components/EpicBadge';
+import { ReadFailed } from '../../components/surface';
 import { ProgressBar, type ProgressParts } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { StatusMark } from '../../components/ui/symbols';
 import { heldByApprovals } from '../../lib/board-read';
 import { formatInt } from '../../lib/format';
 import { usePaths } from '../../lib/paths';
-import { STATUS_MARK_LABELS, statusMarkFor, statusTint, type StatusMark as Mark } from '../../lib/symbols';
-import { inboxAsk } from '../../lib/task-model';
+import { STATUS_MARK_LABELS, statusMarkFor, type StatusMark as Mark } from '../../lib/symbols';
+import { closedTaskOrder, inboxAsk } from '../../lib/task-model';
+import { cn } from '../../lib/utils';
 
 const STATES = [
   ['done', 'done'],
@@ -23,37 +28,58 @@ const STATES = [
 
 export function EpicTasks({
   id,
+  project,
   epic,
   siblings,
+  closedChildren,
 }: {
   id: string;
+  project: string;
   epic: LiveEpic | null;
   siblings: readonly LiveTask[];
+  closedChildren: ClosedChildrenPage | undefined;
 }) {
   const heading = useId();
+  const api = useTasksApi();
   const [show, setShow] = useState(8);
-  const [showDone, setShowDone] = useState(false);
-  const { tasks, parts } = useMemo(() => {
+  const [started, setStarted] = useState(false);
+  const after = closedChildren?.nextCursor ?? undefined;
+  const pages = useInfiniteQuery({
+    queryKey: ['task', project, id, 'closed-children', after],
+    initialPageParam: after,
+    queryFn: ({ pageParam, signal }) => api.closedChildren!(id, project, pageParam!, signal),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    enabled: started && after !== undefined && api.closedChildren !== undefined,
+    retry: retryRead,
+  });
+  const historyPages = pages.data?.pages;
+  const { tasks, parts, missingClosed } = useMemo(() => {
     const statuses = new Map(siblings.map((task) => [task.id, task.status]));
     const held = heldByApprovals(siblings.filter((task) => inboxAsk(task) !== null));
-    const tasks = siblings
-      .filter((task) => task.parent === id)
-      .map((task) => {
-        const mark = statusMarkFor(task, statuses, held);
-        return { task, mark, tint: statusTint(mark, task.resolution) };
-      })
+    const direct = siblings.filter((task) => task.parent === id);
+    const active = direct
+      .filter((task) => task.status !== 'closed')
+      .map((task) => ({ task, mark: statusMarkFor(task, statuses, held) }))
       .sort((a, b) => a.task.id.localeCompare(b.task.id, undefined, { numeric: true }));
+    const history = closedChildren
+      ? [...closedChildren.items, ...(historyPages?.flatMap((page) => page.items) ?? [])]
+      : direct.filter((task) => task.status === 'closed');
+    const closed = new Map(history.map((task) => [task.id, task]));
+    for (const { task } of active) closed.delete(task.id);
     const parts: ProgressParts = { done: epic?.closed ?? 0, inProgress: 0, waiting: 0, blocked: 0, open: 0, parked: 0 };
     for (const [mark, part] of STATES) {
-      if (mark !== 'done') parts[part] = tasks.filter((row) => row.mark === mark).length;
+      if (mark !== 'done') parts[part] = active.filter((row) => row.mark === mark).length;
     }
-    return { tasks, parts };
-  }, [id, epic?.closed, siblings]);
+    const done = [...closed.values()].sort(closedTaskOrder).map((task) => ({ task, mark: 'done' as const }));
+    return {
+      tasks: [...active, ...done],
+      parts,
+      missingClosed: closedChildren === undefined ? Math.max(0, parts.done - closed.size) : 0,
+    };
+  }, [id, epic?.closed, siblings, closedChildren, historyPages]);
   const paths = usePaths();
-  const active = tasks.filter(({ task }) => task.status !== 'closed');
-  const closed = tasks.length - active.length;
-  const missingClosed = Math.max(0, (epic?.closed ?? 0) - closed);
-  const visible = showDone ? tasks : active;
+  const remaining = Math.max(0, tasks.length - show);
+  const moreHistory = api.closedChildren !== undefined && (historyPages ? pages.hasNextPage : after !== undefined);
 
   return (
     <section aria-labelledby={heading} className="grid gap-3" data-epic-tasks="">
@@ -62,18 +88,6 @@ export function EpicTasks({
           Tasks
         </h2>
         {epic ? <span className="nums text-meta text-ink-3">{formatInt(epic.total)}</span> : null}
-        {closed > 0 ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="ms-auto"
-            aria-expanded={showDone}
-            onClick={() => setShowDone(!showDone)}
-          >
-            {showDone ? 'Hide done' : `Show done (${formatInt(closed)})`}
-          </Button>
-        ) : null}
       </div>
       {epic && epic.total > 0 ? (
         <div className="grid gap-2.5 rounded-xl border border-border bg-surface p-3.5 sm:p-4" data-epic-breakdown="">
@@ -91,16 +105,23 @@ export function EpicTasks({
           </ul>
         </div>
       ) : null}
-      {visible.length > 0 ? (
+      {tasks.length > 0 ? (
         <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0">
-          {visible.slice(0, show).map(({ task, mark, tint }) => (
+          {tasks.slice(0, show).map(({ task, mark }) => (
             <li key={task.id} data-linked-task={task.id}>
               <Link
                 to={paths.task(task.id)}
-                className="group grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 bg-status-tint px-3 py-2 text-sm text-ink no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:grid-cols-[auto_94px_minmax(0,1fr)_auto]"
-                data-status-tint={tint}
+                className={cn(
+                  'group grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 bg-status-tint px-3 py-2 text-sm no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:grid-cols-[auto_94px_minmax(0,1fr)_auto]',
+                  mark === 'done' ? 'text-ink-2' : 'text-ink',
+                )}
+                data-status-tint={mark === 'done' ? 'closed' : mark}
               >
-                <StatusMark status={mark} muted={tint === 'closed'} label={tint === 'closed' ? 'Closed' : undefined} />
+                <StatusMark
+                  status={mark}
+                  muted={mark === 'done'}
+                  label={mark === 'done' && (task.resolution ?? 'done') !== 'done' ? 'Closed' : undefined}
+                />
                 <span className="nums truncate text-meta text-ink-3 max-sm:hidden">{task.id}</span>
                 <span className="flex min-w-0 flex-wrap items-center gap-x-1.75 gap-y-1">
                   {task.issueType === 'epic' ? <EpicBadge /> : null}
@@ -112,13 +133,29 @@ export function EpicTasks({
           ))}
         </ul>
       ) : (
-        <p className="m-0 text-sm text-ink-3">
-          {closed + missingClosed > 0 ? 'No open tasks' : 'No tasks in this epic'}
-        </p>
+        <p className="m-0 text-sm text-ink-3">{missingClosed > 0 ? 'No open tasks' : 'No tasks in this epic'}</p>
       )}
-      {visible.length > show ? (
-        <Button type="button" size="sm" className="justify-self-start" onClick={() => setShow((count) => count + 25)}>
-          Show {formatInt(Math.min(25, visible.length - show))} more
+      {pages.isError ? (
+        <ReadFailed
+          title="Couldn't load more tasks"
+          error={pages.error}
+          retrying={pages.isFetching}
+          onRetry={() => void (pages.isFetchNextPageError ? pages.fetchNextPage() : pages.refetch())}
+        />
+      ) : remaining > 0 || moreHistory ? (
+        <Button
+          type="button"
+          size="sm"
+          className="justify-self-start"
+          disabled={pages.isFetching}
+          onClick={() => {
+            setShow((count) => count + 25);
+            if (remaining > 0) return;
+            if (historyPages) void pages.fetchNextPage();
+            else setStarted(true);
+          }}
+        >
+          {remaining > 0 ? `Show ${formatInt(Math.min(25, remaining))} more` : 'Show more'}
         </Button>
       ) : null}
       {missingClosed > 0 ? (

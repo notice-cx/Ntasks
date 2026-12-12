@@ -7,7 +7,10 @@
 // statement. test/api/read-cost.test.ts holds each read to a budget.
 import {
   canQueueNext,
+  hasOutstandingAcceptance,
+  KEEP_OPEN,
   isDeliveryStage,
+  isTaskId,
   isTaskResolution,
   isTaskStatus,
   isTaskType,
@@ -28,6 +31,7 @@ import {
   type BoardQuery,
   type BurndownRead,
   type ChangePage,
+  type ClosedChildrenPage,
   type ReadyTaskPageQuery,
   type CustomField,
   type DecisionImpactPage,
@@ -347,6 +351,23 @@ function projectTaskFacts({ ready, human, choice, awaitType, ...task }: ProjectT
 
 const ORDER = 'ORDER BY t.priority, t.created_at, t.id';
 
+// A different agent can reopen or move the cursor row between page reads.
+function childCursor(id: string, closedAt: string | null): string {
+  return closedAt === null ? id : `${id}~${closedAt}`;
+}
+
+function childPosition(cursor?: string) {
+  if (cursor === undefined) return { id: '', closedAt: null };
+  const [id, date, extra] = cursor.split('~');
+  if (!isTaskId(id) || extra !== undefined) invalid('Use the nextCursor returned with the preceding page.');
+  return { id, closedAt: date === undefined ? null : instant(date, 'cursor') };
+}
+
+const CLOSED_CHILDREN = `FROM tasks child INDEXED BY tasks_closed_by_parent
+  WHERE area_id = ?1 AND parent_id = ?2 AND closed_at IS NOT NULL
+    AND (closed_at, id) < (coalesce(?5, '~'), ?3)`;
+const CLOSED_ORDER = 'ORDER BY closed_at DESC, id DESC LIMIT ?4';
+
 const NEXT_TYPES = TASK_TYPES.filter((type) => canQueueNext({ type, labels: [] }))
   .map((type) => `'${type}'`)
   .join(', ');
@@ -533,6 +554,25 @@ export class Reads {
     this.#now = now;
   }
 
+  async openDescendantIds(areaId: AreaId, taskId: string, limit: number): Promise<string[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
+      invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
+    // Walk through closed parents. UNION makes a legacy parent loop terminate.
+    const { results } = await this.#db
+      .prepare(
+        `WITH RECURSIVE under(id, status) AS (
+           SELECT id, status FROM tasks WHERE id = ?2 AND area_id = ?1
+           UNION
+           SELECT child.id, child.status FROM under CROSS JOIN tasks child INDEXED BY tasks_by_parent
+           WHERE child.parent_id = under.id AND child.area_id = ?1
+         )
+         SELECT id FROM under WHERE id <> ?2 AND status <> 'closed' LIMIT ?3`,
+      )
+      .bind(areaId, taskId, limit)
+      .all<{ id: string }>();
+    return results.map(({ id }) => id);
+  }
+
   async recheck(areas: readonly AreaId[]) {
     const now = this.#now();
     const cutoff = new Date(Date.parse(now) - RECHECK_AGE_DAYS * DAY_MS).toISOString();
@@ -540,6 +580,47 @@ export class Reads {
       .prepare(RECHECK)
       .bind(JSON.stringify(areas), cutoff, now)
       .first<NonNullable<MaintenanceInbox['recheck']>>();
+  }
+
+  /** A close names its affected parents. A reconnect looks across writable Areas. */
+  async projectsToVerify(areas: readonly AreaId[], actor: string, parents?: readonly string[]) {
+    if (!areas.length || parents?.length === 0) return [];
+    const affected = parents
+      ? `WITH RECURSIVE affected(id) AS (
+      SELECT value FROM json_each(?5)
+      UNION
+      SELECT t.parent_id FROM affected CROSS JOIN tasks t ON t.id = affected.id
+      WHERE t.status = 'closed' AND t.parent_id IS NOT NULL
+    )`
+      : '';
+    const { results } = await this.#db
+      .prepare(
+        `${affected}
+       SELECT t.id, t.area_id AS areaId, t.title, t.acceptance
+       FROM json_each(?1) scope CROSS JOIN areas a ON a.id = scope.value
+       CROSS JOIN tasks t INDEXED BY tasks_root_epics_by_area ON t.area_id = a.id
+       CROSS JOIN projects p ON p.root_task_id = t.id
+       WHERE t.type = 'epic' AND t.parent_id IS NULL AND a.disabled_at IS NULL
+         AND t.status IN ('open','in_progress') AND (t.assignee IS NULL OR t.assignee = ?4) AND t.acceptance <> ''
+         AND (t.defer_until IS NULL OR t.defer_until <= ?2)
+         AND NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label IN ('human', ?3))
+         AND NOT EXISTS (SELECT 1 FROM task_edges e JOIN tasks blocker ON blocker.id = e.depends_on_id
+           WHERE e.task_id = t.id AND ${openBlocker()})
+         AND EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id = t.id)
+         AND NOT EXISTS (SELECT 1 FROM tasks child WHERE child.parent_id = t.id AND child.status <> 'closed')
+         ${parents ? 'AND t.id IN (SELECT id FROM affected)' : ''}
+       ORDER BY t.priority, t.updated_at, t.id`,
+      )
+      .bind(JSON.stringify(areas), this.#now(), KEEP_OPEN, actor, ...(parents ? [JSON.stringify(parents)] : []))
+      .all<NonNullable<MaintenanceInbox['projectToVerify']> & { acceptance: string }>();
+    const projects = [];
+    for (const { acceptance, ...project } of results) {
+      if (!hasOutstandingAcceptance(acceptance)) continue;
+      if ((await this.openDescendantIds(project.areaId, project.id, 1)).length) continue;
+      projects.push(project);
+      if (!parents) break;
+    }
+    return projects;
   }
 
   async taskRows(areaId: AreaId, taskIds: readonly string[]): Promise<TaskRow[]> {
@@ -579,15 +660,36 @@ export class Reads {
     return row === undefined ? null : toTask(row);
   }
 
+  async closedChildren(areaId: AreaId, taskId: string, after?: string): Promise<ClosedChildrenPage> {
+    const limit = after ? 25 : 8;
+    const { id, closedAt } = childPosition(after);
+    if (after && !closedAt) invalid('Use the nextCursor returned with completed children.');
+    const { results } = await this.#db
+      .prepare(
+        `SELECT id, title, type AS issueType, resolution, closed_at AS closedAt
+        ${CLOSED_CHILDREN} ${CLOSED_ORDER}`,
+      )
+      .bind(areaId, taskId, id, limit + 1, closedAt)
+      .all<ClosedChildrenPage['items'][number]>();
+    const items = results.slice(0, limit);
+    const last = items.at(-1);
+    return { items, nextCursor: last && results.length > limit ? childCursor(last.id, last.closedAt) : null };
+  }
+
   async taskDetail(areaId: AreaId, taskId: string) {
     const row = await this.#db
-      .prepare(tasksAmong(`${TASK_COLUMNS}, ${TASK_PLANNING} AS planning`))
+      .prepare(
+        tasksAmong(`${TASK_COLUMNS}, ${TASK_PLANNING} AS planning,
+        EXISTS(SELECT 1 FROM tasks c INDEXED BY tasks_closed_by_parent
+               WHERE c.parent_id = t.id AND c.area_id = t.area_id AND c.closed_at IS NOT NULL) AS has_closed_children`),
+      )
       .bind(areaId, this.#now(), JSON.stringify([taskId]))
-      .first<TaskRow & { planning: string | null }>();
+      .first<TaskRow & { planning: string | null; has_closed_children: number }>();
     return row === null
       ? null
       : {
           task: toTask(row),
+          hasClosedChildren: row.has_closed_children === 1,
           planning: row.planning === null ? null : (JSON.parse(row.planning) as TaskPlanningContext),
         };
   }
@@ -1036,12 +1138,17 @@ export class Reads {
   async #progressUnder(
     areaId: AreaId | readonly AreaId[],
     epicIds: readonly string[],
+    phases: readonly string[] = [],
   ): Promise<ReadonlyMap<string, ProjectProgress>> {
     // A task has one parent, so a loop under an epic must return to that epic. Stop at that edge.
+    // Split a Project into disjoint groups so its phase totals do not need another traversal.
+    const group = phases.length
+      ? 'CASE WHEN phase_id IN (SELECT value FROM json_each(?3)) THEN phase_id ELSE epic_id END'
+      : 'epic_id';
     const { results } = await this.#db
       .prepare(
-        `WITH RECURSIVE subtree(epic_id, area_id, id, type, status, resolution, dependency_blocked) AS (
-           SELECT root.id, root.area_id, root.id, root.type, root.status, root.resolution,
+        `WITH RECURSIVE subtree(epic_id, area_id, phase_id, id, type, status, resolution, dependency_blocked) AS (
+           SELECT root.id, root.area_id, NULL, root.id, root.type, root.status, root.resolution,
              CASE WHEN root.status = 'closed' THEN 0 WHEN root.parent_id IS NULL THEN EXISTS (
                SELECT 1 FROM task_edges e CROSS JOIN tasks blocker ON blocker.id = e.depends_on_id
                WHERE e.task_id = root.id AND ${openBlocker()}
@@ -1058,7 +1165,7 @@ export class Reads {
            FROM ${among('?2')} CROSS JOIN tasks root ON root.id = wanted.id
            WHERE root.area_id IN (SELECT value FROM json_each(?1)) AND root.type = 'epic'
            UNION ALL
-           SELECT subtree.epic_id, subtree.area_id, child.id, child.type, child.status, child.resolution,
+           SELECT subtree.epic_id, subtree.area_id, coalesce(subtree.phase_id, child.id), child.id, child.type, child.status, child.resolution,
              CASE WHEN child.status = 'closed' THEN 0 WHEN subtree.dependency_blocked THEN 1 ELSE EXISTS (
                  SELECT 1 FROM task_edges e CROSS JOIN tasks blocker ON blocker.id = e.depends_on_id
                  WHERE e.task_id = child.id AND ${openBlocker()}
@@ -1066,24 +1173,59 @@ export class Reads {
            FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
            WHERE child.area_id = subtree.area_id AND child.id <> subtree.epic_id
          ), work AS (
-           SELECT epic_id, type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution,
+           SELECT epic_id, ${group} AS group_id,
+             id, type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution,
              status = 'blocked' OR dependency_blocked AS held
            FROM subtree
          )
-         SELECT epic_id,
+         SELECT group_id AS epic_id, count(*) AS size,
+           max(held OR (id <> epic_id AND status <> 'closed')) AS unfinished,
+           CASE WHEN group_id = epic_id AND NOT max(held OR (id <> epic_id AND status <> 'closed'))
+             THEN (SELECT t.acceptance FROM tasks t JOIN projects p ON p.root_task_id = t.id
+               WHERE t.id = work.epic_id AND t.status IN ('open', 'in_progress')) END AS acceptance,
            count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution = 'done') AS done,
            count(*) FILTER (WHERE delivery AND (status <> 'closed' OR resolution = 'done')) AS total,
            count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution IS NOT 'done') AS retired,
            count(*) FILTER (WHERE delivery AND status = 'in_progress' AND NOT held) AS inProgress,
            count(*) FILTER (WHERE delivery AND status IN ('open', 'in_progress', 'blocked') AND held) AS blocked
-         FROM work ${epicIds.length === 1 ? 'HAVING count(*) > 0' : 'GROUP BY epic_id'}`,
+         FROM work ${epicIds.length === 1 && !phases.length ? 'HAVING count(*) > 0' : 'GROUP BY group_id'}`,
       )
-      .bind(JSON.stringify(typeof areaId === 'string' ? [areaId] : areaId), JSON.stringify(epicIds))
-      .all<ProjectProgress & { epic_id: string }>();
+      .bind(
+        JSON.stringify(typeof areaId === 'string' ? [areaId] : areaId),
+        JSON.stringify(epicIds),
+        ...(phases.length ? [JSON.stringify(phases)] : []),
+      )
+      .all<{
+        epic_id: string;
+        acceptance: string | null;
+        size: number;
+        unfinished: number;
+        done: number;
+        total: number;
+        retired: number;
+        inProgress: number;
+        blocked: number;
+      }>();
+    if (phases.length) {
+      const root = results.find((group) => group.epic_id === epicIds[0]);
+      if (!root) return new Map();
+      for (const phase of results) {
+        if (phase === root) continue;
+        for (const key of ['size', 'unfinished', 'done', 'total', 'retired', 'inProgress', 'blocked'] as const)
+          root[key] += phase[key];
+      }
+    }
     return new Map(
-      results.map(({ epic_id, inProgress, blocked, ...progress }) => [
+      results.map(({ epic_id, acceptance, size, unfinished, inProgress, blocked, ...progress }) => [
         epic_id,
-        { ...progress, ...(inProgress ? { inProgress } : {}), ...(blocked ? { blocked } : {}) },
+        {
+          ...progress,
+          ...(inProgress ? { inProgress } : {}),
+          ...(blocked ? { blocked } : {}),
+          ...(size > 1 && !unfinished && acceptance && hasOutstandingAcceptance(acceptance)
+            ? { needsVerification: true }
+            : {}),
+        },
       ]),
     );
   }
@@ -1123,21 +1265,31 @@ export class Reads {
     const lastSeq = initial ? await this.latestChange() : undefined;
     const root = initial ? await this.#rootProject(areaId, projectId) : null;
     if (initial ? root === null : !(await this.#projectContains(areaId, projectId, parent))) return null;
-    if (query.cursor !== undefined && query.cursor.split('-')[0] !== projectId.split('-')[0])
+    const position = childPosition(query.cursor);
+    if (position.id && position.id.split('-')[0] !== projectId.split('-')[0])
       invalid('The cursor belongs to another Area. Restart paging this Project.');
     const { results } = await this.#db
       .prepare(
-        `SELECT child.id, EXISTS (
+        `WITH active AS (
+           SELECT id, closed_at FROM tasks INDEXED BY tasks_by_parent
+           WHERE area_id = ?1 AND parent_id = ?2 AND closed_at IS NULL
+             AND id > ?3 AND ?5 IS NULL
+           ORDER BY id LIMIT ?4
+         ), finished AS (
+           SELECT id, closed_at ${CLOSED_CHILDREN}
+             AND (?6 = 1 OR EXISTS (SELECT 1 FROM tasks WHERE parent_id = child.id AND area_id = ?1))
+           ${CLOSED_ORDER}
+         )
+         SELECT child.id, child.closed_at, EXISTS (
            SELECT 1 FROM tasks next INDEXED BY tasks_by_parent
            WHERE next.parent_id = child.id AND next.area_id = ?1
          ) AS has_children
-         FROM tasks child INDEXED BY tasks_by_parent
-         WHERE child.area_id = ?1 AND child.parent_id = ?2 AND child.id > ?3
-           AND (?5 = 1 OR child.status <> 'closed' OR has_children = 1)
-         ORDER BY child.id LIMIT ?4`,
+         FROM (SELECT * FROM active UNION ALL SELECT * FROM finished) child
+         ORDER BY closed_at IS NOT NULL, closed_at DESC,
+           CASE WHEN closed_at IS NULL THEN id END, id DESC LIMIT ?4`,
       )
-      .bind(areaId, parent, query.cursor ?? '', query.limit + 1, query.includeClosed === false ? 0 : 1)
-      .all<{ id: string; has_children: number }>();
+      .bind(areaId, parent, position.id, query.limit + 1, position.closedAt, query.includeClosed === false ? 0 : 1)
+      .all<{ id: string; closed_at: string | null; has_children: number }>();
     const page = results.slice(0, query.limit);
     const rows = await this.#projectTaskFacts(
       areaId,
@@ -1148,21 +1300,25 @@ export class Reads {
     const progress =
       root === null && phases.length === 0
         ? new Map<string, ProjectProgress>()
-        : await this.#progressUnder(areaId, root === null ? phases : [root.id, ...phases]);
+        : root === null
+          ? await this.#progressUnder(areaId, phases)
+          : await this.#progressUnder(areaId, [root.id], phases);
+    const last = page.at(-1);
     const result = {
-      children: page.flatMap(({ id, has_children }) => {
+      children: page.flatMap(({ id, closed_at, has_children }) => {
         const task = children.get(id);
         return task === undefined
           ? []
           : [
               {
                 ...task,
+                ...(closed_at === null ? {} : { closedAt: closed_at }),
                 hasChildren: has_children === 1,
                 progress: progress.get(id) ?? null,
               },
             ];
       }),
-      nextCursor: results.length > query.limit ? page.at(-1)!.id : null,
+      nextCursor: last && results.length > query.limit ? childCursor(last.id, last.closed_at) : null,
     };
     if (root === null) return result;
     const counts = progress.get(root.id);
@@ -1236,10 +1392,10 @@ export class Reads {
   }
 
   async #projectHeader(areaId: AreaId, projectId: ProjectId) {
-    const subtree = `WITH RECURSIVE subtree(id, status) AS (
-      SELECT id, status FROM tasks WHERE id = ?3 AND area_id = ?1
+    const subtree = `WITH RECURSIVE subtree(id, status, title) AS (
+      SELECT id, status, title FROM tasks WHERE id = ?3 AND area_id = ?1
       UNION ALL
-      SELECT child.id, child.status FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
+      SELECT child.id, child.status, child.title FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
       WHERE child.area_id = ?1 AND child.id <> ?3
     )`;
     const decisionPreview = 12;
@@ -1285,7 +1441,7 @@ export class Reads {
            json_extract(e.changes, '$.choice.option') AS choice_option,
            json_extract(e.changes, '$.choice.label') AS choice_label,
            json_extract(e.changes, '$.choice.by') AS choice_by
-         FROM subtree CROSS JOIN tasks t ON t.id = subtree.id
+         FROM subtree t
          CROSS JOIN task_events e INDEXED BY task_events_by_task ON e.task_id = t.id AND e.seq >= coalesce((
            SELECT recent.seq FROM task_events recent INDEXED BY task_events_by_task
            WHERE recent.task_id = t.id AND recent.area_id = ?1

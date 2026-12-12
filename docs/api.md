@@ -276,6 +276,15 @@ active Areas you can write and includes `areaId` on each review. With `area` it
 returns reviews for that Area only, including for read-only access. Pass `next` as `after` with the same scope for
 the next page.
 
+The first page can include one `projectToVerify` with `id`, `areaId` and
+`title` from an Area you can write. A Project can appear as soon as its
+last child closes. Its own acceptance still needs evidence. The agent
+closing work with `close_task` gets the affected Projects in
+`projectsToVerify` and should verify them in the same session. Both hints
+refer to existing Projects. Read the brief and criteria, check the delivered
+result, and close the Project with `checks` or create the missing work as
+child tasks. This does not answer an approval or change a Goal measurement.
+
 An empty first page can include `recheck` with `taskId`, `areaId`, `title` and
 `lastActivityAt`. It suggests one unassigned open task, bug, feature or
 chore with no change, comment or recorded activity for more than 30 days.
@@ -1562,7 +1571,8 @@ misspelt filter fails instead of being ignored.
 | `GET /api/tasks` with `stage` | `area` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the Area's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
 | `GET /api/tasks` with `activity` | `area` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the Area's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
 | `GET /api/tasks/search` | `q`, 1 to 512 characters. Give `area` an Area ID to narrow matches before paging. Optionally give `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks in the selected Area or all accessible Areas whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names an Area the sender can reach, that task comes first, closed at any time. Each task carries `project`, its Area's key; `total` counts every match, and `tasks` holds the first `limit`. |
-| `GET /api/tasks/:id` | `area`. Omit it only when following a former task ID whose destination the sender can read. | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)), and `planning`: the Project and Goal inherited from the current root. With neither link, an open, in-progress or blocked root epic gives `planning.rootEpic` with its `id` and `title` and null `project` and `goal`. Otherwise `planning` is null |
+| `GET /api/tasks/:id` | `area`. Omit it only when following a former task ID whose destination the sender can read. | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)), and `planning`: the Project and Goal inherited from the current root. With neither link, an open, in-progress or blocked root epic gives `planning.rootEpic` with its `id` and `title` and null `project` and `goal`. Otherwise `planning` is null. When the task has completed children, `closedChildren` contains their first page. |
+| `GET /api/tasks/:id/closed-children` | `area`, optionally `after` | The first 8 completed direct children in `items`, then up to 25 per page, newest first by closure time and descending ID. Pass `nextCursor` as `after` for older entries. A null cursor ends the list. |
 | `GET /api/tasks/:id/decision-impact` | `area` (Area ID), optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness and the [review result](#decision-reviews) for the answer. `next` is the id to send as `after` on the next page, or null on the last page. |
 | `GET /api/tasks/:id/history` | `area`, optionally `limit` (1 to 200, default 100) | `{ changes }`, newest first |
 | `GET /api/changes` | optionally `after` (default 0), `limit` (1 to 200, default 100) and `area` | `{ events, lastSeq }` |
@@ -1711,6 +1721,8 @@ per Goal. Active Projects come first. The loose preview includes up to
 12 active Projects and, when those fit, up to four more roots. The
 `moreProjects` flag indicates when the next item is another active Project.
 Project previews include a description excerpt and up to two phases.
+The app shows Projects with `progress.needsVerification` separately from
+active delivery and closed history.
 The initial response also includes up to three recent Area events in
 `changes`.
 
@@ -1750,12 +1762,16 @@ the epic's task ID. The Area's read and write permissions apply.
   descendant named by `parent`. Each includes `id`, `title`, `type`,
   `status`, `resolution`, `ready`, `awaitingHuman`, `assignee`, `hasChildren`
   and `progress`. Phase progress follows the same rule as Project progress.
-  Other children have `progress: null`. The response can include the closer,
+  Other children have `progress: null`. Open children come first in ID order.
+  Closed children follow in descending order of `closedAt`, with descending
+  ID as the tiebreaker. The response can include the closer,
   blocked state and whether a decision is needed. Use `includeClosed=false`
   to hide completed leaves while keeping phases. The default includes all.
 - Both reads take `limit` from 1 to 200, with 50 as the default.
   Pass the returned `nextCursor` as `cursor` to continue with the same
-  parent. A null cursor means the last page.
+  parent. Treat the cursor as opaque. When a page ends with a completed
+  child, the cursor keeps its closure time and ID even if the task later
+  reopens. A null cursor means the last page.
 - The first page without `parent` or `cursor` also returns `project`,
   with its `description` and overall `progress`. Its `goal` contains `id`
   and `title` with its `criterion` when linked to a Goal, or null. This page includes up to 12
@@ -1773,7 +1789,10 @@ the epic's task ID. The Area's read and write permissions apply.
 Progress has `done`, `total` and `retired`, and may include `inProgress` and `blocked`. It counts delivery tasks at
 every depth, including completions outside the board window. `total`
 includes completed and outstanding delivery tasks. `retired` counts delivery
-tasks closed with a resolution other than done.
+tasks closed with a resolution other than done. `needsVerification: true`
+on a Project indicates that its descendants are all closed, the Project
+is open or in progress without a blocking dependency and its acceptance
+still needs evidence. An empty Project has no such signal.
 
 Agents use `list_bounded_projects`, `get_bounded_project` and
 `create_bounded_project` with `area` as an ID, key or prefix. The list
@@ -1783,7 +1802,12 @@ HTTP Project page. Its `include_closed` argument corresponds to `includeClosed`.
 Pass the returned `nextCursor` as `cursor` with the
 same `parent` to read more. Creation takes `epic` alone to preserve the existing brief and criteria,
 or `title` with optional `description` and `acceptance`. Set `include_project` on `get_task` to read `projectSummary`
-for a root epic.
+for a root epic. Write the description as a short product brief that makes
+sense months later. Start with who needs what and why, then define the
+scope, boundaries and how to tell if the outcome was achieved. Put
+individual deliverables and their implementation details on child tasks.
+For example, a pilot sign-in Project might open with “Returning testers
+can resume the pilot from their saved account on mobile and desktop.”
 
 ### Dropped tasks a task relies on
 

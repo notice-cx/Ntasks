@@ -493,6 +493,8 @@ export interface MaintenanceInbox {
   /** Workspace-wide reviews name their Area. An Area-scoped reply already carries the Area in its request. */
   readonly reviews: readonly (MaintenanceReview & { readonly areaId?: AreaId })[];
   readonly next: number | null;
+  /** A Project whose remaining work is verifying its own acceptance criteria. */
+  readonly projectToVerify?: { readonly id: string; readonly areaId: AreaId; readonly title: string };
   readonly recheck?: {
     readonly taskId: string;
     readonly areaId: AreaId;
@@ -546,6 +548,18 @@ export interface WorkItem {
   readonly stage: DeliveryStage | null;
   readonly mergedAt: string | null;
   readonly liveAt: string | null;
+}
+
+/** A parent's completed children, ordered by closure time and ID, newest first. */
+export interface ClosedChildrenPage {
+  readonly items: readonly {
+    readonly id: string;
+    readonly title: string;
+    readonly issueType: string;
+    readonly resolution: string | null;
+    readonly closedAt: string;
+  }[];
+  readonly nextCursor: string | null;
 }
 
 /** What the wins feed reads of one task (workers/api/src/wins.ts): a change
@@ -698,7 +712,7 @@ export interface CommentResult {
 export interface TaskEngine {
   maintenanceInbox(
     area: AreaId | readonly AreaId[],
-    options: { after: number; limit: number },
+    options: { after: number; limit: number; verifyFor?: string },
   ): Promise<MaintenanceInbox>;
   resolveMaintenance(
     areaId: AreaId,
@@ -766,6 +780,8 @@ export interface TaskEngine {
    * status, at most `limit` (1 to TASK_LIMITS.page), in one read through the
    * parent index: its cost follows the tasks under them, not the Area. */
   listUnder(areaId: AreaId, taskIds: readonly string[], limit: number): Promise<readonly Task[]>;
+  /** Up to `limit` nonclosed descendants, including those under closed intermediate tasks. */
+  openDescendantIds(areaId: AreaId, taskId: string, limit: number): Promise<readonly string[]>;
   /** Which of these ids the Area holds, closed or not. */
   findTasks(areaId: AreaId, taskIds: readonly string[]): Promise<readonly string[]>;
   /** A board, in one Area or, with `areaId` null, in every Area:
@@ -782,6 +798,11 @@ export interface TaskEngine {
   decisionImpact(areaId: AreaId, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
   /** Delivery work at every depth. An epic outside the area or one that does not exist has no summary. */
   projectProgress(areaId: AreaId, epicId: string): Promise<ProjectProgress | null>;
+  projectsToVerify(
+    areas: readonly AreaId[],
+    actor: string,
+    parents: readonly string[],
+  ): Promise<NonNullable<MaintenanceInbox['projectToVerify']>[]>;
   listBoundedProjects(areaId: AreaId, query: ProjectListQuery): Promise<ProjectsPage>;
   boundedProject(areaId: AreaId, projectId: ProjectId, query: ProjectQuery): Promise<ProjectPage | null>;
   boundedProjectSummary(areaId: AreaId, projectId: ProjectId): Promise<ProjectSummary | null>;
@@ -831,7 +852,11 @@ export interface TaskEngine {
   nextDeferralAfter(time: string): Promise<string | null>;
   listComments(areaId: AreaId, taskId: string): Promise<readonly TaskComment[]>;
   /** The task's full record and the authoritative planning links carried by its root. */
-  taskDetail(areaId: AreaId, taskId: string): Promise<{ task: Task; planning: TaskPlanningContext | null } | null>;
+  taskDetail(
+    areaId: AreaId,
+    taskId: string,
+  ): Promise<{ task: Task; planning: TaskPlanningContext | null; hasClosedChildren: boolean } | null>;
+  closedChildren(areaId: AreaId, taskId: string, after?: string): Promise<ClosedChildrenPage>;
   /** What the task's parent holds for it (ParentContext), cut to
    * PARENT_CONTEXT_LIMITS; null when the task has no parent or the Area
    * holds no such task. Its cost follows the parent's pinned comments and

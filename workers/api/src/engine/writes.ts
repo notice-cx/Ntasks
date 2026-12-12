@@ -59,6 +59,7 @@ import {
   type TaskStatus,
   type TaskStep,
   type TaskTestResult,
+  type TaskType,
   type TaskWork,
   type TaskWrite,
   type WriteResult,
@@ -349,6 +350,21 @@ ORDER BY id`;
 
 /** The most times one write checks an epic as it climbs from the tasks it changes, so a parent chain that loops, as an import could leave, still ends. */
 const EPIC_CHECKS = 8;
+
+/** The open work in a Project, accounting for the placements a batch has yet to write. */
+const OPEN_PROJECT_DESCENDANT = `EXISTS (
+  WITH RECURSIVE under(id, closed) AS (
+    VALUES (?1, 1)
+    UNION
+    SELECT child.id, child.status = 'closed'
+    FROM under CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = under.id
+    WHERE child.area_id = ?2 AND child.id NOT IN (SELECT value FROM json_each(?3))
+    UNION
+    SELECT json_extract(placed.value, '$.id'), json_extract(placed.value, '$.closed')
+    FROM under CROSS JOIN json_each(?4) placed WHERE json_extract(placed.value, '$.parentId') = under.id
+  )
+  SELECT 1 FROM under WHERE id <> ?1 AND NOT closed
+)`;
 
 /** A task as a write leaves it, as far as the epic above it reads it. */
 interface Placed {
@@ -1133,7 +1149,25 @@ export class Writes {
     // Each epic waits in the queue at most once, with the first cause that reached it.
     const queue = new Map<string, EpicCause>([...unkept.keys()].map((epicId) => [epicId, { kind: 'unkept' }]));
     const visit = (epicId: string | null, cause: EpicCause) => {
-      if (epicId !== null && !written.has(epicId) && !queue.has(epicId)) queue.set(epicId, cause);
+      if (epicId !== null && (!written.has(epicId) || left.get(epicId)?.closed) && !queue.has(epicId))
+        queue.set(epicId, cause);
+    };
+    // A closed phase can stay closed while its own work changes. Recheck its Project without reopening the phase.
+    const visitProjectAbove = async (parentId: string | null, cause: EpicCause) => {
+      if (parentId === null) return;
+      const root = await this.#db
+        .prepare(
+          `WITH RECURSIVE above(id, parent_id, area_id) AS (
+             SELECT id, parent_id, area_id FROM tasks WHERE id = ?1
+             UNION
+             SELECT p.id, p.parent_id, p.area_id FROM above
+             CROSS JOIN tasks p ON p.id = above.parent_id AND p.area_id = above.area_id
+           )
+           SELECT above.id FROM above CROSS JOIN projects p ON p.root_task_id = above.id LIMIT 1`,
+        )
+        .bind(parentId)
+        .first<{ id: string }>();
+      if (root !== null && !written.has(root.id)) visit(root.id, cause);
     };
     for (const task of moved) {
       const { before } = task;
@@ -1147,6 +1181,7 @@ export class Writes {
     const checks = new Map<string, number>();
     type EpicRow = {
       readonly area_id: AreaId;
+      readonly type: TaskType;
       readonly status: TaskStatus;
       readonly parent_id: string | null;
       readonly acceptance: string;
@@ -1154,25 +1189,32 @@ export class Writes {
       readonly assignee_for: string | null;
       readonly work: string;
       readonly kept: number;
+      readonly bounded: number;
     };
     const read = new Map<string, EpicRow | null>();
     const decided = new Map<string, Placed & { readonly reason: string | null }>();
     // One per epic, from its last check, which saw every change this write makes under it.
     const guards = new Map<string, Statement>();
+    const projectGuards = new Map<string, Statement>();
     for (const [epicId, cause] of queue) {
       queue.delete(epicId);
       const count = (checks.get(epicId) ?? 0) + 1;
       checks.set(epicId, count);
       if (count > EPIC_CHECKS) continue;
+      if (written.has(epicId) && cause.kind !== 'unkept') {
+        await visitProjectAbove(left.get(epicId)?.parentId ?? null, cause);
+        continue;
+      }
       if (!read.has(epicId)) {
         read.set(
           epicId,
           await this.#db
             .prepare(
               // A move leaves an epic of another area; any other write's epics are in its area.
-              `SELECT area_id, status, parent_id, acceptance, closed_by, assignee_for, work,
-                 EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?2) AS kept
-               FROM tasks WHERE id = ?1 AND type = 'epic'`,
+              `SELECT area_id, type, status, parent_id, acceptance, closed_by, assignee_for, work,
+                 EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?2) AS kept,
+                 EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?1) AS bounded
+               FROM tasks WHERE id = ?1`,
             )
             .bind(epicId, KEEP_OPEN)
             .first<EpicRow>(),
@@ -1180,6 +1222,10 @@ export class Writes {
       }
       const epic = read.get(epicId);
       if (epic === null || epic === undefined) continue;
+      if (epic.type !== 'epic') {
+        if (epic.status === 'closed') await visitProjectAbove(epic.parent_id, cause);
+        continue;
+      }
       const excluded = JSON.stringify([...left.keys(), ...formerIds]);
       const { results } = await this.#db
         .prepare(
@@ -1220,17 +1266,40 @@ export class Writes {
         ...[...left.values()].filter((task) => task.parentId === epicId),
       ];
       const standing = decided.get(epicId);
-      const change = epicChange(
+      const status = standing === undefined ? epic.status : standing.closed ? 'closed' : 'open';
+      const closedBy = standing === undefined ? epic.closed_by : standing.closed ? NTASKS_ACTOR : null;
+      let change = epicChange(
         {
           type: 'epic',
-          status: standing === undefined ? epic.status : standing.closed ? 'closed' : 'open',
+          status,
           labels: kept ? [KEEP_OPEN] : [],
-          closedBy: standing === undefined ? epic.closed_by : standing.closed ? NTASKS_ACTOR : null,
+          closedBy,
           acceptance,
         },
         children,
       );
-      if (change === null) continue;
+      projectGuards.delete(epicId);
+      if (epic.bounded === 1 && change !== 'reopen' && (change !== null || closedBy === NTASKS_ACTOR)) {
+        const placements = [...left].map(([id, { parentId, closed }]) => ({ id, parentId, closed }));
+        const open = await this.#db
+          .prepare(`SELECT ${OPEN_PROJECT_DESCENDANT} AS open`)
+          .bind(epicId, epic.area_id, excluded, JSON.stringify(placements))
+          .first<{ open: number }>();
+        const hasOpen = open?.open === 1;
+        if (hasOpen) change = status === 'closed' ? 'reopen' : null;
+        projectGuards.set(
+          epicId,
+          this.#db
+            .prepare(
+              `INSERT INTO write_guard (ok, refusal) VALUES (${OPEN_PROJECT_DESCENDANT} = ?5, 'version_conflict')`,
+            )
+            .bind(epicId, epic.area_id, '[]', '[]', hasOpen ? 1 : 0),
+        );
+      }
+      if (change === null) {
+        if (status === 'closed') await visitProjectAbove(epic.parent_id, cause);
+        continue;
+      }
       const placed = {
         parentId: epic.parent_id,
         closed: change !== 'reopen',
@@ -1304,7 +1373,7 @@ export class Writes {
         );
       }
     }
-    return { statements, epics };
+    return { statements: [...statements, ...projectGuards.values()], epics };
   }
 
   /** A history event of `taskId` at the version the batch leaves it at when the statement runs. */

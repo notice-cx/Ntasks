@@ -32,9 +32,15 @@ or the task closes. Agents see ready Next tasks first when they choose work.
 
 **Areas.** Select an Area in the sidebar to open its Overview. It groups
 Projects and standalone work by Goal. With no Goal set, active Projects
-appear first. Open a Project to see progress by phase, the tasks a decision
-blocks and recent changes. Completed phases stay visible. Use **Show done**
-to reveal finished tasks. Project descriptions and criteria support Markdown.
+appear first. Area and Goal overviews show the start of each active Project
+brief. Open a Project to read its full Markdown brief and **Done when**
+criteria. The page shows progress by phase, decisions and what they block,
+and recent changes.
+Within each Project, phase, epic or task, open work comes first. Completed
+tasks appear below in gray, most recently completed first.
+When a Project's tasks are closed and its own criteria still need evidence,
+it appears under **Needs verification**. Open **Closed work** to find
+closed Projects.
 **Waiting for you** appears when the Area has work that needs your response.
 The Area's **Tasks** tab opens its queue, where you can also see blocked work
 and open the **Epics** view. The workspace's **All tasks** shortcut opens all Areas.
