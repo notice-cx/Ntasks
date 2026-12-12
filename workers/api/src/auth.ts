@@ -37,8 +37,8 @@ export interface Principal {
   readonly name: string;
   /** What the sender may do in the workspace; `areas` says where. */
   readonly scopes: readonly string[];
-  /** The Areas of the workspace the sender reaches: every one, as a
-   * person does, or the ones it was granted, each for reading or for writing too. */
+  /** The Areas of the workspace the sender reaches: every one with its
+   * workspace scopes, or the ones it was granted, each for reading or for writing too. */
   readonly areas: 'all' | ReadonlyMap<AreaId, AreaAccess>;
   /** The actor name of the person the sender is, or acts for: a pick the
    * sender relays records them as the one who chose. Absent for a service. */
@@ -50,7 +50,7 @@ export interface Principal {
 
 /** Whether the sender may read the Area's tasks, or with `write`, change them. */
 export function mayReachArea(principal: Principal, areaId: AreaId, needed: AreaAccess = 'read'): boolean {
-  if (principal.areas === 'all') return true;
+  if (principal.areas === 'all') return needed === 'read' || principal.scopes.includes(SCOPES.write);
   const access = principal.areas.get(areaId);
   return access === 'write' || (access === 'read' && needed === 'read');
 }

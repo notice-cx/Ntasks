@@ -14,6 +14,7 @@ import { SCOPES } from '../auth.ts';
 import { json } from '../http/respond.ts';
 import { chooseWorkspace, WORKSPACE_HEADER, type WorkspaceReach } from '../workspaces.ts';
 import { createAuth, type Auth } from './auth.ts';
+import { addAreaAccess, reviewAccess, selectedGrants } from './area-review.ts';
 import { reachesOf } from './authenticator.ts';
 import { loadSignIn, originOf, signInSecrets, storeGitHubApp, type SignIn, type SignInConfig } from './config.ts';
 import { randomSecret, sameBytes, sha256 } from './crypto.ts';
@@ -25,7 +26,6 @@ import {
   takeRegistration,
   listAgents,
   listProjects,
-  type AgentAreaGrant,
   type ProjectSource,
   listServiceCredentials,
   renameWorkspace,
@@ -76,6 +76,10 @@ import {
 import {
   addressHeldPage,
   agentAccessPage,
+  agentAreaReviewPage,
+  agentAreaReviewResultPage,
+  agentAreaReviewSignInPage,
+  agentAreaReviewUnavailablePage,
   APPROVAL_WORKSPACES,
   appAccessPage,
   AUTH_SECRET_FIELD,
@@ -89,6 +93,7 @@ import {
 import { ownSession, type PersonPrincipal, type Principal } from './principal.ts';
 import {
   AGENT_ACCESS_PAGE,
+  areaAccessUrl,
   APP_SCOPES,
   AUTH_BASE_PATH,
   OFFLINE_ACCESS,
@@ -651,10 +656,11 @@ async function startGitHubSignIn(
   env: AccessEnv,
   config: SignInConfig,
   oauthQuery: string | null,
+  callbackURL = '/',
 ): Promise<Response> {
   const response = await callLibrary(createAuth(env.DB, config), config, request, `${AUTH_BASE_PATH}/sign-in/social`, {
     provider: 'github',
-    callbackURL: '/',
+    callbackURL,
     errorCallbackURL: SIGN_IN_PAGE,
     ...(oauthQuery === null ? {} : { oauth_query: oauthQuery }),
   });
@@ -699,6 +705,52 @@ async function signInPost(
   return startGitHubSignIn(request, env, config, oauthQuery);
 }
 
+/** An existing agent can share this link. Only the approving person's own session can use it. */
+async function reviewAgentAreas(
+  request: Request,
+  env: AccessEnv,
+  config: SignInConfig,
+  params: URLSearchParams,
+  form: URLSearchParams | null,
+): Promise<Response> {
+  if (form && !fromThisOrigin(request, config)) return json({ error: 'cross_site_request' }, 403);
+  const consentId = params.get('review') ?? '';
+  const workspaceId = params.get('workspace') ?? '';
+  if (!consentId || !WORKSPACE_ID.test(workspaceId)) return agentAreaReviewUnavailablePage();
+  const verification = await verifyRequest(request, env);
+  if (!verification.ok && verification.reason === 'unauthenticated') {
+    if (form?.get('action') === 'sign-in')
+      return startGitHubSignIn(request, env, config, null, areaAccessUrl(config.origin, consentId, workspaceId));
+    return agentAreaReviewSignInPage();
+  }
+  const person = personOf(verification);
+  if (!person) return agentAreaReviewUnavailablePage(403);
+  const member = person.memberships.find(({ workspace }) => workspace.id === workspaceId);
+  if (!member) return agentAreaReviewUnavailablePage();
+  const review = { consentId, workspaceId, userId: person.userId };
+  const current = await reviewAccess(env.DB, review);
+  if (!current) return agentAreaReviewUnavailablePage();
+  if (form?.get('decision') === 'deny') return agentAreaReviewResultPage(false);
+  const areas = (await listProjects(env, workspaceId)).filter((area) => !current.granted.has(area.id));
+  const workspace = { ...member.workspace, areas };
+  const show = (error: string | null) =>
+    agentAreaReviewPage({
+      personName: person.name,
+      client: current.client,
+      access: current.access,
+      workspace,
+      error,
+    });
+  if (!form) return show(null);
+  if (form.get('decision') !== 'allow' || form.get('access') !== current.access)
+    return show('Review the current access and choose again.');
+  const additions = selectedGrants([workspace], form.getAll('area'), form.getAll('all'), current.access);
+  if (!additions?.length) return show('Choose at least one available Area.');
+  return (await addAreaAccess(env.DB, review, additions))
+    ? agentAreaReviewResultPage(true)
+    : agentAreaReviewUnavailablePage();
+}
+
 /**
  * The approval page: GET shows it, with the projects of each workspace the
  * person belongs to, and POST records their answer. Both need a valid signed
@@ -709,6 +761,7 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   if (request.method !== 'GET' && request.method !== 'POST')
     return json({ error: 'method_not_allowed' }, 405, { allow: 'GET, POST' });
   const form = request.method === 'POST' ? new URLSearchParams(await boundedText(request)) : null;
+  if (url.searchParams.has('review')) return reviewAgentAreas(request, env, config, url.searchParams, form);
   const oauthQuery = await signedQuery(form ? (form.get('oauth_query') ?? '') : url.search.slice(1), config);
   if (oauthQuery === null) return expiredPage();
   const verification = await verifyRequest(request, env);
@@ -773,8 +826,9 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   const many = reaches.length > APPROVAL_WORKSPACES;
   // An approval page opened before the Area rename posts the previous field name.
   const chosen = form?.getAll(form.has('area') ? 'area' : 'project') ?? [];
+  const chosenAll = form?.getAll('all') ?? [];
   /** The workspace each chosen project names: the part before its slash. */
-  const chosenWorkspaces = new Set(chosen.map((choice) => choice.slice(0, Math.max(0, choice.indexOf('/')))));
+  const chosenWorkspaces = [...chosenAll, ...chosen.map((choice) => choice.slice(0, choice.indexOf('/')))];
   // Allow lists the workspaces its projects are in, to check them; any other answer, the ones the person chose to show.
   const named = new Set(decision === 'allow' ? chosenWorkspaces : (form?.getAll('workspace') ?? []));
   const picked = many ? reaches.filter(({ workspace }) => named.has(workspace.id)) : reaches;
@@ -797,6 +851,7 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
       workspaces,
       ...(many ? { choosable: reaches.map(({ workspace }) => ({ id: workspace.id, name: workspace.name })) } : {}),
       chosen,
+      chosenAll,
       oauthQuery,
       error,
     });
@@ -805,17 +860,10 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   if (decision === 'show') return show(tooMany ? overLimit : null);
   if (decision !== 'allow') return show('Choose Allow or Deny.');
   if (access === null) return show('This agent asks for no access to tasks.');
-  if (chosen.length === 0) return show('Choose at least one Area.');
+  if (chosenWorkspaces.length === 0) return show('Choose at least one Area.');
   if (tooMany) return show(overLimit);
-  const grants = chosen.map((choice): AgentAreaGrant | null => {
-    const slash = choice.indexOf('/');
-    const workspace = workspaces.find((candidate) => candidate.id === choice.slice(0, slash));
-    const named = choice.slice(slash + 1);
-    const area = workspace?.areas.find(({ id }) => id === named);
-    return slash > 0 && workspace && area ? { workspaceId: workspace.id, areaId: area.id, access } : null;
-  });
-  if (!grants.every((grant): grant is AgentAreaGrant => grant !== null))
-    return show('A chosen Area no longer exists. Choose again.');
+  const grants = selectedGrants(workspaces, chosen, chosenAll, access);
+  if (!grants) return show('A chosen Area no longer exists. Choose again.');
   // Grants first: a consent without grants would let the agent reach nothing.
   await setAgentGrants(env.DB, person.userId, clientId, grants);
   return answerConsent(request, env, config, oauthQuery, true);
@@ -1290,8 +1338,9 @@ async function membersApi(
 /**
  * What GET /api/access/me answers: the sender's kind and name, whether it is
  * a deployment admin, and its projects: `all` for a person, who reaches every
- * project of their workspaces, or each project an agent or a service was
- * granted, with its workspace. Through a connected app, `app` names the app,
+ * project of their workspaces, or each individual Area granted to an agent
+ * or service. `allAreas` lists the workspaces where the agent can reach
+ * every current and future Area. Through a connected app, `app` names the app,
  * its one workspace and the scopes the person holds there through it.
  */
 function describe(principal: Principal): Record<string, unknown> {
@@ -1304,6 +1353,12 @@ function describe(principal: Principal): Record<string, unknown> {
             ? []
             : [...granted].map(([projectId, access]) => ({ workspaceId: workspace.id, projectId, access })),
         );
+  const allAreas =
+    principal.kind === 'agent'
+      ? principal.workspaces.flatMap((grant) =>
+          grant.areas === 'all' ? [{ workspaceId: grant.workspace.id, access: grant.access }] : [],
+        )
+      : [];
   const through = principal.kind === 'person' ? principal.app : undefined;
   const [reach] = through === undefined ? [] : reachesOf(principal);
   const app =
@@ -1318,7 +1373,15 @@ function describe(principal: Principal): Record<string, unknown> {
           },
         };
   const zone = principal.kind === 'person' ? { timeZone: principal.timeZone ?? null } : {};
-  return { kind: principal.kind, name: principal.name, deploymentAdmin, projects, ...zone, ...app };
+  return {
+    kind: principal.kind,
+    name: principal.name,
+    deploymentAdmin,
+    projects,
+    ...(allAreas.length === 0 ? {} : { allAreas }),
+    ...zone,
+    ...app,
+  };
 }
 
 /**

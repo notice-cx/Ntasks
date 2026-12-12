@@ -111,15 +111,19 @@ describe('an agent connecting over OAuth', () => {
       env,
     );
     if (!verified.ok || verified.principal.kind !== 'agent') throw new Error('the agent should verify');
-    expect(verified.principal.workspaces.map(({ workspace, areas }) => [workspace.id, [...areas.keys()]])).toEqual([
-      [TEST_WORKSPACE.id, [chosen]],
-    ]);
+    expect(
+      verified.principal.workspaces.map(({ workspace, areas }) => [
+        workspace.id,
+        areas === 'all' ? areas : [...areas.keys()],
+      ]),
+    ).toEqual([[TEST_WORKSPACE.id, [chosen]]]);
 
-    // Through the Worker, the API lists only the chosen project and answers the other as missing.
+    const addedLater = await createProject('Added later');
     const bearer = { headers: { authorization: `Bearer ${tokens.access_token}` } };
     const listed = await (await call('/api/tasks/projects', bearer)).json<{ projects: { projectId: string }[] }>();
     expect(listed.projects.map((project) => project.projectId)).toEqual([chosen]);
     expect((await call(`/api/tasks?project=${other}`, bearer)).status).toBe(404);
+    expect((await call(`/api/tasks?project=${addedLater}`, bearer)).status).toBe(404);
   });
 
   it('gives a read-only agent read access to the projects it was granted', async () => {
@@ -178,7 +182,7 @@ describe('an agent connecting over OAuth', () => {
       form: { oauth_query: landing.search.slice(1), decision: 'allow' },
     });
     expect(response.status).toBe(200);
-    expect(await response.text()).toContain('Choose at least one Area.');
+    expect(await response.text()).toContain('role="alert"');
   });
 
   it('refuses an approval link whose signed query was changed', async () => {

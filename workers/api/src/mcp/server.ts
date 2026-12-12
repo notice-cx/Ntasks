@@ -159,7 +159,8 @@ function workspaceOf(
 
 const LIST_WORKSPACES: McpTool = Object.freeze({
   name: 'list_workspaces',
-  description: 'List the workspaces you can use here, with your role and what this connection may do in each.',
+  description:
+    'List workspaces, role and access. If an Area is missing, share the workspace’s areaAccessUrl with the person to request access.',
   inputSchema: schema({}),
   annotations: READ,
 });
@@ -310,6 +311,7 @@ export function taskServer(
               role: roleOf(reach, access),
               status: 'active',
               access,
+              ...(reach.areaAccessUrl ? { areaAccessUrl: reach.areaAccessUrl } : {}),
             };
           }),
         };

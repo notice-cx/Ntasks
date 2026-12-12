@@ -1,0 +1,17 @@
+{
+  "added": "OAuth agents can have access to all current and future Areas in a workspace. The person and the agent can see each such workspace and its access level.",
+  "routes": {
+    "GET /api/access/me": {
+      "allAreas": "absent|array",
+      "allAreas[]": "object",
+      "allAreas[].workspaceId": "string",
+      "allAreas[].access": "string"
+    },
+    "GET /api/access/agents": {
+      "agents[].allAreas": "absent|array",
+      "agents[].allAreas[]": "object",
+      "agents[].allAreas[].workspaceId": "string",
+      "agents[].allAreas[].access": "string"
+    }
+  }
+}

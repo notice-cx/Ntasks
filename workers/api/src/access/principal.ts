@@ -14,11 +14,10 @@ export interface Membership {
   readonly role: WorkspaceRole;
 }
 
-/** The Areas an agent or a service was granted in one workspace. */
-export interface WorkspaceGrants {
-  readonly workspace: Workspace;
-  readonly areas: ReadonlyMap<AreaId, AreaAccess>;
-}
+/** The Areas an agent was granted in one workspace. */
+export type WorkspaceGrants = { readonly workspace: Workspace } & (
+  { readonly areas: ReadonlyMap<AreaId, AreaAccess> } | { readonly areas: 'all'; readonly access: AreaAccess }
+);
 
 /** A person, signed in in their own browser or through a connected app.
  * Reaches every Area of each workspace they belong to; through an app,
@@ -62,6 +61,10 @@ export interface AgentPrincipal {
   /** That person's name, which their own writes are recorded under (`personActor`). */
   readonly personName: string;
   readonly clientId: string;
+  /** The active consent's identifier. The person can use it to review their grant. */
+  readonly consentId: string;
+  /** The deployment's configured origin. */
+  readonly origin: string;
   /** The name the agent's client registered with, as the person saw it when approving. */
   readonly name: string;
   /** The Areas the person granted, by workspace, each lowered to what the

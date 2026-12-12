@@ -14,6 +14,7 @@ export const D1_MIGRATIONS: readonly string[] = Object.freeze([
   '0003_github_apps.sql',
   '0004_user_time_zone.sql',
   '0005_area_grants.sql',
+  '0006_agent_all_areas.sql',
 ]);
 
 /** Where docs/deploy.md describes the fix, on the Ntasks website. */

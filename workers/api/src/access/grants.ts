@@ -36,8 +36,11 @@ interface AreaGrant {
   readonly access: AreaAccess;
 }
 
-export interface AgentAreaGrant extends AreaGrant {
+export interface AgentAreaGrant {
   readonly workspaceId: string;
+  /** Null grants every Area in this workspace, including future Areas. */
+  readonly areaId: AreaId | null;
+  readonly access: AreaAccess;
 }
 
 /** Why a change to access records was refused, and the body field at fault when one is. */
@@ -151,9 +154,9 @@ export function assertProjectsExist(areas: readonly ProjectSummary[], grants: re
 }
 
 /**
- * Replaces the projects an agent may reach for a person, in every workspace,
+ * Replaces the Areas an agent may reach for a person, in every workspace,
  * in one batch. Called when the person approves the agent, before its consent
- * is recorded, with grants already checked against each workspace's projects.
+ * is recorded, with any individual Areas already checked for existence.
  */
 export async function setAgentGrants(
   db: D1Database,
@@ -185,6 +188,8 @@ export interface ConnectedAgent {
   readonly scopes: readonly string[];
   readonly approvedAt: string;
   readonly grants: readonly AgentGrant[];
+  /** Grants for all current and future Areas of the named workspaces. */
+  readonly allAreas?: readonly Omit<AgentAreaGrant, 'areaId'>[];
 }
 
 /** The agents a person approved and has not revoked. The connected apps they signed in to are listed with their workspace's apps (apps.ts). */
@@ -192,7 +197,7 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
   const { results } = await db
     .prepare(
       `SELECT k.client_id, c.name, c.uri, k.scopes, max(k.updated_at) AS approved_at,
-         (SELECT json_group_array(json_object('workspaceId', g.workspace_id, 'projectId', g.area_id, 'access', g.access))
+         (SELECT json_group_array(json_object('workspaceId', g.workspace_id, 'areaId', g.area_id, 'access', g.access))
            FROM access_agent_area_grants g WHERE g.user_id = k.user_id AND g.client_id = k.client_id) AS grants
        FROM auth_oauth_consent k JOIN auth_oauth_client c ON c.client_id = k.client_id
        WHERE k.user_id = ? AND ${notAnApp('c.reference_id')}
@@ -207,14 +212,23 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
       approved_at: string;
       grants: string;
     }>();
-  return results.map((row) => ({
-    clientId: row.client_id,
-    name: row.name,
-    uri: row.uri,
-    scopes: JSON.parse(row.scopes) as string[],
-    approvedAt: row.approved_at,
-    grants: JSON.parse(row.grants) as AgentGrant[],
-  }));
+  return results.map((row) => {
+    const grants: AgentGrant[] = [];
+    const allAreas: Omit<AgentAreaGrant, 'areaId'>[] = [];
+    for (const { areaId, ...grant } of JSON.parse(row.grants) as AgentAreaGrant[]) {
+      if (areaId === null) allAreas.push(grant);
+      else grants.push({ ...grant, projectId: areaId });
+    }
+    return {
+      clientId: row.client_id,
+      name: row.name,
+      uri: row.uri,
+      scopes: JSON.parse(row.scopes) as string[],
+      approvedAt: row.approved_at,
+      grants,
+      ...(allAreas.length === 0 ? {} : { allAreas }),
+    };
+  });
 }
 
 /**

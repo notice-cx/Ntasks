@@ -248,8 +248,8 @@ function membershipsOf(text: string | null): Membership[] {
   });
 }
 
-/** An agent's grants by workspace, from a JSON array of [workspace id,
- * workspace name, project id, access] rows, lowered to `most`. */
+/** An agent's grants by workspace, from [workspace id, workspace name,
+ * Area id or null for all areas, access] rows, lowered to `most`. */
 function workspaceGrantsOf(text: string | null, most: AreaAccess | null): WorkspaceGrants[] {
   const rows = parseJson(text);
   if (most === null || !Array.isArray(rows)) return [];
@@ -260,10 +260,12 @@ function workspaceGrantsOf(text: string | null, most: AreaAccess | null): Worksp
     entry.pairs.push([row[2], row[3]]);
     byWorkspace.set(row[0], entry);
   }
-  return [...byWorkspace].map(([id, { name, pairs }]) => ({
-    workspace: { id, name },
-    areas: grantsOf(pairs, most),
-  }));
+  return [...byWorkspace].map(([id, { name, pairs }]): WorkspaceGrants => {
+    const workspace = { id, name };
+    const all = pairs.find(([areaId]) => areaId === null)?.[1];
+    if (all === 'write' || all === 'read') return { workspace, areas: 'all', access: all === 'write' ? most : all };
+    return { workspace, areas: grantsOf(pairs, most) };
+  });
 }
 
 /** The person a signed session cookie belongs to, with their workspaces, and
@@ -336,6 +338,8 @@ async function verifyOAuthToken(
     .prepare(
       `SELECT t.client_id, t.user_id, t.scopes, t.resources, c.name AS client_name, c.reference_id,
          u.name AS person_name, u.time_zone,
+         (SELECT k.id FROM auth_oauth_consent k WHERE k.client_id = t.client_id AND k.user_id = t.user_id
+           ORDER BY k.updated_at DESC, k.id DESC LIMIT 1) AS consent_id,
          (SELECT json_group_array(json_array(g.workspace_id, w.name, g.area_id, g.access))
            FROM access_agent_area_grants g
            JOIN workspace_members m ON m.workspace_id = g.workspace_id AND m.user_id = g.user_id
@@ -349,8 +353,7 @@ async function verifyOAuthToken(
        FROM auth_oauth_access_token t
        JOIN auth_oauth_client c ON c.client_id = t.client_id AND coalesce(c.disabled, 0) = 0
        JOIN auth_user u ON u.id = t.user_id
-       WHERE t.token = ? AND t.revoked IS NULL AND t.expires_at > ? AND t.user_id IS NOT NULL
-         AND EXISTS (SELECT 1 FROM auth_oauth_consent k WHERE k.client_id = t.client_id AND k.user_id = t.user_id)`,
+       WHERE t.token = ? AND t.revoked IS NULL AND t.expires_at > ? AND t.user_id IS NOT NULL`,
     )
     .bind(appReference(''), stored, new Date().toISOString())
     .first<{
@@ -359,6 +362,7 @@ async function verifyOAuthToken(
       scopes: string;
       resources: string | null;
       client_name: string | null;
+      consent_id: string | null;
       reference_id: string | null;
       person_name: string | null;
       time_zone: string | null;
@@ -369,7 +373,8 @@ async function verifyOAuthToken(
       stored_origin: string | null;
       member: number;
     }>();
-  if (!row || (row.member !== 1 && !isAdmin(secrets, row.recorded_admin, row.github_ids))) return null;
+  if (!row || row.consent_id === null || (row.member !== 1 && !isAdmin(secrets, row.recorded_admin, row.github_ids)))
+    return null;
   const origin = originFrom(secrets, row.stored_origin);
   if (origin === null) return null;
   // A token names the resources it was issued for; one for another resource is refused.
@@ -385,6 +390,8 @@ async function verifyOAuthToken(
     userId: row.user_id,
     personName: displayName(row.person_name, 'owner'),
     clientId: row.client_id,
+    consentId: row.consent_id,
+    origin,
     name: displayName(row.client_name, 'agent'),
     workspaces: workspaceGrantsOf(row.grants, most),
   });

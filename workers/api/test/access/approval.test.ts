@@ -95,6 +95,8 @@ describe('the actor an agent writes as', () => {
       userId: 'x',
       personName: 'agent:Alice',
       clientId: 'c',
+      consentId: 'consent',
+      origin: 'https://example.test',
       name: 'Alice',
       workspaces: [],
     } as const;

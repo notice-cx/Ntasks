@@ -9,6 +9,7 @@ import { SCOPES, type Authenticator, type AreaAccess } from '../auth.ts';
 import { json } from '../http/respond.ts';
 import { byName, type Sender, type WorkspaceReach, type WorkspaceRole } from '../workspaces.ts';
 import { actorOf, personOf, type Principal, type ServicePrincipal } from './principal.ts';
+import { areaAccessUrl } from './protocol.ts';
 import { refusal, verifyRequest, type Verification, type VerifierEnv } from './verify.ts';
 import { visitorOf, type PublicWorkspaceEnv } from './visitor.ts';
 
@@ -37,9 +38,9 @@ const ROLE_SCOPES: Readonly<Record<WorkspaceRole, readonly string[]>> = Object.f
 /**
  * A signed-in sender (src/workspaces.ts): its id is the retry principal, its
  * name the actor the engine records (`actorOf`), and its workspaces what it
- * may do in each, by scopes, and where, by areas: `all` for a person, or
- * each Area an agent or a service was granted, with the most it may do
- * there. The API checks each Area with `mayReachArea`.
+ * may do in each, by scopes, and where, by areas: `all` for the whole workspace,
+ * or each Area the sender was granted, with the most it may do there.
+ * The API checks each Area with `mayReachArea`.
  */
 export interface SignedIn extends Sender {
   /** The full sender, for `mayDecide(principal)`: whether an answer is a person's own decision. */
@@ -85,11 +86,15 @@ export function reachesOf(principal: Principal): WorkspaceReach[] {
           areas: 'all',
         }))
       : principal.kind === 'agent'
-        ? principal.workspaces.map(({ workspace, areas }) => ({
-            workspace,
+        ? principal.workspaces.map((grant) => ({
+            workspace: grant.workspace,
             role: null,
-            scopes: grantScopes(areas),
-            areas,
+            scopes:
+              grant.areas === 'all' ? (grant.access === 'write' ? [READ, WRITE] : [READ]) : grantScopes(grant.areas),
+            areas: grant.areas,
+            ...(grant.areas === 'all'
+              ? {}
+              : { areaAccessUrl: areaAccessUrl(principal.origin, principal.consentId, grant.workspace.id) }),
           }))
         : principal.kind === 'service'
           ? [

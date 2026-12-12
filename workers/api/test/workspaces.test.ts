@@ -6,8 +6,8 @@ import { BACKUP_FORMAT, collectBackup, sendLoad, type BackupFile } from '@ntasks
 import { describe, expect, it } from 'vitest';
 import { areaChoice } from '../src/access/pages.ts';
 import { WORKSPACE_HEADER } from '../src/workspaces.ts';
-import { addMember, Browser, call, connectAgent, userIdOf } from './access/client.ts';
-import { standInForGitHub } from './access/github.ts';
+import { addMember, Browser, call, connectAgent, locationOf, McpClient, ORIGIN, userIdOf } from './access/client.ts';
+import { codeFor, standInForGitHub } from './access/github.ts';
 import { store } from './store.ts';
 
 standInForGitHub();
@@ -404,7 +404,14 @@ describe('an agent', () => {
     const token = tokens.access_token;
 
     expect((await tool(token, 'list_workspaces')).value?.workspaces).toEqual([
-      { workspaceId: one.id, name: 'One', role: 'operator', status: 'active', access: ['tasks:read', 'tasks:write'] },
+      {
+        workspaceId: one.id,
+        name: 'One',
+        role: 'operator',
+        status: 'active',
+        access: ['tasks:read', 'tasks:write'],
+        areaAccessUrl: expect.any(String),
+      },
     ]);
     const listed = await tool(token, 'list_projects', { workspace: one.id });
     expect((listed.value?.projects as { projectId: string }[]).map((project) => project.projectId)).toEqual([
@@ -427,6 +434,106 @@ describe('an agent', () => {
     expect((await withToken(token, 'GET', '/api/workspaces')).body).toEqual({
       workspaces: [{ workspaceId: one.id, name: 'One', role: null }],
     });
+  });
+
+  it('reaches an empty workspace and its future Areas when all Areas were approved', async () => {
+    const { cai, one, two, projectOne } = await world();
+    const owner = await person(1001);
+    const workspace = await createWorkspace(owner, 'New workspace');
+    const caiId = (await userIdOf(1004))!;
+    await addMember(workspace, caiId, 'member');
+    const client = new McpClient();
+    await client.register();
+    const { landing, verifier } = await client.authorize(cai, 'tasks:read');
+    const answer = { oauth_query: landing.search.slice(1), decision: 'allow' };
+
+    const outside = await cai.fetch(landing.pathname, { form: { ...answer, all: two.id } });
+    expect(outside.headers.get('location')).toBeNull();
+    const approved = await cai.fetch(landing.pathname, {
+      form: { ...answer, all: workspace.id, area: areaChoice(one.id, projectOne) },
+    });
+    const code = locationOf(approved).searchParams.get('code') ?? '';
+    const { access_token: token } = await client.exchange(code, verifier);
+    const projects = (workspace: string) => withToken(token, 'GET', '/api/tasks/projects', { workspace });
+
+    const empty = await projects(workspace.id);
+    expect(empty.status).toBe(200);
+    expect(projectIds(empty)).toEqual([]);
+    expect((await withToken(token, 'GET', '/api/access/me')).body).toMatchObject({
+      allAreas: [{ workspaceId: workspace.id, access: 'read' }],
+      projects: [{ workspaceId: one.id, projectId: projectOne, access: 'read' }],
+    });
+    const added = await createProject(owner, workspace.id, 'Added after approval', 'added');
+    expect(projectIds(await projects(workspace.id))).toEqual([added]);
+    expect(projectIds(await projects(one.id))).toEqual([projectOne]);
+    expect((await projects(two.id)).status).toBe(404);
+    expect(
+      (await tool(token, 'create_task', { workspace: workspace.id, project: added, title: 'Write' })).refused,
+    ).toContain('tasks:write');
+
+    expect(
+      (await as(owner, 'POST', `/api/access/members/${caiId}/remove`, { workspace: workspace.id, json: {} })).status,
+    ).toBe(200);
+    expect((await projects(workspace.id)).status).toBe(404);
+    expect(projectIds(await projects(one.id))).toEqual([projectOne]);
+  });
+
+  it('lets only the connected person extend the same agent token’s Area access', async () => {
+    const { cai, one, projectOne } = await world();
+    const workspace = await createWorkspace(cai, 'More Areas');
+    const chosen = await createProject(cai, workspace.id, 'Chosen', 'chosen');
+    const requested = await createProject(cai, workspace.id, 'Requested', 'requested');
+    const remaining = await createProject(cai, workspace.id, 'Remaining', 'remaining');
+    const { client, tokens } = await connectAgent(
+      cai,
+      [areaChoice(one.id, projectOne), areaChoice(workspace.id, chosen)],
+      'tasks:read',
+    );
+    const token = tokens.access_token;
+    const { value } = await tool(token, 'list_workspaces');
+    const reaches = value?.workspaces as { workspaceId: string; areaAccessUrl: string }[];
+    const approval = new URL(reaches.find(({ workspaceId }) => workspaceId === workspace.id)?.areaAccessUrl ?? '');
+    expect(approval.origin).toBe(ORIGIN);
+    const form = { decision: 'allow', access: 'read', area: areaChoice(workspace.id, requested) };
+    const projects = async () =>
+      projectIds(await withToken(token, 'GET', '/api/tasks/projects', { workspace: workspace.id }));
+
+    const browser = new Browser();
+    const signIn = locationOf(await browser.fetch(approval.href, { form: { action: 'sign-in' } }));
+    const state = encodeURIComponent(signIn.searchParams.get('state')!);
+    const back = await browser.fetch(`/api/auth/callback/github?code=${codeFor(1004)}&state=${state}`);
+    expect(locationOf(back).href).toBe(approval.href);
+    const choices = await (await browser.fetch(approval.href)).text();
+    expect(choices).toContain(areaChoice(workspace.id, requested));
+    expect(choices).not.toContain(areaChoice(workspace.id, chosen));
+    expect(await projects()).toEqual([chosen]);
+    expect((await cai.fetch(approval.href, { form: { decision: 'deny' } })).status).toBe(200);
+    expect(await projects()).toEqual([chosen]);
+
+    const wrongPerson = await person(1001);
+    await addMember(workspace, (await userIdOf(1001))!, 'owner');
+    expect((await wrongPerson.fetch(approval.href, { form })).status).toBeGreaterThanOrEqual(400);
+    const bearer = await new Browser().fetch(approval.href, { form, headers: { authorization: `Bearer ${token}` } });
+    expect(bearer.status).toBe(403);
+    expect((await cai.fetch(approval.href, { form, origin: 'https://other.test' })).status).toBe(403);
+    await cai.fetch(approval.href, { form: { ...form, access: 'write' } });
+    expect(await projects()).toEqual([chosen]);
+
+    expect((await cai.fetch(approval.href, { form })).status).toBe(200);
+    expect((await projects()).sort()).toEqual([chosen, requested].sort());
+
+    const all = { decision: 'allow', access: 'read', all: workspace.id };
+    expect((await cai.fetch(approval.href, { form: all })).status).toBe(200);
+    expect((await projects()).sort()).toEqual([chosen, requested, remaining].sort());
+    expect(projectIds(await withToken(token, 'GET', '/api/tasks/projects', { workspace: one.id }))).toEqual([
+      projectOne,
+    ]);
+
+    const otherApproval = reaches.find(({ workspaceId }) => workspaceId === one.id)!.areaAccessUrl;
+    expect((await cai.fetch(otherApproval)).status).toBe(200);
+    const revoked = await cai.fetch(`/api/access/agents/${client.clientId}/revoke`, { method: 'POST' });
+    expect(revoked.status).toBe(200);
+    expect((await cai.fetch(otherApproval, { form: { ...all, all: one.id } })).status).toBeGreaterThanOrEqual(400);
   });
 });
 

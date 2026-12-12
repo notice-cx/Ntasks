@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PAGE_COLOURS, PAGE_FONT_FILES } from '../../src/access/page-look.ts';
-import { agentAccessPage, setupPage, signInPage } from '../../src/access/pages.ts';
+import { agentAccessPage, agentAreaReviewSignInPage, setupPage, signInPage } from '../../src/access/pages.ts';
 
 const AGENT = {
   personName: 'Example Owner',
@@ -36,6 +36,7 @@ describe("the Worker's pages", () => {
       signInPage({ signedInAs: null, oauthQuery: null, error: null }),
       setupPage({ error: null }),
       agentAccessPage({ ...AGENT, access: 'write', workspaces: WORKSPACES }),
+      agentAreaReviewSignInPage(),
     ]) {
       expect(response.headers.get('referrer-policy')).toBe('same-origin');
       expect(await response.text()).toContain('<meta name="referrer" content="same-origin">');
@@ -49,7 +50,7 @@ describe("the Worker's pages", () => {
     );
   });
 
-  it('offer Allow only when the agent asks for access and there is a area to give it', async () => {
+  it('offer Allow only when the agent asks for access and there is a workspace to share', async () => {
     const allowing = await agentAccessPage({ ...AGENT, access: 'read', workspaces: WORKSPACES }).text();
     expect(allowing).toContain('<dt>Access</dt><dd>Read tasks</dd>');
     expect(allowing).toContain('value="allow"');
@@ -69,19 +70,36 @@ describe("the Worker's pages", () => {
     expect(nothingAsked).toContain('<dt>Access</dt><dd><span class="quiet">None</span></dd>');
     expect(nothingAsked).not.toContain('value="allow"');
     expect(nothingAsked).not.toContain('name="area"');
+    expect(nothingAsked).not.toContain('name="all"');
 
-    for (const workspaces of [[], [{ ...WORKSPACES[0]!, areas: [] }]]) {
-      const noAreas = await agentAccessPage({ ...AGENT, access: 'write', workspaces }).text();
-      expect(noAreas).toContain('There are no Areas to share with this agent.');
-      expect(noAreas).not.toContain('value="allow"');
-      expect(noAreas).toContain('value="deny"');
-    }
+    const noWorkspace = await agentAccessPage({ ...AGENT, access: 'write', workspaces: [] }).text();
+    expect(noWorkspace).not.toContain('value="allow"');
+    expect(noWorkspace).toContain('value="deny"');
+
+    const empty = await agentAccessPage({
+      ...AGENT,
+      access: 'write',
+      workspaces: [{ ...WORKSPACES[0]!, areas: [] }],
+    }).text();
+    expect(empty).toContain('value="allow"');
+    expect(empty).toContain(`name="all" value="${WORKSPACE_ID}">All current and future Areas`);
+    expect(empty).not.toContain('name="area"');
   });
 
   it("offer each workspace's areas, each naming its workspace", async () => {
     const other = { id: '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f', name: 'Other', areas: WORKSPACES[0]!.areas };
-    const html = await agentAccessPage({ ...AGENT, access: 'write', workspaces: [...WORKSPACES, other] }).text();
+    const html = await agentAccessPage({
+      ...AGENT,
+      access: 'write',
+      workspaces: [...WORKSPACES, other],
+      chosenAll: [other.id, 'not-listed'],
+    }).text();
     const values = [...html.matchAll(/name="area" value="([^"]+)"/gu)].map((match) => match[1]);
     expect(values).toEqual([`${WORKSPACE_ID}/p-web`, `${other.id}/p-web`]);
+    const blanket = [...html.matchAll(/name="all" value="([^"]+)"( checked)?>/gu)].map((match) => match.slice(1));
+    expect(blanket).toEqual([
+      [WORKSPACE_ID, undefined],
+      [other.id, ' checked'],
+    ]);
   });
 });
