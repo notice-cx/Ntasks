@@ -1058,7 +1058,7 @@ export function proofWarning(taskId: string, takes: string): string {
   return `${taskId} is done without proof; ${takes} takes commit, pr or link, a URL that shows the work.`;
 }
 
-function revisedAcceptance(task: Task, acceptance: string | undefined, checks?: readonly AcceptanceCheck[]) {
+export function revisedAcceptance(task: Task, acceptance: string | undefined, checks?: readonly AcceptanceCheck[]) {
   if (acceptance === undefined || acceptance === task.acceptance)
     return checks?.length ? checkedAcceptance(task.id, [], checks, 'revision') : undefined;
   return checkedAcceptance(task.id, changedOutstandingCriteria(task.acceptance, acceptance), checks, 'revision');

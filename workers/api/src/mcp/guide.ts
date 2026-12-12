@@ -14,7 +14,7 @@ import { shortHash } from '../short-hash.ts';
 import { TITLE_MOST } from './writing.ts';
 
 export const COMMENT_WRITING =
-  'Keep work definitions out of comments. File new outcomes as tasks first and cite their IDs. ' +
+  'Keep work definitions out of comments. Use reconcile_task action revise for changed scope. File new outcomes as tasks first and cite their IDs. ' +
   `Start a detailed comment with a plain-text \`TL;DR: \` line. Write one sentence of at most ${COMMENT_SUMMARY_MAX} characters after the label. ` +
   'Lead with the outcome. Leave a blank line before the supporting details. A short comment can stand on its own.';
 
@@ -47,17 +47,17 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
   '- For a decision, use the human label and pass the question and two to six options as choices. Key them a through f in order and mark exactly one recommended. Give each option a short label and its consequence. Put the reason for your recommendation in that option’s detail.',
   "- For approval, use request_human_approval or create_task's approval field with the action as title. Use ## Why this needs you, ## What the agent will do (with exact commands), ## What it changes, ## How we'll confirm and ## If you decline. For a merge, pass pr and leave auto-merge off. Approval turns it on and Ntasks posts the answer on the pull request.",
   '- Put small independent fixes in one pull request when they can safely ship together under the same approval. Ask once for the combined scope. Reuse the same title, description and pr on each task in the Area that needs that exact permission.',
-  '- Keep one task labelled human when a person’s steps are the whole job. Put their steps in the description. When they mark their work done, the agent can verify and record the result on that task. Ask the person for a specific result only when the agent needs it and only the person can access it.',
+  '- Keep one task labelled human when a person’s steps are the whole job. Put their steps in the description. Add you-do if the task also waits on approval so it stays with them. When they mark their work done, the agent can verify and record the result on that task. Ask the person for a specific result only when the agent needs it and only the person can access it.',
   "- When a person's steps unblock a separate deliverable, use the human_action template and call request_human_action on the task with that deliverable. Use ## What it changes and ## How we'll confirm in context. Each action goes in steps, with any runnable command in command. The final tick closes the request and removes it as a blocker. Check the result and record the evidence before continuing the linked work.",
   '- Production access, including reads, spending, external messages, destructive actions and material business or policy commitments require explicit owner approval for that action. Routine work within the authorized scope belongs to agents.',
 ]);
 
 /** What the task tools and rules gained lately, oldest first, at most four. */
 export const WHATS_CHANGED: readonly string[] = Object.freeze([
-  '2026-12-10: The guide explains how to review open work when an owner decision changes direction.',
   '2026-12-11: Agents can read Project pages and preview the work directly waiting on a decision.',
   '2026-12-11: A single task read identifies its active root epic when it has no Project or Goal.',
   '2026-12-11: Project reads check brief structure. The guide explains how to report what a check proves across a batch.',
+  '2026-12-11: Record changed scope and the new criteria together with reconcile_task action revise. Check reviewReason on older approvals.',
 ]);
 
 /** Where everything about a task is kept, so the next person or agent finds it from the task. */
@@ -186,7 +186,8 @@ function guideBody(offered: readonly string[]): string {
     '',
     '## When a decision changes direction',
     '',
-    '- When you record or encounter an owner decision that changes the direction of open work, use evidence on the tasks or a linked follow-up to see what still needs review. Review those directly affected open tasks and epics in the same session, checking earlier decisions and acceptance evidence.',
+    '- Before rewriting or closing work, compare the brief with later decisions and verify any answer in a comment at its source. For changed agent work, use reconcile_task action revise with proposal_version, quote, source, the updated description and full acceptance including the new unchecked outcome. Send checks for any unchecked criteria removed or replaced, in their original order. Review affected tasks and epics in the same session. A revision grants no permission.',
+    '- When a gate has reviewReason, read its history and linked work. Check the original reply before distinguishing a refusal from a replaced, completed or withdrawn request. Never replay a spent approval.',
     '- Update or continue work that still fits. Postpone work that should wait and retire superseded work. Cite the decision on each task you change.',
     '- Apply an existing rule when it settles a routine request. Retire an obsolete request with reconcile_task and cite the rule.',
     '- Ask the owner only to set direction, accept a material tradeoff, grant permission or do a step only they can take. For a decision, give one focused question, your recommendation, the evidence and the work waiting on the answer. Continue independent work within your authority.',

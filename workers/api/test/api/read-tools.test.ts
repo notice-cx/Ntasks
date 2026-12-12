@@ -24,6 +24,7 @@ import {
   unofferedTools,
 } from '../../src/mcp/guide.ts';
 import { MCP_TOOLS, taskServer } from '../../src/mcp/server.ts';
+import { mcpSummary } from '../../src/views.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
 import { storeDatabase } from '../store.ts';
 import type { Principal } from '../../src/auth.ts';
@@ -393,6 +394,18 @@ describe('list_tasks', () => {
     // A summary leaves out empty fields; get_task reads the rest.
     expect(child).not.toHaveProperty('assignee');
     expect(child).not.toHaveProperty('description');
+  });
+
+  it('surfaces a historical approval mismatch without flagging a recorded decline', async () => {
+    const closed = (await engine.getTask(project.id, ids.closed!))!;
+    const gate = { ...closed, type: 'gate', close: { ...closed.close!, resolution: 'wont-do' } } as const;
+    const summary = (action: string) =>
+      mcpSummary({ ...gate, metadata: { noticeos_maintenance: { action, permission: 'none' } } }, time.now());
+    expect(summary('superseded')).toMatchObject({
+      resolution: 'wont-do',
+      reviewReason: expect.stringMatching(/^Recorded as superseded.*No permission granted\.$/u),
+    });
+    expect(summary('declined')).not.toHaveProperty('reviewReason');
   });
 
   it('names a held task stalled once its holder has done nothing on it for a day, or ever, and lists only those with stalled', async () => {

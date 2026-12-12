@@ -1017,7 +1017,7 @@ const NEW_PROJECT = Object.freeze({
     '(or of a task it depends on, blocks or was found from), else to the one Area you may file in.',
 });
 
-const ACCEPTANCE_CHECKS = {
+export const ACCEPTANCE_CHECKS = {
   type: 'array',
   maxItems: TASK_LIMITS.acceptance,
   items: {

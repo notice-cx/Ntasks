@@ -459,6 +459,13 @@ export function waitsOnPerson(
   return task.choice === null && task.type !== 'epic' && task.labels.includes('human') && task.ready;
 }
 
+/** A resolved gate returns waiting work to agents. The `you-do` label marks an owner action of its own. */
+export function returnsToAgentsAfterGate(labels: readonly string[], type: string, hasChoices: boolean): boolean {
+  return (
+    labels.includes('human') && !labels.includes('you-do') && type !== 'decision' && type !== 'gate' && !hasChoices
+  );
+}
+
 export interface TaskComment {
   readonly id: string;
   readonly taskId: string;

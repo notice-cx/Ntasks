@@ -124,6 +124,24 @@ export function answerOf(task: Pick<Task, 'type' | 'metadata' | 'steps'>) {
   };
 }
 
+function approvalReviewReason(task: Task): string | undefined {
+  if (task.type !== 'gate' || task.status !== 'closed' || task.close?.resolution !== 'wont-do') return;
+  const record = objectOrNull(task.metadata[NOTICEOS.maintenance]);
+  if (record?.permission !== 'none' || (record.action !== 'obsolete' && record.action !== 'superseded')) return;
+  const events = Array.isArray(record.events) ? record.events : [];
+  const protectedHistory = [record, ...events.map(objectOrNull)].some(
+    (entry) =>
+      entry !== null &&
+      (OWNER_ANSWERS.includes(entry.action ?? null) ||
+        entry.outcome === 'declined' ||
+        entry.approved === true ||
+        entry.permission === 'approved-scope-only' ||
+        objectOrNull(entry.disputed) !== null),
+  );
+  if (protectedHistory) return;
+  return `Recorded as ${record.action} but closed as Won’t do. Check the original reply and linked work before correcting this request. No permission granted.`;
+}
+
 /** A task as the web app's pages read it, at `now`, the time of the read. */
 export function webTask(task: Task, now: string) {
   const stalled = isStalled(task, now);
@@ -231,6 +249,7 @@ export function webTasks(tasks: readonly Task[], now: string) {
 /** A task in full, as get_task returns it, at `now`, the time of the read. */
 export function mcpTask(task: Task, now: string) {
   const web = webTask(task, now);
+  const reviewReason = approvalReviewReason(task);
   return {
     id: task.id,
     title: web.title,
@@ -278,6 +297,7 @@ export function mcpTask(task: Task, now: string) {
     closeAcceptance: web.closeAcceptance,
     closeTest: web.closeTest,
     resolution: web.resolution,
+    ...(reviewReason === undefined ? {} : { reviewReason }),
     duplicateOf: web.duplicateOf,
     ...(task.delivery === null ? {} : { delivery: task.delivery }),
     ...(web.proof === null ? {} : { proof: web.proof }),
@@ -319,6 +339,7 @@ export function mcpSummary(task: Task, now: string): Record<string, unknown> {
     updatedAt: full.updatedAt,
     closedAt: full.closedAt,
     resolution: full.resolution,
+    reviewReason: full.reviewReason ?? null,
     duplicateOf: full.duplicateOf,
     delivery: full.delivery ?? null,
     proof: full.proof ?? null,

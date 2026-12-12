@@ -75,6 +75,16 @@ export function keepOpenWorkInTasks(field: 'notes' | 'comment' | 'next', text: s
 
     const item = /^(?:[-+*]|\d{1,9}[.)])[ \t]+(.+)$/u.exec(content)?.[1];
     const label = (item ?? content).replace(/^#{1,6}[ \t]+/u, '').replace(/\*\*|__/gu, '');
+    // A scope-change declaration belongs on the work. Never infer an answer from prose.
+    if (
+      /^(?:TL;DR:\s*)?(?:scope changed?\s*(?:[:.]|$)|(?:the )?owner (?:expanded|changed|narrowed|replaced) (?:the )?(?:[\w-]+ ){0,3}(?:scope|authorization)\b)/iu.test(
+        label,
+      )
+    )
+      invalid(
+        field +
+          ' declares a scope change. Use reconcile_task action revise with the source, updated description and unchecked acceptance. File a separate task for a new outcome.',
+      );
     if ((item && /^\[[ \t]\](?:[ \t]|$)/u.test(item)) || /^(?:TODO|FIXME)(?:\([^)]+\))?[ \t]*(?::|$)/iu.test(label))
       reject();
 

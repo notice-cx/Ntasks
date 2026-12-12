@@ -192,7 +192,9 @@ the same Markdown files here:
   steps a person ticks off to unblock a separate deliverable. Pass them to
   `request_human_action` on the task with that deliverable. The last tick
   closes the request. When the person's steps are the whole job, keep one
-  task with the `human` label. The person completes their action and marks
+  task with the `human` label. If it also waits on an approval, add `you-do`
+  so resolving the approval keeps the separate action with the person.
+  The person completes their action and marks
   it done. The agent verifies within the approved scope and records the
   outcome on the task, such as the deployed commit and the checks that
   passed. Ask for a specific result when only the person can access it and
