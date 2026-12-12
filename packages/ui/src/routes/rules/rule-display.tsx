@@ -1,5 +1,12 @@
 import { Bot, Database, Copy, GitPullRequest, Hand, LockKeyhole, Pencil, Rocket, Server } from 'lucide-react';
-import { RULE_CATALOG, type Rule, type RuleAction, type RuleEffect, type RuleEvent } from '@ntasks/domain';
+import {
+  RULE_CATALOG,
+  ruleEnforcement,
+  type Rule,
+  type RuleAction,
+  type RuleEffect,
+  type RuleEvent,
+} from '@ntasks/domain';
 
 export const EFFECT_LABELS: Record<RuleEffect, string> = {
   allow: 'Agents can act',
@@ -27,7 +34,7 @@ export function PermissionIcon({ effect }: { effect: RuleEffect }) {
   return <Icon size={14} aria-hidden className="shrink-0 text-ink-3" />;
 }
 
-export const RULE_STATUS: Record<Rule['status'], string> = {
+const RULE_STATUS: Record<Rule['status'], string> = {
   draft: 'Draft',
   active: 'Active',
   paused: 'Paused',
@@ -39,19 +46,36 @@ export const EVENT_LABELS: Record<RuleEvent['kind'], string> = {
   activated: 'Activated',
   paused: 'Paused',
   removed: 'Removed',
-  confirmed: 'Action confirmed',
-  blocked: 'Action blocked',
-  unconfirmed: 'Action awaiting verification',
+  confirmed: 'Tool confirmed the action',
+  blocked: 'Tool blocked the action',
 };
 
 export function ruleTitle(action: RuleAction): string {
   return RULE_CATALOG.find((entry) => entry.action === action)?.title ?? 'Custom instruction';
 }
 
-export function enforcementNote(action: RuleAction, effect: RuleEffect): string {
-  if (action === 'dismiss_stale_review' && effect === 'allow')
-    return 'Ntasks checks the review and the latest commit before dismissing it. Choose “Ask me first” to add your own conditions.';
-  if (action === 'dismiss_stale_review') return 'Only you can dismiss the review on GitHub.';
-  if (action === 'retire_duplicate') return 'Ntasks checks this rule before an agent can close a duplicate.';
-  return 'Agents follow this rule. It doesn’t change access to other tools.';
+export function ruleStatus(rule: Rule): string {
+  if (rule.status !== 'active') return RULE_STATUS[rule.status];
+  return ruleEnforcement(rule.action) === 'ntasks' ? 'Active' : 'Reviewed';
+}
+
+export function enforcementLabel(action: RuleAction) {
+  return { ntasks: 'Ntasks', external: 'External policy', guidance: 'Agent instructions' }[ruleEnforcement(action)];
+}
+
+export function enforcementNote(action: RuleAction): string {
+  switch (action) {
+    case 'retire_duplicate':
+      return 'Ntasks checks this rule before an agent can close a duplicate.';
+    case 'guidance':
+      return 'Agents follow this instruction. It doesn’t change access to any tool.';
+    case 'dismiss_stale_review':
+      return 'Your GitHub integration must check this rule before dismissing a review.';
+    case 'database_migration':
+      return 'Your migration tool must check this rule before changing the database.';
+    case 'production_access':
+      return 'The tool that accesses production must check this rule.';
+    case 'release':
+      return 'Your publishing tool must check this rule before a release.';
+  }
 }

@@ -1,4 +1,4 @@
-import type { ChangeRuleInput, Rule } from '@ntasks/domain';
+import { ruleEnforcement, type ChangeRuleInput, type Rule } from '@ntasks/domain';
 import { ChevronRight, CircleCheck, FileText, History, Pause } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -22,7 +22,8 @@ import {
   EFFECT_LABELS,
   enforcementNote,
   EVENT_LABELS,
-  RULE_STATUS,
+  ruleStatus,
+  enforcementLabel,
   ruleTitle,
   RuleIcon,
   PermissionIcon,
@@ -196,7 +197,7 @@ function RuleList({ focusComposer, areaKey }: { focusComposer: boolean; areaKey:
                       {rule.action === 'guidance' ? rule.instruction : ruleTitle(rule.action)}
                     </span>
                     <span className="text-meta text-ink-3 [overflow-wrap:anywhere]">
-                      {RULE_STATUS[rule.status]} ·{' '}
+                      {ruleStatus(rule)} · {enforcementLabel(rule.action)} ·{' '}
                       {rule.areaIds.length > 2 ? `${rule.areaIds.length} Areas` : areaNames(areas, rule.areaIds)} ·{' '}
                       {rule.id}
                     </span>
@@ -267,6 +268,10 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
   const taskArea = areas.find((area) => area.areaId === rule.areaIds[0]);
   const task = useTask(rule.taskId, rule.status === 'draft' ? (taskArea?.key ?? null) : null, false, 15_000);
   const waiting = task.data && inboxAsk(task.data.task) !== null;
+  const latestReport = rule.history.find(
+    (event) =>
+      event.version === rule.version && (event.kind === 'confirmed' || event.kind === 'blocked') && event.areaId,
+  );
   const StateIcon = rule.status === 'active' ? CircleCheck : rule.status === 'paused' ? Pause : FileText;
   const prefixes = new Set(areas.map((area) => area.prefix));
 
@@ -287,8 +292,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
         </div>
         <span className="inline-flex items-center gap-1.5 text-label text-ink-2">
           <StateIcon size={15} aria-hidden className={rule.status === 'active' ? 'text-done' : 'text-ink-3'} />
-          {RULE_STATUS[rule.status]}
-          {rule.status === 'active' && rule.reviewer ? ' · Reviewed by an agent' : ''}
+          {ruleStatus(rule)} · {enforcementLabel(rule.action)}
         </span>
       </header>
       <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,16.5rem)] lg:gap-8">
@@ -315,8 +319,15 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
           {rule.status === 'active' || rule.status === 'draft' ? (
             <p className="m-0 text-label text-ink-2">
               {rule.status === 'active'
-                ? enforcementNote(rule.action, rule.effect)
+                ? enforcementNote(rule.action)
                 : 'An agent will check this rule for each Area before it takes effect.'}
+              {rule.status === 'active' && ruleEnforcement(rule.action) === 'external' ? (
+                <span className={cn(WORDS, 'mt-1 block text-meta text-ink-3')}>
+                  {latestReport?.areaId
+                    ? `Latest report · ${areaNames(areas, [latestReport.areaId])} · ${actorLabel(latestReport.actor)} ${latestReport.kind === 'blocked' ? 'blocked' : 'confirmed'} an action`
+                    : 'No tool has reported an action for this version.'}
+                </span>
+              ) : null}
             </p>
           ) : null}
           {rule.summary ? (
@@ -476,6 +487,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
 
 function RuleHistory({ events, all = false }: { events: readonly RuleActivityEntry[]; all?: boolean }) {
   const paths = usePaths();
+  const areas = useTaskAreas();
   const zone = useTimeZone();
   const now = Date.now();
   if (events.length === 0) return <p className="m-0 text-label text-ink-2">No rule activity yet.</p>;
@@ -498,6 +510,9 @@ function RuleHistory({ events, all = false }: { events: readonly RuleActivityEnt
                 ) : null}
                 <span className="font-medium text-ink">{EVENT_LABELS[event.kind]}</span>
                 <span className="text-meta text-ink-3">Version {event.version}</span>
+                {event.areaId && (
+                  <span className="text-meta text-ink-3">{areaNames(areas.data ?? [], [event.areaId])}</span>
+                )}
               </div>
               <p className={cn(WORDS, 'm-0 text-ink-2')}>{event.detail}</p>
               <p className="m-0 text-meta text-ink-3 [overflow-wrap:anywhere]">

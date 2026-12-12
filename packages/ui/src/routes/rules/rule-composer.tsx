@@ -318,9 +318,9 @@ export function RuleComposer({
                   </Select>
                 </Field>
               ) : null}
-              <p className="m-0 text-meta text-ink-2">{enforcementNote(action, permission)}</p>
             </div>
           </details>
+          {action !== 'guidance' && <p className="m-0 text-meta text-ink-2">{enforcementNote(action)}</p>}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-3 pb-3 sm:px-4">
           <p id={hintId} className="m-0 min-w-0 flex-1 basis-48 text-meta text-ink-2">

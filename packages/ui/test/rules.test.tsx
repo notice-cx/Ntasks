@@ -61,11 +61,27 @@ it('shows reviewed Area details and keeps a removed rule in activity', async () 
   const now = Date.now();
   const seed = fixtureSeed(now);
   const reviewed = fixtureRule(now);
-  seed.rules = [reviewed.rule];
+  seed.rules = [
+    {
+      ...reviewed.rule,
+      history: [
+        {
+          kind: 'blocked',
+          version: 1,
+          actor: 'service:Releases',
+          at: new Date(now).toISOString(),
+          areaId: reviewed.rule.areaIds[0]!,
+          detail: 'Approval required for the subscription change.',
+        },
+        ...reviewed.rule.history,
+      ],
+    },
+  ];
   seed.tasks.push(reviewed.task);
   renderApp('/tasks/rules/rule-1', createFixtureTasksApi({ seed, rules: true }));
   expect(await screen.findByRole('heading', { name: 'Why' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Example web app' })).toBeTruthy();
+  expect(screen.getByText(/Latest report · Example web app/).textContent).toContain('blocked');
   fireEvent.click(await screen.findByRole('button', { name: 'Pause rule' }));
   expect(
     await within(screen.getByRole('article', { name: 'Rule definition' })).findByRole('button', {

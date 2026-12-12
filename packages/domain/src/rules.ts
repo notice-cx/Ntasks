@@ -13,6 +13,11 @@ export const RULE_ACTIONS = [
   'guidance',
 ] as const;
 export type RuleAction = (typeof RULE_ACTIONS)[number];
+export function ruleEnforcement(action: RuleAction) {
+  if (action === 'retire_duplicate') return 'ntasks';
+  if (action === 'guidance') return 'guidance';
+  return 'external';
+}
 export const RULE_EFFECTS = ['allow', 'ask', 'deny'] as const;
 export type RuleEffect = (typeof RULE_EFFECTS)[number];
 export interface RuleAccess {
@@ -20,6 +25,7 @@ export interface RuleAccess {
   readonly write: readonly AreaId[];
   readonly manage: boolean;
   readonly agent: boolean;
+  readonly service?: boolean;
 }
 export interface CreateRuleInput {
   readonly instruction: string;
@@ -42,7 +48,8 @@ export interface RuleEvent {
   readonly version: number;
   readonly at: string;
   readonly actor: string;
-  readonly kind: 'draft' | 'activated' | 'paused' | 'removed' | 'confirmed' | 'blocked' | 'unconfirmed';
+  readonly kind: 'draft' | 'activated' | 'paused' | 'removed' | 'confirmed' | 'blocked';
+  readonly areaId?: AreaId;
   readonly detail: string;
 }
 export interface Rule extends CreateRuleInput {
@@ -70,18 +77,15 @@ export interface CheckRulesInput {
   readonly action: RuleAction;
   readonly repository?: string;
 }
-export interface DismissReviewInput {
+export interface ReportRuleInput {
   readonly areaId: AreaId;
-  readonly ruleId: string;
   readonly version: number;
-  readonly repository: string;
-  readonly pullRequest: number;
-  readonly reviewId: number;
-  readonly headCommit: string;
-  readonly taskId: string;
+  readonly outcome: 'confirmed' | 'blocked';
+  readonly detail: string;
 }
 export interface RuleCheck {
-  readonly outcome: 'allow' | 'ask' | 'deny' | 'none' | 'guidance' | 'confirmed' | 'blocked' | 'unconfirmed';
+  readonly enforcement: ReturnType<typeof ruleEnforcement>;
+  readonly outcome: 'allow' | 'ask' | 'deny' | 'none' | 'guidance';
   readonly detail: string;
   readonly matches: readonly { id: string; version: number; effect: RuleEffect; summary: string; details: string }[];
 }
@@ -93,7 +97,7 @@ export interface RuleEngine {
   changeRule(scope: RuleAccess, id: string, input: ChangeRuleInput, actor: Actor): Promise<Rule>;
   reviewRule(scope: RuleAccess, id: string, input: ReviewRuleInput, actor: Actor): Promise<Rule>;
   checkRules(scope: RuleAccess, input: CheckRulesInput): Promise<RuleCheck>;
-  dismissReview(scope: RuleAccess, input: DismissReviewInput, actor: Actor): Promise<RuleCheck>;
+  reportRule(scope: RuleAccess, id: string, input: ReportRuleInput, actor: Actor): Promise<void>;
 }
 export const RULE_CATALOG: readonly { action: RuleAction; title: string; instruction: string; effect: RuleEffect }[] = [
   {
