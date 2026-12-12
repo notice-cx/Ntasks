@@ -366,6 +366,16 @@ const ENGINE_LINKS: Readonly<Record<NewLink['kind'], Omit<NewTaskLink, 'taskId'>
   supersedes: { direction: 'depends-on', type: 'supersedes' },
 });
 
+/** Only links that must stay in the same Area can select a filing destination. */
+export function areaAnchors(task: NewTask | null): string[] {
+  if (!task) return [];
+  const ids = task.parent ? [task.parent] : [];
+  for (const { kind, taskId } of task.links ?? []) {
+    if (!ACROSS_PROJECTS.includes(ENGINE_LINKS[kind].type)) ids.push(taskId);
+  }
+  return ids;
+}
+
 export interface NewTask {
   readonly title: string;
   readonly description?: string;

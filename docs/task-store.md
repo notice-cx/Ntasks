@@ -209,7 +209,8 @@ These hold whatever code writes to the database. Each has a test in
 - A task's helper and work details are empty while nobody holds it, and once
   it is closed.
 - Every update of a task raises its `version` by exactly one.
-- A task keeps its creation time. It keeps its id and its Area too, except
+- A new task's id starts with its Area's prefix and a hyphen, including on restore.
+  A task keeps its creation time. It keeps its id and its Area too, except
   in a move to another Area, where it takes an id that starts with that
   Area's prefix and is no task's former id.
 - A move records the task's old id in `task_aliases`. A former id is never

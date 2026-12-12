@@ -598,6 +598,7 @@ describe('a move to another project', () => {
     const { from, taskId } = await filedTask();
     const to = await newProject();
 
+    await expect(insert('tasks', taskRow(to.id, `${from.prefix}-e5f6`)).run()).rejects.toThrow(/Area prefix/u);
     await expect(moveTo(taskId, `${from.prefix}-e5f6`, to.id)).rejects.toThrow(
       /keeps its id, project and creation time/u,
     );

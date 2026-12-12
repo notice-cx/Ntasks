@@ -260,6 +260,10 @@ describe('creating a project', () => {
       status: 409,
       body: { error: 'project_exists', detail: 'another project in this workspace uses this prefix', field: 'prefix' },
     });
+    expect(await post({ name: 'Beta', prefix: 'beta', key: 'alpha' })).toMatchObject({
+      status: 409,
+      body: { field: 'key' },
+    });
     expect(await post({ name: 'Bad prefix', prefix: 'Not-OK' })).toMatchObject({
       status: 400,
       body: { error: 'invalid_request', field: 'prefix' },
