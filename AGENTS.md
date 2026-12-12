@@ -286,12 +286,19 @@ Public contributors use GitHub issues and pull requests, as
 [CONTRIBUTING.md](CONTRIBUTING.md) describes, and need nothing below.
 
 The maintainers track this repository's open work in their own Ntasks
-deployment, never in TODO comments, docs or notes. Until it has a project for
-this repository, its work is filed in the Notice project, whose task ids start
-with `ro`. An agent working for a maintainer, connected to that deployment,
-follows these rules:
+deployment, never in TODO comments, docs or notes. An agent working for a
+maintainer, connected to that deployment, follows these rules:
 
-- Call `get_task_guide` on the `ntasks` MCP server before task work. It returns the workflow and writing guide. Before drafting, call `get_task_template` for the matching [task template](docs/agents.md#task-templates), including `human_action` for steps that unblock separate work.
+- Call `list_workspaces` and `get_task_guide` on the `ntasks` MCP server.
+  Use `list_areas` to locate the Ntasks Area (`nt`) for new work on this
+  repository. If it is missing, share the workspace's `areaAccessUrl`
+  [to request access](docs/agents.md#give-an-agent-access-to-more-areas)
+  and retry after access is granted. Never substitute another Area.
+- Search across accessible Areas so existing work in Notice keeps its ID
+  and history. Continue existing tasks and their children in place.
+  Before drafting, call `get_task_template` for the matching
+  [task template](docs/agents.md#task-templates), including `human_action`
+  for steps that unblock separate work.
 - Give each distinct request or discovery a task ID before starting, delegating or reporting it. Search first and verify every creation result. Several tasks may share a pull request. Define work in the title, description and acceptance. Comments, notes, handovers and `next` are for context, evidence and pointers to work already filed.
 - At handoff and before closing, compare every request and approved reference to the linked tasks and evidence. File missing outcomes first. Verify UI changes against the approved design with representative data.
 - Never run `bd`, `bv` or `br`, and never use task tools on the `noticeos` MCP server: the `ntasks` tools are the task interface.
