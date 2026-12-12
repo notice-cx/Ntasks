@@ -1320,8 +1320,9 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
           ? '\nRequest retired. No permission to perform the action was granted.'
           : '\nRequest retired. Its steps are not recorded as done.'
         : '');
-  const note = correcting ? `Historical approval corrected.\n${disposition}` : disposition;
-  if (!comments.some((comment) => comment.author === actor && comment.text === note)) draft.comment = note;
+  if (correcting) draft.comment = `Historical approval corrected.\n${disposition}`;
+  else if (!comments.some((comment) => comment.author === actor && comment.text === disposition))
+    draft.comment = disposition;
   if (op.action === 'duplicate') {
     if (!duplicate || duplicate.id !== op.duplicateOf || duplicate.status === 'closed') {
       return refuse('The duplicate must name an open task retaining the complete scope.');
