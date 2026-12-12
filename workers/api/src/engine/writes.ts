@@ -1131,8 +1131,7 @@ export class Writes {
    * child open again (epicChange). Each is recorded as Ntasks's change,
    * climbing to the epic each one is under. An epic
    * the write changes itself is among them only when the write takes its
-   * keep-open label off (`unkept`): otherwise whoever writes an epic decides
-   * it. The statements go after the write's own, in its batch, and fail it
+   * keep-open label off (`unkept`) or revises a Project brief. The statements go after the write's own, in its batch, and fail it
    * with version_conflict when the tasks under an epic changed since they
    * were read, so the caller decides again.
    */
@@ -1140,6 +1139,7 @@ export class Writes {
     moved: readonly Moved[],
     at: string,
     unkept: ReadonlyMap<string, string> = new Map(),
+    recheckProject?: string,
   ): Promise<{ readonly statements: Statement[]; readonly epics: string[] }> {
     const formerIds = moved.flatMap((task) => (task.formerId === undefined ? [] : [task.formerId]));
     // A task this write moves to another Area is read by its old id, and the batch gives it its new one.
@@ -1148,6 +1148,7 @@ export class Writes {
     const left = new Map<string, Placed>(moved.map((task) => [task.id, task]));
     // Each epic waits in the queue at most once, with the first cause that reached it.
     const queue = new Map<string, EpicCause>([...unkept.keys()].map((epicId) => [epicId, { kind: 'unkept' }]));
+    if (recheckProject) queue.set(recheckProject, { kind: 'project' });
     const visit = (epicId: string | null, cause: EpicCause) => {
       if (epicId !== null && (!written.has(epicId) || left.get(epicId)?.closed) && !queue.has(epicId))
         queue.set(epicId, cause);
@@ -1190,6 +1191,7 @@ export class Writes {
       readonly work: string;
       readonly kept: number;
       readonly bounded: number;
+      readonly delivery_stage: string | null;
     };
     const read = new Map<string, EpicRow | null>();
     const decided = new Map<string, Placed & { readonly reason: string | null }>();
@@ -1201,7 +1203,7 @@ export class Writes {
       const count = (checks.get(epicId) ?? 0) + 1;
       checks.set(epicId, count);
       if (count > EPIC_CHECKS) continue;
-      if (written.has(epicId) && cause.kind !== 'unkept') {
+      if (written.has(epicId) && cause.kind !== 'unkept' && cause.kind !== 'project') {
         await visitProjectAbove(left.get(epicId)?.parentId ?? null, cause);
         continue;
       }
@@ -1211,7 +1213,7 @@ export class Writes {
           await this.#db
             .prepare(
               // A move leaves an epic of another area; any other write's epics are in its area.
-              `SELECT area_id, type, status, parent_id, acceptance, closed_by, assignee_for, work,
+              `SELECT area_id, type, status, parent_id, acceptance, closed_by, assignee_for, work, delivery_stage,
                  EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?2) AS kept,
                  EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?1) AS bounded
                FROM tasks WHERE id = ?1`,
@@ -1234,6 +1236,7 @@ export class Writes {
         )
         .bind(epicId, excluded)
         .all<{ status: TaskStatus; resolution: TaskResolution | null }>();
+      const project = epic.bounded === 1 || epicId === recheckProject;
       const kept = cause.kind !== 'unkept' && epic.kept === 1;
       const acceptance = unkept.get(epicId) ?? epic.acceptance;
       // Check the children and the epic's own completion rules after the explicit changes in the batch.
@@ -1245,7 +1248,9 @@ export class Writes {
              SELECT count(*) = ?3 AND coalesce(sum(status <> 'closed'), 0) = ?4
                AND coalesce(sum(status = 'closed' AND resolution NOT IN ('wont-do', 'no-longer-needed')), 0) = ?7
                AND EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?5) = ?6
-               AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND acceptance = ?8), 'version_conflict'
+               AND EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?1) = ?9
+               AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND (?9 OR acceptance = ?8)
+                 AND (?10 IS NULL OR status = ?10)), 'version_conflict'
              FROM tasks INDEXED BY tasks_by_parent WHERE parent_id = ?1 AND id NOT IN (SELECT value FROM json_each(?2))`,
           )
           .bind(
@@ -1259,6 +1264,8 @@ export class Writes {
               (row) => row.status === 'closed' && row.resolution !== 'wont-do' && row.resolution !== 'no-longer-needed',
             ).length,
             acceptance,
+            project ? 1 : 0,
+            project && !written.has(epicId) ? epic.status : null,
           ),
       );
       const children = [
@@ -1275,11 +1282,12 @@ export class Writes {
           labels: kept ? [KEEP_OPEN] : [],
           closedBy,
           acceptance,
+          project,
         },
         children,
       );
       projectGuards.delete(epicId);
-      if (epic.bounded === 1 && change !== 'reopen' && (change !== null || closedBy === NTASKS_ACTOR)) {
+      if (project && change !== 'reopen' && (change !== null || status === 'closed')) {
         const placements = [...left].map(([id, { parentId, closed }]) => ({ id, parentId, closed }));
         const open = await this.#db
           .prepare(`SELECT ${OPEN_PROJECT_DESCENDANT} AS open`)
@@ -1365,11 +1373,16 @@ export class Writes {
                  duplicate_of = NULL, closed_by = NULL, closed_model = NULL, close_link = NULL, close_acceptance = NULL, close_test = NULL,
                  ${DELIVERY_COLUMNS.map((column) => `${column} = NULL`).join(', ')},
                  version = version + 1, updated_at = ?1
-               WHERE id = ?2 AND area_id = ?3 AND status = 'closed' AND closed_by = ?4`,
+               WHERE id = ?2 AND area_id = ?3 AND status = 'closed'
+                 AND (closed_by = ?4 OR EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?2))`,
             )
             .bind(at, epicId, epic.area_id, NTASKS_ACTOR),
           this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
-          this.#eventAtVersion(epicId, 'reopened', actor, at, { status: 'open', close: null }),
+          this.#eventAtVersion(epicId, 'reopened', actor, at, {
+            status: 'open',
+            close: null,
+            ...(epic.delivery_stage === null ? {} : { delivery: null }),
+          }),
         );
       }
     }
@@ -1890,6 +1903,7 @@ export class Writes {
           : this.recordUnchanged(areaId, taskId, current.version, retry);
       }
       const at = this.#now();
+      const settled = await this.#epicsAfter([], at, undefined, taskId);
       try {
         await this.#db.batch([
           ...this.#staleReceipt(retry),
@@ -1903,6 +1917,7 @@ export class Writes {
           this.#event({ id: taskId, areaId }, current.version + 1, 'updated', actor, at, {
             boundedProject: true,
           }),
+          ...settled.statements,
           ...this.#receipt(retry, areaId, recorded, at, [taskId]),
         ]);
         return await this.#result(areaId, taskId, [], false);
@@ -2281,7 +2296,24 @@ export class Writes {
         unkeptBy(task, write) ? [[task.id, write.set.acceptance ?? task.acceptance]] : [],
       ),
     );
-    const { statements: settled, epics } = await this.#epicsAfter(moved, at, unkept);
+    // An older Project may already have finished its tasks before its brief was revised.
+    const revisingProject =
+      current.type === 'epic' &&
+      current.parentId === null &&
+      current.status !== 'closed' &&
+      write.close === null &&
+      (write.set.description !== undefined || write.set.acceptance !== undefined) &&
+      write.set.parentId === undefined &&
+      write.set.type === undefined &&
+      !write.addLabels.includes(KEEP_OPEN) &&
+      !unkept.has(taskId) &&
+      (await this.#designatesProject(taskId));
+    const { statements: settled, epics } = await this.#epicsAfter(
+      moved,
+      at,
+      unkept,
+      revisingProject ? taskId : undefined,
+    );
     const beside = await Promise.all(others.map(({ plan }) => plan.statements(null, written)));
 
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
@@ -2305,6 +2337,19 @@ export class Writes {
         ...(writeInput.reviewOwnerAnswer === true ? ownerAnswerReview(this.#db, areaId, taskId, row.version + 1) : []),
         ...beside.flat(),
         ...settled,
+        // A new child can arrive without changing its parent's version between preflight and commit.
+        ...edited.flatMap(({ task, write }) =>
+          write.close && task.type === 'epic' && task.parentId === null
+            ? [
+                this.#db
+                  .prepare(
+                    `INSERT INTO write_guard (ok, refusal)
+                 SELECT NOT EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?1) OR NOT ${OPEN_PROJECT_DESCENDANT}, 'version_conflict'`,
+                  )
+                  .bind(task.id, areaId, '[]', '[]'),
+              ]
+            : [],
+        ),
         ...this.#receipt(retry, areaId, recorded, at, [
           taskId,
           ...(gate === null ? [] : [gate.id]),

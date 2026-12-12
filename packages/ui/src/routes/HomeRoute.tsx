@@ -246,7 +246,8 @@ function RequestCard({ ask }: { ask: HomeAsk }) {
 
 function AreaCard({ area }: { area: HomeArea }) {
   const paths = usePaths();
-  const { goal, project, standalone } = area;
+  const { goal, standalone } = area;
+  const project = area.project?.status === 'closed' ? null : area.project;
   const two = goal !== null && project !== null;
   const standaloneMark = standalone ? statusMarkOfStored(standalone.status) : null;
   return (
@@ -316,7 +317,7 @@ function AreaCard({ area }: { area: HomeArea }) {
 
 function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: string }) {
   const paths = usePaths();
-  const { done, needsVerification, total } = project.progress;
+  const { done, total } = project.progress;
   return (
     <div className="min-w-0 p-3.5">
       <p className="m-0 flex items-center gap-1.5 text-meta font-medium text-ink-3">
@@ -329,9 +330,7 @@ function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: s
           </Link>
         </h4>
         <span className="text-meta text-ink-2">
-          {needsVerification ? (
-            'Needs verification'
-          ) : total > 0 ? (
+          {total > 0 ? (
             <span className="nums whitespace-nowrap">
               {formatInt(done)} of {formatInt(total)} done
             </span>
@@ -340,12 +339,12 @@ function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: s
           )}
         </span>
       </div>
-      {!needsVerification && total > 0 ? (
+      {total > 0 ? (
         <div aria-hidden className="mt-2 mb-2 h-1.25 overflow-hidden rounded-full bg-border-strong">
           <div className="h-full rounded-full bg-done" style={{ width: `${progressShare(done, total) * 100}%` }} />
         </div>
       ) : null}
-      {!needsVerification && project.phases.length > 0 ? (
+      {project.phases.length > 0 ? (
         <ul className="m-0 grid list-none gap-1 p-0">
           {project.phases.map((phase) => {
             const complete = phase.progress.total > 0 && phase.progress.done === phase.progress.total;

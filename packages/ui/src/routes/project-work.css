@@ -137,6 +137,10 @@
   border-top: 1px solid var(--border);
 }
 
+[data-ntasks] .project-work-active + .project-work-history {
+  margin-top: 24px;
+}
+
 [data-ntasks] .project-work-row {
   display: flex;
   min-height: 36px;
@@ -156,7 +160,11 @@
 }
 
 [data-ntasks] .project-work-row-closed {
-  color: var(--ink-2);
+  color: var(--ink-3);
+}
+
+[data-ntasks] .project-work-row-closed a:is(:hover, :focus-visible) {
+  color: var(--ink);
 }
 
 [data-ntasks] .project-work-retired {

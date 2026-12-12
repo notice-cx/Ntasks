@@ -231,10 +231,11 @@ They are what lets many agents work on one graph without corrupting it.
    transaction, or neither does.
 5. **The server decides readiness and epic completion.** Dependencies,
    statuses and pending approvals are evaluated by the Worker, never by a
-   client. The write that closes an epic's last open task also closes an
-   epic with no unchecked criteria and no `keep-open` label. The write
-   that opens one of them again reopens an epic the server closed.
-   [Epics](concepts.md#epics) describes these rules.
+   client. The last child closes its Project when all work under it is
+   closed and it has no `keep-open` label. Open work returning to a closed
+   Project reopens it. Other epics close with their last child when they
+   have no unchecked criteria or `keep-open` label, and reopen with a
+   child if Ntasks closed them. [Epics](concepts.md#epics) describes these rules.
 6. **Reopening keeps history.** A reopened task keeps its earlier closes and
    their evidence.
 7. **Time alone never releases a claim.**

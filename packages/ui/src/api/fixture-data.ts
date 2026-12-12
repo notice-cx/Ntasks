@@ -167,7 +167,7 @@ export function fixtureSeed(nowMs: number, planning = false): FixtureSeed {
       issueType: 'epic',
       priority: 1,
       description:
-        'WHAT: Replace the sign-in page with the new form.\nWHY: 1 in 5 visitors who start signing in give up on the old form.\nWHERE: `src/pages/sign-in.tsx`',
+        'One in five visitors leaves the sign-in form before reaching their account. Returning visitors should be able to get back to their dashboard with the email address they already use, including when they use a keyboard or screen reader.\n\nThe rollout covers web sign-in on phones and desktops. New accounts and password recovery keep their existing flows.',
       design: 'One form, two steps: the email address first, then the way to sign in.',
       createdAt: at(12 * DAY),
     }),

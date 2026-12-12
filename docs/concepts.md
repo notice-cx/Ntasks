@@ -29,6 +29,12 @@ meals. It inherits its Area's permissions. An agent can turn a top-level
 epic into a Project, keeping its task ID, children, links and history.
 Phases use nested epics. Tasks and subtasks can nest further.
 
+The Project description gives the user outcome, scope and relevant
+references. If the outcome needs a separate check, a child task records
+what to verify and the evidence. Ntasks closes the Project when its last
+open child closes and all work under it is closed, unless the Project is
+labelled `keep-open`. Open work returning to a closed Project reopens it.
+
 Here is how the pieces fit together in one Area.
 
 ```text
@@ -239,7 +245,8 @@ when adding it stays in its comments.
 An **epic** is a task whose work is done by its children. A child's id adds a
 number to its parent's: `web-a1b2` has the children `web-a1b2.1`, `web-a1b2.2`
 and so on. Work too large for one working session becomes an epic with
-children that each fit in one. When its last open child closes, Ntasks
+children that each fit in one. A Project uses its own [closure
+rule](#goals-projects-and-phases). For other epics, when the last open child closes, Ntasks
 closes the epic if it has no unchecked acceptance criteria and no
 `keep-open` label. The same rule applies if an agent, a person, a merge or
 a recorded answer closes the child. An epic with unchecked criteria stays

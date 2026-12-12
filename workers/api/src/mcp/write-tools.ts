@@ -1753,7 +1753,6 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       'For a task with unchecked acceptance criteria, close it on its own and send evidence for each one in checks. ' +
       `tasks closes several with the same evidence, and with_children closes an epic's open tasks first; one call closes at most ${MANY} tasks in all. ` +
       'The answer lists unblocked: tasks these closes made ready, and closedEpics: the epics that closed themselves because their last open task closed. ' +
-      'For each entry in projectsToVerify, read the Project now and verify its outcome. Close with evidence or file missing work as child tasks. ' +
       'When nothing shipped, pass the resolution that says why; the reason still cites the evidence. ' +
       'An approval the task waits on must first be answered or retired. A declined action must not happen.',
     inputSchema: schema(
@@ -1836,20 +1835,10 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const after = async () => {
         const own = [...epics.values()].filter((epic) => !closed.some((task) => task.id === epic.id));
         const finished = [...closed, ...own];
-        const parents = new Set(finished.flatMap(({ parentId }) => (parentId ? [parentId] : [])));
-        for (const task of finished) parents.delete(task.id);
-        const verification = parents.size
-          ? await context.engine.projectsToVerify(
-              [...new Set(finished.map((task) => task.areaId))],
-              context.principal.name,
-              [...parents],
-            )
-          : [];
         return {
           ...(own.length === 0
             ? {}
             : { closedEpics: own.map((epic) => ({ id: epic.id, resolution: epic.close!.resolution })) }),
-          ...(verification.length ? { projectsToVerify: verification } : {}),
           unblocked: await unblockedBy(context, finished),
         };
       };

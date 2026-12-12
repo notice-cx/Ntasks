@@ -435,7 +435,7 @@ describe('answers while an agent is disconnected', () => {
     });
   });
 
-  it('suggests a Project to verify and keeps pending reviews and old-task rechecks', async () => {
+  it('suggests an old-task recheck only after pending reviews are handled', async () => {
     const localTime = clock('2026-09-01T12:00:00.000Z');
     const local = createEngine(storeDatabase(), { now: localTime.now });
     const [area, archived, privateArea] = await Promise.all([newProject(local), newProject(local), newProject(local)]);
@@ -475,41 +475,13 @@ describe('answers while an agent is disconnected', () => {
     expect(
       (await send(owner, 'POST', `/api/tasks/${decision.id}/choose`, { projectId: area.id, option: 'a' })).status,
     ).toBe(200);
-    const criterion = 'Returning users can sign in with a screen reader.';
-    const { task: launch } = await local.createBoundedProject(
-      area.id,
-      { title: 'Improve sign-in accessibility', acceptance: criterion },
-      OWNER,
-    );
-    const { task: phase } = await local.createTask(
-      area.id,
-      { title: 'Sign-in form', type: 'epic', parentId: launch.id },
-      OWNER,
-    );
-    const { task: child } = await local.createTask(
-      area.id,
-      { title: 'Label the sign-in form', parentId: phase.id },
-      OWNER,
-    );
-    expect(
-      await read(writer, 'close_task', {
-        task: child.id,
-        reason: 'Verified the form has a label.',
-        link: 'https://example.com/verification',
-      }),
-    ).toMatchObject({
-      closedEpics: [{ id: phase.id }],
-      projectsToVerify: [{ id: launch.id, areaId: area.id, title: launch.title }],
-    });
-
     const meter = newMeter();
     const agent = api({ meter, now: localTime.now, principal });
     const waiting = await read<MaintenanceInbox>(agent, 'list_maintenance_reviews', {});
     expect(waiting.reviews).toEqual([expect.objectContaining({ taskId: decision.id })]);
-    expect(waiting.projectToVerify).toEqual({ id: launch.id, areaId: area.id, title: launch.title });
     expect(waiting).not.toHaveProperty('recheck');
     expect(meter.rowsWritten).toBe(0);
-    expect(meter.statements).toBeLessThanOrEqual(3);
+    expect(meter.statements).toBe(1);
     await local.resolveMaintenance(
       area.id,
       waiting.reviews[0]!.id,
@@ -525,27 +497,16 @@ describe('answers while an agent is disconnected', () => {
     expect(fallback).toEqual({
       reviews: [],
       next: null,
-      projectToVerify: { id: launch.id, areaId: area.id, title: launch.title },
       recheck: { taskId: candidate.id, areaId: area.id, title: candidate.title, lastActivityAt: evidenceAt },
     });
     expect(meter.rowsWritten).toBe(0);
-    expect(meter.statements).toBeLessThanOrEqual(4);
+    expect(meter.statements).toBe(2);
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', { after: waiting.reviews[0]!.id })).toEqual({
       reviews: [],
       next: null,
     });
     expect(meter).toMatchObject({ statements: 1, rowsWritten: 0 });
-
-    const reader = api({ engine: local, principal: granted({ [area.id]: 'read' }) });
-    expect(await read(reader, 'list_maintenance_reviews', { area: area.id })).not.toHaveProperty('projectToVerify');
-    expect(
-      await read(writer, 'close_task', {
-        task: launch.id,
-        reason: 'Verified sign-in with the returning-user fixture.',
-        checks: [{ criterion, evidence: 'Signed in with the fixture using a screen reader.' }],
-      }),
-    ).toMatchObject({ status: 'closed' });
 
     const recheckComment = await read<{ commentId: string; replayed: boolean }>(writer, 'comment_on_task', evidence);
     expect(recheckComment).toMatchObject({ replayed: false });
@@ -556,7 +517,7 @@ describe('answers while an agent is disconnected', () => {
     });
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', {})).toEqual({ reviews: [], next: null });
-    expect(meter).toMatchObject({ statements: 3, rowsWritten: 0 });
+    expect(meter).toMatchObject({ statements: 2, rowsWritten: 0 });
   });
 });
 

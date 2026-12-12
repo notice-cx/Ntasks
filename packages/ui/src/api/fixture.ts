@@ -15,7 +15,6 @@ import {
   burndownWindow,
   canQueueNext,
   criteriaOf,
-  hasOutstandingAcceptance,
   isDay,
   isTimeZone,
   zoneDays,
@@ -361,7 +360,6 @@ export function createFixtureTasksApi({
     }
     const pending = [id];
     const seen = new Set<string>();
-    let open = false;
     let done = 0,
       total = 0,
       retired = 0,
@@ -373,7 +371,6 @@ export function createFixtureTasksApi({
       seen.add(parent);
       for (const task of children.get(parent) ?? []) {
         pending.push(task.id);
-        if (task.status !== 'closed') open = true;
         if (!(PROVED_TYPES as readonly string[]).includes(task.issueType)) continue;
         if (task.status === 'closed' && (task.resolution ?? 'done') !== 'done') {
           retired++;
@@ -385,14 +382,7 @@ export function createFixtureTasksApi({
         else if (task.status === 'in_progress') inProgress++;
       }
     }
-    const root = state.tasks.find((task) => task.id === id);
-    const needsVerification =
-      root &&
-      (root.status === 'open' || root.status === 'in_progress') &&
-      seen.size > 1 &&
-      !open &&
-      hasOutstandingAcceptance(root.acceptance);
-    return { done, total, retired, inProgress, blocked, ...(needsVerification ? { needsVerification: true } : {}) };
+    return { done, total, retired, inProgress, blocked };
   }
 
   function currentProject(key: string): HomeProject | null {
@@ -950,13 +940,15 @@ export function createFixtureTasksApi({
         .flatMap((task) => {
           const hasChildren = state.tasks.some((child) => child.parent === task.id);
           if (includeClosed === false && task.status === 'closed' && !hasChildren) return [];
+          const available = ready(task);
           return [
             {
               id: task.id,
               title: task.title,
               type: isTaskType(task.issueType) ? task.issueType : ('task' as const),
               status: isTaskStatus(task.status) ? task.status : ('open' as const),
-              ready: ready(task),
+              ready: available,
+              blocked: task.status === 'blocked' || (task.status === 'open' && !available),
               awaitingHuman: inboxAsk(withLinks(task)) !== null,
               hasChildren,
               closedAt: task.closedAt,

@@ -276,15 +276,6 @@ active Areas you can write and includes `areaId` on each review. With `area` it
 returns reviews for that Area only, including for read-only access. Pass `next` as `after` with the same scope for
 the next page.
 
-The first page can include one `projectToVerify` with `id`, `areaId` and
-`title` from an Area you can write. A Project can appear as soon as its
-last child closes. Its own acceptance still needs evidence. The agent
-closing work with `close_task` gets the affected Projects in
-`projectsToVerify` and should verify them in the same session. Both hints
-refer to existing Projects. Read the brief and criteria, check the delivered
-result, and close the Project with `checks` or create the missing work as
-child tasks. This does not answer an approval or change a Goal measurement.
-
 An empty first page can include `recheck` with `taskId`, `areaId`, `title` and
 `lastActivityAt`. It suggests one unassigned open task, bug, feature or
 chore with no change, comment or recorded activity for more than 30 days.
@@ -1305,9 +1296,8 @@ moves anything:
   `keep-open`, waiting on an approval or a request to do steps that is still
   open, or has open tasks under it. Label a task `keep-open` when its pull
   request covers only part of it; its holder then closes it.
-- An epic can close in the same write as its last child when it has
-  no unchecked criteria or `keep-open` label
-  ([Epics](concepts.md#epics)).
+- Closing the last open child can also close its Project or epic in the
+  same write. [Epics](concepts.md#epics) describes the conditions.
 - Only GitHub's own word closes a task: a delivery Ntasks checked came from
   GitHub, or the task store's check, which asks GitHub as the app
   ([above](#from-github)). It closes a task whose merge event GitHub never
@@ -1721,8 +1711,6 @@ per Goal. Active Projects come first. The loose preview includes up to
 12 active Projects and, when those fit, up to four more roots. The
 `moreProjects` flag indicates when the next item is another active Project.
 Project previews include a description excerpt and up to two phases.
-The app shows Projects with `progress.needsVerification` separately from
-active delivery and closed history.
 The initial response also includes up to three recent Area events in
 `changes`.
 
@@ -1782,17 +1770,14 @@ the epic's task ID. The Area's read and write permissions apply.
   each with `seq`, `taskId`, `title`, `actor`, `action`, `at` and `choice`.
   `choice` holds the recorded option, label and person, or null.
 - `POST /api/areas/:areaId/projects` takes `{ epicId }` to adopt a root epic,
-  or `{ title, description?, acceptance? }` to create a root epic and Project together.
+  or `{ title, description }` to create a root epic and Project together.
   The answer is `201` with `{ project }`. Use `Idempotency-Key` to retry a
   creation safely.
 
 Progress has `done`, `total` and `retired`, and may include `inProgress` and `blocked`. It counts delivery tasks at
 every depth, including completions outside the board window. `total`
 includes completed and outstanding delivery tasks. `retired` counts delivery
-tasks closed with a resolution other than done. `needsVerification: true`
-on a Project indicates that its descendants are all closed, the Project
-is open or in progress without a blocking dependency and its acceptance
-still needs evidence. An empty Project has no such signal.
+tasks closed with a resolution other than done.
 
 Agents use `list_bounded_projects`, `get_bounded_project` and
 `create_bounded_project` with `area` as an ID, key or prefix. The list
@@ -1800,14 +1785,31 @@ takes `cursor` and `limit`. `get_bounded_project` takes the Project's ID
 as `project` and the same optional `parent`, `cursor` and `limit` as the
 HTTP Project page. Its `include_closed` argument corresponds to `includeClosed`.
 Pass the returned `nextCursor` as `cursor` with the
-same `parent` to read more. Creation takes `epic` alone to preserve the existing brief and criteria,
-or `title` with optional `description` and `acceptance`. Set `include_project` on `get_task` to read `projectSummary`
-for a root epic. Write the description as a short product brief that makes
-sense months later. Start with who needs what and why, then define the
-scope, boundaries and how to tell if the outcome was achieved. Put
-individual deliverables and their implementation details on child tasks.
-For example, a pilot sign-in Project might open with “Returning testers
-can resume the pilot from their saved account on mobile and desktop.”
+same `parent` to read more. Creation takes `epic` alone to adopt an existing
+epic, or `title` and `description` for a new Project. Set `include_project`
+on `get_task` to read `projectSummary` for a root epic.
+
+Open the description with who needs what and why. Add the scope, relevant
+decisions and approved references. File individual deliverables as child
+tasks. If the combined work needs a separate check, file a child task
+that depends on the relevant work and close it with evidence.
+
+For example, a request to create a Project can use this body.
+
+```json
+{
+  "title": "Launch saved meals",
+  "description": "Returning cooks can save a meal and reopen it without entering each ingredient again. The first release covers private meals on the web."
+}
+```
+
+A separate check that a saved meal survives a new session belongs on a
+child task. The Project's [closure rules](concepts.md#goals-projects-and-phases)
+follow the status of its work.
+
+Older clients can still send `acceptance` when creating a Project. The
+Project page returns that text as part of the brief. Where present, the
+legacy progress field `needsVerification` is false.
 
 ### Dropped tasks a task relies on
 

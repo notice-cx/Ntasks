@@ -1,7 +1,7 @@
 import type { ProjectActivity, ProjectChild, ProjectPage, ProjectProgress } from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, Plus, Target } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
 import { AreaIcon } from '../components/AreaIcon';
@@ -22,10 +22,12 @@ import { useShortcut } from '../hooks/useShortcut';
 import { ageMs, formatAge } from '../lib/format';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
+import { projectBrief } from '../lib/project-brief';
 import { isAgentActor, statusMarkOfStored } from '../lib/symbols';
 import { actorLabel, closedTaskOrder, RESOLUTION_LABELS } from '../lib/task-model';
 import { cn } from '../lib/utils';
 import { goalTarget } from './GoalOutcome';
+import { ClosedTaskToggle, useClosedTaskHistory } from './tasks/closed-task-history';
 import { MarkdownText, TaskPrefixesProvider } from './tasks/task-markdown';
 import './project-work.css';
 
@@ -50,7 +52,13 @@ function useProjectPage(scope: Scope, parent?: string, enabled = true) {
 function ProgressCount({ progress }: { progress: ProjectProgress }) {
   return (
     <span className="project-work-count nums">
-      <strong>{progress.done}</strong> of {progress.total} done
+      {progress.total === 0 ? (
+        'No delivery tasks'
+      ) : (
+        <>
+          <strong>{progress.done}</strong> of {progress.total} done
+        </>
+      )}
     </span>
   );
 }
@@ -68,48 +76,62 @@ function TaskChildren({
   depth?: number;
   autoOpen?: boolean;
 }) {
+  const historyId = useId();
   const children = result.data?.pages.flatMap((page) => page.children) ?? [];
-  const visible = children.filter((row) => row.hasChildren || !decisions.has(row.id));
-  const rows = [
-    ...visible.filter((row) => row.status !== 'closed'),
-    ...visible.filter((row) => row.status === 'closed').sort(closedTaskOrder),
-  ];
-  const phases = rows.filter((row) => row.progress !== null && row.hasChildren);
+  const active = children.filter((row) => row.status !== 'closed' && (row.hasChildren || !decisions.has(row.id)));
+  const closed = children.filter((row) => row.status === 'closed').sort(closedTaskOrder);
+  // The Project cursor passes all open siblings before it reaches closed ones.
+  const moreHistory = closed.length > 0 && result.hasNextPage;
+  const history = useClosedTaskHistory({
+    count: closed.length,
+    hasMore: moreHistory,
+    fetching: result.isFetching,
+    failed: result.isError,
+    fetchMore: result.fetchNextPage,
+  });
+  const phases = [...active, ...closed].filter((row) => row.progress !== null && row.hasChildren);
   const hasPhaseHeadings = depth === 0 && (phases.length > 1 || phases.some((row) => row.status === 'closed'));
   // Open one branch at each of the first two levels and fetch other branches on demand.
-  const current = autoOpen && depth < 2 ? rows.find((row) => row.hasChildren && row.status !== 'closed') : undefined;
+  const current = autoOpen && depth < 2 ? active.find((row) => row.hasChildren) : undefined;
+  const renderRow = (row: ProjectChild) => (
+    <WorkRow
+      key={row.id}
+      row={row}
+      scope={scope}
+      decisions={decisions}
+      depth={depth}
+      phaseHeading={hasPhaseHeadings && row.hasChildren && row.progress !== null}
+      initiallyOpen={row.id === current?.id}
+    />
+  );
   return (
     <>
-      {rows.length > 0 && (
-        <ul className="project-work-rows">
-          {rows.map((row) => (
-            <WorkRow
-              key={row.id}
-              row={row}
-              scope={scope}
-              decisions={decisions}
-              depth={depth}
-              phaseHeading={hasPhaseHeadings && row.hasChildren && row.progress !== null}
-              initiallyOpen={row.id === current?.id}
-            />
-          ))}
+      {active.length > 0 && (
+        <ul aria-label="Open tasks" className="project-work-rows project-work-active">
+          {active.map(renderRow)}
         </ul>
       )}
+      {closed.length > 0 && (
+        <ul id={historyId} aria-label="Closed tasks" className="project-work-rows project-work-history">
+          {closed.slice(0, history.limit).map(renderRow)}
+        </ul>
+      )}
+      <ClosedTaskToggle toggle={history.toggle} listId={historyId} className="mt-2" />
       {result.isError ? (
         <ReadFailed
-          title="Couldn’t load these tasks"
+          title={moreHistory ? 'Couldn’t load closed tasks' : 'Couldn’t load these tasks'}
           error={result.error}
           retrying={result.isFetching}
           onRetry={() => void (result.isFetchNextPageError ? result.fetchNextPage() : result.refetch())}
         />
       ) : result.isPending ? (
         <PageSkeleton shape="list" />
-      ) : result.hasNextPage ? (
+      ) : result.hasNextPage && !moreHistory ? (
         <Button size="sm" className="mt-3" disabled={result.isFetching} onClick={() => void result.fetchNextPage()}>
           Show more tasks
         </Button>
       ) : (
-        rows.length === 0 && <p className="mt-4 text-label text-ink-3">No tasks to show.</p>
+        active.length === 0 && closed.length === 0 && <p className="mt-4 text-label text-ink-3">No tasks to show.</p>
       )}
     </>
   );
@@ -197,7 +219,7 @@ function WorkRow({
         <StatusMark
           status={status}
           label={retired || (row.needsDecision && status === 'blocked') ? null : undefined}
-          muted={retired !== null}
+          muted={closed && (!phaseHeading || retired !== null)}
           size={phaseHeading ? 18 : 13}
         />
         <div className="project-work-task">
@@ -297,8 +319,7 @@ export default function ProjectWorkRoute() {
   const result = useProjectPage(scope, undefined, capabilities.boundedProjects === true);
   const first = result.data?.pages[0];
   const project = first?.project;
-  const description = project?.description;
-  const acceptance = project?.acceptance;
+  const description = project && projectBrief(project.description, project.acceptance);
   useChangeFeed([{ project: area, lastSeq: first?.lastSeq }], areas.data);
   usePageTitle(project?.title ?? 'Project');
   const canCreate = !!project && !!selectedArea && !selectedArea.disabled && operationAvailable(capabilities, 'create');
@@ -412,17 +433,6 @@ export default function ProjectWorkRoute() {
                 {description?.trim() && (
                   <MarkdownText source={description} className="project-work-description project-work-markdown" />
                 )}
-                {acceptance?.trim() && (
-                  <section className="mt-4 max-w-[75ch]">
-                    <h2 className="m-0 text-sm font-semibold text-ink">Done when</h2>
-                    {project.progress.needsVerification && (
-                      <p className="mt-1 mb-0 text-label text-ink-2">
-                        Needs verification. All tasks are closed and these criteria still need evidence.
-                      </p>
-                    )}
-                    <MarkdownText source={acceptance} className="mt-2 project-work-markdown" />
-                  </section>
-                )}
               </TaskPrefixesProvider>
             </header>
             <div className="project-work-layout">
@@ -432,11 +442,13 @@ export default function ProjectWorkRoute() {
                   <h2>Task progress</h2>
                   <ProgressCount progress={project.progress} />
                 </div>
-                <SegmentedProgress progress={project.progress} label="Delivery task progress" />
+                {project.progress.total > 0 && (
+                  <SegmentedProgress progress={project.progress} label="Delivery task progress" />
+                )}
                 {project.progress.retired > 0 && (
                   <p className="project-work-retired-count nums">{project.progress.retired} retired</p>
                 )}
-                <TaskChildren scope={scope} result={result} decisions={decisionIds} />
+                <TaskChildren key={project.id} scope={scope} result={result} decisions={decisionIds} />
               </section>
               {((wide && waiting) || project.goal || changes.length > 0) && (
                 <aside className="project-work-rail" aria-label="Project context">

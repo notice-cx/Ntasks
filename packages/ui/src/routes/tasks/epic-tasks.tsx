@@ -1,3 +1,4 @@
+import { isTaskResolution } from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ChevronRight } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
@@ -14,8 +15,9 @@ import { heldByApprovals } from '../../lib/board-read';
 import { formatInt } from '../../lib/format';
 import { usePaths } from '../../lib/paths';
 import { STATUS_MARK_LABELS, statusMarkFor, type StatusMark as Mark } from '../../lib/symbols';
-import { closedTaskOrder, inboxAsk } from '../../lib/task-model';
+import { closedTaskOrder, inboxAsk, RESOLUTION_LABELS } from '../../lib/task-model';
 import { cn } from '../../lib/utils';
+import { ClosedTaskToggle, useClosedTaskHistory } from './closed-task-history';
 
 const STATES = [
   ['done', 'done'],
@@ -40,20 +42,22 @@ export function EpicTasks({
   closedChildren: ClosedChildrenPage | undefined;
 }) {
   const heading = useId();
+  const historyId = useId();
   const api = useTasksApi();
-  const [show, setShow] = useState(8);
-  const [started, setStarted] = useState(false);
+  const [openLimit, setOpenLimit] = useState(8);
   const after = closedChildren?.nextCursor ?? undefined;
   const pages = useInfiniteQuery({
     queryKey: ['task', project, id, 'closed-children', after],
     initialPageParam: after,
     queryFn: ({ pageParam, signal }) => api.closedChildren!(id, project, pageParam!, signal),
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    enabled: started && after !== undefined && api.closedChildren !== undefined,
+    // Let task invalidations refresh history once its first page has been requested.
+    enabled: (query) => after !== undefined && api.closedChildren !== undefined && query.state.data !== undefined,
     retry: retryRead,
+    staleTime: 15_000,
   });
   const historyPages = pages.data?.pages;
-  const { tasks, parts, missingClosed } = useMemo(() => {
+  const { active, closed, parts, missingClosed } = useMemo(() => {
     const statuses = new Map(siblings.map((task) => [task.id, task.status]));
     const held = heldByApprovals(siblings.filter((task) => inboxAsk(task) !== null));
     const direct = siblings.filter((task) => task.parent === id);
@@ -70,16 +74,52 @@ export function EpicTasks({
     for (const [mark, part] of STATES) {
       if (mark !== 'done') parts[part] = active.filter((row) => row.mark === mark).length;
     }
-    const done = [...closed.values()].sort(closedTaskOrder).map((task) => ({ task, mark: 'done' as const }));
     return {
-      tasks: [...active, ...done],
+      active,
+      closed: [...closed.values()].sort(closedTaskOrder).map((task) => ({ task, mark: 'done' as const })),
       parts,
       missingClosed: closedChildren === undefined ? Math.max(0, parts.done - closed.size) : 0,
     };
   }, [id, epic?.closed, siblings, closedChildren, historyPages]);
   const paths = usePaths();
-  const remaining = Math.max(0, tasks.length - show);
-  const moreHistory = api.closedChildren !== undefined && (historyPages ? pages.hasNextPage : after !== undefined);
+  const remainingOpen = active.length - openLimit;
+  const history = useClosedTaskHistory({
+    count: closed.length,
+    hasMore: api.closedChildren !== undefined && (historyPages ? pages.hasNextPage : after !== undefined),
+    fetching: pages.isFetching,
+    failed: pages.isError,
+    fetchMore: pages.fetchNextPage,
+  });
+  const renderRow = ({ task, mark }: (typeof active)[number] | (typeof closed)[number]) => {
+    const retired =
+      mark === 'done' && task.resolution && task.resolution !== 'done'
+        ? isTaskResolution(task.resolution)
+          ? RESOLUTION_LABELS[task.resolution]
+          : 'Closed'
+        : null;
+    return (
+      <li key={task.id} data-linked-task={task.id}>
+        <Link
+          to={paths.task(task.id)}
+          className={cn(
+            'group grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 bg-status-tint px-3 py-2 text-sm no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:grid-cols-[auto_94px_minmax(0,1fr)_auto]',
+            mark === 'done' ? 'text-ink-3 hover:text-ink focus-visible:text-ink' : 'text-ink',
+          )}
+          data-status-tint={mark === 'done' ? 'closed' : mark}
+        >
+          <StatusMark status={mark} muted={mark === 'done'} label={retired ? 'Closed' : undefined} />
+          <span className="nums truncate text-meta text-ink-3 max-sm:hidden">{task.id}</span>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.75 gap-y-1">
+            {task.issueType === 'epic' ? <EpicBadge /> : null}
+            <span className="min-w-0 [overflow-wrap:anywhere]">{task.title}</span>
+            {retired && <span className="text-meta text-ink-3">{retired}</span>}
+          </span>
+          <ChevronRight aria-hidden size={14} className="text-ink-3 group-hover:text-ink" />
+        </Link>
+      </li>
+    );
+  };
+  const listClass = 'm-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0';
 
   return (
     <section aria-labelledby={heading} className="grid gap-3" data-epic-tasks="">
@@ -105,59 +145,38 @@ export function EpicTasks({
           </ul>
         </div>
       ) : null}
-      {tasks.length > 0 ? (
-        <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-xl border border-border p-0">
-          {tasks.slice(0, show).map(({ task, mark }) => (
-            <li key={task.id} data-linked-task={task.id}>
-              <Link
-                to={paths.task(task.id)}
-                className={cn(
-                  'group grid min-h-11 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2.5 bg-status-tint px-3 py-2 text-sm no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:grid-cols-[auto_94px_minmax(0,1fr)_auto]',
-                  mark === 'done' ? 'text-ink-2' : 'text-ink',
-                )}
-                data-status-tint={mark === 'done' ? 'closed' : mark}
-              >
-                <StatusMark
-                  status={mark}
-                  muted={mark === 'done'}
-                  label={mark === 'done' && (task.resolution ?? 'done') !== 'done' ? 'Closed' : undefined}
-                />
-                <span className="nums truncate text-meta text-ink-3 max-sm:hidden">{task.id}</span>
-                <span className="flex min-w-0 flex-wrap items-center gap-x-1.75 gap-y-1">
-                  {task.issueType === 'epic' ? <EpicBadge /> : null}
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{task.title}</span>
-                </span>
-                <ChevronRight aria-hidden size={14} className="text-ink-3 group-hover:text-ink" />
-              </Link>
-            </li>
-          ))}
+      {active.length > 0 && (
+        <ul aria-label="Open tasks" className={listClass}>
+          {active.slice(0, openLimit).map(renderRow)}
         </ul>
-      ) : (
-        <p className="m-0 text-sm text-ink-3">{missingClosed > 0 ? 'No open tasks' : 'No tasks in this epic'}</p>
       )}
-      {pages.isError ? (
-        <ReadFailed
-          title="Couldn't load more tasks"
-          error={pages.error}
-          retrying={pages.isFetching}
-          onRetry={() => void (pages.isFetchNextPageError ? pages.fetchNextPage() : pages.refetch())}
-        />
-      ) : remaining > 0 || moreHistory ? (
+      {remainingOpen > 0 && (
         <Button
           type="button"
           size="sm"
           className="justify-self-start"
-          disabled={pages.isFetching}
-          onClick={() => {
-            setShow((count) => count + 25);
-            if (remaining > 0) return;
-            if (historyPages) void pages.fetchNextPage();
-            else setStarted(true);
-          }}
+          onClick={() => setOpenLimit((count) => count + 25)}
         >
-          {remaining > 0 ? `Show ${formatInt(Math.min(25, remaining))} more` : 'Show more'}
+          Show {formatInt(Math.min(25, remainingOpen))} more open tasks
         </Button>
-      ) : null}
+      )}
+      {closed.length > 0 && (
+        <ul id={historyId} aria-label="Closed tasks" className={cn(listClass, active.length > 0 && 'mt-3')}>
+          {closed.slice(0, history.limit).map(renderRow)}
+        </ul>
+      )}
+      {active.length === 0 && closed.length === 0 && (
+        <p className="m-0 text-sm text-ink-3">{missingClosed > 0 ? 'No open tasks' : 'No tasks in this epic'}</p>
+      )}
+      <ClosedTaskToggle toggle={history.toggle} listId={historyId} />
+      {pages.isError && (
+        <ReadFailed
+          title="Couldn't load closed tasks"
+          error={pages.error}
+          retrying={pages.isFetching}
+          onRetry={() => void pages.fetchNextPage({ cancelRefetch: false })}
+        />
+      )}
       {missingClosed > 0 ? (
         <p className="m-0 text-meta text-ink-3">
           {formatInt(missingClosed)} {missingClosed === 1 ? 'task closed' : 'tasks closed'} before this week

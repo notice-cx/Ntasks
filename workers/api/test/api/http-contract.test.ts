@@ -539,7 +539,9 @@ async function drive(): Promise<readonly Sample[]> {
     await as('POST /api/tasks/:id/close', task(id, '/close'), inProject({ reason: 'Done.' }));
   const review = await create({ title: 'Review the launch plan', parent: nextLaunch });
   await as('POST /api/tasks/:id/close', task(review, '/close'), inProject({ reason: 'Plan reviewed.' }));
-  await as(projectRoute, `${plans}/${nextLaunch}`);
+  expect(await as(projectRoute, `${plans}/${nextLaunch}`)).toMatchObject({
+    project: { status: 'closed', progress: { done: 1, total: 1, needsVerification: false } },
+  });
   await as(
     'POST /api/tasks/:id/close',
     task(nextLaunch, '/close'),

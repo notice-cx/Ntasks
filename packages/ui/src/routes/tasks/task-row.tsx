@@ -262,7 +262,12 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
       fieldAvailable(capabilities, 'claim') &&
       !claim.isPending,
     park: context.actionable && !done && fieldAvailable(capabilities, 'defer'),
-    closeDone: context.actionable && !done && !declinedOnClose(task) && operationAvailable(capabilities, 'close'),
+    closeDone:
+      progress === undefined &&
+      context.actionable &&
+      !done &&
+      !declinedOnClose(task) &&
+      operationAvailable(capabilities, 'close'),
     closeAs: context.actionable && !done && operationAvailable(capabilities, closeOperation(task)),
     assign: context.actionable && !done && fieldAvailable(capabilities, 'assignee'),
     priority: context.actionable && !done && fieldAvailable(capabilities, 'priority'),
@@ -351,7 +356,7 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
         </RowAge>
       </Row>
       {form === 'park' ? <ParkForm task={task} onDone={() => setForm(null)} /> : null}
-      {form === 'close' ? (
+      {form === 'close' && can.closeDone ? (
         <RowPanel>
           <CloseDoneForm
             id={task.id}

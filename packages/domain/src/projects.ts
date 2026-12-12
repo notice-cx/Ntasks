@@ -32,6 +32,7 @@ export interface ProjectSummary {
 
 export interface ProjectDetail extends ProjectSummary {
   readonly description: string;
+  /** @deprecated Project outcome text from the old acceptance field. Use description for new briefs. */
   readonly acceptance?: string;
   readonly goal: (Pick<Goal, 'id' | 'title'> & { readonly criterion?: GoalCriterion }) | null;
 }
@@ -110,4 +111,10 @@ export interface ProjectPage {
 }
 
 export type NewProjectInput =
-  { readonly epicId: string } | { readonly title: string; readonly description?: string; readonly acceptance?: string };
+  | { readonly epicId: string }
+  | {
+      readonly title: string;
+      readonly description?: string;
+      /** @deprecated Accepted from older clients. Put the outcome in description. */
+      readonly acceptance?: string;
+    };

@@ -102,6 +102,7 @@ import {
 } from '../lib/task-model';
 import { ageMs, formatAge } from '../lib/format';
 import { usePaths } from '../lib/paths';
+import { projectBrief } from '../lib/project-brief';
 import { activityOf } from '../lib/live';
 import { taskPrefix } from '../lib/task-path';
 import { cn } from '../lib/utils';
@@ -309,7 +310,7 @@ function TaskPage({
 }) {
   const key = project.key;
   const paths = usePaths();
-  const projectRoot = planning?.project?.id === task.id;
+  const projectRoot = planning?.project?.id === task.id || epic?.projectProgress !== undefined;
   const capabilities = useCapabilities(key);
   const hides = useAnswerHides();
   const answer = useInboxAnswer();
@@ -334,7 +335,7 @@ function TaskPage({
 
   const closed = task.status === 'closed';
   const answered = hides(task.id, fetchedAt);
-  const ask = answered ? null : inboxAsk(task);
+  const ask = answered || projectRoot ? null : inboxAsk(task);
   const choices = ask === 'choose' ? (task.choices ?? null) : null;
   const hasAnswer = task.answer != null ? task.answer.disputedBy == null : task.choice != null;
   const showImpact =
@@ -378,10 +379,10 @@ function TaskPage({
   const markLiveReason = reasonFor(operationAvailable(capabilities, 'deliver'));
   const claimable = task.status === 'open' && task.assignee === null && (!isInNext(task) || task.ready);
   const canManageNext = canAddToNext(task) && canUseNext(capabilities);
-  const doneOffered = !declinedOnClose(task) && operationAvailable(capabilities, 'close');
-  const acceptOffered = !isGate(task) && operationAvailable(capabilities, 'accept');
+  const doneOffered = !projectRoot && !declinedOnClose(task) && operationAvailable(capabilities, 'close');
+  const acceptOffered = !projectRoot && !isGate(task) && operationAvailable(capabilities, 'accept');
   // A person's acceptance that an agent recorded for them, which they can withdraw.
-  const acceptanceDisputable = closed && task.closeAcceptance?.relayed !== undefined;
+  const acceptanceDisputable = !projectRoot && closed && task.closeAcceptance?.relayed !== undefined;
 
   function pickClose(resolution: TaskResolution) {
     if (resolution === 'done') {
@@ -530,14 +531,14 @@ function TaskPage({
       </>
     );
   } else if (ask === null && !closed && !answered) {
-    actions = closeMenu('Close', doneOffered, canManageNext ? 'secondary' : 'primary');
+    actions = closeMenu(projectRoot ? 'Close as' : 'Close', doneOffered, canManageNext ? 'secondary' : 'primary');
   }
 
   const panelBody =
     closeAs.box ??
-    (panel?.kind === 'close-done' ? (
+    (panel?.kind === 'close-done' && !projectRoot ? (
       <CloseDoneForm id={task.id} project={key} acceptance={task.acceptance} multiline onDone={() => setPanel(null)} />
-    ) : panel?.kind === 'accept' && !closed ? (
+    ) : panel?.kind === 'accept' && !closed && !projectRoot ? (
       <AcceptForm
         id={task.id}
         project={key}
@@ -587,14 +588,16 @@ function TaskPage({
     task.closeAcceptance && task.closeReason === ACCEPTED_REASON
       ? null
       : closeNote(task.closeReason, resolution, task.duplicateOf ?? null, task.delivery);
-  const acceptance = task.closeAcceptance
-    ? {
-        acceptance: task.closeAcceptance,
-        person: actorOf(task.closeAcceptance.by, null, actors).name,
-        relayer: task.closeAcceptance.relayed ? actorOf(task.closeAcceptance.relayed.by, null, actors).name : null,
-      }
-    : null;
-  const writable = (field: string) => !closed && fieldAvailable(capabilities, field);
+  const acceptance =
+    !projectRoot && task.closeAcceptance
+      ? {
+          acceptance: task.closeAcceptance,
+          person: actorOf(task.closeAcceptance.by, null, actors).name,
+          relayer: task.closeAcceptance.relayed ? actorOf(task.closeAcceptance.relayed.by, null, actors).name : null,
+        }
+      : null;
+  const writable = (field: string) =>
+    !closed && !(projectRoot && field === 'acceptance') && fieldAvailable(capabilities, field);
 
   return (
     <div className="@container flex min-h-screen flex-col">
@@ -736,7 +739,7 @@ function TaskPage({
         <div
           className={cn(
             'border-border bg-canvas px-4 py-5 max-lg:border-y lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-s',
-            (task.issueType === 'decision' || ask !== null) && 'max-lg:order-last',
+            (projectRoot || task.issueType === 'decision' || ask !== null) && 'max-lg:order-last',
           )}
           data-task-side=""
         >
@@ -758,6 +761,7 @@ function TaskPage({
           <TaskText
             task={task}
             project={key}
+            projectRoot={projectRoot}
             editing={editing}
             onEditing={setEditing}
             ticking={ticking}
@@ -1023,6 +1027,7 @@ function SectionHeading({ title, count, children }: { title: string; count?: Rea
 function TaskText({
   task,
   project,
+  projectRoot,
   editing,
   onEditing,
   ticking,
@@ -1032,6 +1037,7 @@ function TaskText({
 }: {
   task: LiveTask;
   project: string;
+  projectRoot: boolean;
   editing: TextField | null;
   onEditing: (field: TextField | null) => void;
   ticking: boolean;
@@ -1042,11 +1048,12 @@ function TaskText({
   const capabilities = useCapabilities(project);
   const save = useFieldSave(task.id, project);
   const closed = task.status === 'closed';
+  const description = projectRoot ? projectBrief(task.description, task.acceptance) : task.description;
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => setShown(null), [task.acceptance]);
   const acceptance = shown ?? task.acceptance;
   const checklist = taskListItems(acceptance);
-  const canTick = !closed && fieldAvailable(capabilities, 'acceptance');
+  const canTick = !projectRoot && !closed && fieldAvailable(capabilities, 'acceptance');
 
   const { data: account, refetch: refetchAccount } = useAccount(capabilities.acceptanceChecks === true && canTick);
   const [revision, setRevision] = useState<{ next: string; prior: string; checks: AcceptanceCheck[] } | null>(null);
@@ -1105,6 +1112,7 @@ function TaskText({
         label="Description"
         field="description"
         value={task.description}
+        displayedValue={description}
         writable={!closed && fieldAvailable(capabilities, 'description')}
         editing={editing === 'description'}
         onEditing={(on) => onEditing(on ? 'description' : null)}
@@ -1112,30 +1120,32 @@ function TaskText({
           save({ label: 'the description', edit: { description: next }, undo: { description: task.description } })
         }
       >
-        <MarkdownText source={task.description} />
+        <MarkdownText source={description} />
       </LongText>
       {decision}
-      <LongText
-        label="Done when"
-        field="acceptance"
-        value={task.acceptance}
-        heading
-        count={checklist.total > 0 ? `${checklist.done}/${checklist.total}` : undefined}
-        writable={!closed && fieldAvailable(capabilities, 'acceptance')}
-        editing={editing === 'acceptance'}
-        onEditing={(on) => onEditing(on ? 'acceptance' : null)}
-        onCommit={editAcceptance}
-        hidden={revision !== null}
-      >
-        <MarkdownText
-          source={acceptance}
-          toggleDisabled={ticking || reviewing}
-          {...(canTick && checklist.total > 0
-            ? { onToggleTask: (line: number) => void editAcceptance(toggleTaskListLine(acceptance, line), true) }
-            : {})}
-        />
-      </LongText>
-      {revision ? (
+      {!projectRoot && (
+        <LongText
+          label="Done when"
+          field="acceptance"
+          value={task.acceptance}
+          heading
+          count={checklist.total > 0 ? `${checklist.done}/${checklist.total}` : undefined}
+          writable={canTick}
+          editing={editing === 'acceptance'}
+          onEditing={(on) => onEditing(on ? 'acceptance' : null)}
+          onCommit={editAcceptance}
+          hidden={revision !== null}
+        >
+          <MarkdownText
+            source={acceptance}
+            toggleDisabled={ticking || reviewing}
+            {...(canTick && checklist.total > 0
+              ? { onToggleTask: (line: number) => void editAcceptance(toggleTaskListLine(acceptance, line), true) }
+              : {})}
+          />
+        </LongText>
+      )}
+      {!projectRoot && revision ? (
         <form
           className="grid min-w-0 gap-3"
           onSubmit={(event) => {
@@ -1195,6 +1205,7 @@ function LongText({
   label,
   field,
   value,
+  displayedValue = value,
   heading = false,
   hidden = false,
   count,
@@ -1207,6 +1218,7 @@ function LongText({
   label: string;
   field: string;
   value: string;
+  displayedValue?: string;
   /** Whether the field shows its name above it; the description is the page's text and shows none. */
   heading?: boolean;
   hidden?: boolean;
@@ -1219,7 +1231,7 @@ function LongText({
 }) {
   const [draft, setDraft] = useState(value);
   const [saving, setSaving] = useState(false);
-  const empty = value.trim() === '';
+  const empty = displayedValue.trim() === '';
   useEffect(() => {
     if (!editing) setDraft(value);
   }, [value, editing]);

@@ -235,10 +235,20 @@ describe('lint', () => {
     ).task;
     const complete = (await tasks.createTask(project.id, { title: 'Complete', acceptance: 'Merged.' }, AGENT)).task;
 
-    const missing = await tasks.lint(project.id, [bare.id, bug.id, complete.id]);
+    const epic = (await tasks.createTask(project.id, { title: 'Ordinary epic', type: 'epic' }, AGENT)).task;
+    const bounded = (
+      await tasks.createBoundedProject(
+        project.id,
+        { title: 'Launch the pilot', description: 'Test saved meals.' },
+        AGENT,
+      )
+    ).task;
+
+    const missing = await tasks.lint(project.id, [bare.id, bug.id, complete.id, epic.id, bounded.id]);
 
     expect(Object.fromEntries(missing)).toEqual({
       [bare.id]: ['acceptance'],
+      [epic.id]: ['acceptance'],
       [bug.id]: ['## Steps to Reproduce'],
     });
   });
