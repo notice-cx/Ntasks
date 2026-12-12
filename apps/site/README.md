@@ -4,19 +4,19 @@ The site at [ntasks.notice.cx](https://ntasks.notice.cx): the landing page at
 `/`, the Markdown in [`docs/`](../../docs/) rendered as the docs at
 `/docs/`, and the Shared Work Protocol in [`spec/`](../../spec/) at
 `/spec/`, the last two with search, a sidebar and light and dark themes.
-All three take the look of [www.notice.cx](https://www.notice.cx), the
-Notice website this site belongs to: its paper palette in light, its night palette in dark, Inter, and
-the wordmark in Stack Sans Notch.
+The landing page and docs share the theme preference, Inter text and a
+Stack Sans Notch wordmark. The landing page keeps the illustrated header
+dark in both themes.
 
 | Path | Holds |
 |---|---|
 | `protocol/` | The Shared Work Protocol: VitePress reads `spec/` in place and serves it at `/spec/` with the docs' theme, and copies `spec/schemas/` to `/spec/v0/schemas/`, the address each schema's `$id` names |
-| `index.html`, `404.html`, `src/` | The landing page and the 404 page for addresses outside `/docs/`, built with Vite. The page's script runs the theme switch, the copy buttons and the walkthrough tabs, and starts each loop diagram when it scrolls into view; the page reads without it. The diagrams themselves are CSS in `src/landing.css` |
+| `index.html`, `404.html`, `src/` | The landing page and the 404 page for addresses outside `/docs/`, built with Vite. The page's script runs the theme switch, intro video, sign-in decision example, product tour tabs and copy buttons. The example changes only the page in the visitor's browser |
 | `.vitepress/` | The docs: [VitePress](https://vitepress.dev) reads `docs/` in place, with its default theme in those colours and fonts |
 | `lib/` | The rules both builds share: how the docs' Markdown renders, the sidebar, the link check |
 | `src/tokens.css` | The colours and fonts both builds use, taken from www.notice.cx |
-| `public/` | Headers, robots rules, social cards and favicon fallbacks, copied into the build as they are |
-| `design/` | The editable social-card layout and [image/export notes](design/README.md) |
+| `public/` | Headers, robots rules, intro video, social cards and favicon fallbacks, copied into the build as they are |
+| `design/` | The editable video and social card layouts and [image/export notes](design/README.md) |
 | `lib/social.ts`, `lib/discovery.ts` | Shared link-preview and favicon metadata, structured data, and the generated `llms.txt` documentation directory |
 | `lib/statcounter.ts` | The [Statcounter](https://statcounter.com) counter every page carries, with the project's id and security code. It counts each page a visitor opens, the docs' and spec's in-place page changes included, and its script loads only at ntasks.notice.cx, so a local build or preview counts no visit unless it is opened with JavaScript off |
 | `wrangler.jsonc` | The Cloudflare Worker that serves the build. It has no script, only the files |

@@ -29,8 +29,8 @@
         display: grid;
         grid-template-rows: auto auto minmax(0, 1fr);
         gap: 24px;
-        padding: 36px 52px 30px;
-        background: var(--canvas);
+        padding: 36px 52px 0;
+        background: #0b0e14 url('../src/images/ridgeline.webp') center top / 100% 100% no-repeat;
         color: var(--ink);
         font-family: var(--font-sans);
         -webkit-font-smoothing: antialiased;
@@ -54,11 +54,13 @@
       }
       .address {
         font-size: 21px;
-        color: var(--ink-2);
+        color: #c4cbdd;
       }
       h1 {
-        margin: 0;
-        font-size: 76px;
+        text-align: center;
+        max-width: 15em;
+        margin: 0 auto;
+        font-size: 70px;
         font-weight: 600;
         line-height: 1.04;
         letter-spacing: -0.05em;
@@ -66,9 +68,11 @@
       }
       .preview {
         display: block;
+        justify-self: center;
+        width: 76%;
         overflow: hidden;
         border: 1px solid var(--border-strong);
-        border-radius: 18px;
+        border-radius: 18px 18px 0 0;
         background: var(--background);
       }
       .preview img {
@@ -80,7 +84,7 @@
       @media (min-height: 1000px) {
         body {
           padding: 52px;
-          gap: 36px;
+          gap: 78px;
         }
         .brand {
           font-size: 42px;
@@ -93,7 +97,11 @@
           font-size: 24px;
         }
         h1 {
-          font-size: 90px;
+          font-size: 88px;
+        }
+        .preview {
+          align-self: start;
+          border-radius: 18px;
         }
       }
       @media (min-height: 1500px) {
@@ -112,7 +120,7 @@
           font-size: 30px;
         }
         h1 {
-          font-size: 116px;
+          font-size: 106px;
         }
         .preview {
           justify-self: center;

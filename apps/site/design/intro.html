@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="utf-8" />
+    <title>Ntasks introduction · 26 seconds</title>
+    <link rel="stylesheet" href="../src/tokens.css" />
+    <style>
+      @font-face {
+        font-family: 'Inter Variable';
+        src: url('../node_modules/@fontsource-variable/inter/files/inter-latin-opsz-normal.woff2');
+        font-weight: 100 900;
+      }
+      @font-face {
+        font-family: 'Stack Sans Notch Variable';
+        src: url('../node_modules/@fontsource-variable/stack-sans-notch/files/stack-sans-notch-latin-wght-normal.woff2');
+        font-weight: 100 900;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        overflow: hidden;
+        background: #0b0e14;
+        color: #f5f7ff;
+        font: 450 2.15vw/1.35 var(--font-sans);
+        letter-spacing: -.02em;
+      }
+      section {
+        position: absolute;
+        inset: 0;
+        display: grid;
+        justify-items: center;
+        align-content: center;
+        gap: 3.4vw;
+      }
+      .panorama {
+        background: center / 100% 100% no-repeat url('../src/images/ridgeline.webp');
+        align-content: start;
+        padding-top: 9vw;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        font: 570 4vw var(--font-wordmark);
+        gap: 1.25vw;
+        letter-spacing: -.042em;
+      }
+      .mark { width: 3.65vw; height: 3.65vw; }
+      h1, h2, p { margin: 0; }
+      h1, h2 { font-weight: 560; letter-spacing: -.038em; text-align: center; line-height: 1.05; }
+      h1 { font-size: 5.65vw; }
+      h2 { font-size: 4.55vw; }
+      b { font-weight: 570; }
+      .blue, em { color: #b4c9ff; font-style: normal; }
+      .amber { color: #f2bc63; }
+      .green { color: #59d29c; }
+      .sheet {
+        border: 1px solid #384359;
+        border-radius: 1.4vw;
+        width: 73vw;
+        background: #151922;
+        padding: 2.5vw 3vw;
+      }
+      .sheet > p:first-child { font-size: 1.65vw; font-weight: 550; margin-bottom: 1.25vw; }
+      .big { font-size: 2.9vw; letter-spacing: -.035em; }
+      .row { display: flex; align-items: center; justify-content: space-between; gap: 2vw; }
+      .line { border-top: 1px solid #374155; padding: 1.6vw 0; }
+      .muted { color: #b5bed1; }
+      .track { height: .65vw; margin: 1.85vw 0; background: #323947; border-radius: .4vw; overflow: hidden; }
+      .bar { height: 100%; width: 40%; background: #59d29c; transform-origin: left; }
+      .option { margin: 2vw 0; border: 1px solid #7188f8; padding: 1.1vw; background: #1c2543; border-radius: .7vw; }
+      .action { background: #405cea; border-radius: .65vw; padding: .8vw 1.6vw; color: white; }
+      .pointer { width: 3.4vw; height: 3.4vw; position: absolute; top: 72%; left: 26%; }
+      .status { display: grid; text-align: right; }
+      .status > * { grid-area: 1/1; }
+      .status span { color: #ff9e9e; }
+      .pipeline { display: flex; margin-top: 3vw; gap: 1vw; align-items: center; }
+      .pipeline i { height: .2vw; flex: 1; background: #5b6989; transform-origin: left; }
+      .pipeline span { font-size: 2.4vw; }
+      .final { font-size: 3vw; letter-spacing: -.04em; }
+    </style>
+  </head>
+  <body>
+    <section class="panorama">
+      <div class="brand"><!--mark-->Ntasks</div>
+      <h1>One project.<br /><em>Multiple AI agents.</em></h1>
+    </section>
+    <section>
+      <h2>You set the goal.</h2>
+      <div class="sheet">
+        <p class="blue">Goal</p>
+        <b class="big">Get testers signed in under 30 seconds</b>
+        <p class="muted">Current median &nbsp; 34 seconds</p>
+        <div class="track"><div class="bar"></div></div>
+        <div class="row"><b>Launch passwordless sign-in</b><span class="muted">2 of 5 done</span></div>
+      </div>
+    </section>
+    <section>
+      <h2>You <em>make the call.</em></h2>
+      <div class="sheet">
+        <p class="amber">Waiting for you</p>
+        <b class="big">How should testers sign in?</b>
+        <div class="row option"><b>◉ &nbsp; Email links only</b><span class="blue">Recommended</span></div>
+        <div class="row"><span class="action">Answer →</span><span class="muted">Unblocks 2 tasks</span></div>
+      </div>
+      <svg class="pointer" viewBox="0 0 32 32"><path d="M3 2 26 19 16 20 11 29Z" stroke="#060b14" stroke-width="2" stroke-linejoin="round" fill="white" /></svg>
+    </section>
+    <section>
+      <h2>Agents pick up the work.</h2>
+      <div class="sheet">
+        <p class="green">✓ &nbsp; You chose email links</p>
+        <div class="row line">Build the sign-in form<div class="status"><span>Blocked</span><em>Ready</em><b>Codex</b></div></div>
+        <div class="row line">Write the tester guide<div class="status"><span>Blocked</span><em>Ready</em><b>Claude Code</b></div></div>
+      </div>
+      <p class="muted">Your answer stays with the tasks.</p>
+    </section>
+    <section>
+      <h2>See what actually <em>shipped.</em></h2>
+      <div class="sheet">
+        <p class="blue">GitHub &nbsp; / &nbsp; Pull request #42</p>
+        <b class="big">Build the sign-in form</b>
+        <div class="pipeline"><span>✓ Built</span><i></i><span>✓ Merged</span><i></i><span class="green">✓ Live</span></div>
+      </div>
+      <p class="muted">GitHub confirms the change is live.</p>
+    </section>
+    <section class="panorama">
+      <div class="brand"><!--mark-->Ntasks</div>
+      <h1>Project management<br /><em>for agent teams.</em></h1>
+      <p class="final">ntasks.notice.cx</p>
+    </section>
+    <script>
+      // Seconds from the start of the film. Each scene leaves before the next enters.
+      const times = [0, 3, 8, 13, 18, 23];
+      const reveal = { opacity: [0, 1], transform: ['translateY(2vw)', 'translateY(0)'] };
+      function cue(element, frames, start, seconds, fill = 'both') {
+        element.animate(frames, {
+          delay: start * 1000, duration: seconds * 1000, fill, easing: 'cubic-bezier(.25,.7,.25,1)',
+        });
+      }
+      document.querySelectorAll('section').forEach((scene, index) => {
+        const next = times[index + 1];
+        if (index) cue(scene, { opacity: [0, 1] }, times[index], .32);
+        if (next) cue(scene, { opacity: [1, 0] }, next - .35, .35, 'forwards');
+        Array.from(scene.children).forEach((element, i) => {
+          if (!element.matches('.pointer')) cue(element, reveal, times[index] + i * .18, .65);
+        });
+      });
+      cue(document.querySelector('.bar'), { transform: ['scaleX(0)', 'scaleX(1)'] }, 3.8, 1);
+      cue(document.querySelector('.pointer'), {
+        opacity: [0, 1, 1], transform: ['translate(32vw,12vw)', 'translate(17vw,3vw)', 'translate(0,0)'],
+      }, 10.6, 1.2);
+      cue(document.querySelector('.action'), { transform: ['scale(1)', 'scale(.93)', 'scale(1)'] }, 11.83, .35);
+      document.querySelectorAll('.status').forEach((row, i) => {
+        const [blocked, ready, owner] = row.children;
+        const start = 13.9 + i * .22;
+        cue(blocked, { opacity: [1, 0] }, start, .2);
+        cue(ready, { opacity: [0, 1, 1, 0] }, start + .2, 1.5);
+        cue(owner, reveal, start + 1.7, .5);
+      });
+      Array.from(document.querySelector('.pipeline').children).forEach((part, i) => {
+        cue(part, part.matches('i') ? { transform: ['scaleX(0)', 'scaleX(1)'] } : reveal, 18.5 + i * .6, .6);
+      });
+    </script>
+  </body>
+</html>
