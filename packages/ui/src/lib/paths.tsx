@@ -3,7 +3,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 /**
  * The addresses of the app's pages. The board is the base path itself, a task is
  * `<base>/<id>`, and workspace views include `<base>/focus`, `<base>/live`,
- * `<base>/activity/recent` and `<base>/settings`, whose tabs are
+ * `<base>/activity/recent`, `<base>/rules` and `<base>/settings`, whose tabs are
  * `<base>/settings/<tab>`, Areas and Members among them. An Area's overview
  * and task queue share the Area base path. Older Area addresses still open
  * the same pages.
@@ -16,6 +16,8 @@ export interface AppPaths {
   readonly waiting: string;
   readonly activity: string;
   readonly activityRecent: string;
+  readonly rules: string;
+  rule(id: string): string;
   readonly focus: string;
   readonly live: string;
   /** Settings's Areas tab. */
@@ -69,6 +71,8 @@ export function appPaths(basePath: string, areaBasePath?: string, legacyProjectB
     waiting: `${board}?view=waiting`,
     activity: under('activity'),
     activityRecent: under('activity/recent'),
+    rules: under('rules'),
+    rule: (id) => under(`rules/${encodeURIComponent(id)}`),
     focus: under('focus'),
     live: under('live'),
     areas: under('settings/areas'),

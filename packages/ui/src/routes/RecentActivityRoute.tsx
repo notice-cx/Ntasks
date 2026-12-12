@@ -15,7 +15,7 @@ import { GroupHeader, Row, RowAge, RowId, RowMeta, RowSpacer, RowTitle } from '.
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
-import { useTaskAreas } from '../hooks/useTasks';
+import { useCapabilities, useTaskAreas } from '../hooks/useTasks';
 import { ageMs, formatAge, formatInt } from '../lib/format';
 import { markdownPlainText } from '../lib/markdown-preview';
 import { usePageTitle } from '../lib/page-title';
@@ -41,6 +41,7 @@ export default function RecentActivityRoute() {
   const projects = useTaskAreas();
   const named = projects.data?.find((row) => row.key === project || row.areaId === project) ?? null;
   const paths = usePaths();
+  const hasRules = useCapabilities().rules === true;
   const done = new URLSearchParams({ view: 'done' });
   setAreaFilter(done, named?.key ?? project ?? null);
   const closedTasks = named?.disabled === true ? null : `${paths.board}?${done}`;
@@ -83,6 +84,13 @@ export default function RecentActivityRoute() {
           </MenuContent>
         </Menu>
       </TopBar>
+      {hasRules ? (
+        <div className="mx-auto flex w-full max-w-[1184px] justify-end px-4 pt-2 sm:px-6">
+          <Link className={ACTIVITY_LINK} to={`${paths.rules}?view=activity`}>
+            Rule activity
+          </Link>
+        </div>
+      ) : null}
       <RecentActivity project={project} closedTasks={closedTasks} />
     </>
   );

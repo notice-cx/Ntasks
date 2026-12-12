@@ -3,7 +3,7 @@
  * task the pages draw, with times relative to `nowMs` so ages read the same
  * on any day. Nothing here describes a real project, person or task.
  */
-import type { Goal, HomeArea, HomeOutcome, HomeProject, ProjectId } from '@ntasks/domain';
+import type { AreaId, Goal, HomeArea, HomeOutcome, HomeProject, ProjectId, Rule } from '@ntasks/domain';
 import type {
   ConnectedApp,
   DetectedDeploy,
@@ -34,6 +34,8 @@ export interface FixtureSeed {
   aliases?: Map<string, string>;
   /** The repositories whose merges go live; none when left out. */
   mergesLive?: Set<string>;
+  /** Shared rules supplied to the fixture app. */
+  rules?: Rule[];
   /** Planning and recorded outcomes supplied for a workspace's Home fixture. */
   home?: {
     readonly planning?: Readonly<Record<string, Pick<HomeArea, 'goal' | 'project'>>>;
@@ -610,6 +612,68 @@ export const FIXTURE_USER: WorkspaceMember = {
   githubLogin: 'example-owner',
   role: 'owner',
 };
+
+/** One reviewed rule and its ordinary task, for viewing the Rules page in the fixture app. */
+export function fixtureRule(nowMs: number): { rule: Rule; task: FixtureTask } {
+  const instruction =
+    'Ask me before running a migration on the live subscriptions database, including migrations that run on merge.';
+  const summary = [
+    '## Why\nThe renewals job reads D1 when it schedules annual subscription charges. A migration can skip a renewal or schedule it twice.',
+    '## Purpose\nGive the owner the migration plan and proof that renewal dates survive before any live database change.',
+    '## Scope\nThe live `subscriptions` D1 database and merges that apply its migrations. Local databases and generated migration files can be tested without approval.',
+    '## Execution\n1. Apply the migration to the local D1 fixture.\n2. Check that annual renewal dates and the renewal queue match before and after.\n3. Request approval with the migration, test results, expected impact and recovery plan.',
+  ].join('\n\n');
+  const evidence = 'Checked the deploy workflow and the D1 binding for the renewals job.';
+  const at = new Date(nowMs - DAY).toISOString();
+  const draftedAt = new Date(nowMs - 2 * DAY).toISOString();
+  const taskId = 'web-r6n2';
+  const areaId = 'p-web' as AreaId;
+  const rule: Rule = {
+    id: 'rule-1',
+    version: 1,
+    status: 'active',
+    instruction,
+    taskId,
+    action: 'database_migration',
+    effect: 'ask',
+    areaIds: [areaId],
+    updatedAt: at,
+    author: FIXTURE_ACTOR,
+    reviewer: CODEX,
+    summary,
+    evidence,
+    adaptations: [
+      {
+        areaId,
+        details:
+          'Run `pnpm exec wrangler d1 migrations apply subscriptions --local` on the fixture. Compare the renewal queue and due dates before and after, including February 29.',
+      },
+    ],
+    history: [
+      { version: 1, kind: 'activated', at, actor: CODEX, detail: 'Approved after review of 1 Area.' },
+      {
+        version: 1,
+        kind: 'draft',
+        at: draftedAt,
+        actor: FIXTURE_ACTOR,
+        detail: 'Review requested for Database migrations.',
+      },
+    ],
+  };
+  const task = taskAt(nowMs)('web', taskId, 'Review rule: Database migrations', {
+    status: 'closed',
+    description: summary,
+    closeReason: evidence,
+    closedAt: at,
+    updatedAt: at,
+    resolution: 'done',
+    ready: false,
+    createdAt: draftedAt,
+    filedBy: FIXTURE_ACTOR,
+    metadata: { ruleId: rule.id },
+  });
+  return { rule, task };
+}
 
 /**
  * The workspaces the fixture API's sign-in reaches: Example, which it owns,

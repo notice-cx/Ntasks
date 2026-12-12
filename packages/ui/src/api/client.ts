@@ -17,12 +17,17 @@
  */
 import type {
   AreaOverview,
+  ChangeRuleInput,
+  CreateRuleInput,
   ProjectsPage,
   ProjectPage,
   DecisionImpactPage,
   HomePage,
+  Rule,
+  RuleEvent,
   TaskResolution,
 } from '@ntasks/domain';
+import { RULE_ID } from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
 import type { GoalDetail, PlanningCalls } from './planning';
 import {
@@ -97,6 +102,11 @@ export interface AnswerOptions {
   proposalVersion?: string | null;
 }
 
+export interface RuleActivityEntry {
+  ruleId: string;
+  event: RuleEvent;
+}
+
 export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** The workspace every call after this one is made in; null names none, as a sender who reaches one may. */
   selectWorkspace(workspaceId: string | null): void;
@@ -113,6 +123,11 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
   /** One workspace read for Home. Null means this server does not offer it. */
   home?(signal?: AbortSignal): Promise<HomePage | null>;
+  rules?(signal?: AbortSignal): Promise<readonly Rule[]>;
+  ruleActivity?(signal?: AbortSignal): Promise<readonly RuleActivityEntry[]>;
+  rule?(id: string, signal?: AbortSignal): Promise<Rule>;
+  createRule?(input: CreateRuleInput): Promise<Rule>;
+  changeRule?(id: string, input: ChangeRuleInput): Promise<Rule>;
   projects(signal?: AbortSignal): Promise<readonly TaskProject[]>;
   /** One project's board: unfinished tasks and the last week's closes; with
    * `fields`, only the tasks holding each value. */
@@ -244,7 +259,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   setRepository(repository: string, mergesLive: boolean): Promise<{ repository: TaskRepository; moved: string[] }>;
 }
 
-type WorkspaceOptionalReads = Required<Pick<TasksApi, 'home' | 'formerTask'>>;
+type WorkspaceOptionalReads = Required<Pick<TasksApi, 'home' | 'formerTask' | 'rules' | 'rule' | 'ruleActivity'>>;
+type RuleWrites = Required<Pick<TasksApi, 'createRule' | 'changeRule'>>;
 
 /** The calls made in one workspace. */
 type WorkspaceCalls = Omit<
@@ -253,7 +269,8 @@ type WorkspaceCalls = Omit<
 > &
   AreaCalls &
   PlanningCalls &
-  WorkspaceOptionalReads & { declineGate: NonNullable<TasksApi['declineGate']> };
+  WorkspaceOptionalReads &
+  RuleWrites & { declineGate: NonNullable<TasksApi['declineGate']> };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -351,6 +368,25 @@ async function answerJson(response: Response, unreadable: string): Promise<unkno
     if (error instanceof SyntaxError) throw new UnreadableAnswer(unreadable);
     throw error;
   }
+}
+
+function readRule(answer: unknown, unreadable: string): Rule {
+  const rule = isRecord(answer) ? answer.rule : null;
+  if (!isRecord(rule) || typeof rule.id !== 'string' || !RULE_ID.test(rule.id) || !Array.isArray(rule.history))
+    throw new UnreadableAnswer(unreadable);
+  return rule as unknown as Rule;
+}
+
+async function writeRule(
+  fetch: Fetch,
+  url: string,
+  method: 'POST' | 'PATCH',
+  input: CreateRuleInput | ChangeRuleInput,
+) {
+  // Rules reject retry keys. Re-read the rule after an uncertain save before editing its current version.
+  const response = await writeJson(fetch, method, url, { ...input }, 'The rule', 'versioned');
+  const unreadable = 'The saved rule could not be read.';
+  return readRule(await answerJson(response, unreadable), unreadable);
 }
 
 /** One project as the server answers it; fields an older server leaves out stay absent. */
@@ -456,6 +492,7 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     ...(record.boundedProjects === true ? { boundedProjects: true } : {}),
     ...(record.projectTaskVisibility === true ? { projectTaskVisibility: true } : {}),
     ...(record.acceptanceChecks === true ? { acceptanceChecks: true } : {}),
+    ...(record.rules === true ? { rules: true } : {}),
     ...(typeof record.decisionImpact === 'boolean' ? { decisionImpact: record.decisionImpact } : {}),
     ...(typeof record.areas === 'boolean' ? { areas: record.areas } : {}),
     ...(operations ? { operations } : {}),
@@ -655,22 +692,22 @@ async function readJson<T>(fetch: Fetch, path: string, what: string, signal?: Ab
   return (await answerJson(response, `${what}: the answer could not be read.`)) as T;
 }
 
-/** Every write carries a retry key: the caller's, for a second attempt at
- * one submission, else a new one. */
+/** For writes that support retry keys, reuse the caller's key or issue one. */
 async function writeJson(
   fetch: Fetch,
   method: 'POST' | 'PATCH',
   path: string,
   body: Record<string, unknown>,
   what: string,
-  { keepalive = false, idempotencyKey }: WriteOptions = {},
+  options: WriteOptions | 'versioned' = {},
 ): Promise<Response> {
+  const { keepalive, idempotencyKey } = options === 'versioned' ? {} : options;
   const response = await fetch(path, {
     method,
     headers: {
       ...JSON_READ,
       'content-type': 'application/json',
-      'idempotency-key': idempotencyKey ?? newRequestId(),
+      ...(options === 'versioned' ? {} : { 'idempotency-key': idempotencyKey ?? newRequestId() }),
     },
     body: JSON.stringify(body),
     ...(keepalive ? { keepalive: true } : {}),
@@ -680,7 +717,9 @@ async function writeJson(
 }
 
 /** The Tasks API over HTTP, on the page's own origin. */
-export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & PlanningCalls & WorkspaceOptionalReads {
+export function createHttpTasksApi(
+  fetch: Fetch,
+): TasksApi & AreaCalls & PlanningCalls & WorkspaceOptionalReads & RuleWrites {
   let selected: string | null = null;
   /** Each workspace's calls, made once, so each keeps its own project list. */
   const scopes = new Map<string | null, WorkspaceCalls>();
@@ -724,6 +763,11 @@ export function createHttpTasksApi(fetch: Fetch): TasksApi & AreaCalls & Plannin
     },
     capabilities: (signal) => scope().capabilities(signal),
     home: (signal) => scope().home(signal),
+    rules: (signal) => scope().rules(signal),
+    ruleActivity: (signal) => scope().ruleActivity(signal),
+    rule: (id, signal) => scope().rule(id, signal),
+    createRule: (input) => scope().createRule(input),
+    changeRule: (id, input) => scope().changeRule(id, input),
     areaOverview: (area, page, signal) => scope().areaOverview(area, page, signal),
     goalDetail: (area, goalId, before, signal) => scope().goalDetail(area, goalId, before, signal),
     areas: (signal) => scope().areas(signal),
@@ -962,6 +1006,30 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
 
   return {
     capabilities,
+    async rules(signal) {
+      const { rules } = await read<{ rules: readonly Rule[] }>('/api/rules', 'Rules', signal);
+      if (
+        !Array.isArray(rules) ||
+        !rules.every((rule) => isRecord(rule) && typeof rule.id === 'string' && RULE_ID.test(rule.id))
+      )
+        throw new UnreadableAnswer('Rules could not be read.');
+      return rules;
+    },
+    async ruleActivity(signal) {
+      const { events } = await read<{ events: readonly RuleActivityEntry[] }>(
+        '/api/rules/activity',
+        'Rule activity',
+        signal,
+      );
+      if (!Array.isArray(events)) throw new UnreadableAnswer('Rule activity could not be read.');
+      return events;
+    },
+    async rule(id, signal) {
+      const answer = await read<unknown>(`/api/rules/${encodeURIComponent(id)}`, 'The rule', signal);
+      return readRule(answer, 'The rule could not be read.');
+    },
+    createRule: (input) => writeRule(fetch, '/api/rules', 'POST', input),
+    changeRule: (id, input) => writeRule(fetch, `/api/rules/${encodeURIComponent(id)}`, 'PATCH', input),
     async home(signal) {
       try {
         const answer = await read<unknown>('/api/home', 'Home', signal);
