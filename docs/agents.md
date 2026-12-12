@@ -220,7 +220,18 @@ Call `get_area_overview` with the Area and Goal ID to find the work pursuing
 that Goal. Use `roots.nextCursor` as `cursor` with the same Area and Goal to
 read the next page.
 
-Call `resolve_maintenance_review` with the evidence. Use `routine` when the
+The first page also checks closed approvals of any age in active Areas.
+For each `approvalConflicts` item, read the task, its history, the original
+reply and the linked work. If `reviewReason` still applies, use
+`reconcile_task` with the current `proposal_version`, an explanation and
+evidence. Use `obsolete` for a spent or withdrawn request, `superseded`
+for a replacement, or `declined` with the exact quote and source for a
+refusal. Read the result back. Keep the request closed and never repeat the
+action. When evidence is missing, create or reuse a linked investigation
+and continue with other records. Pass `nextApproval` as `after_approval`
+in a separate call until absent, even when a page has no visible conflicts.
+
+For decisions and Goals, call `resolve_maintenance_review` with the evidence. Use `routine` when the
 existing plan still applies, or `reviewed` once you have recorded changes and
 evidence on work you already hold. For other changes, use `follow_up` before
 editing. Ntasks files one unassigned task. Use `claim_task` on the returned

@@ -64,6 +64,7 @@ import {
   type TaskWrite,
   type WriteResult,
 } from '@ntasks/domain';
+import { approvalReviewReason } from '../approval-review.ts';
 import { GITHUB_DELIVERY_ACTOR, githubPullOf, pullRequestUrl } from '../delivery.ts';
 import type { Bindable, Database, Statement } from './database.ts';
 import { checkedDisposition, ownerAnswerReview, MaintenanceReviews } from './maintenance.ts';
@@ -403,7 +404,9 @@ function movedBy(current: Task, write: check.CheckedWrite): Moved {
     before: { parentId: current.parentId, closed: wasClosed },
     parentId: write.set.parentId !== undefined ? write.set.parentId : current.parentId,
     closed,
-    resolution: write.close !== null ? write.close.resolution : closed ? (current.close?.resolution ?? null) : null,
+    resolution: closed
+      ? (write.close?.resolution ?? write.correctApprovalClose?.resolution ?? current.close?.resolution ?? null)
+      : null,
     closedAgain: wasClosed && write.close !== null,
   };
 }
@@ -2701,6 +2704,15 @@ export class Writes {
       changes[field] = recorded;
     };
     const closed = current.status === 'closed';
+    const correction = write.correctApprovalClose;
+    if (correction !== null) {
+      if (current.close === null || approvalReviewReason(current) === undefined)
+        refuse('invalid', 'Only a historical approval mismatch can be corrected.');
+      columns.close_reason = correction.reason;
+      columns.resolution = correction.resolution;
+      // Snapshot reconstruction reads the same close field as the original event.
+      changes.close = { ...current.close, ...correction } as unknown as JsonObject;
+    }
     // An epic Ntasks closed on its own takes a close by whoever closes it now, with their reason.
     if (write.close !== null && closed && !closedByNtasks(current)) refuse('invalid', 'The task is already closed.');
     if (write.reopen && !closed) refuse('invalid', 'Only a closed task can be reopened.');

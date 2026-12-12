@@ -291,6 +291,11 @@ export interface TaskWrite {
     /** The test run that shows the close: its command, result, counts and commit. */
     readonly test?: TaskTestResult;
   };
+  /** Internal historical approval correction, with its evidence in metadata and a comment. */
+  readonly correctApprovalClose?: {
+    readonly reason: string;
+    readonly resolution: 'no-longer-needed' | 'wont-do';
+  };
   /** Opens a closed task again. Its earlier close stays in its history (rule 6). */
   readonly reopen?: true;
   /** A comment added in the same change, such as the answer behind it. */
@@ -332,7 +337,7 @@ export interface CommentPins {
  */
 export interface OtherTaskWrite extends Omit<
   TaskWrite,
-  'requestApproval' | 'requestAction' | 'others' | 'pins' | 'test'
+  'requestApproval' | 'requestAction' | 'others' | 'pins' | 'test' | 'correctApprovalClose'
 > {
   readonly taskId: string;
 }
@@ -490,6 +495,9 @@ export type MaintenanceReview =
     };
 
 export interface MaintenanceInbox {
+  /** Candidate pages advance even when prior owner answers protect every record on this page. */
+  readonly approvalConflicts?: readonly { taskId: string; areaId: AreaId; reviewReason: string }[];
+  readonly nextApproval?: string;
   /** Workspace-wide reviews name their Area. An Area-scoped reply already carries the Area in its request. */
   readonly reviews: readonly (MaintenanceReview & { readonly areaId?: AreaId })[];
   readonly next: number | null;
@@ -710,7 +718,7 @@ export interface CommentResult {
 export interface TaskEngine {
   maintenanceInbox(
     area: AreaId | readonly AreaId[],
-    options: { after: number; limit: number },
+    options: { after: number; limit: number; afterApproval?: string },
   ): Promise<MaintenanceInbox>;
   resolveMaintenance(
     areaId: AreaId,

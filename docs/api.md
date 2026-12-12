@@ -190,7 +190,7 @@ those tools, give identical values if you send both names.
 | `list_tasks` | Tasks most urgent first, or in the order `sort` names: by default, open work and tasks closed in the last 7 days. [Closed children](#what-a-parent-holds-for-its-tasks) and searches by delivery stage can include older work. | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
 | `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). A single read includes `planning` for a Project or Goal. Without either, `planning.rootEpic` gives the ID and title of the active top-level epic, when present. With `tasks`, `tasks`: the same for each, without `parent` or `planning`, or `{ id, error }` for one it cannot read. Use `detail: "summary"` with `tasks` for compact results. | `workspace`, `task` or `tasks` (1 to 50 task IDs), and optionally `area`, `detail` or `include_project` |
 | `get_decision_impact` | The work directly blocked by a decision as `{ tasks: [{ id, title, ready }], next }`. The preview treats the decision as closed. With `answered: true`, the same read reports current readiness, including when a relayed answer leaves the decision open. The first answered page includes the current [review result](#decision-reviews) when one exists. Use `next` as `after` on the next page. | `workspace`, `task`, and optionally `area`, `after`, `limit` (1 to 200, default 6) and `answered` |
-| `list_maintenance_reviews` | A page of pending owner answers and Goal criterion revisions as `{ reviews, next }`, with a possible `recheck` on an empty first page. Use `next` as `after` on the next page. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect). | `workspace`, and optionally `area`, `after` and `limit` (1 to 200, default 10) |
+| `list_maintenance_reviews` | Pending answers and Goal changes as `{ reviews, next }`, with possible `approvalConflicts`, `nextApproval` and `recheck`. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect). | `workspace`, and optionally `area`, `after` or `after_approval`, and `limit` (1 to 200, default 10) |
 | `resolve_maintenance_review` | The recorded `id`, `outcome`, `reason`, `by`, `at` and `taskId`. The `follow_up` outcome files one unassigned task and returns its ID. Repeating a resolution returns the existing result. | `workspace`, `area`, `review`, `outcome` (`routine`, `reviewed` or `follow_up`) and `reason` |
 | `get_task_history` | The task's changes newest first, each field with its old and new value, or whole versions with `snapshots` | `workspace`, `task`, and optionally `area`, `limit` (1 to 200, default 50) and `snapshots` |
 | `create_task` | The new task's `id`, `status` and `version`, `assignee`, `resolution` and `delivery` when it was filed claimed or done, `replayed`, the approval it opened if any, `lint` when it finds something, `possibleDuplicates` when it finds some ([below](#filing-claiming-and-closing-in-one-call)), and `warnings` when a link was left out, a text cites something a reader cannot check, or work done has no proof | `workspace`, `title`, and optionally `area`, `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimate_minutes`, `depends_on`, `blocks`, `related`, `discovered_from`, `duplicates`, `supersedes`, `external_links`, `fields`, `approval` (an object with `title`, `description` and optionally `pr`, as `request_human_approval` takes them, or one text of at most 400 characters, its first line the title), `choices`, `card`, `change_class`, `metadata`, `claim`, `done`, `model`, `idempotency_key` and `detail` |
@@ -276,7 +276,15 @@ active Areas you can write and includes `areaId` on each review. With `area` it
 returns reviews for that Area only, including for read-only access. Pass `next` as `after` with the same scope for
 the next page.
 
-An empty first page can include `recheck` with `taskId`, `areaId`, `title` and
+The first page also includes `approvalConflicts` when closed approvals
+in active Areas have conflicting records. Each has `taskId`, `areaId` and
+`reviewReason`. This check considers all dates and returns up to ten indexed
+candidates per page, fewer for a smaller `limit`. Pass `nextApproval` as
+`after_approval` in the same scope for more conflicts only. Continue even
+when protected history excludes every candidate on a page. These items use
+[`reconcile_task`](#recording-an-owner-answer) and have no numeric review ID.
+
+A first page with no pending answers or Goal changes can include `recheck` with `taskId`, `areaId`, `title` and
 `lastActivityAt`. It suggests one unassigned open task, bug, feature or
 chore with no change, comment or recorded activity for more than 30 days.
 It skips archived Areas, work in Next, human requests, future schedules
@@ -795,6 +803,11 @@ On a closed approval, `list_tasks` and `get_task` can include `reviewReason`
 when an older retirement conflicts with a `wont-do` resolution. Read the
 original reply and linked work. A refusal, a replacement and a completed
 action can all have that older resolution. The hint changes no record.
+Only a flagged approval accepts a historical correction. Send `obsolete`,
+`superseded` or `declined` with `explanation` and `evidence`. A refusal
+also requires `quote` and `source`. The write records the previous close,
+keeps the original close time and leaves related work untouched. It grants
+no permission and sends no pull request notification.
 
 An answer's record keeps the fields NoticeOS reads, with NoticeOS's meaning:
 `response`, the quote; `question`, what the proposal asked (an approval's
@@ -817,7 +830,7 @@ close it again.
 A request to do steps takes no `answer`: the owner's report that they did
 the steps is `owner_performed`.
 
-A closed approval takes no further answer but `owner_performed`, and that
+A closed approval with an existing answer takes only `owner_performed`, and that
 only while the approval it follows is in force and covers the approval's
 request as it stands; any other answer recorded there would replace the
 owner's. A person's own approval in the web app is final: no dispute
@@ -873,7 +886,7 @@ workspace's [GitHub App](github.md), right after the answer is recorded:
 |---|---|
 | A person's Approve in the web app or a connected app (`POST /api/gates/:id/resolve`) | Turns on its auto-merge, or merges it at once when GitHub can merge it already, then posts one comment |
 | An approval an agent relays (`reconcile_task` `answer`) | Posts one comment; turns on no auto-merge, since the owner can dispute it |
-| A decline (`reconcile_task` `declined`) | Posts one comment; turns on no auto-merge |
+| A decline on an open approval (`reconcile_task` `declined`) | Posts one comment and leaves auto-merge off |
 | The person's report that they did it themselves (Did it myself, or `reconcile_task` `owner_performed`) | Posts one comment; turns on no auto-merge |
 | A dispute of a relayed approval | Posts one comment |
 

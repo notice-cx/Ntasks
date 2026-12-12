@@ -70,6 +70,7 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
     'Nothing reads the quote: name the option yourself. It is recorded as relayed by you; the owner can dispute a relayed approval, which reopens it. A refusal names the argument at fault. ' +
     'When the owner calls a task done although some of its criteria are unmet: action accepted, with met, the criteria they found met; it closes as done, accepted by them over the rest, and they can dispute it. Only the owner waives a criterion. ' +
     'Maintenance, with explanation and evidence: obsolete, superseded or duplicate (with duplicate_of) retires a request, and completed one that other work did, unless it is an approval, a request to do steps or a decision; routine takes off the human label; release frees an assignment whose holder stopped. ' +
+    'For a closed approval with reviewReason, correct in place using obsolete, superseded or declined with explanation and evidence. A decline also needs the exact quote and source. Never reopen it to correct history. ' +
     'Retirement grants no permission; production reads/writes, spending, messages, destructive actions and material commitments still require explicit action-specific approval.',
   inputSchema: schema(
     {

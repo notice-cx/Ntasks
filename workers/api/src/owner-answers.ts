@@ -30,6 +30,7 @@ import {
   type WriteResult,
 } from '@ntasks/domain';
 import { listed } from './args.ts';
+import { approvalReviewReason } from './approval-review.ts';
 import { SCOPES } from './auth.ts';
 import { gatedPullRequest } from './delivery.ts';
 import { linksSeenBy, namedAreaOf, taskOf, tasksIn } from './lookup.ts';
@@ -304,6 +305,7 @@ class Draft {
   addLinks: { taskId: string; type: 'related' | 'blocks' }[] = [];
   comment: string | undefined;
   close: TaskWrite['close'];
+  correctApprovalClose: TaskWrite['correctApprovalClose'];
   reopen = false;
   reviewOwnerAnswer = false;
   readonly others = new Map<string, Draft>();
@@ -336,6 +338,7 @@ class Draft {
       ...(this.addLinks.length > 0 ? { addLinks: this.addLinks } : {}),
       ...(this.comment === undefined ? {} : { comment: this.comment }),
       ...(this.close === undefined ? {} : { close: this.close }),
+      ...(this.correctApprovalClose === undefined ? {} : { correctApprovalClose: this.correctApprovalClose }),
       ...(this.reopen ? { reopen: true as const } : {}),
       ...(this.reviewOwnerAnswer ? { reviewOwnerAnswer: true as const } : {}),
     };
@@ -1122,10 +1125,13 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       : refuse('proposal_version: The task changed after you read it; read it again with get_task.');
   const previous = maintenanceOf(task);
   const identity = JSON.stringify(op);
-  const same = previous?.identity === identity && previous?.by === actor;
+  const declined = op.action === 'declined';
+  const historicalAction = op.action === 'obsolete' || op.action === 'superseded' || declined;
+  const correcting = historicalAction && approvalReviewReason(task) !== undefined;
+  const same = !correcting && previous?.identity === identity && previous?.by === actor;
+  if (same && task.status === 'closed' && previous?.correctedClose === true) return null;
   const gate = task.type === 'gate';
   const performed = op.action === 'owner_performed';
-  const declined = op.action === 'declined';
   if (
     ownerAnswer &&
     [previous, ...eventsOf(previous)].some((event) => {
@@ -1160,12 +1166,16 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
     );
   const retiring = ['completed', 'obsolete', 'superseded', 'duplicate'].includes(op.action);
   const closed = task.status === 'closed';
+  if (correcting && (!op.explanation?.trim() || !op.evidence?.trim()))
+    refuse('A historical approval correction requires both explanation and evidence.');
   // An approval in force that still covers the gate's request as it stands now.
   const approved =
     gate && previous?.permission === 'approved-scope-only' && !previous.disputed && previous.scope === requestOf(task);
   // On a closed approval only the owner's report that they did the action may
-  // follow: any other answer recorded there would replace the owner's.
-  if (closed && !same && !(approved && performed)) {
+  // follow an actual answer. A flagged historical mismatch has no answer to replace.
+  if (closed && !same && !correcting && !(approved && performed)) {
+    if (gate && historicalAction && !ownerAnswer)
+      return refuse('Only a historical approval flagged for review can be corrected.');
     if (!ownerAnswer)
       return refuse('status is closed. Use update_task with status open before recording a different disposition.');
     if (!gate)
@@ -1193,7 +1203,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
     );
   }
   const holder = task.assignee ?? '';
-  if (!ownerAnswer && op.action !== 'release' && holder && !sameActor(holder, actor)) {
+  if (!correcting && !ownerAnswer && op.action !== 'release' && holder && !sameActor(holder, actor)) {
     return refuse(`Check ${holder}’s activity and release its abandoned assignment before maintaining this task.`);
   }
   if (op.action === 'release' && holder !== op.holder && !(same && holder === '')) {
@@ -1221,7 +1231,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
         draft.close = { reason: op.explanation ?? ACCEPTED_REASON, resolution: 'done', acceptance };
       };
     }
-  } else if (ownerAnswer) {
+  } else if (ownerAnswer && !correcting) {
     if (!isDecision(task) && !same && !(gate && approved))
       return refuseAnswer(
         'task',
@@ -1297,10 +1307,11 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       // On a closed approval the owner's report completes the approval in
       // force rather than standing as one: a dispute looks past it.
       ...(performed && closed ? { follows: true } : {}),
+      ...(correcting ? { correctedClose: true } : {}),
       permission: op.action === 'answer' && gate ? 'approved-scope-only' : 'none',
     };
   }
-  const note = ownerAnswer
+  const disposition = ownerAnswer
     ? answerNote(op, task, actor)
     : `Task maintenance: ${op.action}. ${op.explanation}\nEvidence: ${op.evidence}` +
       (op.action === 'release' ? `\nActivity checked: ${op.activityCheck}\nProgress preserved: ${op.progress}` : '') +
@@ -1309,7 +1320,9 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
           ? '\nRequest retired. No permission to perform the action was granted.'
           : '\nRequest retired. Its steps are not recorded as done.'
         : '');
-  if (!comments.some((comment) => comment.author === actor && comment.text === note)) draft.comment = note;
+  if (correcting) draft.comment = `Historical approval corrected.\n${disposition}`;
+  else if (!comments.some((comment) => comment.author === actor && comment.text === disposition))
+    draft.comment = disposition;
   if (op.action === 'duplicate') {
     if (!duplicate || duplicate.id !== op.duplicateOf || duplicate.status === 'closed') {
       return refuse('The duplicate must name an open task retaining the complete scope.');
@@ -1345,7 +1358,12 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       if (op.action !== 'duplicate' && handedBackWith(dependent)) other.handBack(true);
     }
   }
-  if (!closed && retiring) {
+  if (correcting) {
+    draft.correctApprovalClose = {
+      reason: `${op.explanation}\nEvidence: ${op.evidence}`,
+      resolution: declined ? 'wont-do' : 'no-longer-needed',
+    };
+  } else if (!closed && retiring) {
     const resolution: TaskResolution =
       op.action === 'duplicate'
         ? 'duplicate'
@@ -1391,7 +1409,8 @@ function landedAnswer(
 ): ApprovalAnswer | null {
   const record = write?.metadata?.[MAINTENANCE];
   const gate = result.task;
-  if (result.replayed || !isRecord(record) || gate.type !== 'gate') return null;
+  if (result.replayed || write?.correctApprovalClose !== undefined || !isRecord(record) || gate.type !== 'gate')
+    return null;
   const pullRequest = gatedPullRequest(gate);
   if (pullRequest === null) return null;
   // A dispute keeps the record it withdraws, marked disputed.

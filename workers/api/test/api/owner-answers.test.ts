@@ -12,6 +12,7 @@ import {
 } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
+import { runTaskTool } from '../../src/mcp/server.ts';
 import { disputeWrite, MAINTENANCE } from '../../src/owner-answers.ts';
 import { clock, newProject, OWNER as ENGINE_OWNER } from '../engine/helpers.ts';
 import { api, callTool, get, read, send, WORKSPACE, type TestApi } from './helpers.ts';
@@ -983,6 +984,105 @@ describe('relayed approvals and their disputes', () => {
     });
     expect(done.resolution).toBe('done');
     expect(done.metadata.noticeos_maintenance!.events!.map((event) => event.action)).toEqual(['obsolete', 'answer']);
+  });
+});
+
+describe('historical approval corrections', () => {
+  const prior = { action: 'superseded', permission: 'none', evidence: 'Original task import' };
+
+  async function historicalGate(pullRequest?: string) {
+    const project = await newProject(engine);
+    const { task: work, gate } = await make(project, 'Publish the update', {
+      labels: ['human'],
+      requestApproval: { reason: SCOPE, ...(pullRequest === undefined ? {} : { pullRequest }) },
+    });
+    const { task } = await engine.writeTask(
+      project.id,
+      gate!.id,
+      {
+        expectedVersion: gate!.version,
+        metadata: { [MAINTENANCE]: prior },
+        close: { reason: 'Historical classification', resolution: 'wont-do' },
+      },
+      ENGINE_OWNER,
+    );
+    return { project, work, gate: task };
+  }
+
+  it('corrects a superseded approval in one write and preserves the original close and waiting work', async () => {
+    const { project, work, gate } = await historicalGate();
+    const inbox = () => read<MaintenanceInbox>(agent, 'list_maintenance_reviews', { area: project.id });
+    expect((await inbox()).approvalConflicts).toMatchObject([{ taskId: gate.id, areaId: project.id }]);
+    const [original] = await engine.listHistory(project.id, gate.id, { limit: 1 });
+    const seen = await versionOf(project, gate.id);
+    await engine.writeTask(
+      project.id,
+      gate.id,
+      { expectedVersion: gate.version, set: { title: 'Corrected request title' } },
+      ENGINE_OWNER,
+    );
+    const fields = { action: 'superseded', ...EVIDENCE };
+    const waiting = await current(project, work.id);
+    expect(await refusedWith(project, gate.id, { ...fields, proposal_version: seen })).toContain('proposal_version');
+    const version = await versionOf(project, gate.id);
+    const corrected = await answered(project, gate.id, { ...fields, proposal_version: version });
+    expect(corrected).toMatchObject({
+      status: 'closed',
+      resolution: 'no-longer-needed',
+      answer: null,
+      metadata: { [MAINTENANCE]: { ...EVIDENCE, permission: 'none', events: [prior] } },
+    });
+    await answered(project, gate.id, { ...fields, proposal_version: version });
+
+    const updated = await current(project, gate.id);
+    expect(updated.version).toBe(gate.version + 2);
+    expect(updated.close).toMatchObject({ at: gate.close!.at, by: gate.close!.by });
+    expect((await inbox()).approvalConflicts).toBeUndefined();
+    const history = await engine.listHistory(project.id, gate.id, { limit: 10 });
+    expect(history.filter((event) => event.kind === 'closed' || event.kind === 'reopened')).toEqual([original]);
+    const { changes } = await read<{ changes: { task: McpTask }[] }>(agent, 'get_task_history', {
+      task: gate.id,
+      snapshots: true,
+    });
+    expect(changes[0]!.task.resolution).toBe('no-longer-needed');
+    expect(changes[1]!.task.resolution).toBe('wont-do');
+    expect(await comments(project, gate.id)).toHaveLength(1);
+    expect(await current(project, work.id)).toEqual(waiting);
+  });
+
+  it('records a historical refusal only with its source and evidence, without notifying the pull request', async () => {
+    const { project, gate } = await historicalGate('https://github.com/example/site/pull/9');
+    const refusal = { ...RELAY, action: 'declined', quote: 'Do not publish that update.' };
+    expect(await refusedWith(project, gate.id, refusal)).toContain('explanation and evidence');
+    const approvalAnswered = async () => {
+      throw new Error('A historical correction must not send a new answer.');
+    };
+    const result = await runTaskTool(
+      { workspace: WORKSPACE, principal: AGENT, engine, now: time.now, approvalAnswered },
+      'reconcile_task',
+      {
+        project: project.id,
+        task: gate.id,
+        proposal_version: await versionOf(project, gate.id),
+        ...refusal,
+        ...EVIDENCE,
+        detail: 'full',
+      },
+    );
+    expect(result).toMatchObject({
+      ok: true,
+      value: {
+        task: {
+          status: 'closed',
+          resolution: 'wont-do',
+          answer: { quote: refusal.quote, source: refusal.source, option: 'decline' },
+        },
+      },
+    });
+    const saved = await current(project, gate.id);
+    expect(saved.metadata[MAINTENANCE]).toMatchObject({ ...EVIDENCE, permission: 'none', events: [prior] });
+    expect(await refusedWith(project, gate.id, { action: 'obsolete', ...EVIDENCE })).toContain('flagged for review');
+    expect(await current(project, gate.id)).toEqual(saved);
   });
 });
 
