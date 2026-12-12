@@ -11,10 +11,10 @@
     "package": "node scripts/build.ts"
   },
   "dependencies": {
-    "wrangler": "4.158.0"
+    "wrangler": "4.165.0"
   },
   "devDependencies": {
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "typescript": "6.0.3"
   }
 }
