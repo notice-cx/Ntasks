@@ -176,6 +176,42 @@ describe('an epic closes when its last open task does', () => {
     expect(verified.epics?.map((task) => [task.id, task.status])).toEqual([[outer.id, 'closed']]);
   });
 
+  it('keeps an epic open when a discovery arrives as its last child closes', async () => {
+    const { tasks, race } = racedEngine();
+    const project = await newProject(tasks);
+    const outer = await make(tasks, project.id, { title: 'Release', type: 'epic' });
+    const { epic, children } = await epicWith(tasks, project.id, 1, { parentId: outer.id });
+    const child = children[0]!;
+    race.before = () =>
+      make(tasks, project.id, {
+        title: 'Review an issue we found',
+        links: [{ direction: 'depends-on', taskId: epic.id, type: 'discovered-from' }],
+      });
+
+    await expectRefusal(close(tasks, project.id, child.id), 'version_conflict');
+    const [finding] = await tasks.unclassifiedDiscoveryIds(project.id, epic.id, 5);
+    expect(finding).toBeDefined();
+    const settled = await close(tasks, project.id, child.id);
+    expect(settled.epics).toBeUndefined();
+    expect(await read(tasks, project.id, epic.id)).toMatchObject({ status: 'open' });
+    expect(await read(tasks, project.id, outer.id)).toMatchObject({ status: 'open' });
+    await expect(close(tasks, project.id, epic.id)).rejects.toMatchObject({
+      refusal: 'unclassified_discoveries',
+      message: expect.stringContaining(finding!),
+    });
+
+    const discovery = await read(tasks, project.id, finding!);
+    await tasks.writeTask(
+      project.id,
+      discovery.id,
+      { expectedVersion: discovery.version, addLabels: ['independent'] },
+      AGENT,
+    );
+    const result = await close(tasks, project.id, epic.id);
+    expect(result.epics?.map((task) => task.id)).toEqual([outer.id]);
+    expect(await read(tasks, project.id, discovery.id)).toMatchObject({ status: 'open' });
+  });
+
   it('closes an epic in the write that takes its keep-open label off', async () => {
     const tasks = engine();
     const project = await newProject(tasks);

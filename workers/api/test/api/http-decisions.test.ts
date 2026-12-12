@@ -9,6 +9,7 @@ import {
   WORK_DETAILS,
   WORK_LIMITS,
   type Area,
+  type CreateTaskInput,
   type Goal,
   type Task,
   type TaskEngine,
@@ -475,6 +476,50 @@ describe('answers while an agent is disconnected', () => {
     });
   });
 
+  it('suggests a closed source with multiple unresolved findings within writable active Areas', async () => {
+    const [area, readOnly, archived] = await Promise.all([newProject(engine), newProject(engine), newProject(engine)]);
+    const add = async (where: Area, input: CreateTaskInput) => (await engine.createTask(where.id, input, OWNER)).task;
+    const closedSource = (where: Area) => add(where, { title: 'Shipped the pilot', close: { reason: 'Shipped.' } });
+    const finding = (where: Area, source: Task, input?: Partial<CreateTaskInput>) =>
+      add(where, {
+        title: 'A finding from the pilot',
+        links: [{ direction: 'depends-on', taskId: source.id, type: 'discovered-from' }],
+        ...input,
+      });
+    const [source, privateSource, archivedSource] = await Promise.all([
+      closedSource(area),
+      closedSource(readOnly),
+      closedSource(archived),
+    ]);
+    const parent = await add(area, { title: 'Pilot improvements', type: 'epic' });
+    const [first] = await Promise.all([
+      finding(area, source),
+      finding(area, source, { deferUntil: '2027-01-01T12:00:00.000Z' }),
+      finding(area, source, { parentId: parent.id }),
+      finding(area, source, { labels: ['independent'] }),
+      finding(area, source, { close: { reason: 'Already addressed.' } }),
+      finding(readOnly, source),
+      finding(readOnly, privateSource),
+      finding(readOnly, privateSource),
+      finding(archived, archivedSource),
+      finding(archived, archivedSource),
+    ]);
+    await engine.updateArea(archived.id, { disabled: true });
+
+    const principal = granted({ [area.id]: 'write', [readOnly.id]: 'read', [archived.id]: 'write' });
+    const agent = api({ engine, now: time.now, principal });
+    const inbox = (args: Record<string, unknown> = {}) =>
+      read<MaintenanceInbox>(agent, 'list_maintenance_reviews', args);
+    const suggestion = { taskId: source.id, areaId: area.id, count: 2 };
+    expect(await inbox()).toEqual({ reviews: [], next: null, unclassifiedDiscoveries: suggestion });
+    expect((await inbox({ area: area.id })).unclassifiedDiscoveries).toEqual(suggestion);
+    expect((await inbox({ area: readOnly.id })).unclassifiedDiscoveries).toBeUndefined();
+    expect((await inbox({ after_approval: source.id })).unclassifiedDiscoveries).toBeUndefined();
+
+    await engine.writeTask(area.id, first.id, { expectedVersion: first.version, addLabels: ['independent'] }, AGENT);
+    expect(await inbox()).toEqual({ reviews: [], next: null });
+  });
+
   it('suggests an old-task recheck only after pending reviews are handled', async () => {
     const localTime = clock('2026-09-01T12:00:00.000Z');
     const local = createEngine(storeDatabase(), { now: localTime.now });
@@ -521,8 +566,8 @@ describe('answers while an agent is disconnected', () => {
     expect(waiting.reviews).toEqual([expect.objectContaining({ taskId: decision.id })]);
     expect(waiting).not.toHaveProperty('recheck');
     expect(meter.rowsWritten).toBe(0);
-    // One page of decisions and one indexed lookup for historical conflicts.
-    expect(meter.statements).toBe(2);
+    // One page of decisions plus the two independent historical suggestions.
+    expect(meter.statements).toBe(3);
     await local.resolveMaintenance(
       area.id,
       waiting.reviews[0]!.id,
@@ -541,7 +586,7 @@ describe('answers while an agent is disconnected', () => {
       recheck: { taskId: candidate.id, areaId: area.id, title: candidate.title, lastActivityAt: evidenceAt },
     });
     expect(meter.rowsWritten).toBe(0);
-    expect(meter.statements).toBe(3);
+    expect(meter.statements).toBe(4);
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', { after: waiting.reviews[0]!.id })).toEqual({
       reviews: [],
@@ -558,7 +603,7 @@ describe('answers while an agent is disconnected', () => {
     });
     Object.assign(meter, newMeter());
     expect(await read(agent, 'list_maintenance_reviews', {})).toEqual({ reviews: [], next: null });
-    expect(meter).toMatchObject({ statements: 3, rowsWritten: 0 });
+    expect(meter).toMatchObject({ statements: 4, rowsWritten: 0 });
   });
 });
 

@@ -210,6 +210,10 @@ protocol appears in neither table.
 | EXT-4 | `workers/api/test/schema.test.ts` › "refuses a type the model does not have" |
 | EXT-4 | `workers/api/test/schema.test.ts` › "refuses a resolution the model does not have" |
 | EXT-4 | `workers/api/test/schema.test.ts` › "refuses a history event kind the model does not have" |
+| EXT-5 | `workers/api/test/engine/epics.test.ts` › "keeps an epic open when a discovery arrives as its last child closes" |
+| EXT-5 | `workers/api/test/api/write-tools.test.ts` › "keeps an expanding audit accountable across batches and distinguishes independent discoveries" |
+| EXT-5 | `workers/api/test/api/http-decisions.test.ts` › "suggests a closed source with multiple unresolved findings within writable active Areas" |
+| EXT-6 | `workers/api/test/api/http-writes.test.ts` › "promotes an existing task through HTTP and MCP and keeps its work in place" |
 | VER-3 | `workers/api/test/api/write-tools.test.ts` › "offers NoticeOS's task tools with every argument they took, requiring none they did not" |
 | MCP-1 | `workers/api/test/api/read-tools.test.ts` › "show the writing checklist, template tool and as many held tasks as fit within the budget" |
 | MCP-2 | `workers/api/test/api/write-tools.test.ts` › "answers the same new task sent again without a key with its first result, while it is unchanged and for a day" |

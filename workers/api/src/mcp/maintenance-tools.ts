@@ -1,6 +1,6 @@
 import { MAINTENANCE_OUTCOMES, TASK_LIMITS, TaskRefused } from '@ntasks/domain';
 import { choiceArg, integerArg, refuse, taskArg, textArg } from '../args.ts';
-import { SCOPES } from '../auth.ts';
+import { mayReachArea, SCOPES } from '../auth.ts';
 import { goalArea } from '../goals.ts';
 import { Refused } from '../refused.ts';
 import { actorOf } from '../task-writes.ts';
@@ -13,7 +13,7 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
   {
     name: 'list_maintenance_reviews',
     description:
-      'Find pending owner answers, Goal revisions and conflicting closed approvals across active Areas you can write. Read approvalConflicts with get_task and reconcile supported corrections without reopening. Follow nextApproval separately. A recheck can suggest one neglected task. Neither suggestion takes a review ID.',
+      'Find pending owner answers, Goal revisions and conflicting closed approvals across active Areas you can write. Read approvalConflicts with get_task and reconcile supported corrections without reopening. Follow nextApproval separately. Read unclassifiedDiscoveries with get_task to review open findings from one closed task. A recheck can suggest one neglected task. Suggestions have no review ID.',
     inputSchema: schema({
       area: { ...AREA, description: 'An Area ID, key or prefix. Omit for active Areas you can write.' },
       after_approval: {
@@ -40,7 +40,9 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
       const { principal } = context;
       if (named !== undefined) {
         const area = await goalArea(context, named, 'name');
-        return context.engine.maintenanceInbox(area.id, page);
+        const includeDiscoveryReview =
+          principal.scopes.includes(SCOPES.write) && mayReachArea(principal, area.id, 'write');
+        return context.engine.maintenanceInbox(area.id, { ...page, includeDiscoveryReview });
       }
       if (!principal.scopes.includes(SCOPES.write)) return { reviews: [], next: null };
       const access = principal.areas;
@@ -48,7 +50,7 @@ export const MAINTENANCE_TOOLS: readonly TaskTool[] = [
         access === 'all'
           ? (await context.engine.listAreas()).map(({ id }) => id)
           : [...access].flatMap(([id, grant]) => (grant === 'write' ? [id] : []));
-      return context.engine.maintenanceInbox(scope, page);
+      return context.engine.maintenanceInbox(scope, { ...page, includeDiscoveryReview: true });
     },
   },
   {

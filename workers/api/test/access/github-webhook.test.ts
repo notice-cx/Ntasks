@@ -659,22 +659,32 @@ describe('a merge GitHub reports, for work still in progress', () => {
     const optedOut = await heldNaming(projectId, pr, { labels: ['keep-open'] });
     const epic = await heldNaming(projectId, pr, { type: 'epic' });
     const parent = await heldNaming(projectId, pr);
+    const audit = await heldNaming(projectId, pr);
     const child = await runInDurableObject(store(), async (instance: TaskStore) => {
+      await instance.tasks.createTask(
+        projectId,
+        {
+          title: 'Review a finding',
+          links: [{ taskId: audit, direction: 'depends-on', type: 'discovered-from' }],
+        },
+        BUILDER,
+      );
       const filed = await instance.tasks.createTask(projectId, { title: 'Build the rest', parentId: parent }, BUILDER);
       return filed.task.id;
     });
 
     const answer = await deliver('pull_request', mergedPullRequest(number, newCommit()));
     expect(answer.body).toEqual({ moved: [], kept: expect.any(Array) });
-    expect(answer.body.kept).toHaveLength(3);
+    expect(answer.body.kept).toHaveLength(4);
     expect(answer.body.kept).toEqual(
       expect.arrayContaining([
+        { id: audit, why: expect.stringContaining('independent') },
         { id: optedOut, why: expect.stringMatching(/labelled keep-open/u) },
         { id: epic, why: expect.stringMatching(/an epic/u) },
         { id: parent, why: `it has open tasks under it: ${child}` },
       ]),
     );
-    for (const id of [optedOut, epic, parent])
+    for (const id of [optedOut, epic, parent, audit])
       expect(await taskOf(projectId, id)).toMatchObject({
         status: 'in_progress',
         assignee: 'agent:Builder',

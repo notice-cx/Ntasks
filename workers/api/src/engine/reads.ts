@@ -93,6 +93,7 @@ import {
   type WorkRow,
 } from './rows.ts';
 import type { Bindable, Database, Statement } from './database.ts';
+import { UNCLASSIFIED_DISCOVERY_IDS } from './discoveries.ts';
 import { instant } from './validate.ts';
 import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
@@ -568,6 +569,16 @@ export class Reads {
          )
          SELECT id FROM under WHERE id <> ?2 AND status <> 'closed' LIMIT ?3`,
       )
+      .bind(areaId, taskId, limit)
+      .all<{ id: string }>();
+    return results.map(({ id }) => id);
+  }
+
+  async unclassifiedDiscoveryIds(areaId: AreaId, taskId: string, limit: number): Promise<string[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
+      invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
+    const { results } = await this.#db
+      .prepare(UNCLASSIFIED_DISCOVERY_IDS)
       .bind(areaId, taskId, limit)
       .all<{ id: string }>();
     return results.map(({ id }) => id);

@@ -270,6 +270,12 @@ action. When evidence is missing, create or reuse a linked investigation
 and continue with other records. Pass `nextApproval` as `after_approval`
 in a separate call until absent, even when a page has no visible conflicts.
 
+The first page can also include `unclassifiedDiscoveries` for a closed task
+with two or more open findings that still need a scope decision. Read the
+source with `get_task` and look for its `discovered-from` dependents. Move
+required work under the source after reopening it. Label separate outcomes
+`independent`. The suggestion has no review ID.
+
 For decisions and Goals, call `resolve_maintenance_review` with the evidence. Use `routine` when the
 existing plan still applies, or `reviewed` once you have recorded changes and
 evidence on work you already hold. For other changes, use `follow_up` before
@@ -406,8 +412,23 @@ An agent that reaches more than one workspace also passes `workspace`, a
 Give each independent outcome a task ID, including new requests during
 a session. Search with `list_tasks` first. Reuse a task only when it covers
 that outcome. Otherwise use `create_task` or `create_tasks` before starting,
-delegating or reporting the work. Check every returned ID and resolve
-individual failures. Several tasks can share a pull request.
+delegating or reporting the work. Check every returned ID and `parent`
+and resolve individual failures. Standalone work returns `parent: null`.
+Several tasks can share a pull request.
+
+- When a finding is required to finish the current task, file it with that
+  task as `parent`. Omit `discovered_from` for that same task.
+- When a finding can finish separately, file it without a parent, set
+  `discovered_from` to the source task and add the `independent` label.
+- Use `related` for other connections and `depends_on` only when work
+  actually has to wait.
+
+If an open task grows into several pieces of work, use `update_task` with
+`promote_to_epic: true` and file or move the pieces under the same ID.
+If a filing warning names findings without a scope decision, use
+`move_tasks` to put required work under the source or add `independent` with
+`update_task`. An open finding that still needs this decision keeps the
+source work from closing as done.
 
 Define the outcome in the title and description, with acceptance criteria
 for tasks that need them. Update the affected fields together when a

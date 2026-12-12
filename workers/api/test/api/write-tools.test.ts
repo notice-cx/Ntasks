@@ -200,6 +200,7 @@ describe('tools/list', () => {
       'create_tasks.tasks.done',
       ...WORK_ARGS.map((name) => `claim_task.${name}`),
       'claim_task.detail',
+      'update_task.promote_to_epic',
       'update_task.checks',
       'update_task.notes',
       'update_task.design',
@@ -509,7 +510,7 @@ describe('create_task', () => {
     });
 
     // The answer names the task, its status and version, and leaves its text out.
-    expect(reply).toEqual({ id: `${epic.id}.1`, status: 'open', version: 1, replayed: false });
+    expect(reply).toEqual({ id: `${epic.id}.1`, parent: epic.id, status: 'open', version: 1, replayed: false });
     const filed = await current(project, reply.id);
     expect(filed).toMatchObject({
       title: 'Write the pricing page',
@@ -1070,6 +1071,54 @@ describe('create_tasks', () => {
       { id: expect.stringMatching('^' + a.prefix + '-') },
     ]);
     expect(await everyTask(engine, b.id)).toHaveLength(1);
+  });
+
+  it('keeps an expanding audit accountable across batches and distinguishes independent discoveries', async () => {
+    const area = await newProject(engine);
+    const source = await task(area, { title: 'Audit and fix the purchase flow' });
+    const discovery = { discovered_from: [source.id] };
+    const batch = await write<{ results: { id: string; parent: string | null }[]; warnings: string[] }>(
+      target,
+      'create_tasks',
+      {
+        tasks: Array.from({ length: 9 }, (_, index) => ({ title: `Fix checkout step ${index + 1}`, ...discovery })),
+      },
+    );
+    expect(batch.results.map((row) => row.parent)).toEqual(Array(9).fill(null));
+    expect(batch.warnings).toEqual([expect.stringContaining(source.id)]);
+    const decision = await write<{ id: string; warnings: string[] }>(target, 'create_task', {
+      title: 'Choose the copy for failed payments',
+      type: 'decision',
+      labels: ['human'],
+      ...discovery,
+    });
+    expect(decision.warnings).toEqual([expect.stringContaining('10 open findings')]);
+    const ids = [...batch.results.map((row) => row.id), decision.id];
+    const finish = { task: source.id, reason: 'Audit finished.', commit: 'abcdef0' };
+    await write(target, 'comment_on_task', { task: source.id, text: ids.join(', ') });
+    expect(await refusal(target, 'close_task', finish)).toContain('independent');
+    await write(target, 'update_task', { task: source.id, promote_to_epic: true });
+    await write(target, 'move_tasks', { tasks: ids, parent: source.id });
+    await write(target, 'close_task', { tasks: ids.slice(0, 2), reason: 'Fixed.', commit: 'abcdef1' });
+    const audit = await read<{ openChildren: { id: string }[] }>(target, 'get_task', { task: source.id });
+    expect(audit.openChildren.map((row) => row.id).sort()).toEqual(ids.slice(2).sort());
+    const closed = await read<{ tasks: { id: string }[] }>(target, 'list_tasks', {
+      area: area.id,
+      parent: source.id,
+      status: ['closed'],
+    });
+    expect(closed.tasks.map((row) => row.id).sort()).toEqual(ids.slice(0, 2).sort());
+    expect(await refusal(target, 'close_task', finish)).toContain('open children');
+
+    const separate = await task(area);
+    const followUp = await write<{ id: string }>(target, 'create_task', {
+      title: 'Improve a different flow',
+      discovered_from: [separate.id],
+      labels: ['independent'],
+    });
+    expect(followUp).not.toHaveProperty('warnings');
+    await write(target, 'close_task', { ...finish, task: separate.id });
+    expect((await current(area, followUp.id)).status).toBe('open');
   });
 
   it('files several tasks in order, an entry naming an earlier one by its place', async () => {

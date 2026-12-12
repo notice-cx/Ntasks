@@ -67,6 +67,7 @@ import {
 import { approvalReviewReason } from '../approval-review.ts';
 import { GITHUB_DELIVERY_ACTOR, githubPullOf, pullRequestUrl } from '../delivery.ts';
 import type { Bindable, Database, Statement } from './database.ts';
+import { UNCLASSIFIED_DISCOVERY_IDS } from './discoveries.ts';
 import { checkedDisposition, ownerAnswerReview, MaintenanceReviews } from './maintenance.ts';
 import { checkDuplicateRetirement } from './rules.ts';
 import type { Reads } from './reads.ts';
@@ -226,6 +227,7 @@ const MESSAGES: Readonly<Record<TaskRefusal, string>> = Object.freeze({
   held: 'Someone else holds this task.',
   retry_conflict: 'This idempotency key was already used for a different request.',
   invalid: 'The write is not valid.',
+  unclassified_discoveries: 'Discovered work still needs a scope decision.',
 });
 
 function refuse(refusal: TaskRefusal, message: string = MESSAGES[refusal]): never {
@@ -658,6 +660,15 @@ export class Writes {
          ), 'cycle'`,
       )
       .bind(from, to);
+  }
+
+  /** A discovery can be filed without changing its source's version, so a close checks again in its batch. */
+  #noUnclassifiedDiscoveries(areaId: AreaId, taskId: string): Statement {
+    return this.#db
+      .prepare(
+        `INSERT INTO write_guard (ok, refusal) SELECT NOT EXISTS (${UNCLASSIFIED_DISCOVERY_IDS}), 'version_conflict'`,
+      )
+      .bind(areaId, taskId, 1);
   }
 
   /** Fails the batch with `cycle` if `taskId` is `parentId` or one of its ancestors. */
@@ -1311,6 +1322,13 @@ export class Writes {
             .bind(epicId, epic.area_id, '[]', '[]', hasOpen ? 1 : 0),
         );
       }
+      if (
+        change !== null &&
+        change !== 'reopen' &&
+        (await this.#reads.unclassifiedDiscoveryIds(epic.area_id, epicId, 1)).length > 0
+      ) {
+        change = null;
+      }
       if (change === null) {
         if (status === 'closed') await visitProjectAbove(parentId, cause);
         continue;
@@ -1344,6 +1362,7 @@ export class Writes {
             ? await this.#namedLinksOf(epicId, actor, at, renamed, unlinked)
             : { statements: [], links: null };
         statements.push(
+          this.#noUnclassifiedDiscoveries(epic.area_id, epicId),
           this.#db
             .prepare(
               `UPDATE tasks SET status = 'closed', closed_at = ?1, close_reason = ?2, resolution = ?3,
@@ -2319,6 +2338,19 @@ export class Writes {
     );
     // Only versioned changes decide their own epic and clear that task's dropped links.
     const edited = [{ task: current, write, plan: change }, ...others].filter(({ plan }) => !plan.commentOnly);
+    const completing = edited
+      .filter(
+        ({ task, write }) => write.close?.resolution === 'done' && task.type !== 'gate' && task.type !== 'decision',
+      )
+      .map(({ task }) => task.id);
+    for (const id of completing) {
+      const findings = await this.#reads.unclassifiedDiscoveryIds(areaId, id, 5);
+      if (findings.length > 0)
+        refuse(
+          'unclassified_discoveries',
+          `Decide where discovered work goes before closing ${id}. Review ${findings.join(', ')}. Put required work under ${id}. Add the independent label to a separate finding.`,
+        );
+    }
     const written = new Set(edited.map(({ task }) => task.id));
     const moved = edited.map(({ task, write }) => movedBy(task, write));
     const unkept = new Map(
@@ -2368,6 +2400,7 @@ export class Writes {
         ...(ruleChange ?? []),
         ...beside.flat(),
         ...settled,
+        ...completing.map((id) => this.#noUnclassifiedDiscoveries(areaId, id)),
         // A new child can arrive without changing its parent's version between preflight and commit.
         ...edited.flatMap(({ task, write }) =>
           write.close && task.type === 'epic' && task.parentId === null

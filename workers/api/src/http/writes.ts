@@ -42,6 +42,7 @@ import {
   taskIdsArg,
   taskLinksArg,
   textArg,
+  trueArg,
   typeArg,
   urlsArg,
   workArgs,
@@ -86,6 +87,7 @@ const STATUSES: readonly Exclude<TaskStatus, 'closed'>[] = ['open', 'in_progress
 /** The fields an update may change, as the capabilities route lists them. */
 export const EDITABLE_FIELDS: readonly string[] = Object.freeze([
   'status',
+  'promoteToEpic',
   'priority',
   'title',
   'description',
@@ -330,6 +332,7 @@ export async function updateRoute(
     ...workArgs(details as Args, 'work.', body),
     claim: body.claim === true ? true : undefined,
     status: choiceArg(body, 'status', STATUSES),
+    promoteToEpic: trueArg(body, 'promoteToEpic'),
     priority: priorityArg(body),
     title: textArg(body, 'title', TASK_LIMITS.title, false),
     description: textArg(body, 'description', TASK_LIMITS.description, false, true),

@@ -36,6 +36,7 @@ describe('GET /api/tasks/capabilities', () => {
       operations: ['create', 'update', 'comment', 'close', 'move', 'deliver', 'next'],
       editableFields: [
         'status',
+        'promoteToEpic',
         'priority',
         'title',
         'description',
@@ -357,6 +358,57 @@ describe('PATCH /api/tasks/:id', () => {
       changeClass: 'template',
       card: { measurability: 'cohort', by: WRITER.name },
     });
+  });
+
+  it('promotes an existing task through HTTP and MCP and keeps its work in place', async () => {
+    const related = await task({ title: 'Record the current behavior', close: { reason: 'Recorded.' } });
+    const acceptance = '- [x] The current behavior is documented.';
+    const work = await task({
+      title: 'Extend the keyboard flow',
+      type: 'feature',
+      acceptance,
+      claim: true,
+      links: [{ direction: 'depends-on', type: 'related', taskId: related.id }],
+    });
+    const child = await task({ title: 'Cover the search field', parentId: work.id });
+    const evidence = { command: 'pnpm test', result: 'passed', passed: 3 } as const;
+    await engine.addComment(
+      project.id,
+      work.id,
+      'Checked the existing keyboard flow.',
+      OWNER,
+      undefined,
+      undefined,
+      evidence,
+    );
+    const path = `/api/tasks/${work.id}`;
+    const body = { projectId: project.id, promoteToEpic: true };
+    const headers = { 'idempotency-key': key() };
+    expect(await send(target, 'PATCH', path, { ...body, addLabels: ['human'] })).toMatchObject({ status: 409 });
+    expect(await send(target, 'PATCH', `/api/tasks/${related.id}`, { ...body, status: 'open' })).toMatchObject({
+      status: 409,
+    });
+    expect(await send(target, 'PATCH', path, body, headers)).toMatchObject({
+      status: 200,
+      body: { task: { id: work.id, issueType: 'epic', acceptance, status: 'in_progress', assignee: OWNER.name } },
+    });
+    expect(await send(target, 'PATCH', path, body, headers)).toMatchObject({ status: 200 });
+    expect(await current(work.id)).toMatchObject({
+      version: work.version + 1,
+      dependencies: [{ taskId: related.id, type: 'related' }],
+      labels: [],
+    });
+    expect(await current(child.id)).toMatchObject({ parentId: work.id });
+    expect(await engine.listComments(project.id, work.id)).toMatchObject([{ test: evidence }]);
+    expect((await get(target, `${path}/history?project=${project.id}`)).body.changes).toMatchObject([
+      { fields: { type: { old: 'feature', new: 'epic' } } },
+      { fields: { test: { new: evidence } } },
+      { fields: { type: { new: 'feature' } } },
+    ]);
+    const args = { task: child.id, promote_to_epic: true, idempotency_key: key() };
+    expect(await read(target, 'update_task', args)).toMatchObject({ id: child.id, type: 'epic', replayed: false });
+    expect(await read(target, 'update_task', args)).toMatchObject({ id: child.id, type: 'epic', replayed: true });
+    expect(await current(child.id)).toMatchObject({ parentId: work.id, version: child.version + 1 });
   });
 
   it("files, changes and takes off a task's notes, design and estimate, and records each in its history", async () => {

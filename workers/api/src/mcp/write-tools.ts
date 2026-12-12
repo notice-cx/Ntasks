@@ -61,6 +61,7 @@ import {
   taskArg,
   testArg,
   textArg,
+  trueArg,
   typeArg,
   urlsArg,
   workArgs,
@@ -432,7 +433,10 @@ const NEW_TASK = Object.freeze({
   },
   priority: { type: 'integer', minimum: 0, maximum: 4, description: '0 is most urgent.' },
   labels: { type: 'array', items: { type: 'string' }, maxItems: TASK_LIMITS.labels },
-  parent: { type: 'string', description: 'A parent task id.' },
+  parent: {
+    type: 'string',
+    description: 'The task whose outcome requires this work. Include decisions and verification.',
+  },
   acceptance: { type: 'string', maxLength: TASK_LIMITS.acceptance, description: 'What proves it done.' },
   notes: NOTES,
   design: DESIGN,
@@ -440,7 +444,9 @@ const NEW_TASK = Object.freeze({
   depends_on: TASK_IDS('Tasks this one waits on: it is not ready until they close.'),
   blocks: TASK_IDS('Tasks that wait on this one.'),
   related: TASK_IDS('Tasks it relates to, without waiting on them; may name another Area in this workspace.'),
-  discovered_from: TASK_IDS('Tasks whose work turned this one up.'),
+  discovered_from: TASK_IDS(
+    'Where a finding surfaced. For required work use parent instead. For a separate standalone finding include the independent label.',
+  ),
   duplicates: TASK_IDS(
     'Tasks this one duplicates: the same work, filed before. May name another Area in this workspace.',
   ),
@@ -766,10 +772,11 @@ function workShown(work: WorkArgs | undefined): McpTaskField[] {
   ];
 }
 
-/** The fields a new task's answer shows: its status, and who holds it and how it closed when filed so. */
+/** A new task always shows its placement. A null parent means standalone. */
 function filedShown(task: Task): McpTaskField[] {
   return [
     'status',
+    'parent',
     ...(task.assignee === null ? [] : ['assignee' as const]),
     ...(task.close === null ? [] : ['resolution' as const]),
     ...(task.delivery === null ? [] : ['delivery' as const]),
@@ -820,6 +827,30 @@ async function openTasksOf(context: ToolContext, areaId: AreaId): Promise<readon
 function duplicatesIfAny(task: Task, open: readonly Task[], filed: ReadonlySet<string>) {
   const found = possibleDuplicates(task.title, open, filed);
   return found.length > 0 ? { possibleDuplicates: found } : {};
+}
+
+/** Reuse the duplicate check's snapshot so the warning includes earlier calls.
+ * Only sources touched by a successful create need attention in this reply. */
+function discoveryWarnings(filed: readonly Task[], open: readonly Task[]): string[] {
+  const bySource = new Map<string, Set<string>>();
+  function collect(task: Task, fresh: boolean) {
+    if (task.parentId !== null || task.status === 'closed' || task.labels.includes('independent')) return;
+    for (const link of task.dependencies) {
+      if (link.type !== 'discovered-from') continue;
+      if (fresh && !bySource.has(link.taskId)) bySource.set(link.taskId, new Set());
+      bySource.get(link.taskId)?.add(task.id);
+    }
+  }
+  for (const task of filed) collect(task, true);
+  if (!bySource.size) return [];
+  for (const task of open) collect(task, false);
+  return [...bySource].map(([source, ids]) => {
+    const examples = [...ids].slice(0, 3);
+    return (
+      `${source} has ${ids.size} open ${ids.size === 1 ? 'finding' : 'findings'} without a parent (${listed(examples)}${ids.size > examples.length ? ', …' : ''}). ` +
+      `Use move_tasks with parent ${source} for required work. For a separate outcome, use update_task with add_labels: ["independent"].`
+    );
+  });
 }
 
 /** The sentences for tasks closed as done without proof, naming the argument that takes it. */
@@ -974,6 +1005,7 @@ const SHOWN_CHANGES: Readonly<Record<string, McpTaskField | null>> = Object.free
   project: null,
   task: null,
   status: 'status',
+  promote_to_epic: 'type',
   priority: 'priority',
   title: 'title',
   description: null,
@@ -1040,6 +1072,11 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       project: PROJECT,
       task: TASK,
       status: { type: 'string', enum: STATUSES },
+      promote_to_epic: {
+        type: 'boolean',
+        enum: [true],
+        description: 'Turn an open task into an epic in place, keeping its ID and existing work.',
+      },
       priority: { type: 'integer', minimum: 0, maximum: 4 },
       title: { type: 'string', maxLength: TASK_LIMITS.title },
       description: { type: 'string', maxLength: TASK_LIMITS.description },
@@ -1129,6 +1166,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
     const taskId = taskArg(args);
     const fields: TaskChange = {
       status: choiceArg(args, 'status', STATUSES),
+      promoteToEpic: trueArg(args, 'promote_to_epic'),
       priority: priorityArg(args),
       title: textArg(args, 'title', TASK_LIMITS.title, false),
       description: textArg(args, 'description', TASK_LIMITS.description, false, true),
@@ -1396,7 +1434,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       BEFORE_ASK +
       'claim: true files it claimed by you, and done files finished work closed. ' +
       "The answer's possibleDuplicates names open tasks whose titles share most words with it, and lint the sections it still lacks. " +
-      'create_tasks files many in one call.',
+      'parent is null for standalone work. Resolve warnings about unclassified discoveries before completing their source. create_tasks files many in one call.',
     inputSchema: schema(
       { project: NEW_PROJECT, ...NEW_TASK, model: MODEL, idempotency_key: IDEMPOTENCY, detail: DETAIL },
       ['title'],
@@ -1427,7 +1465,11 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
             )
           : {}),
         ...duplicatesIfAny(result.task, open, new Set([id])),
-        ...withWarnings([...warnings, ...proofWarnings([result.task], 'done')]),
+        ...withWarnings([
+          ...warnings,
+          ...discoveryWarnings([result.task], open),
+          ...proofWarnings([result.task], 'done'),
+        ]),
       };
     },
   },
@@ -1435,7 +1477,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'create_tasks',
     description:
       `Create up to ${BATCH} tasks in one Area per call, each with create_task's fields. Read get_task_guide and use get_task_template for the matching templates. ` +
-      'A parent or link may name another ' +
+      'Each success includes parent, null for standalone work. Warnings group unclassified findings by source. A parent or link may name another ' +
       'task of the same call by its place, counting from zero: #0 for the first, #1 for the second, earlier or later. ' +
       'The answer has a result per task, in the call’s order: a task refused does not stop the rest, and the same call sent again never files one twice.',
     inputSchema: schema(
@@ -1554,6 +1596,10 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           : {}),
         ...withWarnings([
           ...warnings,
+          ...discoveryWarnings(
+            tasks.map((made) => made.task),
+            open,
+          ),
           ...proofWarnings(
             tasks.filter((made) => made.done).map((made) => made.task),
             'done',
@@ -1740,6 +1786,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'close_task',
     description:
       'Close a task with the reason it is done, citing evidence, and pass commit, pr or link as its proof. ' +
+      'Put required findings under their source before completion. Mark separate standalone discoveries with the independent label. ' +
       'For a task with unchecked acceptance criteria, close it on its own and send evidence for each one in checks. ' +
       `tasks closes several with the same evidence, and with_children closes an epic's open tasks first; one call closes at most ${MANY} tasks in all. ` +
       'The answer lists unblocked: tasks these closes made ready, and closedEpics: the epics that closed themselves because their last open task closed. ' +

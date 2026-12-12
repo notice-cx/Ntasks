@@ -187,6 +187,12 @@ export function booleanArg(args: Args, name: string): boolean | undefined {
   return value;
 }
 
+export function trueArg(args: Args, name: string): true | undefined {
+  const value = args[name];
+  if (value !== undefined && value !== true) refuse(`invalid arguments: ${name} (true)`);
+  return value;
+}
+
 /** The criteria a person found met, by their places in the task's criteria
  * from 1, in order: distinct whole numbers, and an empty list when none is. */
 export function criteriaMetArg(args: Args, name: string): number[] {

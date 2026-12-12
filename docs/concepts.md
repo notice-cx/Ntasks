@@ -35,7 +35,9 @@ the reason for the work and the intended user outcome. **Scope** names the bound
 If the outcome needs a separate check, a child task records
 what to verify and the evidence. Ntasks closes the Project when its last
 open child closes and all work under it is closed, unless the Project is
-labelled `keep-open`. Open work returning to a closed Project reopens it.
+labelled `keep-open` or has open findings that still need a
+[scope decision](#discovered-work). Open work returning to a closed Project
+reopens it.
 
 Here is how the pieces fit together in one Area.
 
@@ -216,6 +218,22 @@ that replaces it keeps that link and does not list it. Whoever picks the
 open task up checks that it still makes sense; any change to it clears the
 list.
 
+### Discovered work
+
+Put work needed to finish the current task under it as a child. Use the
+parent field on its own to record that relationship. A separate finding can
+stay standalone with a **discovered from** link and the `independent` label.
+Use **related** for other connections and a blocking link only when one
+task must wait for the other.
+
+An open finding still needs a scope decision when it has a **discovered
+from** link, no parent and no `independent` label. Even one such finding
+keeps the source work from closing as done. If the source is an epic, it
+also stays open when the last child closes. Explicit retirements and
+answers to decisions or approvals can still go through. Place the finding
+under the source if required, or add `independent` if it can finish
+separately.
+
 ## Ready work
 
 A task is **ready** when someone can start it now:
@@ -250,12 +268,17 @@ when adding it stays in its comments.
 An **epic** is a task whose work is done by its children. A child's id adds a
 number to its parent's: `web-a1b2` has the children `web-a1b2.1`, `web-a1b2.2`
 and so on. Work too large for one working session becomes an epic with
-children that each fit in one. A Project uses its own [closure
-rule](#goals-projects-and-phases). For other epics, when the last open child closes, Ntasks
-closes the epic if it has no unchecked acceptance criteria and no
-`keep-open` label. The same rule applies if an agent, a person, a merge or
-a recorded answer closes the child. An epic with unchecked criteria stays
-open so an agent can verify and record evidence for the combined work.
+children that each fit in one. An open task, bug, feature or chore can become
+an epic in place, keeping its ID, status, claim, children, links, evidence
+and history. Decisions and human requests keep their type.
+
+A Project uses its own [closure rule](#goals-projects-and-phases). Other
+epics close when the last open child closes if their criteria are checked,
+they have no `keep-open` label and all their
+[findings have a scope decision](#discovered-work).
+The same rule applies if an agent, a person, a merge or a recorded answer
+closes the child. An epic with unchecked criteria stays open so an agent
+can verify and record evidence for the combined work.
 
 An automatic close names `service:Ntasks` as the closer and records what
 completed the epic, such as its last child closing. It records
@@ -381,9 +404,10 @@ A task with unchecked criteria stays open. The holder and work in hand stay
 on the task, and a GitHub comment records the pull request and merge commit
 for the agent verifying the remaining scope. Epics, people's requests, tasks
 waiting on open approvals or requests to do steps, and tasks with open
-children also stay open. Use `keep-open` when a merge covers only part of a
-task with no unchecked criteria. A reported merge from an agent or a workflow
-only moves delivery for work already closed.
+children or [findings awaiting a scope decision](#discovered-work) also
+stay open. Use `keep-open` when a merge covers only part of a task with no
+unchecked criteria. A reported merge from an agent or a workflow only moves
+delivery for work already closed.
 [API](api.md#work-still-in-progress-when-its-pull-request-merges) gives the
 rules.
 

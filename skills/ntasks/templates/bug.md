@@ -2,6 +2,10 @@
 type: bug
 ---
 
+<!-- Set parent for a bug the original task must fix. For a separate bug
+discovered during that work, use discovered_from and give a standalone
+bug the independent label. -->
+
 <!-- Replace bracketed prompts and omit optional sections the bug does not need. Use the frontmatter as task fields, the first heading as title, the body as description and the Acceptance checklist as the separate acceptance field. -->
 
 # Fix [the behavior that fails]

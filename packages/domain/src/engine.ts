@@ -502,6 +502,8 @@ export interface MaintenanceInbox {
   /** Workspace-wide reviews name their Area. An Area-scoped reply already carries the Area in its request. */
   readonly reviews: readonly (MaintenanceReview & { readonly areaId?: AreaId })[];
   readonly next: number | null;
+  /** One closed task with multiple open findings whose scope needs review. */
+  readonly unclassifiedDiscoveries?: { readonly taskId: string; readonly areaId: AreaId; readonly count: number };
   readonly recheck?: {
     readonly taskId: string;
     readonly areaId: AreaId;
@@ -719,7 +721,7 @@ export interface CommentResult {
 export interface TaskEngine extends RuleEngine {
   maintenanceInbox(
     area: AreaId | readonly AreaId[],
-    options: { after: number; limit: number; afterApproval?: string },
+    options: { after: number; limit: number; afterApproval?: string; includeDiscoveryReview?: boolean },
   ): Promise<MaintenanceInbox>;
   resolveMaintenance(
     areaId: AreaId,
@@ -789,6 +791,8 @@ export interface TaskEngine extends RuleEngine {
   listUnder(areaId: AreaId, taskIds: readonly string[], limit: number): Promise<readonly Task[]>;
   /** Up to `limit` nonclosed descendants, including those under closed intermediate tasks. */
   openDescendantIds(areaId: AreaId, taskId: string, limit: number): Promise<readonly string[]>;
+  /** Up to `limit` open, unparented discoveries that still need a scope decision in this Area. */
+  unclassifiedDiscoveryIds(areaId: AreaId, taskId: string, limit: number): Promise<readonly string[]>;
   /** Which of these ids the Area holds, closed or not. */
   findTasks(areaId: AreaId, taskIds: readonly string[]): Promise<readonly string[]>;
   /** A board, in one Area or, with `areaId` null, in every Area:
@@ -959,7 +963,15 @@ export interface TaskEngine extends RuleEngine {
  * write guard (workers/api/src/store/migrations/0001_task_store.sql), which reports them
  * as "ntasks refused: <refusal>".
  */
-export const TASK_REFUSALS = ['not_found', 'version_conflict', 'cycle', 'held', 'retry_conflict', 'invalid'] as const;
+export const TASK_REFUSALS = [
+  'not_found',
+  'version_conflict',
+  'cycle',
+  'held',
+  'retry_conflict',
+  'invalid',
+  'unclassified_discoveries',
+] as const;
 export type TaskRefusal = (typeof TASK_REFUSALS)[number];
 
 /** The refusals the database's write guard can report. */
