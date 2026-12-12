@@ -162,6 +162,7 @@ export async function installationRepositories(token: string): Promise<{
 export interface PullRequestState {
   readonly merged: boolean;
   readonly mergeCommit: string | null;
+  readonly headCommit: string | null;
   /** When GitHub merged it, as ISO 8601 text, or null. */
   readonly mergedAt: string | null;
   readonly base: string | null;
@@ -186,10 +187,12 @@ export async function pullRequestState(
   if (body === null || typeof body !== 'object') return null;
   const pull = body as Record<string, unknown>;
   const base = pull.base !== null && typeof pull.base === 'object' ? (pull.base as Record<string, unknown>) : {};
+  const head = pull.head !== null && typeof pull.head === 'object' ? (pull.head as Record<string, unknown>) : {};
   const repo = base.repo !== null && typeof base.repo === 'object' ? (base.repo as Record<string, unknown>) : {};
   return {
     merged: pull.merged === true,
     mergeCommit: typeof pull.merge_commit_sha === 'string' ? pull.merge_commit_sha : null,
+    headCommit: typeof head.sha === 'string' ? head.sha : null,
     mergedAt: typeof pull.merged_at === 'string' ? pull.merged_at : null,
     base: typeof base.ref === 'string' ? base.ref : null,
     defaultBranch: typeof repo.default_branch === 'string' ? repo.default_branch : null,

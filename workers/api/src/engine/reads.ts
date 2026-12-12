@@ -103,6 +103,9 @@ const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at
 /** The statuses of a task that is not closed, which the (area_id, status) index reaches. */
 const NOT_CLOSED = `('open', 'in_progress', 'blocked', 'deferred')`;
 
+// Allow some backfill for imported actors or links the result projection rejects.
+const RESULT_CANDIDATES_PER_DAY = 16;
+
 /** The Areas a statement reads: Area ?1, the IDs in JSON array ?1, or every Area. Either way
  * the (area_id, …) indexes reach the rows. */
 type Scope = 'area' | 'selected' | 'every';
@@ -647,39 +650,39 @@ export class Reads {
    * first such task the stage index holds. Then, for the epics, their
    * children closed as done through the parent index.
    */
-  async listWins(areaIds: readonly AreaId[], from: string, to: string, closedSince: string): Promise<WinsRead> {
+  async listWins(
+    areaIds: readonly AreaId[],
+    from: string,
+    to: string,
+    closedSince: string,
+    resultDays: readonly { readonly from: string; readonly to: string }[],
+  ): Promise<WinsRead> {
     if (areaIds.length === 0) return { items: [], shippedBefore: false };
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.title, t.status, t.resolution, t.closed_at, t.closed_by,
       t.closed_model, t.choice, t.delivery_pull_request, t.delivery_commit, t.delivery_merge_commit,
-      t.delivery_stage, t.merged_at, t.live_at, t.close_reason, t.close_link, t.close_test`;
+      t.delivery_stage, t.merged_at, t.live_at`;
+    const winColumns = `${columns}, NULL AS close_reason, NULL AS close_link, NULL AS close_test`;
     const answered = `(t.choice IS NOT NULL AND json_extract(t.choice, '$.at') >= ?2 AND json_extract(t.choice, '$.at') < ?3)`;
     const shipped = 'coalesce(t.merged_at, t.live_at)';
     const completed = "t.closed_at >= ?2 AND t.closed_at < ?3 AND t.resolution = 'done'";
-    const result = `(${completed} AND t.type NOT IN ('epic', 'gate', 'decision') AND t.closed_by IS NOT NULL
-      AND t.choice IS NULL AND t.merged_at IS NULL AND t.live_at IS NULL
-      AND (t.close_link IS NOT NULL OR json_extract(t.close_test, '$.result') = 'passed'))`;
     const projectArea = `CASE WHEN t.type = 'epic' AND ${completed} THEN (
       SELECT a.key FROM projects p CROSS JOIN areas a ON a.id = t.area_id WHERE p.root_task_id = t.id
     ) END`;
-    const args: Bindable[] = [
-      JSON.stringify([...new Set(areaIds)]),
-      instant(from, 'from'),
-      instant(to, 'to'),
-      instant(closedSince, 'closedSince'),
-    ];
-    const [found, before] = await this.#db.batch<WinRow | { shipped_before: number }>([
+    const areaScope = JSON.stringify([...new Set(areaIds)]);
+    const args: Bindable[] = [areaScope, instant(from, 'from'), instant(to, 'to'), instant(closedSince, 'closedSince')];
+    const [found, before, agentResults] = await this.#db.batch<WinRow | { shipped_before: number }>([
       this.#db
         .prepare(
-          `SELECT ${columns}, NULL AS project_area_key
+          `SELECT ${winColumns}, NULL AS project_area_key
            FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_status
              ON t.area_id = wanted.value WHERE t.status IN ${NOT_CLOSED} AND ${answered}
            UNION ALL
-           SELECT ${columns}, ${projectArea} AS project_area_key
+           SELECT ${winColumns}, ${projectArea} AS project_area_key
            FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_closed
              ON t.area_id = wanted.value WHERE t.closed_at >= ?4 AND (${answered}
                OR (${shipped} >= ?2 AND ${shipped} < ?3)
-               OR (${completed} AND t.type IN ('epic', 'gate')) OR ${result})`,
+               OR (${completed} AND t.type IN ('epic', 'gate')))`,
         )
         .bind(...args),
       this.#db
@@ -688,6 +691,29 @@ export class Reads {
              ON t.area_id = wanted.value WHERE t.delivery_stage IN ('merged', 'live') AND ${shipped} < ?2) AS shipped_before`,
         )
         .bind(args[0]!, args[1]!),
+      // Rank IDs with the close index before reading notes or check commands.
+      // Prefixes cover current actors; the bare-name patterns include imported agents.
+      this.#db
+        .prepare(
+          `WITH ranked AS MATERIALIZED (
+             SELECT t.id, row_number() OVER (PARTITION BY day.key ORDER BY t.closed_at DESC, t.id) AS rank
+             FROM json_each(?2) day CROSS JOIN json_each(?1) scope
+             CROSS JOIN tasks t INDEXED BY tasks_by_area_closed ON t.area_id = scope.value
+             WHERE t.closed_at >= json_extract(day.value, '$.from')
+               AND t.closed_at < json_extract(day.value, '$.to')
+               AND t.status = 'closed' AND t.resolution = 'done' AND t.type NOT IN ('epic', 'gate', 'decision')
+               AND t.choice IS NULL AND t.merged_at IS NULL AND t.live_at IS NULL
+               AND (t.closed_by GLOB 'agent:?*' OR t.closed_by GLOB 'service:?*'
+                 OR lower(t.closed_by) IN ('claude', 'codex', '/root', 'lead', 'beads')
+                 OR lower(t.closed_by) GLOB 'codex[/-]*'
+                 OR lower(t.closed_by) GLOB 'lane-?*'
+                 OR substr(lower(t.closed_by), 1, 6) = 'claude')
+               AND (t.close_link IS NOT NULL OR json_extract(t.close_test, '$.result') = 'passed')
+           )
+           SELECT ${columns}, t.close_reason, t.close_link, t.close_test, NULL AS project_area_key
+           FROM ranked CROSS JOIN tasks t ON t.id = ranked.id WHERE ranked.rank <= ?3`,
+        )
+        .bind(areaScope, JSON.stringify(resultDays), RESULT_CANDIDATES_PER_DAY),
     ]);
     const rows = found!.results as WinRow[];
     const epics = rows.filter((row) => row.type === 'epic' && row.resolution === 'done').map((row) => row.id);
@@ -703,7 +729,10 @@ export class Reads {
       for (const row of results) done.set(row.epic, row.done);
     }
     const shippedBefore = (before!.results[0] as { shipped_before: number } | undefined)?.shipped_before === 1;
-    return { items: rows.map((row) => toWin(row, done.get(row.id) ?? 0)), shippedBefore };
+    return {
+      items: [...rows, ...(agentResults!.results as WinRow[])].map((row) => toWin(row, done.get(row.id) ?? 0)),
+      shippedBefore,
+    };
   }
 
   /**

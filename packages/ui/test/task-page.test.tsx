@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { FIXTURE_ACTOR } from '@/api/fixture-data';
-import type { LiveTask } from '@/api/types';
+import type { LiveTask, TaskEdit } from '@/api/types';
 import { linkGroups } from '@/routes/TaskRoute';
 import { enabledButton, renderApp } from './render';
 
@@ -291,6 +291,35 @@ describe('a task page', () => {
     await screen.findByRole('button', { name: 'Priority: Top' });
     expect(within(fact('Type')).queryByRole('button')).toBeNull();
     expect(within(fact('Area')).queryByRole('button')).toBeNull();
+  });
+
+  it.each(['browser', 'connected'] as const)('ticks an acceptance criterion from a %s session', async (session) => {
+    const api = createFixtureTasksApi();
+    const changes: TaskEdit[] = [];
+    renderApp('/tasks/web-b2r6', {
+      ...api,
+      capabilities: async () => ({ ...(await api.capabilities()), acceptanceChecks: true }),
+      account: async () => ({ ...(await api.account()), session }),
+      updateTask: async (id, project, edit, options) => {
+        changes.push(edit);
+        await api.updateTask(id, project, edit, options);
+      },
+    });
+    const criterion = 'A new reset link opens the reset form';
+    fireEvent.click(await screen.findByRole('checkbox', { name: criterion }));
+    if (session === 'connected') {
+      const evidence = await screen.findByRole('textbox', { name: criterion });
+      const submit = screen.getByRole('button', { name: 'Save with evidence' });
+      expect(submit).toHaveProperty('disabled', true);
+      expect(changes).toHaveLength(0);
+      fireEvent.change(evidence, { target: { value: 'Opened the new link in a separate browser.' } });
+      fireEvent.click(submit);
+    }
+    await waitFor(() => expect(task(api, 'web-b2r6')?.acceptance).toContain(`- [x] ${criterion}`));
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.checks).toEqual(
+      session === 'connected' ? [{ criterion, evidence: 'Opened the new link in a separate browser.' }] : undefined,
+    );
   });
 
   it('claims, comments, ticks Done when and closes with its evidence', async () => {

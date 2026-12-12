@@ -119,12 +119,15 @@ export function FocusRoute() {
   const areaRead = board.projects.find((row) => row.key === current?.project);
   const detail = useTask(current?.id ?? '', current?.project ?? null);
   const project = detail.data?.planning?.project;
-  const parent = current?.parent ? areaRead?.epicNames.get(current.parent) : undefined;
+  const parentTitle = current?.parent ? areaRead?.epicNames.get(current.parent) : undefined;
+  const parent =
+    detail.data?.parent ??
+    (current?.parent && parentTitle ? { id: current.parent, title: parentTitle } : detail.data?.planning?.rootEpic);
   const context =
     current && project
       ? { name: project.title, href: paths.boundedProject(current.project, project.id) }
-      : current?.parent && parent && detail.data?.planning === undefined
-        ? { name: parent, href: paths.task(current.parent) }
+      : parent
+        ? { name: parent.title, href: paths.task(parent.id) }
         : null;
 
   function reviewLink(task: BoardTask) {

@@ -243,10 +243,7 @@ export function agentAccessPage(input: {
   readonly oauthQuery: string;
   readonly error: string | null;
 }): Response {
-  const website =
-    input.client.uri && input.client.uri !== input.returnsTo
-      ? `<dt>Website</dt><dd>${escape(input.client.uri)}</dd>`
-      : '';
+  const website = input.client.uri ? `<dt>Website</dt><dd>${escape(input.client.uri)}</dd>` : '';
   const access = input.access === null ? '<span class="quiet">None</span>' : ACCESS_WORDS[input.access];
   const listed = input.workspaces.filter((workspace) => workspace.areas.length > 0);
   const choosing = input.access !== null && listed.length > 0;
@@ -292,13 +289,13 @@ ${alert(input.error)}
 <dl>
 ${website}
 <dt>Access</dt><dd>${access}</dd>
+${input.access !== null && listed.length === 0 ? '<dt>Areas</dt><dd><span class="quiet">None yet</span></dd>' : ''}
 <dt>Account</dt><dd>${escape(input.personName)}</dd>
 <dt>Returns to</dt><dd>${escape(input.returnsTo)}</dd>
 </dl>
 <form method="post" action="${AGENT_ACCESS_PAGE}">
 <input type="hidden" name="oauth_query" value="${escape(input.oauthQuery)}">
 ${chooser}
-${input.access !== null && !choosing && !chooser ? '<p class="sub">There are no Areas to share with this agent.</p>' : ''}
 ${choosing ? '<p class="sub">Choose the Areas this agent can access.</p>' : ''}
 ${areas}
 <div class="actions">

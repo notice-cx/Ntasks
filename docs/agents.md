@@ -270,15 +270,6 @@ with a recommendation. Organizing work grants no permission to publish it.
 
 ## Working on a task
 
-Keep existing criteria when adding scope. To revise, remove or tick an
-unchecked criterion with `update_task`, send `checks` with the affected
-criteria in their original order. Each entry gives the prior `criterion`
-text and `evidence` for the result, replacement task or decision. On
-`close_task`, send one check per remaining unchecked criterion. Leave the
-task open if a required result is still unverified. Merges and the last
-child closing both leave outstanding criteria for the agent to check.
-See [proof of work done](api.md#proof-of-work-done).
-
 Once connected, an agent works in a few calls. These are examples with
 invented ids:
 

@@ -301,6 +301,7 @@ export interface TaskWrite {
     readonly commit: string;
     readonly at: string;
     readonly deployedAt?: string;
+    readonly headCommit?: string;
   };
   /** How `comment` changes the task's pinned comments. Only with `comment`. */
   readonly pins?: CommentPins;
@@ -806,7 +807,13 @@ export interface TaskEngine {
    * after its task closed is found while that close is at or after
    * `closedSince`. Its cost follows that window, not the history.
    */
-  listWins(areaIds: readonly AreaId[], from: string, to: string, closedSince: string): Promise<WinsRead>;
+  listWins(
+    areaIds: readonly AreaId[],
+    from: string,
+    to: string,
+    closedSince: string,
+    resultDays: readonly { readonly from: string; readonly to: string }[],
+  ): Promise<WinsRead>;
   /**
    * What a burn-down from `from` counts in these Areas (burndown.ts): the
    * tasks not closed and those closed at or after `from`, each through its

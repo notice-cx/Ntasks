@@ -624,6 +624,8 @@ export interface TaskEdit {
   title?: string;
   description?: string;
   acceptance?: string;
+  /** Evidence for unchecked criteria an API edit removes, replaces or ticks, in their prior order. */
+  checks?: readonly AcceptanceCheck[];
   /** Markdown; the empty string clears it. */
   notes?: string;
   design?: string;

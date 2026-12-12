@@ -40,7 +40,7 @@ import {
 import { githubWebhookOf } from './access/github-webhook.ts';
 import { SCOPES, type Principal } from './auth.ts';
 import { GITHUB_DELIVERY_ACTOR, pullRequestUrl, reportDelivery } from './delivery.ts';
-import { closeMerged, neverClosedByMerge, type WriteContext } from './task-writes.ts';
+import { closeMerged, neverClosedByMerge, type RememberGitHubMerge, type WriteContext } from './task-writes.ts';
 
 /**
  * The most requests one check makes to GitHub: installation tokens, the
@@ -225,6 +225,7 @@ export async function checkGitHubWork(
   workspaceId: string,
   engine: TaskEngine,
   scan?: DeployScan,
+  pending?: RememberGitHubMerge,
 ): Promise<GitHubCheck> {
   const secrets = signInSecrets(env);
   if (!secrets) return NOTHING;
@@ -303,7 +304,7 @@ export async function checkGitHubWork(
       ...(state.mergedAt === null ? {} : { at: state.mergedAt }),
     };
     // As a merge event would: first the work in progress the merge finishes closes, then the closed tasks move.
-    merged += (await closeMerged(context, signal)).closed.length;
+    merged += (await closeMerged(context, signal, pending, state.headCommit ?? undefined)).closed.length;
     merged += (await reportDelivery(context, signal)).length;
   }
   // A task that just merged may have deployed before Ntasks heard of its merge.

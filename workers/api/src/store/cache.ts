@@ -139,9 +139,9 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     listFields: (areaId) => cached(JSON.stringify(['fields', areaId]), () => engine.listFields(areaId)),
     listWork: (areaIds, closedSince) =>
       cached(JSON.stringify(['work', areaIds, closedSince]), () => engine.listWork(areaIds, closedSince)),
-    listWins: (areaIds, from, to, closedSince) =>
-      cached(JSON.stringify(['wins', areaIds, from, to, closedSince]), () =>
-        engine.listWins(areaIds, from, to, closedSince),
+    listWins: (areaIds, from, to, closedSince, resultDays) =>
+      cached(JSON.stringify(['wins', areaIds, from, to, closedSince, resultDays]), () =>
+        engine.listWins(areaIds, from, to, closedSince, resultDays),
       ),
     listBurndown: (areaIds, from) =>
       cached(JSON.stringify(['burndown', areaIds, from]), () => engine.listBurndown(areaIds, from)),

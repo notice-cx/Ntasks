@@ -47,7 +47,8 @@ export function createEngine(db: Database, options: EngineOptions = {}): TaskEng
     decisionImpact: (areaId, taskId, query) => reads.decisionImpact(areaId, taskId, query),
     formerIds: (taskIds) => reads.formerIds(taskIds),
     listWork: (areaIds, closedSince) => reads.listWork(areaIds, closedSince),
-    listWins: (areaIds, from, to, closedSince) => reads.listWins(areaIds, from, to, closedSince),
+    listWins: (areaIds, from, to, closedSince, resultDays) =>
+      reads.listWins(areaIds, from, to, closedSince, resultDays),
     listBurndown: (areaIds, from) => reads.listBurndown(areaIds, from),
     listHeld: (assignee) => reads.listHeld(assignee),
     findTasks: (areaId, taskIds) => reads.findTasks(areaId, taskIds),

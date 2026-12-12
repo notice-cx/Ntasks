@@ -16,7 +16,7 @@ import '@fontsource-variable/jetbrains-mono/wght.css';
 const root = document.getElementById('root');
 if (!root) throw new Error('index.html has no #root element.');
 
-const api = createFixtureTasksApi({ seed: fixtureSeed(Date.now(), true) });
+const api = createFixtureTasksApi({ seed: { ...fixtureSeed(Date.now()), home: {} } });
 
 createRoot(root).render(
   <StrictMode>

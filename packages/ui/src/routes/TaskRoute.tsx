@@ -19,10 +19,18 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ACCEPTED_REASON, criteriaOf, isTaskId, type TaskPlanningContext, type TaskResolution } from '@ntasks/domain';
+import {
+  changedOutstandingCriteria,
+  type AcceptanceCheck,
+  ACCEPTED_REASON,
+  criteriaOf,
+  isTaskId,
+  type TaskPlanningContext,
+  type TaskResolution,
+} from '@ntasks/domain';
 import { ApiError } from '../api/client';
 import type { LiveEpic, LiveTask, ParentContext, TaskActor, TaskChoiceKey, TaskComment, TaskArea } from '../api/types';
-import { AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
+import { AcceptanceFields, AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
 import { TaskComposer } from '../components/TaskComposer';
 import { EpicBadge } from '../components/EpicBadge';
 import { DecisionImpact } from './tasks/decision-impact';
@@ -41,6 +49,7 @@ import { TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
 import { useShortcut } from '../hooks/useShortcut';
+import { useAccount } from '../hooks/useWorkspace';
 import {
   fieldAvailable,
   operationAvailable,
@@ -1023,16 +1032,54 @@ function TaskText({
   const checklist = taskListItems(acceptance);
   const canTick = !closed && fieldAvailable(capabilities, 'acceptance');
 
-  /** A ticked box writes the whole text with that one box flipped; the flipped text shows until the next read. */
-  async function tick(line: number) {
-    const next = toggleTaskListLine(acceptance, line);
-    if (next === acceptance || ticking) return;
-    setShown(next);
-    onTicking(true);
+  const { data: account, refetch: refetchAccount } = useAccount(capabilities.acceptanceChecks === true && canTick);
+  const [revision, setRevision] = useState<{ next: string; prior: string; checks: AcceptanceCheck[] } | null>(null);
+  const [recordingEvidence, setRecordingEvidence] = useState(false);
+  useEffect(() => setRevision(null), [task.id]);
+
+  async function editAcceptance(next: string, tick = false): Promise<boolean> {
+    if (next === acceptance || ticking) return false;
+    const session =
+      capabilities.acceptanceChecks === true ? (account ?? (await refetchAccount()).data)?.session : 'browser';
+    const affected = session === 'browser' ? [] : changedOutstandingCriteria(acceptance, next);
+    if (affected.length > 0) {
+      setRevision({ next, prior: acceptance, checks: affected.map(({ text }) => ({ criterion: text, evidence: '' })) });
+      return false;
+    }
+    if (tick) {
+      setShown(next);
+      onTicking(true);
+    }
     try {
-      if (!(await save({ label: 'Done when', edit: { acceptance: next }, undo: { acceptance } }))) setShown(null);
+      const canUndo = session === 'browser' || changedOutstandingCriteria(next, acceptance).length === 0;
+      const saved = await save({
+        label: 'Done when',
+        edit: { acceptance: next },
+        ...(canUndo ? { undo: { acceptance } } : {}),
+      });
+      if (!saved && tick) setShown(null);
+      return saved;
     } finally {
-      onTicking(false);
+      if (tick) onTicking(false);
+    }
+  }
+
+  async function saveEvidence() {
+    if (!revision || recordingEvidence || revision.checks.some(({ evidence }) => !evidence.trim())) return;
+    setRecordingEvidence(true);
+    try {
+      const canUndo = changedOutstandingCriteria(revision.next, revision.prior).length === 0;
+      const saved = await save({
+        label: 'Done when',
+        edit: { acceptance: revision.next, checks: revision.checks },
+        ...(canUndo ? { undo: { acceptance: revision.prior } } : {}),
+      });
+      if (saved) {
+        setRevision(null);
+        onEditing(null);
+      }
+    } finally {
+      setRecordingEvidence(false);
     }
   }
 
@@ -1061,16 +1108,45 @@ function TaskText({
         writable={!closed && fieldAvailable(capabilities, 'acceptance')}
         editing={editing === 'acceptance'}
         onEditing={(on) => onEditing(on ? 'acceptance' : null)}
-        onCommit={(next) =>
-          save({ label: 'Done when', edit: { acceptance: next }, undo: { acceptance: task.acceptance } })
-        }
+        onCommit={editAcceptance}
+        hidden={revision !== null}
       >
         <MarkdownText
           source={acceptance}
           toggleDisabled={ticking || reviewing}
-          {...(canTick && checklist.total > 0 ? { onToggleTask: (line: number) => void tick(line) } : {})}
+          {...(canTick && checklist.total > 0
+            ? { onToggleTask: (line: number) => void editAcceptance(toggleTaskListLine(acceptance, line), true) }
+            : {})}
         />
       </LongText>
+      {revision ? (
+        <form
+          className="grid min-w-0 gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveEvidence();
+          }}
+        >
+          <AcceptanceFields
+            label="Evidence for the affected acceptance criteria"
+            disabled={recordingEvidence}
+            checks={revision.checks}
+            onChange={(checks) => setRevision({ ...revision, checks })}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="primary"
+              type="submit"
+              disabled={recordingEvidence || revision.checks.some(({ evidence }) => !evidence.trim())}
+            >
+              {recordingEvidence ? 'Saving…' : 'Save with evidence'}
+            </Button>
+            <Button type="button" variant="ghost" disabled={recordingEvidence} onClick={() => setRevision(null)}>
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
       {(['design', 'notes'] as const).map((field) => {
         const label = field === 'design' ? 'Design' : 'Notes';
         const value = task[field] ?? '';
@@ -1104,6 +1180,7 @@ function LongText({
   field,
   value,
   heading = false,
+  hidden = false,
   count,
   writable,
   editing,
@@ -1116,6 +1193,7 @@ function LongText({
   value: string;
   /** Whether the field shows its name above it; the description is the page's text and shows none. */
   heading?: boolean;
+  hidden?: boolean;
   count?: string | undefined;
   writable: boolean;
   editing: boolean;
@@ -1154,7 +1232,11 @@ function LongText({
     ) : null;
 
   return (
-    <section className="group/text relative flex min-w-0 flex-col gap-2" data-task-field={label}>
+    <section
+      hidden={hidden}
+      className={cn('group/text relative min-w-0 flex-col gap-2', hidden ? 'hidden' : 'flex')}
+      data-task-field={label}
+    >
       {heading ? (
         <SectionHeading title={label} count={count}>
           {edit}

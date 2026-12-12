@@ -5,6 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { readWins, winsWindow, type WinsPayload } from '../../src/wins.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
+import { storeDatabase } from '../store.ts';
 import { api, get, granted, send, type TestApi } from './helpers.ts';
 
 const DAY = 86_400_000;
@@ -384,5 +385,32 @@ describe('GET /api/tasks/wins', () => {
     expect(local.body.from.slice(11)).toMatch(/^0[78]:00:00\.000Z$/);
     for (const query of ['before=2026-01-01', 'before=soon', 'status=open', 'timeZone=Mars/Olympus_Mons'])
       expect((await get(target, `/api/tasks/wins?project=${project.id}&${query}`)).status, query).toBe(400);
+
+    const evidenceArea = await newProject(engine);
+    await storeDatabase()
+      .prepare(
+        `WITH RECURSIVE sample(n) AS (VALUES (0) UNION ALL SELECT n + 1 FROM sample WHERE n < 35),
+         closures AS (
+           SELECT n, CASE WHEN n < 9 THEN '2026-11-14T07:59:00.000Z'
+             WHEN n < 18 THEN '2026-11-14T08:01:00.000Z' ELSE '2026-11-14T08:02:00.000Z' END AS at
+           FROM sample
+         )
+         INSERT INTO tasks (id, area_id, type, status, priority, title, created_at, updated_at, closed_at,
+           resolution, closed_by, close_link)
+         SELECT ?2 || '-evidence' || n, ?1, 'task', 'closed', 2, 'Completed example task', at, at, at,
+           'done', CASE WHEN n < 18 THEN 'agent:claude' ELSE 'Person' END, 'https://example.com/evidence'
+         FROM closures`,
+      )
+      .bind(evidenceArea.id, evidenceArea.prefix)
+      .run();
+    const evidence = `?area=${evidenceArea.id}`;
+    const inUtc = (await winsOf(target, evidence)).body;
+    const inPacific = (await winsOf(target, `${evidence}&timeZone=America/Los_Angeles`)).body;
+    expect(inUtc.results.map(({ at }) => at)).toEqual(Array(8).fill('2026-11-14T08:01:00.000Z'));
+    expect(inPacific.results.map(({ at }) => at)).toEqual([
+      ...Array(8).fill('2026-11-14T08:01:00.000Z'),
+      ...Array(8).fill('2026-11-14T07:59:00.000Z'),
+    ]);
+    expect(inPacific.totals).toEqual(inUtc.totals);
   });
 });

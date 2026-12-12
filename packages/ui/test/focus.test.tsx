@@ -187,19 +187,21 @@ describe('focus', () => {
     expect(returned.querySelector('[data-inbox-row="web-d4x1"]')).toBeNull();
   });
 
-  it('links an uncached nested request to its bounded Project', async () => {
+  it.each([
+    { bounded: true, title: 'Launch the new sign-in', href: '/areas/web/projects/web-k3m9' },
+    { bounded: false, title: 'Draw the sign-in form', href: '/tasks/web-k3m9.1' },
+  ])('links an uncached nested request to $title', async ({ bounded, title, href }) => {
     const api = createFixtureTasksApi();
     task(api, 'web-d4x1')!.parent = 'web-k3m9.1';
     const read = vi.fn(async (...args: Parameters<typeof api.task>) => ({
       ...(await api.task(...args)),
-      planning: {
-        project: { id: 'web-k3m9' as ProjectId, title: 'Launch the new sign-in' },
-        goal: null,
-      },
+      planning: bounded
+        ? { project: { id: 'web-k3m9' as ProjectId, title: 'Launch the new sign-in' }, goal: null }
+        : { project: null, goal: null, rootEpic: { id: 'web-k3m9', title: 'Ship the new sign-in page' } },
     }));
     renderApp('/tasks/focus?area=web&task=web-d4x1', { ...api, task: read });
-    const project = await screen.findByRole('link', { name: 'Launch the new sign-in' });
-    expect(project.getAttribute('href')).toBe('/areas/web/projects/web-k3m9');
+    const context = await screen.findByRole('link', { name: title });
+    expect(context.getAttribute('href')).toBe(href);
     expect(read).toHaveBeenCalledTimes(1);
     expect(read.mock.calls[0]?.slice(0, 2)).toEqual(['web-d4x1', 'web']);
   });

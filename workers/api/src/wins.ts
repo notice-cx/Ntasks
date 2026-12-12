@@ -322,11 +322,13 @@ export async function wins(
   const projects: readonly Area[] =
     projectId === undefined ? reachable(principal, await engine.listAreas()) : [await namedAreaOf(context, projectId)];
   const closedSince = iso(Date.parse(window.from) - WIN_MERGE_LAG_DAYS * DAY);
+  const { dayStart } = zoneDays(window.timeZone);
   const read = await engine.listWins(
     projects.map((project) => project.id),
     window.from,
     window.to,
     closedSince,
+    window.days.map((day) => ({ from: iso(dayStart(day)), to: iso(dayStart(addDays(day, 1))) })),
   );
   return {
     readAt,

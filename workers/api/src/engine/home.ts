@@ -23,6 +23,7 @@ import type { Goals } from './goals.ts';
 import { httpUrl } from './validate.ts';
 
 const ASKS = 3;
+const AREA_CARDS = 12;
 const OUTCOMES = 3;
 const EVENTS_PER_AREA = 24;
 // The same statuses as the pending gate index.
@@ -160,6 +161,7 @@ function standaloneAt(status: 'in_progress' | 'open' | 'blocked') {
 
 const AREAS = `WITH shown AS MATERIALIZED (
   SELECT a.id, a.key, a.name, a.prefix FROM json_each(?1) scope CROSS JOIN areas a ON a.id = scope.value
+  LIMIT ${AREA_CARDS}
 ), selected_projects AS MATERIALIZED (
   SELECT id, area_id, title, status FROM (
     SELECT t.id, t.area_id, t.title, t.status, row_number() OVER (
@@ -183,7 +185,8 @@ const AREAS = `WITH shown AS MATERIALIZED (
   FROM shown LEFT JOIN selected_projects p ON p.area_id = shown.id
 )
 SELECT cards.*,
-  EXISTS(SELECT 1 FROM tasks t INDEXED BY tasks_by_area_status WHERE t.area_id = cards.id) AS has_tasks,
+  EXISTS (SELECT 1 FROM json_each(?1) scope CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+    ON t.area_id = scope.value) AS has_tasks,
   CASE WHEN project_id IS NULL AND standalone IS NULL
     THEN (SELECT g.id FROM goals g WHERE g.area_id = cards.id ORDER BY g.id LIMIT 1)
     ELSE linked.id
@@ -299,10 +302,7 @@ export async function readHome(
   const scope = JSON.stringify(areaIds);
   const [askRows, areaRows, eventRows] = await Promise.all([
     db.prepare(askSql(readyHuman)).bind(scope, now).all<AskRow>(),
-    db
-      .prepare(AREAS)
-      .bind(JSON.stringify(areaIds.slice(0, 12)))
-      .all<AreaRow>(),
+    db.prepare(AREAS).bind(scope).all<AreaRow>(),
     db.prepare(EVENTS).bind(scope).all<OutcomeRow>(),
   ]);
   const cards = areaRows.results.map((row) => ({ row, phases: JSON.parse(row.phases) as Phase[] }));
@@ -354,6 +354,6 @@ export async function readHome(
     areas,
     outcomes: [...outcomes.values()],
     moreAsks: askRows.results.length > ASKS,
-    hasTasks: areaRows.results.some(({ has_tasks }) => has_tasks !== 0),
+    hasTasks: areaRows.results[0]?.has_tasks === 1,
   };
 }

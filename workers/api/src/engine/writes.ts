@@ -147,6 +147,13 @@ interface PushedCommit {
   readonly deployedAt?: string | null;
 }
 
+interface RecordedGitHubMerge extends PushedCommit {
+  readonly headCommit: string | null;
+  readonly workCommit: string | null;
+}
+
+type ObservedGitHubMerge = NonNullable<TaskWrite['githubMerge']> & { readonly workCommit?: string };
+
 /** Where a task closed with a commit starts: at built, or where the push that brought its commit in left it. */
 function pushedStage(pushed: PushedCommit | null): DeliveryStage {
   if (pushed === null) return 'built';
@@ -1536,7 +1543,7 @@ export class Writes {
   }
 
   /** A merge GitHub reported while this task still needed acceptance evidence. */
-  async #githubMergeOf(taskId: string, value: string): Promise<PushedCommit | null> {
+  async #githubMergeOf(taskId: string, value: string): Promise<RecordedGitHubMerge | null> {
     const pullRequest = pullRequestUrl(value);
     const pull = pullRequest === null ? null : githubPullOf(pullRequest);
     if (pull === null) return null;
@@ -1545,6 +1552,8 @@ export class Writes {
         `SELECT json_extract(e.changes, '$.githubMerge.commit') AS head,
           json_extract(e.changes, '$.githubMerge.at') AS merged_at,
           json_extract(e.changes, '$.githubMerge.deployedAt') AS deployed_at,
+          json_extract(e.changes, '$.githubMerge.headCommit') AS head_commit,
+          json_extract(e.changes, '$.githubMerge.workCommit') AS work_commit,
           coalesce(r.merges_live, 0) AS merges_live
          FROM task_events e INDEXED BY task_events_by_actor
          LEFT JOIN repositories r ON r.name = ?3
@@ -1553,7 +1562,14 @@ export class Writes {
          ORDER BY e.at DESC, e.seq DESC LIMIT 1`,
       )
       .bind(taskId, GITHUB_DELIVERY_ACTOR, pull.repository, pullRequest)
-      .first<{ head: string; merged_at: string; deployed_at: string | null; merges_live: number }>();
+      .first<{
+        head: string;
+        merged_at: string;
+        deployed_at: string | null;
+        head_commit: string | null;
+        work_commit: string | null;
+        merges_live: number;
+      }>();
     return row === null
       ? null
       : {
@@ -1562,6 +1578,8 @@ export class Writes {
           pushedAt: row.merged_at,
           mergesLive: row.merges_live === 1,
           deployedAt: row.deployed_at,
+          headCommit: row.head_commit,
+          workCommit: row.work_commit,
         };
   }
 
@@ -1994,6 +2012,7 @@ export class Writes {
     const commentId = write.comment === null ? null : crypto.randomUUID();
     const current = toTask(row);
     const observed = writeInput.githubMerge;
+    let observedRevision: ObservedGitHubMerge | undefined;
     if (observed !== undefined) {
       if (
         actor.name !== GITHUB_DELIVERY_ACTOR ||
@@ -2002,10 +2021,16 @@ export class Writes {
         write.close !== null
       )
         refuse('invalid', 'Only a trusted GitHub report can record a merge on an open task.');
-      if (githubPullOf(observed.pullRequest) === null || !COMMIT_SHA.test(observed.commit))
+      if (
+        githubPullOf(observed.pullRequest) === null ||
+        !COMMIT_SHA.test(observed.commit) ||
+        (observed.headCommit !== undefined && !COMMIT_SHA.test(observed.headCommit))
+      )
         refuse('invalid', 'A trusted merge must identify a GitHub pull request and merge commit.');
       check.instant(observed.at, 'GitHub merge time');
       const prior = await this.#githubMergeOf(taskId, observed.pullRequest);
+      if (prior !== null && prior.head !== observed.commit)
+        refuse('invalid', 'GitHub already reported a different merge commit for this pull request.');
       if (observed.deployedAt !== undefined) {
         const deployed = check.instant(observed.deployedAt, 'GitHub deployment time');
         if (
@@ -2018,8 +2043,19 @@ export class Writes {
       }
       if (prior !== null && (observed.deployedAt === undefined || prior.deployedAt))
         return { task: current, created: [], replayed: true };
+      // A deployment confirms the same merge. A later edit to the task's work does not change that proof.
+      const workCommit = observed.deployedAt === undefined ? current.work.commit?.toLowerCase() : prior?.workCommit;
+      const headCommit = observed.deployedAt === undefined ? observed.headCommit : prior?.headCommit;
+      observedRevision = {
+        pullRequest: observed.pullRequest,
+        commit: observed.commit,
+        at: observed.at,
+        ...(observed.deployedAt === undefined ? {} : { deployedAt: observed.deployedAt }),
+        ...(headCommit ? { headCommit } : {}),
+        ...(workCommit && COMMIT_SHA.test(workCommit) ? { workCommit } : {}),
+      };
     }
-    const change = await this.#prepare(areaId, current, write, actor, at, false, commentId, observed);
+    const change = await this.#prepare(areaId, current, write, actor, at, false, commentId, observedRevision);
     const others = await Promise.all(
       write.others.map(async (other) => {
         const found = rows.find((candidate) => candidate.id === other.taskId);
@@ -2383,7 +2419,7 @@ export class Writes {
     at: string,
     beside: boolean,
     commentId: string | null,
-    githubMerge?: TaskWrite['githubMerge'],
+    githubMerge?: ObservedGitHubMerge,
   ): Promise<{
     commentOnly: boolean;
     statements: (gate: GateWrite | null, written: ReadonlySet<string>) => Promise<Statement[]>;
@@ -2403,6 +2439,8 @@ export class Writes {
         commit: githubMerge.commit,
         at: githubMerge.at,
         ...(githubMerge.deployedAt === undefined ? {} : { deployedAt: githubMerge.deployedAt }),
+        ...(githubMerge.headCommit === undefined ? {} : { headCommit: githubMerge.headCommit }),
+        ...(githubMerge.workCommit === undefined ? {} : { workCommit: githubMerge.workCommit }),
       };
     }
     const change = (column: string, field: string, value: string | number | null, recorded: Json = value) => {
@@ -2533,14 +2571,22 @@ export class Writes {
       const { commit, pullRequest } = write.close;
       if (commit !== null || pullRequest !== null) {
         // A previously reported merge or default-branch push can predate the close.
-        const pushed =
-          pullRequest !== null
-            ? current.commentCount === 0
-              ? null
-              : await this.#githubMergeOf(current.id, pullRequest)
-            : commit === null
-              ? null
-              : await this.#pushOf(commit, at);
+        // A trusted merge recorded while the task is open always adds a comment in the same write.
+        const reported =
+          pullRequest !== null && current.commentCount > 0 ? await this.#githubMergeOf(current.id, pullRequest) : null;
+        if (
+          reported !== null &&
+          commit !== null &&
+          ![reported.head, reported.headCommit, reported.workCommit].some(
+            (recorded) => recorded !== null && (recorded.startsWith(commit) || commit.startsWith(recorded)),
+          )
+        ) {
+          refuse(
+            'invalid',
+            'The commit does not match this pull request’s recorded merge or work. Use the matching pull request for that commit, or clear the old pull request from the task’s work.',
+          );
+        }
+        const pushed = pullRequest !== null || commit === null ? reported : await this.#pushOf(commit, at);
         const liveAt = pushed?.mergesLive === true ? pushed.pushedAt : (pushed?.deployedAt ?? null);
         columns.delivery_stage = pushedStage(pushed);
         columns.delivery_commit = commit;

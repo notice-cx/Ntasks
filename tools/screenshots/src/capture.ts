@@ -67,30 +67,6 @@ const SHOTS: readonly Shot[] = [
     ready: 'section[aria-labelledby] h2',
     framed: true,
   },
-  {
-    name: 'goal',
-    address: '/areas/web/goals/f6b3dddd-adfb-4279-bf26-dd001a493c23',
-    width: 1100,
-    height: 740,
-    scale: 1.5,
-    ready: '[data-goal-detail]',
-  },
-  {
-    name: 'project',
-    address: '/areas/web/projects/web-k3m9',
-    width: 1100,
-    height: 840,
-    scale: 1.5,
-    ready: 'section[aria-label="Task progress"]',
-  },
-  {
-    name: 'project-task',
-    address: '/tasks/web-k3m9.2',
-    width: 1100,
-    height: 760,
-    scale: 1.5,
-    ready: '[data-markdown]',
-  },
   // Draw the entire board, from Waiting for you to Done.
   {
     name: 'board',

@@ -1,7 +1,7 @@
 import { useState, type ComponentType, type FormEvent } from 'react';
 import { Check, CheckCheck, ChevronDown, CircleSlash, Copy, SearchX, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import { criteriaOf, isTaskId, type TaskResolution } from '@ntasks/domain';
+import { criteriaOf, isTaskId, type AcceptanceCheck, type TaskResolution } from '@ntasks/domain';
 import { Button } from './ui/button';
 import { Field, Input, Textarea } from './ui/field';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from './ui/menu';
@@ -166,6 +166,36 @@ export function CloseNoteForm({
   );
 }
 
+export function AcceptanceFields({
+  label,
+  checks,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  checks: readonly AcceptanceCheck[];
+  onChange: (checks: AcceptanceCheck[]) => void;
+  disabled: boolean;
+}) {
+  return (
+    <fieldset className="m-0 grid min-w-0 basis-full gap-2 border-0 p-0" disabled={disabled}>
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
+      {checks.map(({ criterion, evidence }, index) => (
+        <Field key={index} label={criterion} required className="min-w-0 [overflow-wrap:anywhere]">
+          <Textarea
+            autoFocus={index === 0}
+            rows={2}
+            value={evidence}
+            onChange={(event) =>
+              onChange(checks.map((check, i) => (i === index ? { criterion, evidence: event.target.value } : check)))
+            }
+          />
+        </Field>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Close a task as done, with its evidence: a commit, a link, what proves it. */
 export function CloseDoneForm({
   id,
@@ -227,23 +257,12 @@ export function CloseDoneForm({
       }}
     >
       {checks.length ? (
-        <fieldset className="m-0 grid min-w-0 basis-full gap-2 border-0 p-0">
-          <legend className="mb-2 text-sm font-medium">Evidence for each remaining requirement</legend>
-          {checks.map(({ criterion, evidence }, index) => (
-            <Field key={index} label={criterion} required className="min-w-0 [overflow-wrap:anywhere]">
-              <Textarea
-                autoFocus={index === 0}
-                rows={2}
-                value={evidence}
-                onChange={(event) =>
-                  setChecks(
-                    checks.map((check, i) => (i === index ? { criterion, evidence: event.target.value } : check)),
-                  )
-                }
-              />
-            </Field>
-          ))}
-        </fieldset>
+        <AcceptanceFields
+          label="Evidence for each remaining requirement"
+          checks={checks}
+          onChange={setChecks}
+          disabled={close.isPending}
+        />
       ) : (
         <Field label="Evidence" required className="min-w-0 flex-1 basis-64">
           {multiline ? (

@@ -11,7 +11,7 @@ import { hex, randomSecret } from '../../src/access/crypto.ts';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { githubSender } from '../../src/github-check.ts';
 import type { TaskStore } from '../../src/store/index.ts';
-import { createTask, requestApproval } from '../../src/task-writes.ts';
+import { closeTask, createTask, requestApproval } from '../../src/task-writes.ts';
 import { turnOnAutoMerge, UNCONFIRMED } from '../../src/access/github-api.ts';
 import { pullRequestComment } from '../../src/approval-github.ts';
 import { proposalVersionOf } from '../../src/views.ts';
@@ -1030,14 +1030,19 @@ describe('work waiting for a merge GitHub already made', () => {
   });
 
   /** A task an agent holds in progress for each number, its work naming that pull request and a branch, filed inside the store. */
-  async function heldNaming(projectId: AreaId, numbers: readonly number[], labels: string[] = []): Promise<string[]> {
+  async function heldNaming(
+    projectId: AreaId,
+    numbers: readonly number[],
+    labels: string[] = [],
+    acceptance = '',
+  ): Promise<string[]> {
     const builder = { name: 'agent:Builder' };
     return runInDurableObject(store(), async (instance: TaskStore) => {
       const ids: string[] = [];
       for (const number of numbers) {
         const { task } = await instance.tasks.createTask(
           projectId,
-          { title: 'Build it', claim: true, labels },
+          { title: 'Build it', claim: true, labels, acceptance },
           builder,
         );
         const work = { pr: `https://github.com/${REPOSITORY}/pull/${number}`, branch: `claude/build-${number}` };
@@ -1075,6 +1080,80 @@ describe('work waiting for a merge GitHub already made', () => {
     expect((await taskOf(projectId, open)).status).toBe('in_progress');
     // Labelled keep-open, as with a merge event: its holder closes it.
     expect((await taskOf(projectId, kept)).status).toBe('in_progress');
+  });
+
+  it('keeps deploy proof for recovered merges and checks an already-merged late close for missed deploys', async () => {
+    const owner = await connected();
+    const projectId = await deployingProject(owner);
+    const mine = newInstallation();
+    const mergeTime = ago(120_000);
+    const deployedAt = ago(30_000);
+    const numbers = [57, 58];
+    const ids = await heldNaming(projectId, numbers, [], '- [ ] Verify on a phone.');
+    const commits = numbers.map(() => newCommit());
+    for (const [index, number] of numbers.entries()) {
+      github.pulls.set(`${REPOSITORY}#${number}`, {
+        merged: true,
+        mergeCommit: commits[index]!,
+        base: 'main',
+        mergedAt: mergeTime,
+      });
+    }
+    await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID, 'example'));
+    expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect((await taskOf(projectId, ids[0]!)).status).toBe('in_progress');
+    await deliver('deployment_status', {
+      installation: { id: mine },
+      repository,
+      deployment_status: { state: 'success', created_at: deployedAt },
+      deployment: { environment: 'Production', sha: commits[0] },
+    });
+    github.deployments.set(commits[1]!, [
+      {
+        id: 58,
+        environment: 'Production',
+        production: true,
+        createdAt: ago(60_000),
+        finishedAt: deployedAt,
+        state: 'SUCCESS',
+      },
+    ]);
+
+    for (const id of ids) {
+      await runInDurableObject(store(), (instance: TaskStore) =>
+        closeTask(
+          {
+            engine: instance.tasks,
+            principal: {
+              id: 'agent:Builder',
+              name: 'agent:Builder',
+              areas: 'all',
+              scopes: [SCOPES.read, SCOPES.write],
+            },
+            now: () => new Date().toISOString(),
+          },
+          projectId,
+          id,
+          {
+            reason: 'Verified on a phone.',
+            checks: [{ criterion: 'Verify on a phone.', evidence: 'Checked at 390px.' }],
+          },
+          undefined,
+        ),
+      );
+    }
+    expect((await taskOf(projectId, ids[0]!)).delivery).toMatchObject({
+      stage: 'live',
+      mergeCommit: commits[0],
+      mergedAt: mergeTime,
+    });
+    expect((await taskOf(projectId, ids[1]!)).delivery).toMatchObject({
+      stage: 'merged',
+      mergeCommit: commits[1],
+      mergedAt: mergeTime,
+    });
+    expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect((await taskOf(projectId, ids[1]!)).delivery).toMatchObject({ stage: 'live', liveAt: deployedAt });
   });
 
   it('asks GitHub at most 45 times when more work in progress names a pull request than one check reads', async () => {

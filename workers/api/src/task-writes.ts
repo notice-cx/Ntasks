@@ -9,8 +9,10 @@
  */
 import {
   canQueueNext,
+  COMMIT_SHA,
   closedByNtasks,
-  criteriaOf,
+  changedOutstandingCriteria,
+  outstandingCriteria,
   hasOutstandingAcceptance,
   verifiedChecklist,
   KEEP_OPEN,
@@ -1054,25 +1056,10 @@ export function proofWarning(taskId: string, takes: string): string {
   return `${taskId} is done without proof; ${takes} takes commit, pr or link, a URL that shows the work.`;
 }
 
-/** Outstanding criteria keep their original number in the task. */
-function outstandingCriteria(acceptance: string) {
-  return criteriaOf(acceptance)
-    .map(({ text, ticked }, index) => ({ text, ticked, number: index + 1 }))
-    .filter(({ ticked }) => !ticked);
-}
-
 function revisedAcceptance(task: Task, acceptance: string | undefined, checks?: readonly AcceptanceCheck[]) {
   if (acceptance === undefined || acceptance === task.acceptance)
     return checks?.length ? checkedAcceptance(task.id, [], checks, 'revision') : undefined;
-  const remaining = new Map<string, number>();
-  for (const { text } of outstandingCriteria(acceptance)) remaining.set(text, (remaining.get(text) ?? 0) + 1);
-  const affected = outstandingCriteria(task.acceptance).filter(({ text }) => {
-    const count = remaining.get(text) ?? 0;
-    if (count === 0) return true;
-    remaining.set(text, count - 1);
-    return false;
-  });
-  return checkedAcceptance(task.id, affected, checks, 'revision');
+  return checkedAcceptance(task.id, changedOutstandingCriteria(task.acceptance, acceptance), checks, 'revision');
 }
 
 /** The evidence comment shares the write, so changing the criteria forces the check to run again. */
@@ -1225,6 +1212,8 @@ export interface MergeCloses {
   readonly kept: readonly { readonly id: string; readonly why: string }[];
 }
 
+export type RememberGitHubMerge = (task: Task, merge: NonNullable<TaskWrite['githubMerge']>) => Promise<void>;
+
 const MERGE_NEEDS_ACCEPTANCE = 'its acceptance criteria still need to be verified';
 
 /** Why no merge ever closes this task, whatever its pull request, or null when one may. */
@@ -1284,7 +1273,8 @@ function leftByHolder(task: Task, pullRequest: string): string {
 export async function closeMerged(
   context: WriteContext,
   signal: DeliverySignal,
-  pending?: (task: Task, merge: NonNullable<TaskWrite['githubMerge']>) => Promise<void>,
+  pending?: RememberGitHubMerge,
+  pullRequestHead?: string,
 ): Promise<MergeCloses> {
   if (signal.stage !== 'merged' || signal.pullRequests.length === 0) return { closed: [], kept: [] };
   const merged = new Set(signal.pullRequests);
@@ -1314,6 +1304,13 @@ export async function closeMerged(
     const now = Date.parse(context.now());
     const reportedAt = Date.parse(signal.at ?? '');
     const at = new Date(Number.isFinite(reportedAt) ? Math.min(now, reportedAt) : now).toISOString();
+    const head = pullRequestHead?.toLowerCase();
+    const observation = {
+      pullRequest,
+      commit: mergeCommit,
+      at,
+      ...(head !== undefined && COMMIT_SHA.test(head) ? { headCommit: head } : {}),
+    };
     const evidence =
       `GitHub reported that ${pullRequest} merged as ${mergeCommit}. ` +
       'Check all outstanding acceptance criteria and record the evidence before closing this task.';
@@ -1325,7 +1322,7 @@ export async function closeMerged(
           return {
             expectedVersion: current.version,
             comment: evidence,
-            githubMerge: { pullRequest, commit: mergeCommit, at },
+            githubMerge: observation,
           };
         }
         if (outcome.why !== null) return null;
@@ -1341,8 +1338,7 @@ export async function closeMerged(
           ...(shipped === null ? {} : { metadata: { [NOTICEOS_METADATA.cardShipped]: shipped } }),
         };
       });
-      if (outcome.why === MERGE_NEEDS_ACCEPTANCE && !result.replayed)
-        await pending?.(result.task, { pullRequest, commit: mergeCommit, at });
+      if (outcome.why === MERGE_NEEDS_ACCEPTANCE && !result.replayed) await pending?.(result.task, observation);
     } catch (error) {
       if (!(error instanceof Refused)) throw error;
       outcome.why = error.detail;

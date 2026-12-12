@@ -102,7 +102,7 @@ function waitsOnGitHub(task: Task): boolean {
   const delivery = task.delivery;
   if (delivery === null) return false;
   if (delivery.stage === 'built') return delivery.pullRequest !== null;
-  return delivery.stage === 'merged' && delivery.pullRequest === null && delivery.repository !== null;
+  return delivery.stage === 'merged' && delivery.repository !== null;
 }
 
 /** The task store of one workspace. Workspaces never share a store. */
@@ -198,7 +198,13 @@ export class TaskStore extends DurableObject<Env> {
       return;
     }
     const since = continuation?.since ?? new Date().toISOString();
-    const checked = await checkGitHubWork(this.env, workspaceId, this.tasks, continuation);
+    const checked = await checkGitHubWork(
+      this.env,
+      workspaceId,
+      this.tasks,
+      continuation,
+      this.#rememberPendingGitHubMerge,
+    );
     const retry = checked.retry || continuation?.retry === true;
     const { next } = checked;
     if (next !== null) {
@@ -299,7 +305,7 @@ export class TaskStore extends DurableObject<Env> {
 
   /** Temporary exact-SHA lookup for tasks whose merge preceded acceptance. A
    * deployment received after the merge consumes it and leaves proof in task history. */
-  async #rememberPendingGitHubMerge(task: Task, merge: PendingGitHubMerge['merge']): Promise<void> {
+  readonly #rememberPendingGitHubMerge = async (task: Task, merge: PendingGitHubMerge['merge']): Promise<void> => {
     const repository = githubPullOf(merge.pullRequest)?.repository;
     if (repository === undefined) return;
     const key = pendingGitHubKey(repository, merge.commit);
@@ -318,7 +324,7 @@ export class TaskStore extends DurableObject<Env> {
       await txn.put(PENDING_GITHUB_KEYS, kept);
       await txn.put(key, [...pending, { task: task.id, area: task.areaId, merge }]);
     });
-  }
+  };
 
   async #deployPendingGitHubMerges(
     context: WriteContext,
@@ -405,6 +411,7 @@ export class TaskStore extends DurableObject<Env> {
     signal: DeliverySignal,
     principal: Principal,
     options?: DeliveryOptions,
+    pullRequestHead?: string,
   ): Promise<
     | ({ readonly moved: readonly DeliveryMove[]; readonly turnedOn: readonly string[] } & MergeCloses)
     | { readonly refused: string }
@@ -415,9 +422,7 @@ export class TaskStore extends DurableObject<Env> {
       const before = options?.turnOnDeploys === undefined ? null : await deployed();
       const context = { engine: this.tasks, principal, now: () => new Date().toISOString() };
       const trusted = deliverySignal(signal);
-      const closes = await closeMerged(context, trusted, (task, merge) =>
-        this.#rememberPendingGitHubMerge(task, merge),
-      );
+      const closes = await closeMerged(context, trusted, this.#rememberPendingGitHubMerge, pullRequestHead);
       await this.#deployPendingGitHubMerges(context, trusted, options);
       const moved = await reportDelivery(context, trusted, undefined, options);
       // A merge may have deployed before its event came, and a deploy may ship earlier merges than the one it names.

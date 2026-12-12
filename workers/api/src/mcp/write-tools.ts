@@ -1061,7 +1061,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       checks: {
         ...ACCEPTANCE_CHECKS,
         description:
-          'Evidence for unchecked criteria removed, replaced or ticked by this edit, in their old order. Cite proof, a replacement task ID or an approved scope change.',
+          'Evidence for unchecked criteria removed, reworded, replaced or ticked by this edit, in their old order. Cite proof, a replacement task ID or an approved scope change.',
       },
       notes: NOTES,
       design: DESIGN,

@@ -542,9 +542,14 @@ describe('a merge GitHub reports, for work still in progress', () => {
     const number = newNumber();
     const pr = `https://github.com/${REPOSITORY}/pull/${number}`;
     const merge = newCommit();
+    const squashHead = newCommit();
+    const recordedWorkCommit = newCommit();
     const mergedAt = '2026-11-08T10:00:00.000Z';
     const event = mergedPullRequest(number, merge);
-    const merged = { ...event, pull_request: { ...event.pull_request, merged_at: mergedAt } };
+    const merged = {
+      ...event,
+      pull_request: { ...event.pull_request, merged_at: mergedAt, head: { sha: squashHead } },
+    };
     const epic = await runInDurableObject(store(), async (instance: TaskStore) => {
       const filed = await instance.tasks.createTask(projectId, { title: 'Launch', type: 'epic' }, BUILDER);
       return filed.task.id;
@@ -553,7 +558,7 @@ describe('a merge GitHub reports, for work still in progress', () => {
       projectId,
       pr,
       { parentId: epic, acceptance: '## Dashboard\n- [x] The page loads.\n- [ ] Verify it on a phone.' },
-      { next: 'Test on a phone' },
+      { next: 'Test on a phone', commit: recordedWorkCommit },
     );
     const checked = await heldNaming(projectId, pr, { acceptance: '## Dashboard\n- [x] The page loads.' });
 
@@ -588,7 +593,7 @@ describe('a merge GitHub reports, for work still in progress', () => {
       { author: 'service:GitHub', text: expect.stringContaining(`${pr} merged as ${merge}`) },
     ]);
 
-    const closeAfterVerification = (id: string, chosenPullRequest: string) =>
+    const closeAfterVerification = (id: string, chosenPullRequest: string, commit?: string) =>
       runInDurableObject(store(), (instance: TaskStore) =>
         closeTask(
           {
@@ -601,12 +606,13 @@ describe('a merge GitHub reports, for work still in progress', () => {
           {
             reason: 'Verified the dashboard on a phone.',
             pullRequest: chosenPullRequest,
+            ...(commit === undefined ? {} : { commit }),
             checks: [{ criterion: 'Verify it on a phone.', evidence: 'Checked at 390px.' }],
           },
           undefined,
         ),
       );
-    await closeAfterVerification(pending, pr);
+    await closeAfterVerification(pending, pr, recordedWorkCommit);
     expect(await taskOf(projectId, pending)).toMatchObject({
       status: 'closed',
       close: { by: 'agent:Builder', resolution: 'done' },
@@ -621,12 +627,18 @@ describe('a merge GitHub reports, for work still in progress', () => {
       ]),
     );
     expect(await taskOf(projectId, delayedDeploy)).toMatchObject({ status: 'in_progress', delivery: null });
-    await closeAfterVerification(delayedDeploy, pr);
+    await closeAfterVerification(delayedDeploy, pr, squashHead);
     expect(await taskOf(projectId, delayedDeploy)).toMatchObject({
       status: 'closed',
       delivery: { stage: 'live', pullRequest: pr, mergeCommit: merge, mergedAt, liveAt: expect.any(String) },
     });
 
+    const followUpCommit = newCommit();
+    await asBuilder(projectId, changedProof, { set: { work: { pr, commit: followUpCommit } } });
+    await expect(closeAfterVerification(changedProof, pr, followUpCommit)).rejects.toThrow(
+      'The commit does not match this pull request’s recorded merge or work.',
+    );
+    expect(await taskOf(projectId, changedProof)).toMatchObject({ status: 'in_progress', delivery: null });
     const otherPullRequest = `https://github.com/${REPOSITORY}/pull/${(number + 1) % 1_000_000}`;
     await asBuilder(projectId, changedProof, {
       comment: `GitHub reported that ${otherPullRequest} merged as ${merge}.`,

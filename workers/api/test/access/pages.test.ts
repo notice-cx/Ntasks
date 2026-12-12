@@ -53,16 +53,6 @@ describe("the Worker's pages", () => {
     const allowing = await agentAccessPage({ ...AGENT, access: 'read', workspaces: WORKSPACES }).text();
     expect(allowing).toContain('<dt>Access</dt><dd>Read tasks</dd>');
     expect(allowing).toContain('value="allow"');
-    expect(allowing).not.toContain('<dt>Website</dt>');
-    expect(allowing).toContain('<dt>Returns to</dt><dd>https://agent.example.com</dd>');
-    const separate = await agentAccessPage({
-      ...AGENT,
-      returnsTo: 'http://localhost:4180',
-      access: 'read',
-      workspaces: WORKSPACES,
-    }).text();
-    expect(separate).toContain('<dt>Website</dt><dd>https://agent.example.com</dd>');
-    expect(separate).toContain('<dt>Returns to</dt><dd>http://localhost:4180</dd>');
     expect(allowing).toContain(`value="${WORKSPACE_ID}/p-web"`);
 
     const nothingAsked = await agentAccessPage({ ...AGENT, access: null, workspaces: WORKSPACES }).text();
@@ -72,7 +62,7 @@ describe("the Worker's pages", () => {
 
     for (const workspaces of [[], [{ ...WORKSPACES[0]!, areas: [] }]]) {
       const noAreas = await agentAccessPage({ ...AGENT, access: 'write', workspaces }).text();
-      expect(noAreas).toContain('There are no Areas to share with this agent.');
+      expect(noAreas).toContain('<dt>Areas</dt><dd><span class="quiet">None yet</span></dd>');
       expect(noAreas).not.toContain('value="allow"');
       expect(noAreas).toContain('value="deny"');
     }

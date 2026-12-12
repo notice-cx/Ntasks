@@ -97,8 +97,6 @@ These are the checks CI runs. Run the ones the change reaches before pushing.
 
 ## Conventions
 
-Use [UI smells](.claude/skills/ui-smells/SKILL.md) with the [design system](docs/design.md) for mockups, UI changes and copy. Compare the rendered flow with the agreed design on desktop and phone before accepting it.
-
 Use the [enforce-in-code skill](.claude/skills/enforce-in-code/SKILL.md) when a mistake recurs or when adding or pruning tests. It explains when one local check is enough.
 
 - **TypeScript strict, ES modules only.** Every workspace extends
