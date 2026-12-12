@@ -139,6 +139,7 @@ interface Change extends Reached {
   readonly mergedAt: string;
   readonly liveAt: string | null;
   readonly updatedAt: string;
+  readonly lateClose?: boolean;
 }
 
 const commitKey = (change: Change): string => `${change.repository} ${change.mergeCommit}`;
@@ -168,6 +169,7 @@ async function changesOf(
   const mergedSince = new Date(now - DEPLOY_WINDOW_MS).toISOString();
   const optedOut = new Set(detected.projects);
   const deploying = (await engine.listAreas()).filter((project) => project.deploys || !optedOut.has(project.id));
+  const knownDeploys = new Set(deploying.filter((area) => area.deploys).map((area) => area.id));
   const tasks: Task[] = [];
   for (const project of deploying) {
     tasks.push(
@@ -194,6 +196,7 @@ async function changesOf(
         mergedAt,
         liveAt: task.delivery?.stage === 'live' ? liveAt : null,
         updatedAt: task.updatedAt,
+        lateClose: builtAt !== null && builtAt > mergedAt && knownDeploys.has(task.areaId),
       },
     ];
   });
@@ -206,14 +209,21 @@ async function changesOf(
   );
   // An inaccessible repository may cost no GitHub requests. Keep a cursor
   // for the next page even when the current page fits the request budget.
-  const next = open.changes.length > REQUESTS ? open.changes.pop()!.position : null;
-  const pending = open.changes.flatMap(({ repository, mergeCommit, mergedAt, updatedAt }): Change[] => {
+  const pending = new Set<string>();
+  let next: string | null = null;
+  for (const { repository, mergeCommit, mergedAt, updatedAt, liveAt, position } of open.changes) {
     const installation = installations.get(repository.split('/')[0]!);
-    return installation === undefined
-      ? []
-      : [{ repository, installation, mergeCommit, mergedAt, updatedAt, liveAt: null }];
-  });
-  changes.push(...pending);
+    if (installation === undefined) continue;
+    const change = { repository, installation, mergeCommit, mergedAt, updatedAt, liveAt };
+    if (liveAt === null) {
+      if (pending.size === REQUESTS) {
+        next = position;
+        continue;
+      }
+      pending.add(commitKey(change));
+    }
+    changes.push(change);
+  }
   changes.sort((a, b) => (deployPosition(a) < deployPosition(b) ? 1 : deployPosition(a) > deployPosition(b) ? -1 : 0));
   // Tasks closed with one pull request share its merge commit, and one signal moves them all.
   const seen = new Set<string>();
@@ -233,7 +243,7 @@ async function changesOf(
   return {
     waiting,
     live: changes.filter((change) => change.liveAt !== null),
-    open: new Set(pending.map(commitKey)),
+    open: pending,
     next,
     rescan,
   };
@@ -439,8 +449,8 @@ async function moveDeployed(
     }
     requests += 1;
     const checks = await checksOf(token, change.repository, change.mergeCommit, true);
-    const retryPending = changes.open.has(commitKey(change));
-    // An open task's deploy may still be running when the merge's alarm fires.
+    // The build may still be running when the merge or a late close triggers the first check.
+    const retryPending = change.lateClose || changes.open.has(commitKey(change));
     if (checks === RETRY) retry = true;
     if (checks === RETRY || checks === null) continue;
     const deploys = checks.runs.flatMap((run) => {

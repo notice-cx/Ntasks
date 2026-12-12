@@ -166,6 +166,7 @@ export interface OpenGitHubDeploy {
   readonly mergeCommit: string;
   readonly mergedAt: string;
   readonly updatedAt: string;
+  readonly liveAt: string | null;
   readonly position: string;
 }
 
@@ -176,21 +177,21 @@ const OPEN_GITHUB_MERGES = `WITH observations AS (
     json_extract(e.changes, '$.githubMerge') AS merge,
     substr(json_extract(e.changes, '$.githubMerge.pullRequest'), ${GITHUB_PULL_PREFIX.length + 1}) AS pull_path,
     json_extract(e.changes, '$.githubMerge.commit') AS merge_commit,
-    json_extract(e.changes, '$.githubMerge.at') AS merged_at
+    json_extract(e.changes, '$.githubMerge.at') AS merged_at,
+    json_extract(e.changes, '$.githubMerge.deployedAt') AS live_at
   FROM json_each(?1) areas
   CROSS JOIN tasks t INDEXED BY tasks_by_area_status
     ON t.area_id = areas.value AND t.status IN ('open', 'in_progress', 'blocked', 'deferred')
   CROSS JOIN task_events e INDEXED BY task_events_by_actor
     ON e.task_id = t.id AND e.actor = ?2 AND e.kind = 'updated'
   WHERE json_type(e.changes, '$.githubMerge') = 'object'
-    AND json_extract(e.changes, '$.githubMerge.deployedAt') IS NULL
     AND NOT EXISTS (
       SELECT 1 FROM task_events deployed INDEXED BY task_events_by_actor
       WHERE deployed.task_id = e.task_id AND deployed.actor = e.actor AND deployed.seq > e.seq
         AND json_extract(deployed.changes, '$.githubMerge.pullRequest') = json_extract(e.changes, '$.githubMerge.pullRequest')
         AND json_extract(deployed.changes, '$.githubMerge.deployedAt') IS NOT NULL
     )
-), pending AS (
+), recorded AS (
   SELECT *, substr(pull_path, 1, instr(pull_path, '/pull/') - 1) AS repository
   FROM observations
 )`;
@@ -1594,8 +1595,8 @@ export class Writes {
     const { results } = await this.#db
       .prepare(
         `${OPEN_GITHUB_MERGES}
-         SELECT seq, task_id, area_id, merge FROM pending
-         WHERE repository = ?3 AND merge_commit IN (SELECT value FROM json_each(?4)) AND seq > ?5
+         SELECT seq, task_id, area_id, merge FROM recorded
+         WHERE live_at IS NULL AND repository = ?3 AND merge_commit IN (SELECT value FROM json_each(?4)) AND seq > ?5
          ORDER BY seq LIMIT ?6`,
       )
       .bind(
@@ -1624,8 +1625,8 @@ export class Writes {
     limit: number,
   ): Promise<{ changes: OpenGitHubDeploy[]; rescan: boolean }> {
     const sql = `${OPEN_GITHUB_MERGES}, commits AS (
-      SELECT repository, merge_commit, max(merged_at) AS merged_at, max(observed_at) AS observed_at
-      FROM pending WHERE observed_at >= ?4
+      SELECT repository, merge_commit, max(merged_at) AS merged_at, max(observed_at) AS observed_at, max(live_at) AS live_at
+      FROM recorded WHERE observed_at >= ?4
         AND substr(repository, 1, instr(repository, '/') - 1) IN (SELECT value FROM json_each(?3))
       GROUP BY repository, merge_commit
     ), positions AS (
@@ -1633,10 +1634,30 @@ export class Writes {
     )`;
     const areas = JSON.stringify(areaIds);
     const accounts = JSON.stringify(owners);
+    // The latest deployed merge in each repository can prove an earlier one shipped.
+    // Deployed commits do not take a place in the page of commits to check.
     const { results } = await this.#db
-      .prepare(`${sql} SELECT * FROM positions WHERE ?5 IS NULL OR position <= ?5 ORDER BY position DESC LIMIT ?6`)
+      .prepare(
+        `${sql}, page AS (
+        SELECT * FROM positions WHERE live_at IS NULL AND (?5 IS NULL OR position <= ?5)
+        ORDER BY position DESC LIMIT ?6
+      ), deployed AS (
+        SELECT *, row_number() OVER (PARTITION BY repository ORDER BY position DESC) AS rank
+        FROM positions WHERE live_at IS NOT NULL
+      )
+      SELECT * FROM page UNION ALL
+      SELECT repository, merge_commit, merged_at, observed_at, live_at, position FROM deployed WHERE rank = 1
+      ORDER BY position DESC`,
+      )
       .bind(areas, GITHUB_DELIVERY_ACTOR, accounts, observedSince, scan?.next ?? null, limit)
-      .all<{ repository: string; merge_commit: string; merged_at: string; observed_at: string; position: string }>();
+      .all<{
+        repository: string;
+        merge_commit: string;
+        merged_at: string;
+        observed_at: string;
+        live_at: string | null;
+        position: string;
+      }>();
     const newer =
       scan === undefined
         ? null
@@ -1645,7 +1666,8 @@ export class Writes {
             .bind(areas, GITHUB_DELIVERY_ACTOR, accounts, observedSince, scan.next, scan.since)
             .first();
     return {
-      changes: results.map(({ repository, merge_commit, merged_at, observed_at, position }) => ({
+      changes: results.map(({ repository, merge_commit, merged_at, observed_at, live_at, position }) => ({
+        liveAt: live_at,
         repository,
         mergeCommit: merge_commit,
         mergedAt: merged_at,

@@ -1088,7 +1088,7 @@ describe('work waiting for a merge GitHub already made', () => {
     const mine = newInstallation();
     const mergeTime = ago(25 * 60 * 60_000);
     const deployedAt = ago(30_000);
-    const numbers = [57, 58, 59];
+    const numbers = [57, 58, 59, 60];
     const ids = await heldNaming(projectId, numbers, [], '- [ ] Verify on a phone.');
     const commits = numbers.map(() => newCommit());
     for (const [index, number] of numbers.entries()) {
@@ -1096,7 +1096,7 @@ describe('work waiting for a merge GitHub already made', () => {
         merged: true,
         mergeCommit: commits[index]!,
         base: 'main',
-        mergedAt: mergeTime,
+        mergedAt: index === 3 ? ago(26 * 60 * 60_000) : mergeTime,
       });
     }
     github.checkRuns.set(commits[1]!, [
@@ -1155,14 +1155,24 @@ describe('work waiting for a merge GitHub already made', () => {
       );
     await closeAfterVerification(ids[2]!);
     expect((await taskOf(projectId, ids[2]!)).delivery?.stage).toBe('merged');
-    github.deployments.set(commits[2]!, [{ ...production, id: 59 }]);
+    // The host built only the later commit. Its task still needs acceptance.
+    github.histories.set(commits[0]!, [commits[3]!]);
     expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect(await comments(ids[3]!)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining('deployed while') })]),
+    );
     expect((await taskOf(projectId, ids[1]!)).status).toBe('in_progress');
     expect(await comments(ids[1]!)).toEqual(
       expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining('deployed while') })]),
     );
+    // The first check after a late close found no production deploy. Its webhook never arrived.
+    expect((await taskOf(projectId, ids[2]!)).delivery?.stage).toBe('merged');
+    github.deployments.set(commits[2]!, [{ ...production, id: 59 }]);
+    expect(await runDurableObjectAlarm(store())).toBe(true);
     expect((await taskOf(projectId, ids[2]!)).delivery).toMatchObject({ stage: 'live', liveAt: deployedAt });
 
+    await closeAfterVerification(ids[3]!);
+    expect((await taskOf(projectId, ids[3]!)).delivery?.stage).toBe('live');
     await closeAfterVerification(ids[0]!);
     await closeAfterVerification(ids[1]!);
     expect((await taskOf(projectId, ids[0]!)).delivery).toMatchObject({
