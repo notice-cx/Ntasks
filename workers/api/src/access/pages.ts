@@ -212,11 +212,29 @@ export interface WorkspaceAreas {
   readonly areas: readonly { readonly id: string; readonly key: string; readonly name: string }[];
 }
 
+function tick(on: boolean): string {
+  return on ? ' checked' : '';
+}
+
+function areaOptions(workspace: WorkspaceAreas, legend: string, chosen: ReadonlySet<string>, all: boolean): string {
+  const options = workspace.areas.map((area) => {
+    const value = areaChoice(workspace.id, area.id);
+    return `<label><input type="checkbox" name="area" value="${escape(value)}"${tick(chosen.has(value))}>${escape(area.name)}<span class="key">${escape(area.key)}</span></label>`;
+  });
+  return `<fieldset>
+<legend>${escape(legend)}</legend>
+<div class="options all-areas">
+<label><input type="checkbox" name="all" value="${escape(workspace.id)}"${tick(all)}>All current and future Areas</label>
+</div>
+${options.length ? `<div class="options individual-areas">${options.join('\n')}</div>` : ''}
+</fieldset>`;
+}
+
 /**
  * The page where a person allows or denies an agent and chooses its
  * areas, in each workspace they belong to: who asks, for what access, for
  * whom and where the answer goes. Allow is left out when the agent asked for
- * no access to tasks or there is no area to choose. A person in more than
+ * no access to tasks or there is no workspace to choose. A person in more than
  * APPROVAL_WORKSPACES workspaces gets `choosable`, every one of them, and
  * picks which to list with Show areas; `workspaces` holds the listed ones.
  */
@@ -240,6 +258,8 @@ export function agentAccessPage(input: {
    * dropped, so Allow grants only areas the page shows.
    */
   readonly chosen?: readonly string[];
+  /** Listed workspace ids where the person already ticked the choice for all Areas. */
+  readonly chosenAll?: readonly string[];
   readonly oauthQuery: string;
   readonly error: string | null;
 }): Response {
@@ -248,11 +268,10 @@ export function agentAccessPage(input: {
       ? `<dt>Website</dt><dd>${escape(input.client.uri)}</dd>`
       : '';
   const access = input.access === null ? '<span class="quiet">None</span>' : ACCESS_WORDS[input.access];
-  const listed = input.workspaces.filter((workspace) => workspace.areas.length > 0);
-  const choosing = input.access !== null && listed.length > 0;
+  const choosing = input.access !== null && input.workspaces.length > 0;
   const chosen = new Set(input.chosen ?? []);
+  const chosenAll = new Set(input.chosenAll ?? []);
   const shown = new Set(input.workspaces.map((workspace) => workspace.id));
-  const tick = (on: boolean) => (on ? ' checked' : '');
   const chooser =
     input.access !== null && input.choosable !== undefined
       ? `<fieldset>
@@ -270,24 +289,14 @@ ${input.choosable
 </fieldset>`
       : '';
   const areas = choosing
-    ? listed
-        .map((workspace) => {
-          const options = workspace.areas.map((area) => {
-            const value = areaChoice(workspace.id, area.id);
-            return `<label><input type="checkbox" name="area" value="${escape(value)}"${tick(chosen.has(value))}>${escape(area.name)}<span class="key">${escape(area.key)}</span></label>`;
-          });
-          return `<fieldset>
-<legend>${listed.length === 1 ? 'Areas' : `Areas in ${escape(workspace.name)}`}</legend>
-<div class="options">
-${options.join('\n')}
-</div>
-</fieldset>`;
-        })
+    ? input.workspaces
+        .map((workspace) => areaOptions(workspace, `Areas in ${workspace.name}`, chosen, chosenAll.has(workspace.id)))
         .join('\n')
     : '';
   return page(
     'Allow an agent',
     `<h1>Allow ${escape(input.client.name)} to use Ntasks?</h1>
+${choosing ? '<p class="sub">Choose individual Areas or all Areas in a workspace. Allow replaces this agent’s previous selections.</p>' : ''}
 ${alert(input.error)}
 <dl>
 ${website}
@@ -298,8 +307,7 @@ ${website}
 <form method="post" action="${AGENT_ACCESS_PAGE}">
 <input type="hidden" name="oauth_query" value="${escape(input.oauthQuery)}">
 ${chooser}
-${input.access !== null && !choosing && !chooser ? '<p class="sub">There are no Areas to share with this agent.</p>' : ''}
-${choosing ? '<p class="sub">Choose the Areas this agent can access.</p>' : ''}
+${input.access !== null && !choosing && !chooser ? '<p class="sub">You don’t belong to any workspaces.</p>' : ''}
 ${areas}
 <div class="actions">
 <button type="submit" name="decision" value="deny" class="button ${choosing ? 'secondary' : 'primary'}">Deny</button>
@@ -307,6 +315,64 @@ ${choosing ? '<button type="submit" name="decision" value="allow" class="button 
 </div>
 </form>`,
   );
+}
+
+/** Review adds Areas to the existing grant. `workspace.areas` lists the choices still to give. */
+export function agentAreaReviewPage(input: {
+  readonly personName: string;
+  readonly client: { readonly name: string; readonly clientId: string; readonly uri?: string | null };
+  readonly access: AreaAccess;
+  readonly workspace: WorkspaceAreas;
+  readonly error?: string | null;
+}): Response {
+  const website = input.client.uri ? `<dt>Website</dt><dd>${escape(input.client.uri)}</dd>` : '';
+  const areas = areaOptions(input.workspace, 'Additional Areas', new Set(), false);
+  return page(
+    'Review Area access',
+    `<h1>Allow ${escape(input.client.name)} to access more Areas?</h1>
+<p class="sub">Choose which Areas to add. This agent keeps its current access.</p>
+${alert(input.error ?? null)}
+<dl>
+<dt>Account</dt><dd>${escape(input.personName)}</dd>
+<dt>Workspace</dt><dd>${escape(input.workspace.name)}</dd>
+<dt>Access</dt><dd>${ACCESS_WORDS[input.access]}</dd>
+${website}
+<dt>Client ID</dt><dd>${escape(input.client.clientId)}</dd>
+</dl>
+<form method="post">
+<input type="hidden" name="access" value="${escape(input.access)}">
+${areas}
+<div class="actions">
+<button type="submit" name="decision" value="deny" class="button secondary">Deny</button>
+<button type="submit" name="decision" value="allow" class="button primary">Allow</button>
+</div>
+</form>`,
+  );
+}
+
+/** No grant details are shown before sign-in. The form posts to the link being reviewed. */
+export function agentAreaReviewSignInPage(): Response {
+  return page(
+    'Sign in to review Area access',
+    `<h1>Sign in to review Area access</h1>
+<form method="post">
+<button type="submit" name="action" value="sign-in" class="button primary wide">${githubSvg(16)}Sign in with GitHub</button>
+</form>`,
+  );
+}
+
+export function agentAreaReviewResultPage(allowed: boolean): Response {
+  const heading = allowed ? 'Area access added' : 'Area access request denied';
+  return page(heading, `<h1>${heading}</h1>\n<p class="sub">Return to your agent to continue.</p>`);
+}
+
+export function agentAreaReviewUnavailablePage(status = 410): Response {
+  const response = page(
+    'Review link unavailable',
+    `<h1>This review link is unavailable</h1>
+<p class="sub">Ask the agent for a new link to review Area access.</p>`,
+  );
+  return new Response(response.body, { status, headers: response.headers });
 }
 
 /**

@@ -180,7 +180,7 @@ those tools, give identical values if you send both names.
 
 | Tool | What it returns | Arguments |
 |---|---|---|
-| `list_workspaces` | Every workspace the sender reaches, ordered by name, each with its `workspaceId`, `name`, `status`, the sender's `role` in NoticeOS's words (`owner` for its owner, otherwise `operator` with `tasks:write` or `viewer`) and `access`, the scopes the sender holds there; and the guide's version | none |
+| `list_workspaces` | Every accessible workspace by name, its `workspaceId`, `name`, `status`, `role` (`owner`, `operator` or `viewer`) and `access` scopes, plus the guide version. OAuth agents with individual grants also receive the workspace’s [`areaAccessUrl`](agents.md#give-an-agent-access-to-more-areas) to share with the person. | none |
 | `get_task_guide` | The rules for task work as Markdown, with a version that changes whenever the text does | none |
 | `get_task_template` | The starter template bundled with the server, as `{ type, markdown }`. The Markdown includes prompts and instructions for filling the tool fields. | `type` (`task` including epics, `bug`, `decision`, `human_action`, `goal` or `project`) |
 | `reconcile_task` | The task's `id`, `status`, `assignee`, `resolution`, `awaitingHuman`, `answer` and `version`, `closeAcceptance` when it recorded one, and `replayed` ([below](#recording-an-owner-answer)) | `workspace`, `task`, `action`, `proposal_version`, as the action needs `description`, `acceptance`, `checks`, `option`, `met`, `quote`, `source`, `explanation`, `evidence`, `duplicate_of`, `holder`, `inactive`, `activity_check` and `progress`, and optionally `area`, `model`, `idempotency_key` and `detail` |

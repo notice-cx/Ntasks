@@ -29,6 +29,24 @@ when `guideVersion` changes. Resume work you hold. Before picking new work,
 [check maintenance](#review-changes-when-you-reconnect), then call
 `list_tasks` with `ready: true`. Use `list_areas` to discover the Areas your sign-in can reach. `get_area_overview` shows measured Goals, Projects and standalone work in one Area. The [API reference](api.md#the-mcp-endpoint) documents the tools, arguments and access rules.
 
+## Give an agent access to more Areas
+
+On the approval page, choose individual Areas or **All current and future Areas**
+for each workspace. Selecting every individual Area covers only those Areas.
+The broader choice also covers Areas you create later, even if the workspace
+is empty today. It keeps the same read or write permissions.
+
+If an expected Area is missing, the agent can share the workspace’s
+`areaAccessUrl` from `list_workspaces` and explain which Area it needs and why.
+Open the link with the account that connected the agent. Check the agent and
+workspace, select the additional Areas and press **Allow**. The agent can call
+`list_areas` again immediately. Opening the link or pressing **Deny** leaves
+access unchanged.
+
+To change the requested scopes or connect a different workspace, authorize
+the client again and include all the Areas you want to keep. A new OAuth
+approval replaces the previous selection for that client and account.
+
 ## Set up with one command
 
 Run this on each machine your agents use:

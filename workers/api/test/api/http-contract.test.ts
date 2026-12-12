@@ -594,7 +594,7 @@ async function drive(): Promise<readonly Sample[]> {
   const joined = members.find((entry) => entry.githubLogin === 'person-2201')!;
   await as('POST /api/access/members/:id/remove', `/api/access/members/${joined.userId}/remove`, {});
 
-  const { client, tokens } = await connectAgent(owner, [projectId]);
+  const { client, tokens } = await connectAgent(owner, { areas: [projectId], all: [workspace.workspaceId] });
   // The page an agent names when it registers, which the stand-in client leaves out.
   await env.DB.prepare('UPDATE auth_oauth_client SET uri = ? WHERE client_id = ?')
     .bind('https://agent.example.com', client.clientId)

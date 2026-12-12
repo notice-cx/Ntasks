@@ -325,7 +325,7 @@ export function choiceOf(project: string): string {
  */
 export async function connectAgent(
   browser: Browser,
-  projects: readonly string[],
+  projects: readonly string[] | { areas: readonly string[]; all: string[] },
   scope = 'tasks:read tasks:write offline_access',
   name = 'Example Agent',
 ): Promise<{ client: McpClient; tokens: Tokens }> {
@@ -334,7 +334,13 @@ export async function connectAgent(
   const { landing, verifier } = await client.authorize(browser, scope);
   expect(landing.pathname).toBe('/agent-access');
   const approved = await browser.fetch('/agent-access', {
-    form: { oauth_query: landing.search.slice(1), decision: 'allow', project: projects.map(choiceOf) },
+    form: {
+      oauth_query: landing.search.slice(1),
+      decision: 'allow',
+      ...('all' in projects
+        ? { area: projects.areas.map(choiceOf), all: projects.all }
+        : { project: projects.map(choiceOf) }),
+    },
   });
   const back = locationOf(approved);
   expect(`${back.origin}${back.pathname}`).toBe(REDIRECT_URI);

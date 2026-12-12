@@ -9,6 +9,7 @@
 import { MCP_PATH } from '../api.ts';
 import { SCOPES } from '../auth.ts';
 import type { AreaAccess } from '../auth.ts';
+import { AGENT_ACCESS_PAGE } from './pages.ts';
 
 /** Better Auth's routes live under this path; the OAuth issuer is the origin plus it. */
 export const AUTH_BASE_PATH = '/api/auth';
@@ -16,6 +17,15 @@ export const AUTH_BASE_PATH = '/api/auth';
 export { MCP_PATH };
 /** The sign-in page, which is also the OAuth login page, and the agent approval page. */
 export { AGENT_ACCESS_PAGE, SIGN_IN_PAGE } from './pages.ts';
+
+/** A review link identifies the consent. Only its owner's browser can add access. */
+export function areaAccessUrl(origin: string, consentId: string, workspaceId: string): string {
+  const url = new URL(AGENT_ACCESS_PAGE, origin);
+  url.searchParams.set('review', consentId);
+  url.searchParams.set('workspace', workspaceId);
+  return url.href;
+}
+
 /** RFC 8414 discovery, at the issuer's path and at the root for older MCP clients. */
 export const AUTHORIZATION_SERVER_METADATA_PATHS: readonly string[] = [
   `/.well-known/oauth-authorization-server${AUTH_BASE_PATH}`,

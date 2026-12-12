@@ -162,7 +162,7 @@ it('keeps grants and revocations when a populated identity database applies the 
     env.DB.prepare('ALTER TABLE access_agent_area_grants RENAME TO access_agent_grants'),
     env.DB.prepare('ALTER TABLE access_service_area_grants RENAME COLUMN area_id TO project_id'),
     env.DB.prepare('ALTER TABLE access_service_area_grants RENAME TO access_service_grants'),
-    env.DB.prepare('DELETE FROM d1_migrations WHERE name = ?').bind(AREA_GRANTS),
+    env.DB.prepare('DELETE FROM d1_migrations WHERE name IN (?, ?)').bind(AREA_GRANTS, '0006_agent_all_areas.sql'),
   ]);
   try {
     const stored = await env.DB.prepare('SELECT project_id FROM access_agent_grants WHERE client_id = ?')

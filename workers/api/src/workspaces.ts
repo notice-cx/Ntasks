@@ -26,6 +26,8 @@ export interface WorkspaceReach {
   readonly scopes: readonly string[];
   /** Every Area of the workspace, as a person reaches them, or the ones granted. */
   readonly areas: Principal['areas'];
+  /** A browser link for the person who authorized a limited OAuth agent. */
+  readonly areaAccessUrl?: string;
 }
 
 /** A signed-in sender, before the request has picked a workspace. */

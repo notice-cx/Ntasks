@@ -233,8 +233,9 @@ MCP clients follow these steps on their own; the person sees steps 5 and 6.
 5. It sends the person's browser to `/api/auth/oauth2/authorize`. If they
    are not signed in, the browser goes to `/sign-in` first.
 6. On `/agent-access` the person sees the agent's name and address and what
-   it asks to do, chooses its Areas among those of each workspace they
-   belong to, and allows or denies it. Allowing records the Area grants,
+   it asks to do. They can select individual Areas or **All current and future
+   Areas** in each workspace, then allow or deny the request. Allowing replaces
+   the client’s previous Area grants for that account and records the new grants,
    each with its workspace, then the consent. The page reads the Areas of
    each of the person's workspaces from that workspace's task store, 10
    workspaces at most. A person in more than 10 ticks which ones to list
@@ -250,6 +251,21 @@ Access tokens are opaque random values, stored only as their SHA-256 hash.
 The Worker is both the authorization server and the only resource server,
 and every call reads the database to see revocations and grants, so a
 signed token would save no database read.
+
+### Additional Area access
+
+For each workspace with individual grants, `list_workspaces` includes an
+`areaAccessUrl` pointing to `/agent-access`. It identifies a consent and
+workspace and contains no access or refresh token. The agent asks the
+person to [review access](agents.md#give-an-agent-access-to-more-areas).
+Only the browser session of the person who granted that consent can see
+the remaining Areas or approve a change.
+
+Allow adds the selected Areas at the existing access level, or replaces
+that workspace’s individual grants with one covering all current and future
+Areas. The Worker checks membership, consent and the current grant at write
+time. Other workspaces keep their grants. The agent’s next call uses the
+updated grants within its token’s scopes.
 
 ## Connected apps
 
@@ -463,8 +479,9 @@ The Worker signs every API and MCP request in with `signInAuthenticator(env)`
 ([`src/index.ts`](../workers/api/src/index.ts)). `authenticate(request)`
 returns the sender: its id, its actor name, and each workspace it reaches
 (`reachesOf`), with its role there for a person, and its scopes and Areas
-there: `all` for a person, or each Area an agent or a service was
-granted. `challenge(request)` answers a request it refused. The Worker then
+there. A person or an agent granted the whole workspace reaches `all`.
+Other agents and services reach their individual Areas.
+`challenge(request)` answers a request it refused. The Worker then
 picks the request's workspace (`chooseWorkspace` in
 [`src/workspaces.ts`](../workers/api/src/workspaces.ts)) and hands the
 workspace's store the sender scoped to it (`scopedTo`): its id, name, and its
@@ -733,9 +750,9 @@ and people's own sign-in, keep working.
 | Any other path under `/api/auth/`                                                                                                 | `404`: the library's other routes, such as client administration, stay private                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `GET /sign-in`, `POST /sign-in`                                                                                                   | The [setup page](#the-setup-page) and its steps until sign-in is set up; then the sign-in page, and its Sign in with GitHub and Sign out buttons                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `GET /agent-access`, `POST /agent-access`                                                                                         | The page where a person allows or denies an agent or a connected app                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `GET /api/access/me`                                                                                                              | Who the request is from: `kind`, `name`, `deploymentAdmin` (whether a person is a deployment admin: the setup page recorded them, or their GitHub id is in `OWNER_GITHUB_IDS`; false for an agent, a service or a connected app) and `projects`: `all` for a person, or each Area an agent or a service was granted, as `{ workspaceId, projectId, access }`; and through a connected app, `app` ([above](#signing-a-person-in)); for a person also `timeZone`, the time zone they chose in Settings, or `null` to use their browser's                                                                                                                                                                                                                                                |
+| `GET /api/access/me`                                                                                                              | Who the request is from: `kind`, `name`, `deploymentAdmin` (whether a person is a deployment admin: the setup page recorded them, or their GitHub id is in `OWNER_GITHUB_IDS`; false for an agent, a service or a connected app) and `projects`: `all` for a person, or each individually granted Area, as `{ workspaceId, projectId, access }`. For an agent with workspace-wide grants, `allAreas` lists each as `{ workspaceId, access }`. Through a connected app, `app` ([above](#signing-a-person-in)); for a person also `timeZone`, the time zone they chose in Settings, or `null` to use their browser's                                                                                                                                                                                                                                                |
 | `PATCH /api/access/me`                                                                                                            | Saves a person's time zone from `{"timeZone": "America/Los_Angeles"}`, an IANA name, or forgets it with `{"timeZone": null}`, and answers as `GET /api/access/me` does. Only a person has one; an agent or a service is refused with `403`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `GET /api/access/agents`                                                                                                          | The person's connected agents, with their grants, each as `{ workspaceId, projectId, access }`. Connected apps are not listed here.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `GET /api/access/agents` | The person's connected agents. Individual `grants` list `{ workspaceId, projectId, access }`. When present, `allAreas` lists `{ workspaceId, access }` for workspaces where the agent can access current and future Areas. Connected apps are listed separately. |
 | `POST /api/access/agents/<client id>/revoke`                                                                                      | Revokes an agent                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `GET /api/access/apps`                                                                                                            | `{ apps }`: the workspace's connected apps, newest first, for any member, each as `{ clientId, name, redirectUris, createdAt, connectedAt }`, where `connectedAt` is when the person asking last allowed it, or `null`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `POST /api/access/apps`                                                                                                           | Registers a connected app in the workspace from `{"name": "...", "redirectUris": ["..."]}`, for an owner, and answers `201` with `{ app }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -794,7 +811,7 @@ A refusal of a service credential route or of `POST /api/access/agents/<client i
 | `workspaces`                                                                                     | Each workspace: `id`, a lowercase UUID, `name`, `created_by` and `created_at`                                                                                                                                                                                                                                                                    |
 | `workspace_members`                                                                              | Who belongs to each workspace: `workspace_id`, `user_id`, `role` (`owner` or `member`) and `created_at`, one row for each person in each workspace                                                                                                                                                                                               |
 | `workspace_invitations`                                                                          | A GitHub login invited to a workspace: `id`, `workspace_id`, `github_login`, `role`, `created_by`, `created_at`, and `accepted_by` and `accepted_at` once it became a membership, or `revoked_at`. A workspace has at most one open invitation for a login, compared without case. Sign-in looks up the open invitations of the account's login. |
-| `access_agent_area_grants` | The Areas an agent may reach for the person who approved it. Each row names the person, client, workspace, Area ID, access level and when it was granted. |
+| `access_agent_area_grants` | Each row names the person, client, workspace, Area ID, access level and grant time. A null Area ID grants all current and future Areas of that workspace. |
 | `access_service_credentials`, `access_service_area_grants` | Service credentials of one workspace, with the SHA-256 of each secret, the backup and restore choices, and the Area IDs and access levels granted. A name is unique within its workspace. |
 | `access_registration_days`                                                                       | How many agents registered on each UTC day, for the daily registration budget                                                                                                                                                                                                                                                                    |
 | `access_github_apps`                                                                             | Each workspace's [GitHub App](api.md#from-github): `workspace_id`, the app's `app_id` and `slug`, its webhook secret and private key as `credentials`, JSON encrypted under a key derived from `AUTH_SECRET`, `created_by` and `created_at`                                                                                                      |
@@ -807,11 +824,9 @@ These tables are in D1; the tasks and Areas are in the workspaces' task
 stores, Durable Objects each with its own database. A task store holds no
 sign-in data: it records the actor name and model the API passes it, and the
 retry principal as an opaque string. D1 cannot reference a task store's
-Areas, so the grant tables hold a workspace's id and an Area's id, and
-the Worker checks that the Area exists, by asking that workspace's task
-store, before it records a grant. The approval page lists Areas the same
-way.
+Areas. Before granting an individual Area, the Worker checks its ID against
+the list it reads from that workspace's task store for the approval page.
 
 The compatibility views `access_agent_grants` and `access_service_grants`
-let an older Worker keep reading and changing the same grants while an
+let an older Worker keep reading and changing individual grants while an
 upgrade applies D1 migrations before replacing it.

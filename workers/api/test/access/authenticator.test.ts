@@ -75,7 +75,13 @@ describe('the authenticator the API layer calls', () => {
       principal: { kind: 'agent', clientId: client.clientId, userId },
     });
     expect(signedIn?.workspaces).toEqual([
-      { workspace: TEST_WORKSPACE, role: null, scopes: ['tasks:read'], areas: new Map([[granted, 'read']]) },
+      {
+        workspace: TEST_WORKSPACE,
+        role: null,
+        scopes: ['tasks:read'],
+        areas: new Map([[granted, 'read']]),
+        areaAccessUrl: expect.any(String),
+      },
     ]);
     const [reach] = signedIn?.workspaces ?? [];
     if (!signedIn || !reach) throw new Error('the agent should reach the test workspace');

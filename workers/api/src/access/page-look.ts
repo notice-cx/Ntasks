@@ -84,6 +84,10 @@ legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 500; colo
 .options label:hover { background: var(--hover); }
 .options label:first-child { border-radius: 8px 8px 0 0; }
 .options label:last-child { border-radius: 0 0 8px 8px; }
+.options label:only-child { border-radius: 8px; }
+.all-areas label { font-weight: 600; }
+.individual-areas { margin-top: 8px; }
+.all-areas:has(input:checked) + .individual-areas { display: none; }
 .options .key { margin-left: auto; font-size: 12.5px; font-weight: 400; color: var(--ink-3); font-variant-numeric: tabular-nums; font-feature-settings: "calt" 0, "cv05" 1, "cv08" 1; }
 input[type="checkbox"] { width: 15px; height: 15px; margin: 0; flex: none; accent-color: var(--accent); }
 .field { display: flex; flex-direction: column; gap: 6px; margin: 20px 0 0; font-size: 13px; font-weight: 500; color: var(--ink-2); }
