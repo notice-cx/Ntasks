@@ -300,6 +300,10 @@ maintainer, connected to that deployment, follows these rules:
   [task template](docs/agents.md#task-templates), including `human_action`
   for steps that unblock separate work.
 - Give each distinct request or discovery a task ID before starting, delegating or reporting it. Search first and verify every creation result. Several tasks may share a pull request. Define work in the title, description and acceptance. Comments, notes, handovers and `next` are for context, evidence and pointers to work already filed.
+- When you recommend a concrete change, act on existing authorization.
+  If the owner must decide whether to proceed, ask alongside the recommendation
+  and keep the decision on a linked task until answered. When the owner asks
+  only for analysis, deliver the analysis and stop there.
 - At handoff and before closing, compare every request and approved reference to the linked tasks and evidence. File missing outcomes first. Verify UI changes against the approved design with representative data.
 - Never run `bd`, `bv` or `br`, and never use task tools on the `noticeos` MCP server: the `ntasks` tools are the task interface.
 - Before reporting completion, follow the guide's evidence rules. Name
