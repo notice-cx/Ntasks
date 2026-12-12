@@ -90,16 +90,37 @@ export function taskListItems(source: string): { done: number; total: number } {
   return { done: boxes.filter((box) => box.done).length, total: boxes.length };
 }
 
+function checkboxMarker(source: string, box: Checkbox): number | undefined {
+  const marker = /\[[ xX]\]/g;
+  marker.lastIndex = box.offset;
+  const match = marker.exec(source);
+  if (!match || /[\r\n]/.test(source.slice(box.offset, match.index))) return undefined;
+  return match.index;
+}
+
 /** The text with the checkbox on line `line` (0-based) flipped, every other character as it was. */
 export function toggleTaskListLine(source: string, line: number): string {
   const box = checkboxes(source).find((candidate) => candidate.line === line);
-  if (!box) return source;
-  const marker = /\[([ xX])\]/g;
-  marker.lastIndex = box.offset;
-  const match = marker.exec(source);
-  if (!match || /[\r\n]/.test(source.slice(box.offset, match.index))) return source;
-  const at = match.index + 1;
-  return source.slice(0, at) + (match[1] === ' ' ? 'x' : ' ') + source.slice(at + 1);
+  const marker = box && checkboxMarker(source, box);
+  if (marker === undefined) return source;
+  const at = marker + 1;
+  return source.slice(0, at) + (source[at] === ' ' ? 'x' : ' ') + source.slice(at + 1);
+}
+
+/** Present older Project criteria as prose. Literal examples in code are not list items. */
+export function projectBrief(description: string, acceptance = ''): string {
+  if (!acceptance.trim()) return description;
+  let start = 0;
+  const chunks: string[] = [];
+  for (const box of checkboxes(acceptance)) {
+    const at = checkboxMarker(acceptance, box);
+    if (at === undefined) continue;
+    chunks.push(acceptance.slice(start, at));
+    start = at + 3;
+    while (acceptance[start] === ' ' || acceptance[start] === '\t') start++;
+  }
+  const outcome = chunks.join('') + acceptance.slice(start);
+  return [description, outcome].filter((part) => part.trim()).join('\n\n');
 }
 
 // ---------------------------------------------------------------------------

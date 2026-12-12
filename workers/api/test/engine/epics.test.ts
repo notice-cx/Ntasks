@@ -204,6 +204,28 @@ describe('an epic closes when its last open task does', () => {
     });
   });
 
+  it.each([
+    ['open', '- [ ] Verify the dashboard.'],
+    ['closed', '- [x] Verify the dashboard.'],
+  ])('leaves a former Project %s when nesting it and removing keep-open together', async (status, acceptance) => {
+    const tasks = engine();
+    const area = await newProject(tasks);
+    const outer = await make(tasks, area.id, { title: 'Release', type: 'epic' });
+    const { epic, children } = await epicWith(tasks, area.id, 1, { labels: ['keep-open'], acceptance });
+    const { task: project } = await tasks.createBoundedProject(area.id, { epicId: epic.id }, OWNER);
+    await close(tasks, area.id, children[0]!.id);
+
+    const result = await tasks.writeTask(
+      area.id,
+      project.id,
+      { expectedVersion: project.version, removeLabels: ['keep-open'], set: { parentId: outer.id } },
+      AGENT,
+    );
+
+    expect(result.task).toMatchObject({ parentId: outer.id, status, labels: [] });
+    expect(await read(tasks, area.id, outer.id)).toMatchObject({ status });
+  });
+
   it('decides again when another task under the epic closes between its read and its batch', async () => {
     const { tasks, race } = racedEngine();
     const project = await newProject(tasks);
