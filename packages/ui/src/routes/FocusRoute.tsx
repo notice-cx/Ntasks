@@ -221,13 +221,16 @@ export function FocusRoute() {
     );
   } else {
     const remember = (confirmed: BoardTask | null) => {
-      setHandled((before) =>
-        new Map(before).set(current.id, {
+      setHandled((before) => {
+        const history = new Map(before);
+        // The queue shows the most recent confirmation, including after an undo and resend.
+        if (confirmed) history.delete(current.id);
+        return history.set(current.id, {
           previous: previous?.id ?? null,
           next: next?.id ?? null,
           confirmed,
-        }),
-      );
+        });
+      });
     };
     body = (
       <FocusDecision
