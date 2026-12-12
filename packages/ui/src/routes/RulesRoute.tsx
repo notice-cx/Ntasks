@@ -489,6 +489,7 @@ function RuleHistory({ events, all = false }: { events: readonly RuleActivityEnt
   const paths = usePaths();
   const areas = useTaskAreas();
   const zone = useTimeZone();
+  const prefixes = new Set(areas.data?.map((area) => area.prefix));
   const now = Date.now();
   if (events.length === 0) return <p className="m-0 text-label text-ink-2">No rule activity yet.</p>;
   return (
@@ -515,6 +516,19 @@ function RuleHistory({ events, all = false }: { events: readonly RuleActivityEnt
                 )}
               </div>
               <p className={cn(WORDS, 'm-0 text-ink-2')}>{event.detail}</p>
+              {event.definition && (
+                <details className="min-w-0">
+                  <summary className="w-fit cursor-pointer text-accent-text">View approved rule</summary>
+                  <p className={cn(WORDS, 'my-2 text-ink-2')}>
+                    {EFFECT_LABELS[event.definition.effect]} · {areaNames(areas.data ?? [], event.definition.areaIds)}
+                    {event.definition.repository && ` · ${event.definition.repository}`}
+                  </p>
+                  <p className={cn(WORDS, 'my-2 text-ink')}>{event.definition.instruction}</p>
+                  <TaskPrefixesProvider value={prefixes}>
+                    <MarkdownText source={event.definition.summary} className="text-label" />
+                  </TaskPrefixesProvider>
+                </details>
+              )}
               <p className="m-0 text-meta text-ink-3 [overflow-wrap:anywhere]">
                 {actorLabel(event.actor)}
                 {Number.isNaN(date) ? null : (

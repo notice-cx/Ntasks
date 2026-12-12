@@ -68,6 +68,7 @@ import { approvalReviewReason } from '../approval-review.ts';
 import { GITHUB_DELIVERY_ACTOR, githubPullOf, pullRequestUrl } from '../delivery.ts';
 import type { Bindable, Database, Statement } from './database.ts';
 import { checkedDisposition, ownerAnswerReview, MaintenanceReviews } from './maintenance.ts';
+import { checkDuplicateRetirement } from './rules.ts';
 import type { Reads } from './reads.ts';
 import { deliveryOf, DROPPED, toField, toTask, type FieldRow, type StoredTaskRow } from './rows.ts';
 import * as check from './validate.ts';
@@ -1409,6 +1410,7 @@ export class Writes {
     const id = check.text(input?.id, 'id', 64, true);
     const key = check.text(input.key, 'key', 128, true);
     const name = check.text(input.name, 'name', 128, true);
+    if (input.prefix === 'rule') check.invalid('The rule prefix is reserved for workspace rules.');
     if (typeof input.prefix !== 'string' || !/^[a-z0-9]{1,32}$/u.test(input.prefix)) {
       check.invalid('prefix must be 1 to 32 lowercase letters or digits, with no hyphen');
     }
@@ -1943,6 +1945,7 @@ export class Writes {
     retryInput?: Retry,
     boundedProject = false,
     review?: { id: number; disposition: MaintenanceDisposition },
+    onCreate?: (taskId: string) => readonly Statement[],
   ): Promise<WriteResult> {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
@@ -2039,6 +2042,7 @@ export class Writes {
           created_at: at,
           updated_at: at,
         }),
+        ...(onCreate?.(id) ?? []),
         ...(boundedProject ? [this.#insert('projects', { root_task_id: id })] : []),
         ...fields.labels.map((label) => this.#insert('task_labels', { task_id: id, label })),
         ...fields.externalLinks.map((link) => this.#externalLink(id, link, actor, at)),
@@ -2215,12 +2219,25 @@ export class Writes {
     );
   }
 
+  async #includesPendingRuleReview(ids: readonly string[]): Promise<boolean> {
+    if (!ids.length) return false;
+    return !!(await this.#db
+      .prepare(
+        `SELECT 1 FROM rules r JOIN tasks t ON t.id=r.task_id
+         WHERE r.task_id IN (SELECT value FROM json_each(?))
+           AND r.status IN ('draft','paused') AND t.status <> 'closed' LIMIT 1`,
+      )
+      .bind(JSON.stringify(ids))
+      .first());
+  }
+
   async writeTask(
     areaId: AreaId,
     taskId: string,
     writeInput: TaskWrite,
     actorInput: Actor,
     retryInput?: Retry,
+    ruleChange?: readonly Statement[],
   ): Promise<WriteResult> {
     const actor = check.actor(actorInput);
     const retry = check.retry(retryInput);
@@ -2280,6 +2297,13 @@ export class Writes {
         ...(headCommit ? { headCommit } : {}),
         ...(workCommit && COMMIT_SHA.test(workCommit) ? { workCommit } : {}),
       };
+    }
+    if (!ruleChange) {
+      const closing = [{ taskId, write }, ...write.others]
+        .filter((item) => item.write.close !== null || item.write.set.type !== undefined)
+        .map((item) => item.taskId);
+      if (await this.#includesPendingRuleReview(closing))
+        refuse('invalid', 'Use review_rule for a draft. The owner can resume a paused rule or remove it.');
     }
     const change = await this.#prepare(areaId, current, write, actor, at, false, commentId, observedRevision);
     const others = await Promise.all(
@@ -2341,6 +2365,7 @@ export class Writes {
         ...this.#staleReceipt(retry),
         ...(await change.statements(gate, written)),
         ...(writeInput.reviewOwnerAnswer === true ? ownerAnswerReview(this.#db, areaId, taskId, row.version + 1) : []),
+        ...(ruleChange ?? []),
         ...beside.flat(),
         ...settled,
         // A new child can arrive without changing its parent's version between preflight and commit.
@@ -2486,12 +2511,15 @@ export class Writes {
     }
     const leaving = placements.filter(({ taskId }) => rows.get(taskId)!.area_id !== areaId);
     if (leaving.length > 0) {
+      const leavingIds = leaving.map(({ taskId }) => taskId);
+      if (await this.#includesPendingRuleReview(leavingIds))
+        refuse('invalid', 'An open rule review must stay in its original Area.');
       const { results } = await this.#db
         .prepare(
           `SELECT c.id, c.parent_id FROM json_each(?1) w CROSS JOIN tasks c INDEXED BY tasks_by_parent
            ON c.parent_id = w.value ORDER BY c.id`,
         )
-        .bind(JSON.stringify(leaving.map(({ taskId }) => taskId)))
+        .bind(JSON.stringify(leavingIds))
         .all<{ id: string; parent_id: string }>();
       const behind = results.find((child) => !placing.has(child.id));
       if (behind !== undefined)
@@ -2807,6 +2835,9 @@ export class Writes {
     if (write.close !== null) {
       kind = 'closed';
       if (write.close.duplicateOf !== null) {
+        if (/^(?:agent|service):/u.test(actor.name)) {
+          await checkDuplicateRetirement(this.#db, areaId, taskId, write.close.duplicateOf);
+        }
         if (write.close.duplicateOf === taskId) refuse('invalid', 'A task cannot duplicate itself.');
         await this.#existing(areaId, [write.close.duplicateOf]);
       }

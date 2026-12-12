@@ -132,6 +132,19 @@ export const DECISION_OPERATIONS: readonly string[] = Object.freeze([
   'release',
 ]);
 
+/** A bounded JSON object, with no key twice. */
+export async function jsonObjectOf(request: Request): Promise<Args> {
+  let body: unknown;
+  try {
+    body = strictJson(await readBoundedJsonText(request, BODY_BYTES));
+  } catch {
+    invalidRequest(`the body must be one JSON object of at most ${BODY_BYTES / 1024} KB, sent as application/json`);
+  }
+  if (body === null || typeof body !== 'object' || Array.isArray(body))
+    invalidRequest('the body must be one JSON object');
+  return body as Args;
+}
+
 /** A write's body and its retry key. The body is one JSON object, with no key twice. */
 export async function writeOf(
   request: Request,
@@ -145,14 +158,7 @@ export async function writeOf(
     invalidRequest(
       `the ${IDEMPOTENCY_HEADER} header must be 8 to 128 letters, digits, dots, underscores, colons or hyphens`,
     );
-  let body: unknown;
-  try {
-    body = strictJson(await readBoundedJsonText(request, BODY_BYTES));
-  } catch {
-    invalidRequest(`the body must be one JSON object of at most ${BODY_BYTES / 1024} KB, sent as application/json`);
-  }
-  if (body === null || typeof body !== 'object' || Array.isArray(body))
-    invalidRequest('the body must be one JSON object');
+  const body = await jsonObjectOf(request);
   const formerTask = request.headers.get(FORMER_TASK_HEADER);
   const formerProject = request.headers.get(FORMER_PROJECT_HEADER);
   const asSent = (sent: Args): Args => ({
@@ -162,7 +168,7 @@ export async function writeOf(
     ...(formerProject !== null && sent.projectId !== undefined ? { projectId: formerProject } : {}),
   });
   return {
-    body: legacyAreaInput(body as Args, 'projectId'),
+    body: legacyAreaInput(body, 'projectId'),
     // The route names the task, so a key sent again for another task is another request.
     retry: (sent) => (key === null ? undefined : { operation, key, request: asSent(sent) }),
   };

@@ -4,7 +4,7 @@
 // version added. This file sends every recorded route through the Worker as
 // deployed, as the owner of the test workspace signed in to the web app, and
 // compares the answers with the record.
-import { BACKUP_FORMAT, type HomePage } from '@ntasks/domain';
+import { BACKUP_FORMAT, RULE_CATALOG, type HomePage, type Rule } from '@ntasks/domain';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { hex } from '../../src/access/crypto.ts';
@@ -40,7 +40,8 @@ type Body = Record<string, unknown>;
 
 /** Keeps `route`'s answer to `path`, which must be a success. */
 async function keep(samples: Sample[], route: string, path: string, response: Response): Promise<Body> {
-  const body = await response.json<Body>();
+  const body = response.status === 204 ? {} : await response.json<Body>();
+  if (response.status === 204) expect(await response.text()).toBe('');
   samples.push({ route, path, status: response.status, version: response.headers.get(API_VERSION_HEADER), body });
   if (response.status >= 300)
     throw new Error(`${route} (${path}) answered ${response.status}: ${JSON.stringify(body)}`);
@@ -807,8 +808,90 @@ async function drive(): Promise<readonly Sample[]> {
   }
 
   await as('GET /api/access/agents', '/api/access/agents');
-  await as('POST /api/access/agents/:id/revoke', `/api/access/agents/${client.clientId}/revoke`, {});
+  const { action, effect, instruction } = RULE_CATALOG.find(({ action }) => action === 'dismiss_stale_review')!;
+  const { rule } = (await as('POST /api/rules', '/api/rules', {
+    instruction,
+    areaIds: [projectId],
+    action,
+    effect,
+    repository: 'example/launch',
+  })) as { rule: Rule };
+  const rulePath = `/api/rules/${rule.id}`;
+  const claim = await call('/api/mcp', {
+    method: 'POST',
+    headers: agentHeaders,
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'claim_task', arguments: { workspace: TEST_WORKSPACE.id, task: rule.taskId } },
+    }),
+  });
+  const claimed = await claim.json<{ result?: { isError?: boolean; content?: { text: string }[] } }>();
+  expect(claimed).toMatchObject({ result: { content: expect.any(Array) } });
+  expect(claimed.result?.isError, claimed.result?.content?.[0]?.text).not.toBe(true);
+  const reviewPath = `${rulePath}/review`;
+  const ruleReview = await call(reviewPath, {
+    method: 'POST',
+    headers: agentHeaders,
+    body: JSON.stringify({
+      version: rule.version,
+      summary:
+        '## Why\nOutdated reviews block completed work.\n## Purpose\nClear outdated reviews when all conditions pass.\n## Scope\nOnly example/launch.\n## Execution\nThe connected tool verifies the current commit, checks, discussions and independent review before dismissal.',
+      evidence: 'The owner’s catalog instruction names the checks and the rule specifies one repository.',
+      adaptations: [
+        { areaId: projectId, details: 'The launch tool verifies the exact review and head commit before dismissal.' },
+      ],
+    }),
+  });
+  const active = (await keep(samples, 'POST /api/rules/:id/review', reviewPath, ruleReview)).rule as Rule;
+  expect(active.status).toBe('active');
+  await as('GET /api/rules', '/api/rules');
+  await as('GET /api/rules/:id', rulePath);
+  const target = { areaId: projectId, repository: 'example/launch' };
+  expect(
+    await as('POST /api/rules/check', '/api/rules/check', { ...target, action: 'dismiss_stale_review' }),
+  ).toMatchObject({ outcome: 'allow', enforcement: 'external', matches: [{ id: rule.id }] });
   const service = (body: Body) => as('POST /api/access/services', '/api/access/services', body);
+  const reporter = (await service({ name: 'Review checks', grants: [{ projectId, access: 'write' }] })).service as {
+    token: string;
+  };
+  const reportPath = `${rulePath}/report`;
+  const reportInput = {
+    version: active.version,
+    areaId: projectId,
+    outcome: 'confirmed',
+    detail: 'The connected tool confirmed dismissal of the outdated review.',
+  };
+  const reportAs = (token: string, input = reportInput) =>
+    call(reportPath, {
+      method: 'POST',
+      headers: { ...agentHeaders, authorization: `Bearer ${token}`, 'x-ntasks-on-behalf-of': 'BuildBot' },
+      body: JSON.stringify(input),
+    });
+  expect((await reportAs(tokens.access_token)).status).toBe(403);
+  expect((await reportAs(reporter.token, { ...reportInput, areaId: area.areaId })).status).toBe(404);
+  expect((await reportAs(reporter.token, { ...reportInput, version: active.version + 1 })).status).toBe(409);
+  const report = await reportAs(reporter.token);
+  expect(report.status).toBe(204);
+  await keep(samples, 'POST /api/rules/:id/report', reportPath, report);
+  expect(await as('GET /api/rules/activity', '/api/rules/activity?limit=1')).toMatchObject({
+    events: [{ ruleId: rule.id, event: { actor: 'service:Review checks', kind: 'confirmed', areaId: projectId } }],
+  });
+  const paused = (await as('PATCH /api/rules/:id', rulePath, { version: active.version, operation: 'pause' }))
+    .rule as Rule;
+  expect(await as('GET /api/rules/activity', '/api/rules/activity?limit=1')).toMatchObject({
+    events: [{ ruleId: rule.id, event: { kind: 'paused' } }],
+  });
+  const resumed = (await as('PATCH /api/rules/:id', rulePath, { version: paused.version, operation: 'resume' }))
+    .rule as Rule;
+  expect(await as('GET /api/rules/:id', rulePath)).toMatchObject({
+    rule: {
+      status: 'draft',
+      previous: { version: active.version, instruction: active.instruction, summary: active.summary, applies: false },
+    },
+  });
+  await as('POST /api/access/agents/:id/revoke', `/api/access/agents/${client.clientId}/revoke`, {});
   await service({ name: 'Deploys', grants: [{ projectId, access: 'write' }] });
   const backups = (await service({ name: 'Backups', backup: true })).service as { id: string };
   await as('POST /api/access/services/:id/revoke', `/api/access/services/${backups.id}/revoke`, {});
@@ -928,6 +1011,16 @@ async function drive(): Promise<readonly Sample[]> {
     canDecide: true,
     canManageAreas: false,
   });
+  const appRuleChange = await call(rulePath, {
+    method: 'PATCH',
+    headers: {
+      authorization: `Bearer ${appToken}`,
+      'content-type': 'application/json',
+      [WORKSPACE_HEADER]: TEST_WORKSPACE.id,
+    },
+    body: JSON.stringify({ version: resumed.version, operation: 'remove' }),
+  });
+  expect(appRuleChange.status).toBe(403);
   const picked = (
     await tool(owner, 'create_task', {
       project: projectId,

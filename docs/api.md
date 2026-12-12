@@ -2089,12 +2089,138 @@ Agents use `list_goals`, `get_goal`, `create_goal`, `update_goal` and
 `observe_goal`. The tools accept the Area ID, key or prefix. An observation
 uses `criterion_version` and `observed_at` in the tool arguments.
 
+## Workspace Rules
+
+A workspace owner saves standing instructions in **Rules**, in their own
+browser session. Each draft has one or more Areas and a regular review task
+in the first Area. A reviewing agent needs write access to each Area the
+draft covers and must claim the task. The review identifies the exact draft
+version, verifies the scope the owner recorded, and records the evidence and
+how each Area follows the rule. When scope needs clarification, the person
+answers a linked decision directly in Ntasks. Any independent setup work has
+its own task.
+
+The reviewing agent submits a summary with nonempty `## Why`, `## Purpose`,
+`## Scope` and `## Execution` sections in order. Each adaptation gives an
+Area ID and the steps, tools, checks and targets that apply there. A
+successful review activates that draft and closes the review task in the
+same operation. Ntasks enforces rules for closing duplicate tasks. For an
+external policy, review makes the instruction available to the tool that
+performs the action and verifies its conditions.
+
+Pausing stops the permission immediately. Editing an active rule or
+resuming a paused rule opens a draft for review. In the draft’s detail or after a restore pauses a replacement grant,
+`previous` shows the most recently approved instruction, summary and
+version when the caller can read every Area it covered. Its `areaIds` name
+the previous scope. When `previous.applies` is true, the last approved
+restriction stays in effect on those Areas during review. Automatic
+permissions stop immediately on edit. Resuming a paused rule leaves it
+inactive until a successful review. When an owner revises a draft, the
+review task keeps earlier answers as related work. An agent claims the
+revised draft and checks it again. On the rule detail route, earlier
+activation events in the last 50 entries include the approved wording,
+scope and brief in `definition` when all those Areas are still readable.
+
+| HTTP route | Arguments and answer |
+| --- | --- |
+| `GET /api/rules` | Returns `{ rules }` within the caller's accessible Areas. Use the detail route to read history. |
+| `GET /api/rules/activity` | Returns `{ events }` newest first, with `ruleId` and `event` for each activity. Use `limit` from 1 to 50, default 30. |
+| `GET /api/rules/:id` | Returns `{ rule, canReview }` with its current version, instruction, adaptations and history. `canReview` is true for a draft and an agent with write access in every selected Area. The agent still needs to claim the review task. |
+| `POST /api/rules` | An owner sends `instruction`, `areaIds`, `action` and `effect`. A dismissal rule also requires `repository` as `owner/repository`. Returns `201` with `{ rule }`. |
+| `PATCH /api/rules/:id` | An owner sends the current `version` and an `operation` of `edit`, `pause`, `resume` or `remove`. An edit also takes `draft` with the creation fields. Returns `{ rule }`. |
+| `POST /api/rules/:id/review` | An agent sends `version`, `summary`, `evidence` and `adaptations`, each with `areaId` and `details`. Returns `{ rule }`. |
+| `POST /api/rules/check` | Requires read access to the Area. Send `areaId`, `action` and, for `dismiss_stale_review`, `repository` as `owner/repository`. Returns `{ enforcement, outcome, detail, matches }`. Each match has `id`, `version`, `effect`, `summary` and `details`. |
+| `POST /api/rules/:id/report` | A service credential with `tasks:write` in an enabled Area reports an individual result for an effective external policy. Send `version`, `areaId`, `outcome` (`confirmed` or `blocked`) and `detail` (1 to 2,048 characters). Returns `204` after recording the report. |
+
+Read back the current state before retrying a write whose result is unclear.
+Use the rule's current version on edits. The Rules routes reject
+`Idempotency-Key`. `GET /api/tasks/capabilities` has `rules: true` when the
+signed-in caller can use Rules. Rules reads return `403` to visitors of a
+public workspace.
+
+| MCP tool | Arguments and answer |
+| --- | --- |
+| `list_rules` | Returns brief rule summaries. Pass `include_catalog: true` to include supported actions and sample instructions. |
+| `get_rule` | Pass `rule`. Returns `{ rule, canReview }` as the detail route does. |
+| `check_rules` | Pass `area` as an ID, key or prefix, `action` and `repository` when applicable. Returns the same result as the HTTP check. |
+| `review_rule` | Pass `rule`, `version`, `summary`, `evidence` and `adaptations`, and optionally `model`. Returns `{ rule }`. |
+
+The check evaluates one Area and reports the effective versions and that
+Area's reviewed instructions. Use `enforcement` to find where each policy
+applies.
+
+- `ntasks` means Ntasks enforces the policy when a task closes as a duplicate.
+- `external` means the tool performing the action enforces the policy using
+  its own access and fresh evidence from that system.
+- `guidance` means the caller applies each custom instruction when its
+  conditions match the proposed action.
+
+Reading the complete rule requires access to every Area it covers. A caller
+with access to a subset receives the steps for its Area. For the preset that
+allows stale review dismissal, the match `summary` gives the exact permission
+and conditions. For `allow`, proceed only when the target, rule version,
+all conditions and existing permissions agree. For `ask`, get direct approval
+for the specific action. For `deny`, stop. For `none`, follow existing
+requirements. A `guidance` outcome lists applicable custom instructions.
+Production access and database migrations keep their specific approval
+requirements. Release publishing stays with the owner.
+
+Duplicate rules still apply to existing tasks in a disabled Area.
+When an active rule requires approval to retire a duplicate, Ntasks refuses
+the retirement and gives the approval reason to use. Call
+`request_human_approval` on the duplicate task with the exact
+reason and wait for direct owner approval. The approval applies to that
+duplicate, its original task and the active rule versions.
+
+### Check and report an external action
+
+A review tool with its own GitHub access is preparing to dismiss an outdated
+CodeRabbit review on `example/widgets#42`. It sends this check to its Ntasks
+server with its service credential.
+
+```http
+POST /api/rules/check
+Content-Type: application/json
+Authorization: Bearer <service token>
+
+{"areaId":"a1111111-0000-4000-8000-00000000000a","action":"dismiss_stale_review","repository":"example/widgets"}
+```
+
+The tool gets `enforcement: "external"` and, in this example, `outcome: "allow"`
+with `rule-7`, version 2. It reads the preset wording and Area details. Before
+dismissing the exact review, it checks the current rule and verifies the review
+is outdated, all discussions are resolved, the required checks passed, and
+the required reviewer approved that same latest commit. It stops if its own
+permissions, provider safeguards or the rule prevent the action. For `ask`,
+the owner dismisses the review on GitHub. Put the pull request link in the
+request text. The `pr` field on an Ntasks approval authorizes a merge.
+
+After GitHub confirms dismissal, the service records the specific result.
+
+```http
+POST /api/rules/rule-7/report
+Content-Type: application/json
+Authorization: Bearer <service token with tasks:write in the Area>
+
+{"version":2,"areaId":"a1111111-0000-4000-8000-00000000000a","outcome":"confirmed","detail":"GitHub shows CodeRabbit review 918 dismissed on example/widgets#42 for the verified head 9f2ab71d4b321b55413b984b0c6a3e17f64cb7a0."}
+```
+
+Include the exact target and the evidence or reason in `detail`. A report
+requires an effective version in the given enabled Area, which can include a
+restriction retained while its replacement is under review. A `204` records
+the service's report about that action under the service credential's name.
+If the policy changed while the action ran, keep its evidence on the task
+and check the new version before taking any further action. Check the effective policy and the
+tool's permissions again for each subsequent action. When the outcome is
+unclear, check the external system before retrying or recording completion.
+
 ## Backing up the whole store
 
 `GET /api/backup` hands out every row the request's workspace's task store
 keeps, page by page: the rows of each table
 [the task store](task-store.md#tables) lists, retry records included, so a
-backup loads into an empty store as the same rows. It holds
+backup loads into an empty store. [Restoring a backup](task-store.md#tables)
+pauses automatic rule permissions and keeps the review history. It holds
 no row of any other workspace. It needs the `tasks:backup` scope, which the
 workspace owner's browser session holds, and a service credential of the
 workspace holds when its owner made it with `"backup": true`

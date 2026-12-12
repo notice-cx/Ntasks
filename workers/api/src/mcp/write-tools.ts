@@ -1249,6 +1249,7 @@ const REQUEST_HUMAN_APPROVAL: TaskTool = Object.freeze({
   name: 'request_human_approval',
   description:
     'Ask a person to approve an action before a task proceeds. ' +
+    'Before requesting approval for a supported action, call check_rules for that action, its Area and GitHub repository when applicable. Follow stricter requirements. ' +
     BEFORE_ASK +
     'This opens a gate, a separate item ' +
     'that holds the task out of ready work until the owner approves its scope. Pass title and description; ' +
@@ -1755,6 +1756,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       `tasks closes several with the same evidence, and with_children closes an epic's open tasks first; one call closes at most ${MANY} tasks in all. ` +
       'The answer lists unblocked: tasks these closes made ready, and closedEpics: the epics that closed themselves because their last open task closed. ' +
       'When nothing shipped, pass the resolution that says why; the reason still cites the evidence. ' +
+      'Before retiring a duplicate, call check_rules with action retire_duplicate in its Area. If the close is refused pending approval, use request_human_approval on the task with the exact reason returned and wait for the owner’s direct approval. ' +
       'An approval the task waits on must first be answered or retired. A declined action must not happen.',
     inputSchema: schema(
       {

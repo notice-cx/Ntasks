@@ -1,0 +1,80 @@
+{
+  "added": "Workspace Rules, review tasks, checks against active versions, and activity reported by connected services.",
+  "shapes": {
+    "rule": {
+      "id": "string",
+      "version": "number",
+      "status": "string",
+      "instruction": "string",
+      "areaIds": "array",
+      "areaIds[]": "string",
+      "action": "string",
+      "effect": "string",
+      "repository": "absent|string",
+      "taskId": "string",
+      "author": "string",
+      "updatedAt": "string",
+      "summary": "null|string",
+      "evidence": "null|string",
+      "adaptations": "array",
+      "adaptations[]": "object",
+      "adaptations[].areaId": "string",
+      "adaptations[].details": "string",
+      "reviewer": "null|string",
+      "history": "array",
+      "history[]": "@ruleEvent",
+      "previous": "absent|object",
+      "previous.version": "number",
+      "previous.instruction": "string",
+      "previous.summary": "string",
+      "previous.applies": "boolean",
+      "previous.areaIds": "array",
+      "previous.areaIds[]": "string"
+    },
+    "ruleEvent": {
+      "version": "number",
+      "at": "string",
+      "actor": "string",
+      "kind": "string",
+      "areaId": "absent|string",
+      "definition": "absent|object",
+      "definition.areaIds": "array",
+      "definition.areaIds[]": "string",
+      "definition.action": "string",
+      "definition.effect": "string",
+      "definition.instruction": "string",
+      "definition.repository": "absent|string",
+      "definition.summary": "string",
+      "detail": "string"
+    },
+    "ruleMatch": {
+      "id": "string",
+      "version": "number",
+      "effect": "string",
+      "summary": "string",
+      "details": "string"
+    }
+  },
+  "routes": {
+    "GET /api/tasks/capabilities": { "rules": "boolean" },
+    "GET /api/rules": { "rules": "array", "rules[]": "@rule" },
+    "GET /api/rules/activity": {
+      "events": "array",
+      "events[]": "object",
+      "events[].ruleId": "string",
+      "events[].event": "@ruleEvent"
+    },
+    "POST /api/rules": { "rule": "@rule" },
+    "GET /api/rules/:id": { "rule": "@rule", "canReview": "boolean" },
+    "PATCH /api/rules/:id": { "rule": "@rule" },
+    "POST /api/rules/:id/review": { "rule": "@rule" },
+    "POST /api/rules/check": {
+      "outcome": "string",
+      "enforcement": "string",
+      "detail": "string",
+      "matches": "array",
+      "matches[]": "@ruleMatch"
+    },
+    "POST /api/rules/:id/report": {}
+  }
+}

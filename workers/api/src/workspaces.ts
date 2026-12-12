@@ -32,6 +32,8 @@ export interface WorkspaceReach {
 
 /** A signed-in sender, before the request has picked a workspace. */
 export interface Sender {
+  /** The sender's verified sign-in kind. */
+  readonly kind?: Principal['kind'];
   /** A stable identity: retry records are kept per principal. */
   readonly id: string;
   /** The name the engine records as the filer, assignee, closer or author. */
@@ -58,6 +60,7 @@ export function storeName(workspaceId: string): string {
  * Areas, and nothing of any other workspace. */
 export function scopedTo(sender: Sender, reach: WorkspaceReach): Principal {
   return Object.freeze({
+    ...(sender.kind === undefined ? {} : { kind: sender.kind }),
     id: sender.id,
     name: sender.name,
     scopes: reach.scopes,

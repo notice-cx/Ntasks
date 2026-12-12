@@ -53,7 +53,8 @@ import {
 } from '@ntasks/domain';
 import { listed, type WorkArgs } from './args.ts';
 import { closeProof, gatedPullRequest, pullRequestUrl } from './delivery.ts';
-import { mayReachArea, reachable, type Principal } from './auth.ts';
+import { checkRuleReviewAssignment } from './rules.ts';
+import { actorOf, mayReachArea, reachable, type Principal } from './auth.ts';
 import type { StoreEngine } from './engine/index.ts';
 import { fieldFilters, fieldValues, keepOpenWorkInTasks } from './engine/validate.ts';
 import { findTaskArea, areaNamed, namedAreaOf, areaOfTask, taskOf, tasksIn, type Reader } from './lookup.ts';
@@ -201,9 +202,7 @@ export async function retryOf(principal: Principal, retry: RetryRequest | undefi
   };
 }
 
-export function actorOf(principal: Principal, model: string | undefined): Actor {
-  return model === undefined ? { name: principal.name } : { name: principal.name, model };
-}
+export { actorOf };
 
 /** A gate, or a task labelled human: a person's to answer. */
 export function isDecision(task: Pick<Task, 'type' | 'labels'>): boolean {
@@ -762,6 +761,14 @@ export async function updateTask(
     retry,
     async (current) => {
       const write = planChange(context, current, checked, actor);
+      if (
+        checked.claim ||
+        write?.set?.status === 'in_progress' ||
+        (current.status === 'in_progress' &&
+          write?.set?.status === undefined &&
+          typeof write?.set?.assignee === 'string')
+      )
+        await checkRuleReviewAssignment(context, current.id, checked.claim === true);
       const comment =
         options?.browserAcceptanceEdit === true && checked.checks === undefined
           ? undefined

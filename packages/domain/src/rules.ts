@@ -50,6 +50,7 @@ export interface RuleEvent {
   readonly actor: string;
   readonly kind: 'draft' | 'activated' | 'paused' | 'removed' | 'confirmed' | 'blocked';
   readonly areaId?: AreaId;
+  readonly definition?: CreateRuleInput & { readonly summary: string };
   readonly detail: string;
 }
 export interface Rule extends CreateRuleInput {
@@ -93,6 +94,7 @@ export interface RuleEngine {
   ruleActivity(scope: RuleAccess, limit: number): Promise<{ ruleId: string; event: RuleEvent }[]>;
   listRules(scope: RuleAccess): Promise<readonly Rule[]>;
   rule(scope: RuleAccess, id: string): Promise<Rule | null>;
+  ruleReviewTask(taskId: string): Promise<Pick<Rule, 'status' | 'areaIds'> | null>;
   createRule(scope: RuleAccess, input: CreateRuleInput, actor: Actor): Promise<Rule>;
   changeRule(scope: RuleAccess, id: string, input: ChangeRuleInput, actor: Actor): Promise<Rule>;
   reviewRule(scope: RuleAccess, id: string, input: ReviewRuleInput, actor: Actor): Promise<Rule>;

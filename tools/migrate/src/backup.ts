@@ -14,8 +14,7 @@ import {
   LEGACY_BACKUP_FORMAT,
   backupColumns,
   backupSelectSql,
-  collectBackup,
-  collectHistoricalBackup,
+  collectBackupPages,
   fromLegacyBackupRow,
   isBackupFormat,
   legacyBackupTable,
@@ -109,15 +108,11 @@ export async function downloadBackup(options: DownloadOptions): Promise<Download
     return body;
   };
   const collect = async () => {
-    if (format === BACKUP_FORMAT) {
-      try {
-        return await collectBackup(page);
-      } catch (error) {
-        if (!(error instanceof OlderBackupOnly)) throw error;
-        format = error.format;
-      }
-    }
-    const { file, pages } = await collectHistoricalBackup(page, format);
+    const { file, pages } = await collectBackupPages(page, format).catch((error: unknown) => {
+      if (!(error instanceof OlderBackupOnly)) throw error;
+      format = error.format;
+      return collectBackupPages(page, format);
+    });
     return { file: await readBackupFile(file), pages };
   };
   for (let attempt = 1; ; attempt += 1) {

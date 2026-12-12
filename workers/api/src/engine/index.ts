@@ -2,12 +2,14 @@
 // Database (database.ts); the task store runs it on its own SQLite storage.
 import type { TaskEngine } from '@ntasks/domain';
 import type { Database } from './database.ts';
+import { Rules } from './rules.ts';
 import { Goals } from './goals.ts';
 import { MaintenanceReviews } from './maintenance.ts';
 import { Reads } from './reads.ts';
 import { randomKey, Writes } from './writes.ts';
 
 export interface EngineOptions {
+  readonly origin?: () => Promise<string | null>;
   /** The current time as UTC ISO 8601 text. Tests set it; the Worker leaves it out. */
   readonly now?: () => string;
   /** A new random task key. Tests set it to force an id collision. */
@@ -25,7 +27,17 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
   const reads = new Reads(db, now);
   const maintenance = new MaintenanceReviews(db, reads);
   const writes = new Writes(db, reads, { now, newKey: options.newKey ?? (() => randomKey()) }, maintenance);
+  const rules = new Rules(db, reads, writes, now, options.origin);
   return {
+    ruleActivity: (scope, limit) => rules.activity(scope, limit),
+    listRules: (scope) => rules.list(scope),
+    rule: (scope, id) => rules.get(scope, id),
+    ruleReviewTask: (taskId) => rules.reviewTask(taskId),
+    createRule: (...args) => rules.create(...args),
+    changeRule: (...args) => rules.change(...args),
+    reviewRule: (...args) => rules.review(...args),
+    checkRules: (...args) => rules.check(...args),
+    reportRule: (...args) => rules.report(...args),
     maintenanceInbox: (area, page) => maintenance.list(area, page),
     resolveMaintenance: (areaId, id, disposition, actor) => writes.resolveMaintenance(areaId, id, disposition, actor),
     listGoals: (areaId, page) => goals.list(areaId, page),

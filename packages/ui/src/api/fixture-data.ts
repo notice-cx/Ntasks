@@ -630,7 +630,7 @@ export function fixtureRule(nowMs: number): { rule: Rule; task: FixtureTask } {
   const areaId = 'p-web' as AreaId;
   const rule: Rule = {
     id: 'rule-1',
-    version: 1,
+    version: 2,
     status: 'active',
     instruction,
     taskId,
@@ -650,13 +650,40 @@ export function fixtureRule(nowMs: number): { rule: Rule; task: FixtureTask } {
       },
     ],
     history: [
-      { version: 1, kind: 'activated', at, actor: CODEX, detail: 'Approved after review of 1 Area.' },
       {
-        version: 1,
+        version: 2,
+        kind: 'blocked',
+        areaId,
+        actor: 'service:Release checks',
+        at: new Date(nowMs - 60 * 60 * 1000).toISOString(),
+        detail: 'Held the subscriptions migration on pull request 42 until the owner approves it.',
+      },
+      { version: 2, kind: 'activated', at, actor: CODEX, detail: 'Reviewed 1 Area.' },
+      {
+        version: 2,
         kind: 'draft',
         at: draftedAt,
         actor: FIXTURE_ACTOR,
-        detail: 'Review requested for Database migrations.',
+        detail: 'Extended the rule to cover migrations that run on merge.',
+      },
+      {
+        version: 1,
+        kind: 'activated',
+        at: new Date(nowMs - 8 * DAY).toISOString(),
+        actor: CODEX,
+        detail: 'Reviewed 1 Area.',
+        definition: {
+          instruction: 'Ask before changing the live subscriptions database manually.',
+          areaIds: [areaId],
+          action: 'database_migration',
+          effect: 'ask',
+          summary: [
+            '## Why\nA missed renewal interrupts a subscription.',
+            '## Purpose\nKeep renewal dates intact.',
+            '## Scope\nManual changes to the live subscriptions database.',
+            '## Execution\nCompare renewal dates locally and request approval on web-r6n2 before applying the change.',
+          ].join('\n\n'),
+        },
       },
     ],
   };

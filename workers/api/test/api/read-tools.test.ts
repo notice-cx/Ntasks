@@ -157,6 +157,10 @@ describe('tools/list', () => {
       'set_goal_placement',
       'list_maintenance_reviews',
       'resolve_maintenance_review',
+      'list_rules',
+      'get_rule',
+      'check_rules',
+      'review_rule',
     ]);
     for (const tool of result.tools.slice(3)) {
       expect(tool.inputSchema.properties, tool.name).toHaveProperty('workspace');
@@ -184,6 +188,9 @@ describe('tools/list', () => {
       'get_bounded_project',
       'get_area_overview',
       'list_maintenance_reviews',
+      'list_rules',
+      'get_rule',
+      'check_rules',
     ];
     for (const tool of result.tools)
       expect(tool.annotations, tool.name).toMatchObject({
@@ -246,8 +253,10 @@ describe('list_workspaces and get_task_guide', () => {
     expect(unofferedTools(MCP_TOOLS.map((tool) => tool.name))).toBeNull();
     expect(result.instructions.startsWith(TASK_START)).toBe(true);
     expect(result.instructions).toContain('list_maintenance_reviews');
+    expect(result.instructions).toContain('check_rules');
     const guide = (await callTool<{ guide: string }>(target, 'get_task_guide')).value!;
     expect(guide.guide).not.toContain('## This endpoint');
+    expect(guide.guide).toContain('review_rule');
     // The note an endpoint gives when it lacks some of them, naming each in any order.
     const note = unofferedTools(['list_tasks']);
     expect(note).toMatch(/^This endpoint does not offer /u);

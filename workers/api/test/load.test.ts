@@ -8,10 +8,12 @@ import {
   BACKUP_TABLES,
   collectBackup,
   LoadRefused,
+  RULE_CATALOG,
   sendLoad,
   type BackupFile,
   type BackupTable,
   type LoadPost,
+  type Rule,
 } from '@ntasks/domain';
 import { runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
@@ -133,6 +135,159 @@ describe('a load into an empty store', () => {
     expect(history[0]?.seq).toBe(lastSeq + 1);
   });
 
+  it('pauses restored grants, keeps approved restrictions and protects open reviews', async () => {
+    const dismissAction = 'dismiss_stale_review';
+    const instruction = RULE_CATALOG.find(({ action }) => action === dismissAction)!.instruction;
+    const grant = {
+      id: 2,
+      version: 4,
+      status: 'active',
+      action: dismissAction,
+      task_id: 'beta-r1',
+      area_ids: JSON.stringify([BETA]),
+      definition: JSON.stringify({ effect: 'allow', repository: 'example/earlier', instruction }),
+    };
+    const draft = {
+      ...grant,
+      id: 3,
+      status: 'draft',
+      task_id: 'beta-t3',
+      definition: JSON.stringify({ effect: 'allow', repository: 'example/app', instruction }),
+    };
+    const replacement = {
+      ...draft,
+      id: 4,
+      task_id: 'beta-t4',
+      definition: '{"effect":"deny","effect":"allow","repository":"example/duplicate"}',
+    };
+    const earlierEvent = {
+      seq: grant.id,
+      rule_id: grant.id,
+      version: grant.version,
+      kind: 'activated',
+      actor: 'reviewer',
+      at: LATER,
+      detail: 'Conditions verified.',
+      snapshot: null,
+    };
+    const restriction = (id: number, action: Rule['action'], effect: Rule['effect']) => ({
+      ...earlierEvent,
+      seq: id,
+      rule_id: id,
+      version: 3,
+      snapshot: JSON.stringify({
+        action,
+        effect,
+        ...(action === dismissAction ? { repository: 'example/app' } : {}),
+        areaIds: [ACME],
+        taskId: 'acme-a1',
+        instruction: 'Check the original work first.',
+        summary: 'Keep the original safeguard.',
+        adaptations: [{ areaId: ACME, details: 'Check the original work first.' }],
+      }),
+    });
+    const reviewTask = ROWS.tasks.find(({ id }) => id === 'acme-a1')!;
+    const rows = {
+      ...ROWS,
+      tasks: [
+        ...ROWS.tasks,
+        ...[draft, replacement].map(({ task_id: id }) => ({
+          ...reviewTask,
+          id,
+          parent_id: null,
+          area_id: BETA,
+          title: 'Review rule',
+        })),
+      ],
+      rules: [...(ROWS.rules ?? []), grant, draft, replacement],
+      rule_events: [
+        ...(ROWS.rule_events ?? []),
+        earlierEvent,
+        restriction(draft.id, dismissAction, 'ask'),
+        restriction(replacement.id, 'retire_duplicate', 'deny'),
+      ],
+    };
+    const direct = freshStore();
+    await direct.importRows(rows);
+    const paged = freshStore();
+    // Use complete stored columns but replay the rules as they were before the restore.
+    const tables = { ...(await backupOf(direct)).tables, rules: rows.rules, rule_events: rows.rule_events };
+    await sendLoad(tables, MIGRATION_NAMES, poster(paged, RESTORE_ONLY));
+
+    const owner = { read: [ACME, BETA], write: [ACME, BETA], manage: true, agent: false };
+    const agent = { ...owner, manage: false, agent: true };
+    const ownerActor = { name: OWNER.name };
+    const reviewer = { name: 'agent:reviewer' };
+    for (const store of [direct, paged]) {
+      const [release, restoredGrant, restoredDraft, restoredReplacement] = await store.tableRows('rules');
+      expect(release).toMatchObject({ status: 'active', version: 1 });
+      expect([restoredGrant, restoredDraft, restoredReplacement]).toMatchObject(
+        [grant, draft, replacement].map(({ task_id }) => ({ status: 'paused', version: 5, task_id })),
+      );
+      const events = await store.tableRows('rule_events');
+      expect(events).toEqual(expect.arrayContaining(rows.rule_events));
+      expect(events.filter(({ kind }) => kind === 'paused').map(({ rule_id }) => rule_id)).toEqual([2, 3, 4]);
+
+      await runInDurableObject(store, async ({ tasks }: TaskStore) => {
+        const dismiss = (areaId: typeof ACME, repository = 'example/app') =>
+          tasks.checkRules(agent, { areaId, action: dismissAction, repository });
+        const approval = {
+          outcome: 'ask',
+          matches: [{ id: 'rule-3', version: 3, details: 'Check the original work first.' }],
+        };
+        expect(await dismiss(ACME)).toMatchObject(approval);
+        expect(await dismiss(BETA)).toMatchObject({ outcome: 'none' });
+        expect(await dismiss(BETA, 'example/earlier')).toMatchObject({ outcome: 'none' });
+        expect(await tasks.rule(owner, 'rule-3')).toMatchObject({
+          previous: { version: 3, areaIds: [ACME], applies: true },
+        });
+
+        const retire = () =>
+          tasks.writeTask(
+            ACME,
+            'acme-a1',
+            {
+              expectedVersion: 1,
+              close: { resolution: 'duplicate', reason: 'Same request.', duplicateOf: 'acme-c3' },
+            },
+            reviewer,
+          );
+        await expect(retire()).rejects.toThrow('prohibits agents from retiring this duplicate');
+        const move = (taskId: string, expectedVersion: number) =>
+          tasks.moveTasks(ACME, [{ taskId, expectedVersion, parentId: null }], ownerActor);
+        await expect(move(draft.task_id, 1)).rejects.toThrow('An open rule review must stay in its original Area.');
+        expect((await move(grant.task_id, 2)).tasks[0]).toMatchObject({ areaId: ACME });
+
+        const resumed = await tasks.changeRule(owner, 'rule-3', { operation: 'resume', version: 5 }, ownerActor);
+        expect(resumed).toMatchObject({ status: 'draft', taskId: draft.task_id });
+        expect(await dismiss(ACME)).toMatchObject(approval);
+        await tasks.writeTask(
+          BETA,
+          resumed.taskId,
+          { expectedVersion: 2, set: { assignee: reviewer.name, status: 'in_progress' } },
+          reviewer,
+        );
+        await tasks.reviewRule(
+          agent,
+          resumed.id,
+          {
+            version: resumed.version,
+            summary:
+              '## Why\nAvoid acting too soon.\n## Purpose\nPreserve review.\n## Scope\nSelected Areas.\n## Execution\nCheck first.',
+            evidence: 'Confirmed the review conditions.',
+            adaptations: [{ areaId: BETA, details: 'Check the original work.' }],
+          },
+          reviewer,
+        );
+        expect(await dismiss(ACME)).toMatchObject({ outcome: 'none' });
+        expect(await dismiss(BETA)).toMatchObject({ outcome: 'allow' });
+
+        await tasks.changeRule(owner, 'rule-4', { operation: 'remove', version: 5 }, ownerActor);
+        expect((await retire()).task.close?.duplicateOf).toBe('acme-c3');
+      });
+    }
+  });
+
   it('loads an Area and its task using the original backup names', async () => {
     const { file } = await backupOfEveryRow();
     const scope = file.tables.areas.find((area) => area.id === BETA)!;
@@ -214,6 +369,8 @@ describe('a load into an empty store', () => {
       task_comments: [],
       task_events: [],
       maintenance_reviews: [],
+      rules: [],
+      rule_events: [],
       task_aliases: [],
       repositories: [],
       write_receipts: [],

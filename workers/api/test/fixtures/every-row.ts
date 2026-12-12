@@ -346,6 +346,38 @@ export const ROWS: BackupRows = {
   ],
   // beta-r1 was filed as acme-m1 and moved to Beta.
   task_aliases: [{ alias: 'acme-m1', task_id: 'beta-r1' }],
+  rules: [
+    {
+      id: 1,
+      version: 1,
+      status: 'active',
+      action: 'release',
+      task_id: 'acme-b2',
+      area_ids: JSON.stringify([ACME]),
+      definition: JSON.stringify({
+        instruction: 'Leave publishing releases to the owner.',
+        effect: 'deny',
+        author: 'owner',
+        reviewer: 'agent-a',
+        updatedAt: LATER,
+        summary: 'The owner publishes releases.',
+        evidence: 'The release workflow requires the owner.',
+        adaptations: [{ areaId: ACME, details: 'The owner approves the publish workflow.' }],
+      }),
+    },
+  ],
+  rule_events: [
+    {
+      seq: 1,
+      rule_id: 1,
+      version: 1,
+      kind: 'activated',
+      actor: 'agent-a',
+      at: LATER,
+      detail: 'The owner publishes releases.',
+      snapshot: null,
+    },
+  ],
   repositories: [{ name: 'example/app', merges_live: 1 }],
   write_receipts: [
     {

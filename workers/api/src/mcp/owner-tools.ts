@@ -71,6 +71,7 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
     'When the owner calls a task done although some of its criteria are unmet: action accepted, with met, the criteria they found met; it closes as done, accepted by them over the rest, and they can dispute it. Only the owner waives a criterion. ' +
     'Maintenance, with explanation and evidence: obsolete, superseded or duplicate (with duplicate_of) retires a request, and completed one that other work did, unless it is an approval, a request to do steps or a decision; routine takes off the human label; release frees an assignment whose holder stopped. ' +
     'For a closed approval with reviewReason, correct in place using obsolete, superseded or declined with explanation and evidence. A decline also needs the exact quote and source. Never reopen it to correct history. ' +
+    'Before retiring a duplicate, call check_rules with action retire_duplicate in its Area. If the retirement is refused pending approval, use request_human_approval on the task with the exact reason returned and wait for the owner’s direct approval. ' +
     'Retirement grants no permission; production reads/writes, spending, messages, destructive actions and material commitments still require explicit action-specific approval.',
   inputSchema: schema(
     {

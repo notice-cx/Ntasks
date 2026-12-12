@@ -563,14 +563,14 @@ export async function verifyBackup(file: BackupFile, read: StoreReader): Promise
       held[table],
       // JSON keeps the columns apart: joined with a separator, two keys could read the same.
       (row) => JSON.stringify(key.map((column) => row[column] ?? null)),
-      (row) =>
-        typeof row.task_id === 'string'
-          ? row.task_id
-          : table === 'tasks'
-            ? String(row.id)
-            : table === 'areas'
-              ? `project ${String(row.key)}`
-              : `retry record of ${String(row.principal)}`,
+      (row) => {
+        if (table === 'rules') return `rule ${String(row.id)}`;
+        if (table === 'rule_events') return `rule ${String(row.rule_id)}`;
+        if (typeof row.task_id === 'string') return row.task_id;
+        if (table === 'tasks') return String(row.id);
+        if (table === 'areas') return `project ${String(row.key)}`;
+        return `retry record of ${String(row.principal)}`;
+      },
       differences,
     );
   }

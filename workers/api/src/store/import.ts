@@ -5,7 +5,14 @@
  * the statements are the ones in packages/domain, which tools/migrate also
  * uses to load a local copy of the store.
  */
-import { backupSelectSql, isBackupTable, loadStatements, type BackupRows, type BackupTable } from '@ntasks/domain';
+import {
+  backupSelectSql,
+  isBackupTable,
+  loadStatements,
+  restoredRulePauseStatements,
+  type BackupRows,
+  type BackupTable,
+} from '@ntasks/domain';
 import type { Meter } from './sqlite.ts';
 
 export class ImportRefused extends Error {
@@ -17,6 +24,19 @@ export interface ImportResult {
   readonly rows: number;
   /** The rows written as Cloudflare counts them, index entries included. */
   readonly rowsWritten: number;
+}
+
+/** Suspends restored grants and preserves their linked tasks and original history inside the import transaction. */
+export function pauseRestoredRules(storage: DurableObjectStorage): { rowsRead: number; rowsWritten: number } {
+  let rowsRead = 0;
+  let rowsWritten = 0;
+  for (const statement of restoredRulePauseStatements(new Date().toISOString())) {
+    const cursor = storage.sql.exec(statement.sql, ...statement.values);
+    cursor.toArray();
+    rowsRead += cursor.rowsRead;
+    rowsWritten += cursor.rowsWritten;
+  }
+  return { rowsRead, rowsWritten };
 }
 
 /**
@@ -42,6 +62,14 @@ export function loadRows(storage: DurableObjectStorage, rows: BackupRows, meter?
       cursor.toArray();
       inserted += 1;
       written += cursor.rowsWritten;
+    }
+    if (rows.rules?.length) {
+      const safe = pauseRestoredRules(storage);
+      written += safe.rowsWritten;
+      if (meter) {
+        meter.statements += 2;
+        meter.rowsRead += safe.rowsRead;
+      }
     }
     if (meter) {
       meter.statements += inserted;

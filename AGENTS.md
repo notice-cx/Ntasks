@@ -19,6 +19,14 @@ use it; technical material belongs in `docs/`.
 The numbered rules in Architecture's "Rules every change keeps" are
 invariants. A change that weakens one is the owner's decision, not a refactor.
 
+When picking up work, read `list_rules` and check relevant actions with
+`check_rules`. Before relying on a standing rule or requesting approval
+again, check the action, Area and repository when applicable. Ntasks enforces
+duplicate task rules. For an action outside Ntasks, the tool performing it
+checks the current rule and verifies the exact target, live conditions and
+result using its own access. Follow the owner approval requirements in this
+file and keep any stricter safeguards in place.
+
 ## Product principles
 
 Every feature and every change to an existing one follows these principles.

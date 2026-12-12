@@ -61,30 +61,20 @@ it('shows reviewed Area details and keeps a removed rule in activity', async () 
   const now = Date.now();
   const seed = fixtureSeed(now);
   const reviewed = fixtureRule(now);
-  seed.rules = [
-    {
-      ...reviewed.rule,
-      history: [
-        {
-          kind: 'blocked',
-          version: 1,
-          actor: 'service:Releases',
-          at: new Date(now).toISOString(),
-          areaId: reviewed.rule.areaIds[0]!,
-          detail: 'Approval required for the subscription change.',
-        },
-        ...reviewed.rule.history,
-      ],
-    },
-  ];
+  seed.rules = [reviewed.rule];
   seed.tasks.push(reviewed.task);
   renderApp('/tasks/rules/rule-1', createFixtureTasksApi({ seed, rules: true }));
-  expect(await screen.findByRole('heading', { name: 'Why' })).toBeTruthy();
+  const definition = await screen.findByRole('article', { name: 'Rule definition' });
+  expect(within(definition).getByRole('heading', { name: 'Why' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Example web app' })).toBeTruthy();
   expect(screen.getByText(/Latest report · Example web app/).textContent).toContain('blocked');
+  fireEvent.click(screen.getByText('View approved rule'));
+  const approved = screen.getByText('Keep renewal dates intact.').closest('details')!;
+  expect(approved.open).toBe(true);
+  expect(approved.querySelector('a[href$="/web-r6n2"]')).toBeTruthy();
   fireEvent.click(await screen.findByRole('button', { name: 'Pause rule' }));
   expect(
-    await within(screen.getByRole('article', { name: 'Rule definition' })).findByRole('button', {
+    await within(definition).findByRole('button', {
       name: 'Send for review again',
     }),
   ).toBeTruthy();

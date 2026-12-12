@@ -10,18 +10,26 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync } from 'node
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
-import { BACKUP_TABLES, backupSelectSql, loadStatements, type BackupRows, type BackupTable } from '@ntasks/domain';
+import {
+  BACKUP_TABLES,
+  backupSelectSql,
+  loadStatements,
+  restoredRulePauseStatements,
+  type BackupRow,
+  type BackupRows,
+  type BackupTable,
+} from '@ntasks/domain';
 
 export const STORE_MIGRATIONS = fileURLToPath(new URL('../../../workers/api/src/store/migrations/', import.meta.url));
-
-export type Row = Record<string, unknown>;
 
 export interface LocalStore {
   readonly description: string;
   /** Writes every row in one transaction, into a copy that holds no projects or tasks. */
   load(rows: BackupRows): void;
   /** One table's rows, in key order, as the store reads them back. */
-  read(table: BackupTable): Row[];
+  read(table: BackupTable): BackupRow[];
+  /** Previews the rule tables after a deployed restore without changing the copy. */
+  previewRestoredRules(at: string): { rules: BackupRow[]; rule_events: BackupRow[] };
   /** The store migrations applied to the copy, by name. */
   migrations(): string[];
   /** The bytes the database takes. */
@@ -103,6 +111,7 @@ export async function openLocalStore(file: string, options: { readonly create: b
     db.close();
     throw error;
   }
+  const read = (table: BackupTable) => db.prepare(backupSelectSql(table)).all() as BackupRow[];
   return {
     raw: db,
     description: memory ? 'a store in memory' : `the store copy ${file}`,
@@ -123,8 +132,15 @@ export async function openLocalStore(file: string, options: { readonly create: b
         throw error;
       }
     },
-    read(table) {
-      return db.prepare(backupSelectSql(table)).all() as Row[];
+    read,
+    previewRestoredRules(at) {
+      db.exec('SAVEPOINT preview_restored_rules');
+      try {
+        for (const statement of restoredRulePauseStatements(at)) db.prepare(statement.sql).run(...statement.values);
+        return { rules: read('rules'), rule_events: read('rule_events') };
+      } finally {
+        db.exec('ROLLBACK TO preview_restored_rules; RELEASE preview_restored_rules');
+      }
     },
     migrations() {
       return appliedMigrations(db);
