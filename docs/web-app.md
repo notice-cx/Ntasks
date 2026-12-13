@@ -95,7 +95,10 @@ An epic closes with its last child when its own criteria have been verified
 ([Epics](concepts.md#epics)). Links to the Epics tab on an
 Area-filtered Tasks board still open that grouped list.
 
-**Task page.** Markdown text, Done when, activity and the task's facts.
+**Task page.** A blocked task shows what it needs first. Open an approval
+with **Review request** or follow a dependency to its task. Expand **Related
+work and links** for all connections. On phones, expand **Details** to
+edit a blocked task’s fields.
 On task and epic detail pages, the breadcrumb bar takes the status tint
 and Facts names the status. Done is green and other closures use a neutral tint.
 The breadcrumb ends with the task ID, copy button and task name. A closed
@@ -122,7 +125,9 @@ prefix, and the address with its old id opens its page under the new id.
   <img src="images/task-light.webp" width="800" alt="The page of the bug web-b2r6: its description with headings, lists and a code block, a Done when checklist, activity and a comment box, beside a panel of its status, priority, assignee, type, Area, parent task and labels.">
 </picture>
 
-**Waiting for you.** Open a request to review it in Focus. A decision shows
+**Waiting for you.** Each request shows the action, what depends on it
+and other known blockers. Open a request to review it in Focus.
+Phone task lists use the same review links. A decision shows
 the recommendation and the tasks that can start after an answer. Select an
 option and choose **Answer**. The confirmation links to work that is now ready.
 Use **Previous request** and **Next request** to review other requests within

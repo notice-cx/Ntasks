@@ -1,35 +1,81 @@
-import { ChevronRight, Target } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ChevronRight, CircleHelp, ClipboardCheck, GitPullRequest, ListChecks, ListTree, Target } from 'lucide-react';
+import { useId, useMemo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { useMedia } from '../../hooks/useMedia';
 import { Button } from '../../components/ui/button';
 import { Kbd } from '../../components/ui/kbd';
 import { GroupHeader } from '../../components/ui/row';
 import { StatusMark } from '../../components/ui/symbols';
-import { actorLabel, askVerb, type BoardTask, type InboxAsk } from '../../lib/task-model';
+import { actorLabel, askVerb, stepsDone, type BoardTask, type InboxAsk } from '../../lib/task-model';
 import { WaitingRow, type RowContext } from './task-row';
 import { usePaths } from '../../lib/paths';
+import { pullRequestName } from '../../lib/format';
+import { indexDependents, requestAction, requestImpact } from './request-summary';
 
-const ASK_LABELS: Readonly<Record<InboxAsk, string>> = {
-  approve: 'Approval',
-  answer: 'Question',
-  choose: 'Decision',
-  do: 'Steps to complete',
-  done: 'Task to complete',
-};
+const ASK_ICONS = {
+  approve: GitPullRequest,
+  answer: CircleHelp,
+  choose: ListTree,
+  do: ListChecks,
+  done: ClipboardCheck,
+} satisfies Readonly<Record<InboxAsk, typeof GitPullRequest>>;
+
+const NO_TASKS: ReadonlyMap<string, BoardTask> = new Map();
+
+function requestConsequence(task: BoardTask, ask: InboxAsk) {
+  if (ask === 'approve' && task.pullRequest)
+    return `Approve turns on auto-merge for ${pullRequestName(task.pullRequest)}.`;
+  if (ask === 'do' && task.steps) return `${stepsDone(task.steps)} of ${task.steps.length} steps complete`;
+  if (ask === 'choose') {
+    const recommendation = task.choices?.options.find((option) => option.recommended);
+    return recommendation ? `Recommended · ${recommendation.label}` : null;
+  }
+  return null;
+}
+
+function moreLabel(count: number) {
+  return count > 0 ? ` and ${count} more` : '';
+}
+
+export function RequestImpactSummary({
+  impact,
+  link = false,
+}: {
+  impact: ReturnType<typeof requestImpact>;
+  link?: boolean;
+}) {
+  const paths = usePaths();
+  if (!impact) return null;
+  const renderTask = ({ id, title }: { id: string; title: string }) =>
+    link ? (
+      <Link to={paths.task(id)} className="text-accent-text underline-offset-3 hover:underline">
+        {title}
+      </Link>
+    ) : (
+      title
+    );
+  return (
+    <span className="block text-meta text-ink-2 [overflow-wrap:anywhere]">
+      Waiting on this request · {renderTask(impact.task)}
+      {moreLabel(impact.more)}
+      {impact.remaining ? (
+        <span className="block">
+          {impact.more > 0 ? <>Still open for {renderTask(impact.task)} · </> : 'Still open · '}
+          {renderTask(impact.remaining)}
+          {moreLabel(impact.remaining.more)}
+        </span>
+      ) : null}
+    </span>
+  );
+}
 
 export function requestQuestion(task: BoardTask): string {
   return (askVerb(task) === 'choose' && task.choices?.question.trim()) || task.title;
 }
 
-export function queueReturnIds(state: unknown): readonly string[] {
-  const ids =
-    typeof state === 'object' && state !== null ? (state as { queueReturnIds?: unknown }).queueReturnIds : null;
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
-}
-
 /**
  * The first group of the board: the tasks waiting for you, most urgent first,
- * each answered on its row. Its heading carries the way into Focus, where
+ * with inline answers on wide task boards. Its heading carries the way into Focus, where
  * they come one at a time.
  */
 export function WaitingGroup({
@@ -41,6 +87,8 @@ export function WaitingGroup({
   reviewOnly = false,
   areaNameOf,
   areaScope,
+  tasksById = NO_TASKS,
+  deploysOf,
 }: {
   asks: readonly BoardTask[];
   /** How many wait, which can be more than the rows shown. */
@@ -53,9 +101,19 @@ export function WaitingGroup({
   reviewOnly?: boolean;
   areaNameOf: (task: BoardTask) => string;
   areaScope: string | null;
+  tasksById?: ReadonlyMap<string, BoardTask>;
+  deploysOf?: (task: BoardTask) => boolean;
 }) {
   const location = useLocation();
   const paths = usePaths();
+  const queueId = useId();
+  const phone = useMedia('(width < 40rem)');
+  const reviewRows = reviewOnly || phone;
+  const needsLegacyLinks = reviewRows && asks.some((task) => task.dependents === undefined);
+  const fallback = useMemo(
+    () => (needsLegacyLinks ? indexDependents(tasksById.values()) : null),
+    [needsLegacyLinks, tasksById],
+  );
   const returnTo = `${location.pathname}${location.search}${location.hash}`;
   const query = new URLSearchParams(location.search);
   query.delete('view');
@@ -71,7 +129,7 @@ export function WaitingGroup({
         tone="wait"
         end={
           reviewOnly ? undefined : (
-            <Button asChild variant="ghost" size="sm">
+            <Button asChild variant="ghost" size="sm" className="max-sm:min-h-11">
               <Link to={focus} state={{ returnTo }} aria-keyshortcuts="F" data-focus-link="">
                 <Target aria-hidden />
                 Focus <Kbd className="max-sm:hidden">F</Kbd>
@@ -80,33 +138,62 @@ export function WaitingGroup({
           )
         }
       />
-      {reviewOnly ? (
+      {reviewRows ? (
         <ul className="m-0 list-none p-0">
           {asks.map((task) => {
             const params = new URLSearchParams(query);
             params.set('task', task.id);
             const context = contextOf(task);
             const ask = askVerb(task);
-            const recommendation = ask === 'choose' ? task.choices?.options.find((option) => option.recommended) : null;
+            const requestId = `${queueId}-${task.id}`;
+            const Icon = ASK_ICONS[ask];
+            const consequence = requestConsequence(task, ask);
+            const impact = requestImpact(
+              task,
+              task.dependents ?? fallback?.get(task.id) ?? [],
+              tasksById,
+              context.statuses,
+            );
             return (
               <li key={task.id} data-inbox-row={task.id} data-task-row={task.id}>
                 <Link
                   to={ask === 'done' ? paths.task(task.id) : `${paths.focus}?${params}`}
                   state={{ returnTo }}
+                  aria-labelledby={`${requestId}-action ${requestId}-title`}
+                  aria-describedby={`${requestId}-context`}
                   className="flex min-h-16 min-w-0 items-center gap-3 border-b border-border px-5.5 py-2 text-ink no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-sm:px-4"
                 >
-                  <StatusMark status="waiting" label={null} className="shrink-0" />
+                  <Icon size={16} aria-hidden className="shrink-0 self-start text-wait-text" />
                   <div className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium [overflow-wrap:anywhere]">{requestQuestion(task)}</span>
-                    <span className="block text-meta text-ink-3">
-                      {task.id} · {ASK_LABELS[ask]} · {areaNameOf(task)}
-                      {task.filedBy ? ` · Requested by ${actorLabel(task.filedBy, task.actors)}` : null}
+                    <span id={`${requestId}-action`} className="block text-label font-semibold text-wait-text">
+                      {requestAction(task, ask, deploysOf?.(task) === true)}
                     </span>
-                    {recommendation ? (
-                      <span className="mt-1 block text-meta text-ink-2 [overflow-wrap:anywhere]">
-                        Recommended · {recommendation.label}
+                    <span id={`${requestId}-title`} className="block text-sm font-medium [overflow-wrap:anywhere]">
+                      {requestQuestion(task)}
+                    </span>
+                    <div id={`${requestId}-context`}>
+                      <span className="block text-meta text-ink-3">
+                        <span className="max-sm:hidden">{task.id} · </span>
+                        {areaNameOf(task)}
+                        {task.filedBy ? (
+                          <span className="max-sm:hidden"> · Requested by {actorLabel(task.filedBy, task.actors)}</span>
+                        ) : null}
+                        {context.ageTitle ? (
+                          <span className="nums sm:hidden" title={context.ageTitle}>
+                            {' '}
+                            · {context.age}
+                          </span>
+                        ) : null}
                       </span>
-                    ) : null}
+                      {consequence ? (
+                        <span className="mt-1 block text-meta text-ink-2 [overflow-wrap:anywhere]">{consequence}</span>
+                      ) : null}
+                      {impact ? (
+                        <div className="mt-1.5">
+                          <RequestImpactSummary impact={impact} />
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                   <span className="nums hidden text-meta text-ink-3 sm:inline" title={context.ageTitle} data-row-age="">
                     {context.age}

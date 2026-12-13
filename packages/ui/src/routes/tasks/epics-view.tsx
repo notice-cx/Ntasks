@@ -213,7 +213,7 @@ function EpicRow({
             aria-expanded={open}
             aria-label={`${open ? 'Hide' : 'Show'} the sub-epics of ${summary.id}`}
             onClick={() => onToggle(summary.id)}
-            className="-mx-0.5 grid size-4.5 shrink-0 place-items-center rounded-sm text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
+            className="-mx-0.5 grid size-4.5 max-sm:size-10 shrink-0 place-items-center rounded-sm text-ink-3 hover:text-ink focus-visible:outline-2 focus-visible:outline-accent"
           >
             {open ? <ChevronDown aria-hidden size={14} /> : <ChevronRight aria-hidden size={14} />}
           </button>
@@ -369,7 +369,13 @@ export function EpicsView({
             ? sorted(read.closed, sort).map((epic) => {
                 const tint = statusTint('done', epic.resolution);
                 return (
-                  <Row key={epic.id} tint={tint} data-epic-row={epic.id} data-epic-state="closed">
+                  <Row
+                    key={epic.id}
+                    tint={tint}
+                    className="max-sm:h-auto max-sm:min-h-14 max-sm:py-2"
+                    data-epic-row={epic.id}
+                    data-epic-state="closed"
+                  >
                     <span aria-hidden className="w-3.5 shrink-0" />
                     <PriorityMark priority={epic.priority} className="max-sm:hidden" />
                     <RowId>{epic.id}</RowId>

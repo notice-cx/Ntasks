@@ -183,7 +183,7 @@ const TYPE_SAMPLES: readonly { name: string; spec: string; sample: ReactNode }[]
   { name: 'Label', spec: '13/20 · 500', sample: <span className="text-label font-medium">Waiting for you</span> },
   {
     name: 'Meta',
-    spec: '12.5/16 · 400',
+    spec: '13/16 · 400',
     sample: <span className="nums text-meta text-ink-3">web-k3m9.2 &nbsp; 40m &nbsp; 1/3</span>,
   },
   {

@@ -55,7 +55,8 @@ import { areaFilter, isHomeLocation, setAreaFilter, usePaths } from '../lib/path
 import { PRIORITY_LABELS, STATUS_MARK_LABELS, type StatusMark as StatusMarkKey } from '../lib/symbols';
 import { actorKey, byDefaultOrder } from '@ntasks/domain';
 import { actorLabel, PRIORITY_BANDS, TASK_STATUSES, type BoardTask } from '../lib/task-model';
-import { queueReturnIds, WaitingGroup } from './tasks/ask-queue';
+import { WaitingGroup } from './tasks/ask-queue';
+import { queueReturnIds } from './tasks/request-summary';
 import { EpicsSummary, EpicsView } from './tasks/epics-view';
 import { isInNext } from './tasks/next';
 import { SortMenu } from './tasks/sort-menu';
@@ -533,6 +534,7 @@ function Groups({
     return count;
   };
   const projects = useMemo(() => new Map(board.projects.map((project) => [project.key, project])), [board.projects]);
+  const tasksById = useMemo(() => new Map(board.allTasks.map((task) => [task.id, task])), [board.allTasks]);
   // Worked out once per read and answer, so a change of view, of folds or of order alone does not group every task again.
   const grouped = useMemo(() => {
     const fetchedAt = (task: BoardTask) => projects.get(task.project)?.fetchedAt ?? null;
@@ -661,6 +663,8 @@ function Groups({
                 reviewOnly={view === 'waiting'}
                 areaNameOf={(task) => projects.get(task.project)?.name ?? task.project}
                 areaScope={filters.project === 'all' ? null : filters.project}
+                tasksById={tasksById}
+                deploysOf={(task) => board.catalog.data?.find(({ key }) => key === task.project)?.deploys === true}
                 contextOf={waitingContextOf}
                 writable={actionable}
                 more={more(mark, rows.length, waitingLimit, drawnRows)}

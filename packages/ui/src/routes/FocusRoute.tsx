@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } from 'react';
 import { Check, ChevronLeft, ChevronRight, Inbox, SendHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { TaskChoiceKey } from '../api/types';
@@ -28,8 +28,9 @@ import { takesOwnKeys } from '../lib/symbols';
 import { sorted, sortOf } from '../lib/task-sort';
 import { actorLabel, askVerb, isGate, type BoardTask, type InboxAsk } from '../lib/task-model';
 import { areaFilter, setAreaFilter, usePaths } from '../lib/paths';
-import { requestQuestion } from './tasks/ask-queue';
+import { RequestImpactSummary, requestQuestion } from './tasks/ask-queue';
 import { AutoMergeNote, PerformedButton, PerformedForm } from './tasks/ask-actions';
+import { requestImpact, taskDependents } from './tasks/request-summary';
 import { cardOptions, DecisionAnswer } from './tasks/decision-card';
 import { DecisionImpact } from './tasks/decision-impact';
 import { StepList } from './tasks/step-list';
@@ -74,10 +75,17 @@ export function FocusRoute() {
   const origin = returnPath(location.state, '');
   const leave = origin || `${paths.board}?${queueParams}`;
   const backLabel =
-    origin === paths.home ? 'Back to Home' : origin === '' || origin === paths.waiting ? 'Back to queue' : 'Back';
+    origin === paths.home
+      ? 'Back to Home'
+      : origin === '' || origin === paths.waiting
+        ? 'Back to queue'
+        : origin.startsWith(`${paths.board}/`)
+          ? 'Back to task'
+          : 'Back';
   const start = params.get('task');
   const filters = boardFiltersOf(params, area);
   const board = useBoard(filters);
+  const tasksById = useMemo(() => new Map(board.allTasks.map((task) => [task.id, task])), [board.allTasks]);
   const hides = useAnswerHides();
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const requestHeading = useCallback(
@@ -239,6 +247,12 @@ export function FocusRoute() {
         headingRef={requestHeading}
         areaName={areaRead?.name ?? current.project}
         context={context}
+        linkedImpact={requestImpact(
+          current,
+          taskDependents(detail.data?.task ?? current, areaRead?.tasks ?? []),
+          tasksById,
+          board.statuses,
+        )}
         writable={areaRead?.ok === true}
         nowMs={now}
         onSkip={() => {
@@ -318,6 +332,7 @@ function FocusDecision({
   headingRef,
   areaName,
   context,
+  linkedImpact,
   writable,
   nowMs,
   onSkip,
@@ -328,6 +343,7 @@ function FocusDecision({
   headingRef: Ref<HTMLHeadingElement>;
   areaName: string;
   context: { name: string; href: string } | null;
+  linkedImpact: ReturnType<typeof requestImpact>;
   writable: boolean;
   nowMs: number;
   onSkip: () => void;
@@ -346,6 +362,8 @@ function FocusDecision({
   const steps = ask === 'do' ? (task.steps ?? null) : null;
   const gated = ask === 'approve' ? (task.pullRequest ?? null) : null;
   const mergeId = useId();
+  const descriptionId = useId();
+  const hasDescription = task.description.trim() !== '';
   const operation = choices
     ? 'choose'
     : steps
@@ -465,17 +483,24 @@ function FocusDecision({
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="m-0 mt-2.5 text-heading text-ink [overflow-wrap:anywhere] focus:outline-none"
+          className="m-0 mt-2.5 text-task-title text-ink [overflow-wrap:anywhere] focus:outline-none"
         >
           <Link to={paths.task(task.id)} className="text-ink no-underline underline-offset-3 hover:underline">
             {requestQuestion(task)}
           </Link>
         </h1>
-        {task.description.trim() ? (
-          <MarkdownText source={task.description} className="mt-1.5 text-sm text-ink-2" />
+        {hasDescription ? (
+          <div id={descriptionId} className="mt-1.5 text-ink-2">
+            <MarkdownText source={task.description} />
+          </div>
         ) : null}
         {task.filedBy ? (
           <p className="m-0 mt-2 text-meta text-ink-3">Requested by {actorLabel(task.filedBy, task.actors)}</p>
+        ) : null}
+        {!canReadImpact && linkedImpact ? (
+          <div className="mt-3 border-t border-border pt-3">
+            <RequestImpactSummary impact={linkedImpact} link />
+          </div>
         ) : null}
         {reason && !impact.isLoading ? <p className="m-0 mt-3 text-sm text-ink-3">{reason}</p> : null}
         <div className="mt-4">
@@ -542,7 +567,9 @@ function FocusDecision({
                   type="button"
                   disabled={reason !== null}
                   title={reason ?? undefined}
-                  aria-describedby={gated ? mergeId : undefined}
+                  aria-describedby={
+                    [hasDescription ? descriptionId : '', gated ? mergeId : ''].filter(Boolean).join(' ') || undefined
+                  }
                   onClick={approve}
                   data-focus-approve=""
                 >

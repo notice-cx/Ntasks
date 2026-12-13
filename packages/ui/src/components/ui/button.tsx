@@ -33,6 +33,7 @@ export const buttonVariants = cva(
       icon: { true: 'px-0', false: '' },
     },
     compoundVariants: [
+      { variant: 'primary', size: 'md', icon: false, className: 'pointer-coarse:min-h-11' },
       { size: 'md', icon: true, className: 'w-7.5 pointer-coarse:w-9 [&_svg]:size-4' },
       { size: 'sm', icon: true, className: 'w-6.5 pointer-coarse:w-7.5 [&_svg]:size-[15px]' },
     ],

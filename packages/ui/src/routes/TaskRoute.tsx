@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import {
+  Activity as ActivityIcon,
   Check,
+  ChevronDown,
+  ClipboardCheck,
   Copy,
   Ellipsis,
   FileText,
@@ -9,6 +12,7 @@ import {
   GitPullRequest,
   Hand,
   Link as LinkIcon,
+  List,
   Pencil,
   Plus,
   Reply,
@@ -58,6 +62,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '../components/ui/menu'
 import { TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
+import { useMedia } from '../hooks/useMedia';
 import { useShortcut } from '../hooks/useShortcut';
 import { useAccount } from '../hooks/useWorkspace';
 import {
@@ -82,6 +87,7 @@ import { copyText } from '../lib/clipboard';
 import { httpUrl } from '../lib/custom-fields';
 import {
   isAgentActor,
+  priorityLabel,
   statusMarkFor,
   statusMarkOfStored,
   statusTint,
@@ -113,6 +119,7 @@ import { MoveForm } from './tasks/move-form';
 import { canAddToNext, canUseNext, isInNext, NextTaskAction } from './tasks/next';
 import { StepList } from './tasks/step-list';
 import { TaskFacts, useFieldSave } from './tasks/task-facts';
+import { TaskBlockers } from './tasks/task-blockers';
 import { AnswerSummary, ChoiceSummary, ClosedSummary, DeliveryLine, TaskPath, type Actor } from './tasks/task-head';
 import { ReliesOnDropped } from './tasks/relies-on-dropped';
 import { WhereItStopped } from './tasks/where-it-stopped';
@@ -126,6 +133,7 @@ import {
 } from './tasks/task-markdown';
 import { usePageTitle } from '../lib/page-title';
 import { EpicTasks } from './tasks/epic-tasks';
+import { taskDependents } from './tasks/request-summary';
 
 const UNAVAILABLE = 'This sign-in cannot do this.';
 
@@ -317,6 +325,7 @@ function TaskPage({
   const key = project.key;
   const paths = usePaths();
   const projectRoot = planning?.project?.id === task.id || epic?.projectProgress !== undefined;
+  const phone = useMedia('(width < 40rem)');
   const capabilities = useCapabilities(key);
   const reviewRuleId = task.metadata?.ruleId;
   const hides = useAnswerHides();
@@ -327,6 +336,10 @@ function TaskPage({
   const [ticking, setTicking] = useState(false);
   const [addingLink, setAddingLink] = useState(false);
   const [addingSubtask, setAddingSubtask] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
+  const [showLinks, setShowLinks] = useState(false);
+  const detailsId = useId();
+  const linksId = useId();
   const [answerText, setAnswerText] = useState('');
   const [option, setOption] = useState<TaskChoiceKey | null>(null);
   const [note, setNote] = useState('');
@@ -582,7 +595,10 @@ function TaskPage({
     ? task.closeReason?.trim() === `Chose ${choiceName(task.choice.option, task.choice.label)}`
     : false;
   const resolution: TaskResolution = task.resolution ?? 'done';
-  const mark = statusMarkFor(task, new Map(siblings.map((row) => [row.id, row.status])));
+  const statuses = useMemo(() => new Map(siblings.map((row) => [row.id, row.status])), [siblings]);
+  const mark = statusMarkFor(task, statuses);
+  const blocked = mark === 'blocked';
+  const actionsInDetails = blocked && phone && ask === null;
   const tint = statusTint(mark, task.resolution);
   const status = {
     mark,
@@ -605,6 +621,7 @@ function TaskPage({
       : null;
   const writable = (field: string) =>
     !closed && !(projectRoot && field === 'acceptance') && fieldAvailable(capabilities, field);
+  const nextAction = canManageNext ? <NextTaskAction task={task} project={key} blocked={blocked} /> : null;
 
   return (
     <div className="@container flex min-h-screen flex-col">
@@ -662,16 +679,24 @@ function TaskPage({
             }
             canEdit={writable}
           />
-          {actions ? <span className="ms-1 flex items-center gap-2">{actions}</span> : null}
-          {canManageNext ? <NextTaskAction task={task} project={key} /> : null}
+          {!actionsInDetails && actions ? <span className="ms-1 flex items-center gap-2">{actions}</span> : null}
+          {actionsInDetails ? null : nextAction}
         </div>
       </TopBar>
       <div
-        className="grid flex-1 grid-cols-1 lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[auto_1fr]"
+        className="grid flex-1 grid-cols-1 content-start lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[auto_auto_1fr]"
         data-task-page=""
       >
         <header className={cn(COLUMN, 'flex flex-col gap-4 pt-9 max-lg:pb-4 lg:col-start-1 max-md:pt-5')}>
           <div className="flex flex-col items-start gap-2">
+            <div className="flex w-full items-center gap-2 text-label text-ink-2 lg:hidden">
+              <span className={cn('inline-flex items-center gap-1.5 font-medium', blocked && 'text-block-text')}>
+                <StatusMark status={status.mark} muted={status.muted} label={null} />
+                {status.label}
+              </span>
+              <span className="nums min-w-0 truncate text-meta text-ink-3">{task.id}</span>
+              <span className="ms-auto shrink-0">{priorityLabel(task.priority)} priority</span>
+            </div>
             {projectRoot ? (
               <Badge icon={<FolderKanban size={12} aria-hidden />} className="rounded-sm bg-hover px-1.5 font-semibold">
                 Project task
@@ -748,28 +773,17 @@ function TaskPage({
             </AnswerSummary>
           ) : null}
         </header>
-        <div
-          className={cn(
-            'border-border bg-canvas px-4 py-5 max-lg:border-y lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:border-s',
-            (projectRoot || task.issueType === 'decision' || ask !== null) && 'max-lg:order-last',
-          )}
-          data-task-side=""
-        >
-          <TaskFacts
-            task={task}
-            status={status}
-            project={project}
-            planning={planning}
-            projectRoot={projectRoot}
-            parent={parent}
-            parentTitle={parentTitle}
-            epics={epics}
-            siblings={siblings}
-            actors={actors}
-            nowMs={nowMs}
-          />
-        </div>
-        <div className={cn(COLUMN, 'flex flex-col gap-8 pt-5 pb-16 lg:col-start-1 lg:row-start-2')}>
+        <div className={cn(COLUMN, 'flex flex-col gap-8 pt-5 max-lg:gap-5 max-lg:pt-0 lg:col-start-1 lg:row-start-2')}>
+          {blocked ? (
+            <TaskBlockers
+              task={task}
+              siblings={siblings}
+              statuses={statuses}
+              actors={actors}
+              linksId={linksId}
+              onShowLinks={() => setShowLinks(true)}
+            />
+          ) : null}
           <TaskText
             task={task}
             project={key}
@@ -779,6 +793,7 @@ function TaskPage({
             ticking={ticking}
             reviewing={panel?.kind === 'accept' || accept.isPending}
             onTicking={setTicking}
+            collapseChecklist={blocked}
             decision={
               steps !== null ? (
                 <StepList
@@ -833,6 +848,10 @@ function TaskPage({
             <EpicTasks id={task.id} project={key} epic={epic} siblings={siblings} closedChildren={closedChildren} />
           ) : null}
           <TaskLinks
+            linksId={linksId}
+            collapsible={blocked}
+            expanded={showLinks || addingLink}
+            onToggle={() => setShowLinks(!showLinks)}
             task={task}
             project={key}
             siblings={siblings}
@@ -843,7 +862,56 @@ function TaskPage({
             canRemove={{ pages: writable('removeExternalLinks'), tasks: writable('removeLinks') }}
           />
           {parentContext ? <ParentNotes parent={parentContext} actors={actors} nowMs={nowMs} /> : null}
-          <Activity task={task} project={key} comments={comments} actors={actors} nowMs={nowMs} />
+        </div>
+        <div
+          className="border-border px-4 max-lg:mt-5 lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:border-s lg:bg-canvas lg:py-5"
+          data-task-side=""
+        >
+          <DetailButton
+            label="Details"
+            icon={<List aria-hidden />}
+            summary={task.assignee ? actorLabel(task.assignee, actors) : 'Unassigned'}
+            open={showDetails}
+            contentId={detailsId}
+            onToggle={() => setShowDetails((open) => !open)}
+          />
+          <div
+            id={detailsId}
+            className={cn(
+              'max-lg:pb-3',
+              !showDetails && 'max-lg:hidden max-lg:has-[[data-fact-edit][aria-expanded=true]]:block',
+            )}
+          >
+            <TaskFacts
+              task={task}
+              status={status}
+              project={project}
+              planning={planning}
+              projectRoot={projectRoot}
+              parent={parent}
+              parentTitle={parentTitle}
+              epics={epics}
+              siblings={siblings}
+              actors={actors}
+              nowMs={nowMs}
+            />
+            {actionsInDetails && (actions || nextAction) ? (
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {actions}
+                {nextAction}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div className={cn(COLUMN, 'pb-16 lg:col-start-1 lg:row-start-3 lg:pt-8')}>
+          <Activity
+            task={task}
+            project={key}
+            comments={comments}
+            actors={actors}
+            nowMs={nowMs}
+            collapseOnMobile={blocked}
+          />
         </div>
       </div>
     </div>
@@ -1036,6 +1104,42 @@ function SectionHeading({ title, count, children }: { title: string; count?: Rea
   );
 }
 
+function DetailButton({
+  desktop = false,
+  label,
+  icon,
+  summary,
+  open,
+  contentId,
+  onToggle,
+}: {
+  desktop?: boolean;
+  label: string;
+  icon: ReactNode;
+  summary?: string | undefined;
+  open: boolean;
+  contentId: string;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-controls={contentId}
+      className={cn(
+        'flex min-h-11 w-full min-w-0 items-center gap-2 border-t border-border bg-transparent text-start text-sm text-ink focus-visible:outline-2 focus-visible:outline-accent [&_svg]:size-4 [&_svg]:shrink-0',
+        !desktop && 'lg:hidden',
+      )}
+      onClick={onToggle}
+    >
+      {icon}
+      {label}
+      <span className="ms-auto min-w-0 truncate text-label text-ink-3">{summary}</span>
+      <ChevronDown aria-hidden className={cn('text-ink-3', open && 'rotate-180')} />
+    </button>
+  );
+}
+
 function TaskText({
   task,
   project,
@@ -1045,6 +1149,7 @@ function TaskText({
   ticking,
   reviewing,
   onTicking,
+  collapseChecklist,
   decision,
 }: {
   task: LiveTask;
@@ -1055,6 +1160,7 @@ function TaskText({
   ticking: boolean;
   reviewing: boolean;
   onTicking: (ticking: boolean) => void;
+  collapseChecklist: boolean;
   decision: ReactNode;
 }) {
   const capabilities = useCapabilities(project);
@@ -1149,6 +1255,7 @@ function TaskText({
           field="acceptance"
           value={task.acceptance}
           heading
+          collapseOnMobile={collapseChecklist}
           count={checklist.total > 0 ? `${checklist.done}/${checklist.total}` : undefined}
           writable={canTick}
           editing={editing === 'acceptance'}
@@ -1228,6 +1335,7 @@ function LongText({
   displayedValue = value,
   heading = false,
   hidden = false,
+  collapseOnMobile = false,
   count,
   writable,
   editing,
@@ -1242,6 +1350,7 @@ function LongText({
   /** Whether the field shows its name above it; the description is the page's text and shows none. */
   heading?: boolean;
   hidden?: boolean;
+  collapseOnMobile?: boolean;
   count?: string | undefined;
   writable: boolean;
   editing: boolean;
@@ -1251,6 +1360,9 @@ function LongText({
 }) {
   const [draft, setDraft] = useState(value);
   const [saving, setSaving] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const contentId = useId();
+  const open = expanded || editing;
   const empty = displayedValue.trim() === '';
   useEffect(() => {
     if (!editing) setDraft(value);
@@ -1285,55 +1397,69 @@ function LongText({
       className={cn('group/text relative min-w-0 flex-col gap-2', hidden ? 'hidden' : 'flex')}
       data-task-field={label}
     >
-      {heading ? (
-        <SectionHeading title={label} count={count}>
-          {edit}
-        </SectionHeading>
-      ) : (
-        <>
-          <h2 className="sr-only">{label}</h2>
-          {edit ? <span className="absolute -end-10 top-0.5 max-md:hidden">{edit}</span> : null}
-        </>
-      )}
-      {editing ? (
-        <form
-          className="flex flex-col gap-2"
-          data-task-form={field}
-          onSubmit={(event) => {
-            event.preventDefault();
-            void commit();
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') {
-              event.preventDefault();
-              onEditing(false);
-            } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+      {collapseOnMobile ? (
+        <DetailButton
+          label={label}
+          icon={<ClipboardCheck aria-hidden />}
+          summary={count}
+          open={open}
+          contentId={contentId}
+          onToggle={() => setExpanded(!expanded)}
+        />
+      ) : null}
+      <div id={contentId} className={cn('flex min-w-0 flex-col gap-2', collapseOnMobile && !open && 'max-lg:hidden')}>
+        {heading ? (
+          <div className={cn(collapseOnMobile && 'max-lg:hidden')}>
+            <SectionHeading title={label} count={count}>
+              {edit}
+            </SectionHeading>
+          </div>
+        ) : (
+          <>
+            <h2 className="sr-only">{label}</h2>
+            {edit ? <span className="absolute -end-10 top-0.5 max-md:hidden">{edit}</span> : null}
+          </>
+        )}
+        {editing ? (
+          <form
+            className="flex flex-col gap-2"
+            data-task-form={field}
+            onSubmit={(event) => {
               event.preventDefault();
               void commit();
-            }
-          }}
-        >
-          <Textarea
-            aria-label={label}
-            rows={8}
-            autoFocus
-            value={draft}
-            disabled={saving}
-            onChange={(event) => setDraft(event.target.value)}
-            className="font-mono text-code"
-          />
-          <div className="flex items-center gap-2">
-            <Button variant="primary" type="submit" disabled={saving || draft.trim() === value.trim()}>
-              {saving ? 'Saving…' : 'Save'}
-            </Button>
-            <Button type="button" variant="ghost" disabled={saving} onClick={() => onEditing(false)}>
-              Cancel
-            </Button>
-          </div>
-        </form>
-      ) : (
-        children
-      )}
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                onEditing(false);
+              } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                void commit();
+              }
+            }}
+          >
+            <Textarea
+              aria-label={label}
+              rows={8}
+              autoFocus
+              value={draft}
+              disabled={saving}
+              onChange={(event) => setDraft(event.target.value)}
+              className="font-mono text-code"
+            />
+            <div className="flex items-center gap-2">
+              <Button variant="primary" type="submit" disabled={saving || draft.trim() === value.trim()}>
+                {saving ? 'Saving…' : 'Save'}
+              </Button>
+              <Button type="button" variant="ghost" disabled={saving} onClick={() => onEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </form>
+        ) : (
+          children
+        )}
+      </div>
     </section>
   );
 }
@@ -1377,13 +1503,7 @@ export function linkGroups(
   }
   // The other end of a link: the task's own dependents, which reach across projects, or, from a
   // server that sends none, the links its board's tasks hold onto it.
-  const theirs =
-    task.dependents ??
-    siblings.flatMap((other) =>
-      other.dependencies
-        .filter((edge) => edge.id === task.id)
-        .map((edge) => ({ id: other.id, type: edge.type, title: other.title, status: other.status })),
-    );
+  const theirs = taskDependents(task, siblings);
   for (const edge of theirs) {
     const row: LinkRow = { kind: 'task', id: edge.id, title: edge.title, status: edge.status };
     // Only the inbound blocks links shown in the impact panel are duplicates.
@@ -1420,6 +1540,10 @@ function hostOf(url: string): string | null {
 const ON_HOVER = 'opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100';
 
 function TaskLinks({
+  linksId,
+  collapsible,
+  expanded,
+  onToggle,
   task,
   project,
   siblings,
@@ -1429,6 +1553,10 @@ function TaskLinks({
   canAdd,
   canRemove,
 }: {
+  linksId: string;
+  collapsible: boolean;
+  expanded: boolean;
+  onToggle: () => void;
   task: LiveTask;
   project: string;
   siblings: readonly LiveTask[];
@@ -1472,65 +1600,79 @@ function TaskLinks({
     row.kind === 'task' ? row.type !== undefined && canRemove.tasks : canRemove.pages;
 
   return (
-    <section className="group/links flex flex-col gap-1" data-task-links="">
-      <SectionHeading title="Links">
-        {addable && !adding ? (
-          <IconButton
-            size="sm"
-            label="Add link"
-            icon={<Plus aria-hidden />}
-            onClick={() => onAdding(true)}
-            className={cn(ON_HOVER, 'group-hover/links:opacity-100')}
-          />
-        ) : null}
-      </SectionHeading>
-      {groups.length > 0 ? (
-        <dl className="m-0 flex flex-col">
-          {groups.map((group) => (
-            <div key={group.label} className="flex gap-2.5 max-sm:flex-col max-sm:gap-0">
-              <dt className="w-28 shrink-0 pt-1.5 text-meta font-medium text-ink-3">{group.label}</dt>
-              <div className="flex min-w-0 flex-1 flex-col">
-                {group.rows.map((row) => {
-                  const related = row.kind === 'task' ? linked.get(row.id) : undefined;
-                  // A link may supply only a stored status. A closed link needs its resolution to get the Done tint.
-                  const mark = row.kind === 'task' && row.status !== null ? statusMarkOfStored(row.status) : null;
-                  const tint =
-                    mark === 'done' && related === undefined ? 'closed' : mark && statusTint(mark, related?.resolution);
-                  return (
-                    <dd
-                      key={row.kind === 'task' ? row.id : row.url}
-                      className={cn(
-                        'group/link m-0 flex min-h-8 min-w-0 items-center gap-1',
-                        tint && 'bg-status-tint hover:bg-hover focus-within:bg-hover',
-                      )}
-                      data-status-tint={tint ?? undefined}
-                      {...(row.kind === 'task' ? { 'data-linked-task': row.id } : { 'data-external-link': row.url })}
-                    >
-                      {row.kind === 'task' ? (
-                        <TaskLinkRow row={row} mark={mark} muted={tint === 'closed'} />
-                      ) : (
-                        <ExternalLinkRow row={row} />
-                      )}
-                      {removable(row) ? (
-                        <IconButton
-                          size="sm"
-                          label={row.kind === 'task' ? `Remove the link to ${row.id}` : `Remove ${row.title}`}
-                          icon={<X aria-hidden />}
-                          onClick={() => remove(row)}
-                          className={cn(ON_HOVER, 'ms-auto shrink-0 group-hover/link:opacity-100')}
-                        />
-                      ) : null}
-                    </dd>
-                  );
-                })}
+    <section id={linksId} className="group/links flex flex-col gap-1" data-task-links="">
+      {collapsible ? (
+        <DetailButton
+          desktop
+          label="Related work and links"
+          icon={<LinkIcon aria-hidden />}
+          open={expanded}
+          contentId={`${linksId}-content`}
+          onToggle={onToggle}
+        />
+      ) : null}
+      <div id={`${linksId}-content`} className={cn('flex flex-col gap-1', collapsible && !expanded && 'hidden')}>
+        <SectionHeading title="Links">
+          {addable && !adding ? (
+            <IconButton
+              size="sm"
+              label="Add link"
+              icon={<Plus aria-hidden />}
+              onClick={() => onAdding(true)}
+              className={cn(ON_HOVER, 'group-hover/links:opacity-100')}
+            />
+          ) : null}
+        </SectionHeading>
+        {groups.length > 0 ? (
+          <dl className="m-0 flex flex-col">
+            {groups.map((group) => (
+              <div key={group.label} className="flex gap-2.5 max-sm:flex-col max-sm:gap-0">
+                <dt className="w-28 shrink-0 pt-1.5 text-meta font-medium text-ink-3">{group.label}</dt>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  {group.rows.map((row) => {
+                    const related = row.kind === 'task' ? linked.get(row.id) : undefined;
+                    // A link may supply only a stored status. A closed link needs its resolution to get the Done tint.
+                    const mark = row.kind === 'task' && row.status !== null ? statusMarkOfStored(row.status) : null;
+                    const tint =
+                      mark === 'done' && related === undefined
+                        ? 'closed'
+                        : mark && statusTint(mark, related?.resolution);
+                    return (
+                      <dd
+                        key={row.kind === 'task' ? row.id : row.url}
+                        className={cn(
+                          'group/link m-0 flex min-h-8 min-w-0 items-center gap-1',
+                          tint && 'bg-status-tint hover:bg-hover focus-within:bg-hover',
+                        )}
+                        data-status-tint={tint ?? undefined}
+                        {...(row.kind === 'task' ? { 'data-linked-task': row.id } : { 'data-external-link': row.url })}
+                      >
+                        {row.kind === 'task' ? (
+                          <TaskLinkRow row={row} mark={mark} muted={tint === 'closed'} />
+                        ) : (
+                          <ExternalLinkRow row={row} />
+                        )}
+                        {removable(row) ? (
+                          <IconButton
+                            size="sm"
+                            label={row.kind === 'task' ? `Remove the link to ${row.id}` : `Remove ${row.title}`}
+                            icon={<X aria-hidden />}
+                            onClick={() => remove(row)}
+                            className={cn(ON_HOVER, 'ms-auto shrink-0 group-hover/link:opacity-100')}
+                          />
+                        ) : null}
+                      </dd>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {adding && addable ? (
-        <LinkForm task={task} project={project} can={canAdd} onDone={() => onAdding(false)} />
-      ) : null}
+            ))}
+          </dl>
+        ) : null}
+        {adding && addable ? (
+          <LinkForm task={task} project={project} can={canAdd} onDone={() => onAdding(false)} />
+        ) : null}
+      </div>
     </section>
   );
 }
@@ -1820,13 +1962,18 @@ function Activity({
   comments,
   actors,
   nowMs,
+  collapseOnMobile,
 }: {
   task: LiveTask;
   project: string;
   comments: TaskComment[];
   actors: readonly TaskActor[] | undefined;
   nowMs: number;
+  collapseOnMobile: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const activityId = useId();
+  const lastChange = ageMs(nowMs, task.updatedAt);
   const entries = useMemo(() => {
     const out: TimelineEntry[] = [];
     if (task.createdAt) {
@@ -1922,8 +2069,22 @@ function Activity({
   }, [task, comments, actors]);
   return (
     <section className="flex flex-col gap-1" data-task-activity="">
-      <SectionHeading title="Activity" />
-      <TaskTimeline entries={entries} nowMs={nowMs} composer={<CommentBox id={task.id} project={project} />} />
+      {collapseOnMobile ? (
+        <DetailButton
+          label="Activity"
+          icon={<ActivityIcon aria-hidden />}
+          summary={lastChange === null ? undefined : `${formatAge(lastChange)} ago`}
+          open={open}
+          contentId={activityId}
+          onToggle={() => setOpen(!open)}
+        />
+      ) : null}
+      <div id={activityId} className={cn('flex flex-col gap-1', collapseOnMobile && !open && 'max-lg:hidden')}>
+        <div className={cn(collapseOnMobile && 'max-lg:hidden')}>
+          <SectionHeading title="Activity" />
+        </div>
+        <TaskTimeline entries={entries} nowMs={nowMs} composer={<CommentBox id={task.id} project={project} />} />
+      </div>
     </section>
   );
 }
