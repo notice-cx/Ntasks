@@ -1,0 +1,12 @@
+{
+  "added": "Home shows which pull request an approval would merge automatically and an additional blocker when present.",
+  "routes": {
+    "GET /api/home": {
+      "asks[].pullRequest": "absent|string",
+      "asks[].otherBlocker": "absent|object",
+      "asks[].otherBlocker.id": "string",
+      "asks[].otherBlocker.title": "string",
+      "asks[].otherBlocker.assignee": "null|string"
+    }
+  }
+}

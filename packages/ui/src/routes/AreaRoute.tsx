@@ -2,7 +2,6 @@ import { ArrowRight, ChevronRight, Layers, List, Plus } from 'lucide-react';
 import { useMemo, type ReactNode } from 'react';
 import { Link, NavLink, useMatch, useOutlet, useParams } from 'react-router-dom';
 import { AreaProjects } from './AreaProjects';
-import { PlanningWaiting } from './AreaOverviewSections';
 import { useTasksApi } from '../api/context';
 import { AreaIcon } from '../components/AreaIcon';
 import { PageSkeleton, ReadFailed } from '../components/surface';
@@ -83,10 +82,28 @@ export default function AreaRoute() {
     content = <Overview area={area} statuses={board.statuses} held={board.held} />;
   }
 
+  const views = area ? (
+    <nav aria-label="Area views" className="area-views flex gap-5 px-4 sm:gap-6 sm:px-6">
+      <NavLink end to={paths.area(area.key)} className={TAB}>
+        <Layers aria-hidden size={15} className="area-tab-icon" /> Overview
+      </NavLink>
+      <NavLink end to={queue} className={TAB}>
+        <List aria-hidden size={15} className="area-tab-icon" /> Tasks
+      </NavLink>
+    </nav>
+  ) : null;
+
   return (
     <div data-project-page={key} className="flex min-h-full min-w-0 flex-col">
       {showingOutlet ? null : <AreaTitle name={area?.name ?? 'Area'} />}
-      <div className={onTasks ? 'border-b border-border bg-surface' : 'border-b border-border bg-background'}>
+      <div
+        className={
+          onTasks
+            ? 'area-heading border-b border-border bg-surface'
+            : 'area-heading border-b border-border bg-background'
+        }
+        data-area-queue={onTasks ? '' : undefined}
+      >
         <TopBar
           className="h-auto min-h-13 border-b-0 sm:min-h-14 sm:px-6"
           title={
@@ -98,6 +115,7 @@ export default function AreaRoute() {
             </div>
           }
         >
+          {views}
           <BarSpacer />
           {!onTasks && area && canCreate ? (
             <Button
@@ -115,16 +133,6 @@ export default function AreaRoute() {
             </Button>
           ) : null}
         </TopBar>
-        {area ? (
-          <nav aria-label="Area views" className="flex gap-5 px-4 sm:gap-6 sm:px-6">
-            <NavLink end to={paths.area(area.key)} className={TAB}>
-              <Layers aria-hidden size={15} /> Overview
-            </NavLink>
-            <NavLink end to={queue} className={TAB}>
-              <List aria-hidden size={15} /> Tasks
-            </NavLink>
-          </nav>
-        ) : null}
       </div>
       {showingOutlet ? content : <div className="planning-frame">{content}</div>}
     </div>
@@ -156,10 +164,11 @@ function Overview({
       area.tasks.filter(
         (task) =>
           isWork(task) &&
+          !area.waiting.some(({ id }) => id === task.id) &&
           (task.parent === null || !read.byId.has(task.parent)) &&
           ['open', 'in-progress'].includes(statusMarkFor(task, statuses, held)),
       ),
-    [area.tasks, statuses, held, read],
+    [area.tasks, area.waiting, statuses, held, read],
   );
   const queue = paths.areaTasks(area.key);
   const showProjects = useCapabilities().boundedProjects === true;
@@ -169,11 +178,7 @@ function Overview({
     <div data-project-overview="">
       <AreaPlanning
         area={area}
-        waiting={
-          hasWaiting ? (
-            <PlanningWaiting tasks={waiting} epicNames={area.epicNames} more={`${queue}?view=waiting`} />
-          ) : null
-        }
+        waiting={waiting}
         fallback={
           <div
             className={`grid min-w-0 items-start gap-8 ${hasWaiting ? 'lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]' : ''}`}

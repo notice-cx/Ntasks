@@ -1765,7 +1765,10 @@ when known, and whether this caller can answer it. `canManageAreas` indicates
 whether the caller can create the first Area. `hasTasks` indicates whether
 the Areas included in `areas` contain any task. A decision can include
 its recorded recommendation and a preview of the tasks its answer would
-release.
+release. An approval includes `pullRequest` when approval enables auto-merge.
+A request for approval or steps can also include `otherBlocker`, one other
+open task that holds up the same work in that Area. Its absence does
+not establish that the work is ready.
 
 An Area summary can carry a Goal and its latest measurement, a Project and
 its task and phase counts, or work in progress outside a Project. Each

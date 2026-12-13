@@ -1,15 +1,24 @@
 import type { AreaOverview, AreaOverviewQuery, AreaRoot, AreaRootsPage } from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { ArrowDown } from 'lucide-react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ApiError, retryRead } from '../api/client';
 import { useTasksApi } from '../api/context';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
+import { StatusMark } from '../components/ui/symbols';
 import { planningRefresh } from '../hooks/useOperatorHome';
 import type { BoardArea } from '../lib/board-read';
+import type { BoardTask } from '../lib/task-model';
 import { formatInt } from '../lib/format';
 import { usePaths } from '../lib/paths';
-import { PlanningChanges, PlanningClosedWork, PlanningProjects, PlanningTasks } from './AreaOverviewSections';
+import {
+  PlanningChanges,
+  PlanningClosedWork,
+  PlanningProjects,
+  PlanningTasks,
+  PlanningWaiting,
+} from './AreaOverviewSections';
 import { GoalHeading } from './GoalOutcome';
 import { PlanningRequest } from './PlanningRequest';
 
@@ -22,10 +31,11 @@ export function AreaPlanning({
 }: {
   area: BoardArea;
   fallback: ReactNode;
-  waiting: ReactNode;
+  waiting: readonly BoardTask[];
 }) {
   const api = useTasksApi();
   const paths = usePaths();
+  const waitingTarget = useId();
   const read = useInfiniteQuery({
     queryKey: ['tasks', area.key, 'overview'],
     queryFn: ({ pageParam, signal }) => api.areaOverview!(area.key, { cursor: pageParam }, signal),
@@ -50,43 +60,79 @@ export function AreaPlanning({
   const groups = read.data?.pages.flatMap((page) => page.goals) ?? [];
   const loose = read.data?.pages[0]?.loose ?? EMPTY_ROOTS;
   const changes = read.data?.pages[0]?.changes ?? [];
+  const featured = groups.length === 1 ? groups[0] : undefined;
+  const hasWaiting = waiting.length > 0;
+  const excluded = new Set(area.waiting.map(({ id }) => id));
+  const jump = hasWaiting ? (
+    <a className="planning-waiting-jump" href={'#' + waitingTarget}>
+      <StatusMark status="waiting" label={null} /> Waiting for you
+      <span className="nums">{formatInt(waiting.length)}</span>
+      <ArrowDown aria-hidden size={14} />
+    </a>
+  ) : null;
   return (
     <div className="planning-page" data-area-planning="">
-      {groups.map(({ goal, roots }) => (
-        <section key={goal.id} aria-labelledby={'goal-' + goal.id} className="planning-goal">
-          <GoalHeading goal={goal} href={paths.areaGoal(area.key, goal.id)} />
-          <PlanningRoots key={roots.nextCursor} area={area} group={goal.id} preview={roots} />
-        </section>
-      ))}
-      {read.isFetchNextPageError ? (
-        <ReadFailed
-          title="Couldn't load more Goals"
-          error={read.error}
-          retrying={read.isFetchingNextPage}
-          onRetry={() => void read.fetchNextPage()}
-        />
-      ) : read.hasNextPage ? (
-        <div>
-          <Button size="sm" disabled={read.isFetchingNextPage} onClick={() => void read.fetchNextPage()}>
-            Show more Goals
-          </Button>
+      <div
+        className="planning-area-layout"
+        data-waiting={hasWaiting ? '' : undefined}
+        data-featured={featured ? '' : undefined}
+      >
+        {featured ? (
+          <section aria-labelledby={'goal-' + featured.goal.id} className="planning-area-feature">
+            <GoalHeading goal={featured.goal} href={paths.areaGoal(area.key, featured.goal.id)} />
+            {jump}
+            <PlanningRoots
+              key={featured.goal.id + featured.roots.nextCursor}
+              area={area}
+              group={featured.goal.id}
+              preview={featured.roots}
+              excluded={excluded}
+            />
+          </section>
+        ) : null}
+        <div className="planning-area-main">
+          {!featured ? jump : null}
+          {!featured &&
+            groups.map(({ goal, roots }) => (
+              <section key={goal.id} aria-labelledby={'goal-' + goal.id} className="planning-goal">
+                <GoalHeading goal={goal} href={paths.areaGoal(area.key, goal.id)} />
+                <PlanningRoots key={roots.nextCursor} area={area} group={goal.id} preview={roots} excluded={excluded} />
+              </section>
+            ))}
+          {read.isFetchNextPageError ? (
+            <ReadFailed
+              title="Couldn't load more Goals"
+              error={read.error}
+              retrying={read.isFetchingNextPage}
+              onRetry={() => void read.fetchNextPage()}
+            />
+          ) : read.hasNextPage ? (
+            <div>
+              <Button size="sm" disabled={read.isFetchingNextPage} onClick={() => void read.fetchNextPage()}>
+                Show more Goals
+              </Button>
+            </div>
+          ) : null}
+          {groups.length === 0 && !loose.items.length && loose.nextCursor === null && !hasWaiting && (
+            <p className="m-0 text-label text-ink-3">No work in this Area yet.</p>
+          )}
+          <PlanningRoots
+            key={loose.nextCursor}
+            area={area}
+            group="loose"
+            preview={loose}
+            projectTitle={groups.length ? 'Projects without a Goal' : 'Projects'}
+            excluded={excluded}
+            changes={changes.length ? <PlanningChanges changes={changes} /> : null}
+          />
+          {!hasWaiting ? <PlanningRequest key={area.key} area={area.key} /> : null}
         </div>
-      ) : null}
-      {groups.length === 0 && !loose.items.length && loose.nextCursor === null && (
-        <p className="m-0 text-label text-ink-3">No work in this Area yet.</p>
-      )}
-      <PlanningRoots
-        key={loose.nextCursor}
-        area={area}
-        group="loose"
-        preview={loose}
-        projectTitle={groups.length ? 'Projects without a Goal' : 'Projects'}
-        waiting={waiting}
-        changes={changes.length ? <PlanningChanges changes={changes} /> : null}
-        overviewWithoutGoals={groups.length === 0}
-      />
-      <div className="planning-request">
-        <PlanningRequest key={area.key} area={area.key} />
+        {hasWaiting ? (
+          <aside className="planning-area-rail" id={waitingTarget} tabIndex={-1}>
+            <PlanningWaiting tasks={waiting} more={paths.areaTasks(area.key) + '?view=waiting'} />
+            <PlanningRequest key={area.key} area={area.key} />
+          </aside>
+        ) : null}
       </div>
     </div>
   );
@@ -106,18 +152,23 @@ export function PlanningRoots({
   projectTitle,
   waiting,
   changes,
-  overviewWithoutGoals = false,
+  excluded,
+  hideWaiting,
 }: {
   area: BoardArea;
   group: RootGroup;
   preview?: AreaRootsPage;
   projectTitle?: string;
-  waiting?: ReactNode | ((roots: readonly AreaRoot[]) => ReactNode);
+  waiting?: (roots: readonly AreaRoot[]) => readonly BoardTask[];
+  hideWaiting?: (id: string) => boolean;
+  excluded?: ReadonlySet<string>;
   changes?: ReactNode;
-  overviewWithoutGoals?: boolean;
 }) {
   const api = useTasksApi();
   const [expanded, setExpanded] = useState(preview === undefined);
+  const tasksById = useMemo(() => new Map(area.tasks.map((task) => [task.id, task])), [area.tasks]);
+  const statuses = useMemo(() => new Map(area.tasks.map((task) => [task.id, task.status])), [area.tasks]);
+  const board = { byId: tasksById, statuses, held: area.held };
   const pages = useInfiniteQuery({
     queryKey: ['tasks', area.key, 'overview', group, preview?.nextCursor],
     queryFn: async ({ pageParam, signal }) =>
@@ -137,13 +188,15 @@ export function PlanningRoots({
   const loaded = pages.data?.pages;
   const roots = [...(preview?.items ?? []), ...(loaded?.flatMap((page) => page?.items ?? []) ?? [])];
   const projects = roots.flatMap((root) => (root.project === null || root.status === 'closed' ? [] : [root.project]));
-  const tasks = roots.filter((root) => root.project === null && root.status !== 'closed');
+  const waitingTasks = waiting?.(roots) ?? [];
+  const waitingIds = excluded ?? new Set(waitingTasks.map(({ id }) => id));
+  const tasks = roots.filter((root) => root.project === null && root.status !== 'closed' && !waitingIds.has(root.id));
   const closed = roots.filter((root) => root.status === 'closed');
   const closedProjects = closed.flatMap((root) => (root.project === null ? [] : [root.project]));
   const last = loaded?.at(-1) ?? preview;
   const hasMore = last?.nextCursor != null;
   const moreProjects = last?.moreProjects === true;
-  const side = typeof waiting === 'function' ? waiting(roots) : waiting;
+  const side = waitingTasks.filter(({ id }) => !hideWaiting?.(id));
   const pagination = pages.isError ? (
     <ReadFailed
       title="Couldn't load more work"
@@ -165,13 +218,9 @@ export function PlanningRoots({
       </Button>
     </div>
   ) : null;
-  if (roots.length === 0 && !side && !changes && !pagination) return null;
+  if (roots.length === 0 && side.length === 0 && !changes && !pagination) return null;
   return (
-    <div
-      className="planning-work"
-      data-waiting={side ? '' : undefined}
-      data-projects-first={overviewWithoutGoals ? '' : undefined}
-    >
+    <div className="planning-work" data-waiting={side.length ? '' : undefined}>
       {projects.length > 0 ? (
         <div className="planning-work-projects">
           <PlanningProjects
@@ -180,24 +229,33 @@ export function PlanningRoots({
             projects={projects}
             count={formatInt(projects.length) + (moreProjects ? '+' : '')}
             preview={group === 'loose'}
+            board={board}
+            excluded={waitingIds}
+            showTaskPreview={!waiting && preview !== undefined}
           />
         </div>
       ) : null}
-      {side ? <div className="planning-work-waiting">{side}</div> : null}
+
       {tasks.length > 0 || pagination || changes || closed.length > 0 ? (
         <div className="planning-work-secondary">
           <PlanningTasks
             title={group === 'loose' ? 'Other tasks in this Area' : 'Other tasks toward this Goal'}
             tasks={tasks}
             epicProgress={area.epicProgress}
+            board={board}
           />
           {pagination}
-          {changes}
           <PlanningClosedWork
             area={area.key}
             projects={closedProjects}
             tasks={closed.filter((root) => root.project === null)}
           />
+          {changes}
+        </div>
+      ) : null}
+      {side.length > 0 ? (
+        <div className="planning-work-waiting">
+          <PlanningWaiting tasks={side} />
         </div>
       ) : null}
     </div>

@@ -68,6 +68,7 @@ import {
   type WorkItem,
 } from '@ntasks/domain';
 import {
+  EXTERNAL_LINKS,
   externalLinks,
   toClosedSibling,
   toComment,
@@ -260,10 +261,6 @@ const READY = readyIf();
 const LAST_ACTIVITY = `CASE WHEN t.assignee IS NOT NULL THEN
   (SELECT max(e.at) FROM task_events e INDEXED BY task_events_by_actor WHERE e.task_id = t.id AND e.actor = t.assignee)
   END`;
-
-/** The JSON array of task t's external links. */
-const EXTERNAL_LINKS = `(SELECT json_group_array(json_object('url', x.url, 'title', x.title, 'kind', x.kind))
-     FROM task_external_links x WHERE x.task_id = t.id)`;
 
 /** A task's columns with what the engine computes for it (TaskRow), its
  * external links left out. Each subquery reaches its rows through the task's

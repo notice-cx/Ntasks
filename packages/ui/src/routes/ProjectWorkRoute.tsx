@@ -11,7 +11,7 @@ import { Avatar } from '../components/ui/avatar';
 import { Count } from '../components/ui/badge';
 import { Button } from '../components/ui/button';
 import { Kbd } from '../components/ui/kbd';
-import { SegmentedProgress } from '../components/ui/segmented-progress';
+import { ProjectProgressLabels, SegmentedProgress } from '../components/ui/segmented-progress';
 import { BarSpacer, TopBar } from '../components/ui/shell';
 import { StatusMark } from '../components/ui/symbols';
 import { operationAvailable, useCapabilities, useCapabilitiesRead, useTaskAreas } from '../hooks/useTasks';
@@ -19,7 +19,7 @@ import { useChangeFeed } from '../hooks/useChangeFeed';
 import { useMedia } from '../hooks/useMedia';
 import { useNow } from '../hooks/useNow';
 import { useShortcut } from '../hooks/useShortcut';
-import { ageMs, formatAge } from '../lib/format';
+import { ageMs, formatAge, formatInt } from '../lib/format';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { isAgentActor, statusMarkOfStored } from '../lib/symbols';
@@ -217,7 +217,7 @@ function WorkRow({
         {!phaseHeading && depth > 0 && !row.hasChildren && <span aria-hidden className="project-work-connector" />}
         <StatusMark
           status={status}
-          label={retired || (row.needsDecision && status === 'blocked') ? null : undefined}
+          label={retired || (!phaseHeading && status === 'blocked') ? null : undefined}
           muted={closed && (!phaseHeading || retired !== null)}
           size={phaseHeading ? 18 : 13}
         />
@@ -229,8 +229,10 @@ function WorkRow({
         </div>
         {phaseHeading && phase ? (
           <ProgressCount progress={phase} />
-        ) : row.needsDecision && status === 'blocked' ? (
-          <span className="project-work-need">Needs decision</span>
+        ) : status === 'blocked' ? (
+          <span className="project-work-need">
+            {row.needsDecision ? 'Needs decision' : row.blocked ? 'Waiting on another task' : 'Blocked'}
+          </span>
         ) : actor && name ? (
           <span className="project-work-assignee" title={name}>
             <Avatar name={name} agent={isAgentActor(actor)} size={18} decorative />
@@ -318,6 +320,7 @@ export default function ProjectWorkRoute() {
   const result = useProjectPage(scope, undefined, capabilities.boundedProjects === true);
   const first = result.data?.pages[0];
   const project = first?.project;
+  const openTasks = project ? project.progress.total - project.progress.done : 0;
   const description = project && projectBrief(project.description, project.acceptance);
   useChangeFeed([{ project: area, lastSeq: first?.lastSeq }], areas.data);
   usePageTitle(project?.title ?? 'Project');
@@ -439,10 +442,16 @@ export default function ProjectWorkRoute() {
               <section aria-label="Task progress" className="project-work-progress">
                 <div className="project-work-progress-heading">
                   <h2>Task progress</h2>
-                  <ProgressCount progress={project.progress} />
+                  <span className="project-work-counts nums">
+                    {openTasks > 0 ? <span>{formatInt(openTasks)} open</span> : null}
+                    <ProgressCount progress={project.progress} />
+                  </span>
                 </div>
                 {project.progress.total > 0 && (
-                  <SegmentedProgress progress={project.progress} label="Delivery task progress" />
+                  <>
+                    <SegmentedProgress progress={project.progress} label="Delivery task progress" />
+                    <ProjectProgressLabels progress={project.progress} hideDone className="mt-2" />
+                  </>
                 )}
                 {project.progress.retired > 0 && (
                   <p className="project-work-retired-count nums">{project.progress.retired} retired</p>

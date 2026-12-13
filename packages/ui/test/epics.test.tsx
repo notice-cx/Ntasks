@@ -553,6 +553,14 @@ it('groups Project and loose work by Goal while showing its measurement separate
       nextCursor: null,
       items: [
         { id: 'web-e2', title: 'Audit site navigation', type: 'task', status: 'open', resolution: null, project: null },
+        {
+          id: 'web-d4x1',
+          title: 'Choose the sign-in methods the page offers',
+          type: 'decision',
+          status: 'open',
+          resolution: null,
+          project: null,
+        },
       ],
     },
   };
@@ -600,10 +608,17 @@ it('groups Project and loose work by Goal while showing its measurement separate
   const group = await screen.findByRole('region', { name: goal.title });
   expect(within(group).getByText('Target met')).toBeTruthy();
   expect(within(group).getByText('26 seconds')).toBeTruthy();
+  expect(within(group).getByText('Target under 30 seconds')).toBeTruthy();
+  const source = within(group).getByRole('link', { name: /evidence source/ });
+  expect(source.getAttribute('href')).toBe('https://example.com/pilot');
+  expect(source.closest('p')?.textContent).toContain('Pilot participants');
+  expect(source.closest('p')?.querySelector('time')?.dateTime).toBe(recordedAt);
   const project = within(group).getByRole('link', { name: /Launch saved meals/ });
   expect(project.getAttribute('href')).toBe('/areas/web/projects/web-e1');
-  expect(within(project).getByText('3 of 5 done')).toBeTruthy();
-  expect(within(group).getByRole('heading', { name: /^Projects\s*1$/ })).toBeTruthy();
+  expect(within(project).getByRole('progressbar').getAttribute('aria-valuetext')).toBe('3 of 5 done, 2 remaining');
+  expect(within(project).getByText('3 done')).toBeTruthy();
+  expect(within(project).getByText('2 remaining')).toBeTruthy();
+  expect(within(group).getByRole('heading', { name: 'Projects' })).toBeTruthy();
   const history = within(group).getByText(/Closed work/);
   expect(history.closest('details')?.open).toBe(false);
   fireEvent.click(history);
@@ -612,7 +627,13 @@ it('groups Project and loose work by Goal while showing its measurement separate
       .getByRole('link', { name: /Prepare the rollout/ })
       .getAttribute('href'),
   ).toBe('/areas/web/projects/web-e7');
-  expect(screen.getByRole('link', { name: /Audit site navigation/ }).getAttribute('href')).toBe('/tasks/web-e2');
+  const other = within(screen.getByRole('region', { name: 'Other tasks in this Area' }));
+  expect(other.getByRole('link', { name: /Audit site navigation/ }).getAttribute('href')).toBe('/tasks/web-e2');
+  expect(other.queryByRole('link', { name: /Choose the sign-in methods/ })).toBeNull();
+  const requests = within(screen.getByRole('region', { name: /Waiting for you/ }));
+  expect(requests.getByRole('link', { name: /Compare 3 options/ }).getAttribute('href')).toBe(
+    '/tasks/focus?area=web&task=web-d4x1',
+  );
 
   fireEvent.click(within(group).getByRole('button', { name: 'Show more work' }));
   expect(await within(group).findByRole('link', { name: /Record another pilot run/ })).toBeTruthy();
@@ -792,6 +813,8 @@ it('renders Project Markdown and puts closed tasks after active siblings at each
     '4 of 5 done, 1 in progress',
   );
   const progress = within(screen.getByRole('region', { name: 'Task progress' }));
+  expect(progress.getByText('1 open')).toBeTruthy();
+  expect(progress.getByText('1 in progress')).toBeTruthy();
   await progress.findByRole('link', { name: older.title });
   const phaseRow = progress.getByRole('link', { name: phase.title }).closest('li')!;
   const nested = within(phaseRow);

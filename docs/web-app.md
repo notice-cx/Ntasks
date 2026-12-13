@@ -10,7 +10,9 @@ from the web app's invented example data. Regenerate the pictures with
 **Home.** Review the decisions and approvals waiting for you, see work across
 your Areas, and open the records behind recent agent actions. A question shows
 the agent’s recommendation when one was recorded and the work your answer can
-release. An Area can contain a Goal, a Project or standalone work. A Goal
+release. An approval shows the pull request whose auto-merge it enables
+when one is linked, and a separate open dependency when one is recorded.
+An Area can contain a Goal, a Project or standalone work. A Goal
 shows its measured result and target. A Project shows completed work by phase.
 
 **All tasks.** Answer requests under Waiting for you. Queued tasks appear
@@ -32,8 +34,8 @@ or the task closes. Agents see ready Next tasks first when they choose work.
 
 **Areas.** Select an Area in the sidebar to open its Overview. It groups
 Projects and standalone work by Goal. With no Goal set, active Projects
-appear first. Area and Goal overviews show the start of each active Project
-brief. Open a Project to read its full brief, see progress by phase,
+appear first. On the Area overview, open a Project preview to see its unfinished
+work. The Goal page shows the start of each active Project brief. Open a Project to read its full brief, see progress by phase,
 review decisions and what they block, and follow recent changes.
 Within each Project, phase, epic or task, open work comes first. Completed
 tasks appear in a separate group below it, most recent first. The group
@@ -44,7 +46,8 @@ A Project closes with its last task unless explicitly kept open. If a
 release needs a final check, add that check as a task in the Project.
 Open **Closed work** to find closed Projects. Reopening a task brings its
 Project back to active work.
-**Waiting for you** appears when the Area has work that needs your response.
+**Waiting for you** groups requests for your response. On phones, the
+link near the top jumps to them.
 The Area's **Tasks** tab opens its queue, where you can also see blocked work
 and open the **Epics** view. The workspace's **All tasks** shortcut opens all Areas.
 

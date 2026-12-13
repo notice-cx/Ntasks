@@ -850,18 +850,30 @@ change, end the row. On a phone the row takes two lines: the mark, the
 title, the avatar and the age, then the holder's name and the next step in
 Text 3.
 
+### Home
+
+The first request shows its effect, the relevant pull request or recommendation
+when available, and a link to review it. Each Area links to its own page.
+The measured result precedes the target and the Project's progress uses
+the same labels as its overview. Recent agent work links to the task and
+any recorded evidence. Empty sections take no space.
+In the standalone dark app a decorative Yosemite image sits at the far
+end of the Home heading. The title and navigation sit on a solid background.
+The embedded package and forced colors use a plain heading.
+
 ### Area overview and epic detail
 
 Area links in the sidebar open `/areas/<key>`. The Area
 name and icon sit above the Overview and Tasks links. Overview groups Projects
 and standalone work by Goal, then shows work without a Goal. A Goal has a
-heading, a target and a sourced reading when available. Projects have
-distinct titles, summaries and progress bars. A phase has a disclosure
-control and a count. A completed phase keeps its checkmark and count when
-collapsed. Task rows show a disclosure only when they have children. Closed
-tasks start hidden. A phone places Project decisions before the task tree. **Waiting for you**
-links to requests a person needs to answer. On narrow screens it sits above
-the work list. The section is hidden when nobody needs to respond. Tasks opens
+heading, a measured result, its target and a dated source when available.
+A missing measurement has its own label. Each Project shows progress by
+status with visible counts. Its preview links to open tasks. Completed
+phases keep a checkmark and count when collapsed. A task has a disclosure
+only when it has children. The five most recent closures appear below open
+work, with a control to show the rest. Requests are grouped in **Waiting
+for you** and omitted from the Area's ordinary task rows. A narrow screen
+offers a jump to these requests. The section is hidden when nobody needs to respond. Tasks opens
 the Area's board at `/areas/<key>/tasks`, which has the same status groups and
 filters as the workspace board and includes the **Epics** view.
 

@@ -17,6 +17,8 @@ import {
   type TaskStatus,
   type TaskType,
 } from '@ntasks/domain';
+import { gatedPullRequest } from '../delivery.ts';
+import { EXTERNAL_LINKS, externalLinks } from './rows.ts';
 import { choicesOf } from '../noticeos-fields.ts';
 import type { Database } from './database.ts';
 import type { Goals } from './goals.ts';
@@ -38,6 +40,8 @@ interface AskRow {
   readonly description: string;
   readonly type: TaskType;
   readonly steps: boolean | number;
+  readonly links: string | null;
+  readonly other_blocker: string | null;
   readonly choices: string | null;
   readonly created_at: string;
   readonly filed_by: string | null;
@@ -87,6 +91,18 @@ function askSql(readyHuman: string) {
       FROM ancestors JOIN tasks p ON p.id = ancestors.parent_id AND p.area_id = ancestors.area_id
     )
     SELECT t.id, t.area_id, a.key AS area_key, a.name AS area_name, t.title, t.type,
+      CASE WHEN t.type = 'gate' AND t.steps IS NULL THEN ${EXTERNAL_LINKS} END AS links,
+      CASE WHEN t.type = 'gate' THEN (
+        SELECT json_object('id', b.id, 'title', b.title, 'assignee', b.assignee)
+        FROM task_edges request INDEXED BY task_edges_by_dependency
+        CROSS JOIN tasks work ON work.id = request.task_id
+        CROSS JOIN task_edges edge ON edge.task_id = work.id
+        CROSS JOIN tasks b ON b.id = edge.depends_on_id
+        WHERE request.depends_on_id = t.id AND request.type = 'blocks'
+          AND work.area_id = t.area_id AND work.status <> 'closed'
+          AND edge.type = 'blocks' AND b.id <> t.id AND b.status <> 'closed' AND b.area_id = t.area_id
+        LIMIT 1
+      ) END AS other_blocker,
       t.steps IS NOT NULL AS steps, t.choices, t.created_at, t.filed_by, substr(t.description, 1, 481) AS description,
       (SELECT json_object('id', p.root_task_id, 'title', root.title)
        FROM ancestors JOIN projects p ON p.root_task_id = ancestors.id
@@ -116,7 +132,12 @@ function homeAsk(row: AskRow, impact: DecisionImpactPage | null): HomeRead['asks
   if (row.type === 'gate') kind = row.steps ? 'do' : 'approve';
   else if (choices !== null) kind = 'choose';
   else if (row.type === 'decision') kind = 'answer';
+  const pullRequest = row.links
+    ? gatedPullRequest({ type: row.type, steps: null, externalLinks: externalLinks(row.links) })
+    : null;
   return {
+    ...(pullRequest ? { pullRequest } : {}),
+    ...(row.other_blocker ? { otherBlocker: JSON.parse(row.other_blocker) as HomeAsk['otherBlocker'] } : {}),
     taskId: row.id,
     areaKey: row.area_key,
     areaName: row.area_name,
