@@ -136,7 +136,8 @@ follow-up in the same Area.
   <img src="images/focus-light.webp" width="800" alt="The sign-in decision has three options, one recommended, with a Note field, Not now, Answer and links to adjacent requests.">
 </picture>
 
-**Live.** Open it under Activity to see In progress, Waiting to ship and Live. A task
+**Live.** Open it under Activity to see **Delivery**. Its columns show work
+in progress, work waiting to ship and delivered changes. A task
 moves to Waiting to ship when its holder records a pull request. The column
 also shows closed work waiting for a merge or a deploy. When a task
 moves to the next column, its card travels there, and for a moment it shows
@@ -145,24 +146,26 @@ who changed it and how, such as "Claude pushed a commit" or "GitHub merged
 holds it, whose name and model show on hover. Cards use a subtle status tint.
 In progress cards have a stronger blue tint while Active, a softer one while
 Quiet, and a faint one with a dashed outline once Stalled. A column
-shows its latest cards and **Show N more** for the rest; the Live column
-covers the last **24 hours** or **7 days**. The board summarizes activity
+shows its latest cards and **Show N more** for the rest; the Delivered column
+covers the last **24 hours** or **7 days**. **Merged** confirms a merge.
+**Live** requires a deployment record. Open the linked pull request or
+the task for the evidence. The board summarizes activity
 when work is in progress. While the page is open it checks for
-changes every 5 seconds. **List** shows the tasks in progress grouped as
+changes every 5 seconds. **Agent activity** shows the tasks in progress grouped as
 Active, Quiet and Stalled, each under its epic with the epic's progress bar.
 A stalled task's page shows where its work stopped and **Free it**, which
 hands it back for another agent to claim, keeping that record as a comment.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/live-dark.webp">
-  <img src="images/live-light.webp" width="800" alt="The Live board shows a quiet and a stalled task in In progress, two tasks waiting for a merge in Waiting to ship, and two in Live. The Live column has 24 hours and 7 days buttons.">
+  <img src="images/live-light.webp" width="800" alt="The Live board shows a quiet and a stalled task in In progress, two tasks waiting for a merge in Waiting to ship, and two in Delivered. The Delivered column has 24 hours and 7 days buttons.">
 </picture>
 
 **Recent activity.** See the last seven days of deliveries, decisions,
-finished Projects and epics, and approvals. The eight-week chart shows how
-many tasks were open, created or closed each day. Filter by Area to update
-the charts and the dated activity together. Open a result for its supporting
-task or evidence. A finished Project opens its overview. **Show the 7 days
+finished Projects and epics, and approvals. Dated results link to the work
+and its evidence. Expand **Workload** to see how
+many tasks were open, created or closed each day over eight weeks. Filter
+by Area to update the totals, chart and dated activity together. A finished Project opens its overview. **Show the 7 days
 before** reads an earlier week, up to eight weeks. Old Productivity links
 open Recent activity with the same filter.
 
@@ -185,7 +188,9 @@ verify the scope, record the evidence and tailor the rule to each Area.
 Requests for a decision or approval appear in **Waiting for you**.
 
 The rule keeps the owner's wording beside the reviewed brief and Area
-details. Review activates the instruction. Ntasks applies duplicate task
+details. Shared rules show who checks the rule and the latest report for
+its current version in recent activity. Open the rule for its own history.
+Review activates the instruction. Ntasks applies duplicate task
 rules when a task closes. For rules about GitHub, production or other
 external systems, the tool performing the action checks the rule and the
 current conditions. That tool uses its own permissions and verifies the

@@ -741,22 +741,22 @@ Stalled, with the holder's last activity, in place of Active.
 ### Live
 
 Live under Activity at `/tasks/live` also opens at `/tasks/activity`.
-Board opens first and List uses `?view=list`. `Tabs` at the end of the top bar
-switch them. On Board, the row below the bar shows the nonzero activity
+Delivery opens first and Agent activity uses `?view=list`. `Tabs` at the end of the top bar
+switch them. In Delivery, the row below the bar shows the nonzero activity
 counts on desktop and phone (`6 active`, `3 quiet`, `50 stalled`).
-List shows counts in the corresponding group headings. While the page is
+Agent activity shows counts in the group headings. While the page is
 open the change feed is asked every 5 seconds instead of every 30, so a card
 moves within seconds of the change.
 
-#### Board
+#### Delivery
 
 Three columns in the order a change moves: In progress, Waiting to ship and
-Live (`liveBoard` in `src/lib/live.ts`). The board is one column under a
+Delivered (`liveBoard` in `src/lib/live.ts`). The board is one column under a
 672 px wide board and three from 672 px, by container width, so the
 sidebar's width counts. Each column is a Canvas panel with 12 px corners: a
 heading with its mark (the In progress mark, `git-merge`, the Done mark), its
 name and its count, then its cards, then Show N more, a `ghost` button that
-shows the cards it leaves out, or None when it has no tasks. Live's heading
+shows the cards it leaves out, or None when it has no tasks. The Delivered heading
 ends with `Tabs` that set how far back it reaches, 24 hours or 7 days, 7
 days unless the address says `?shipped=day`.
 
@@ -764,18 +764,19 @@ days unless the address says `?shipped=day`.
 |---|---|---|---|
 | In progress | tasks in progress that have yet to record a pull request, and decisions and approvals in progress | Active, then Quiet, then Stalled, each the latest activity first | 6, 3 on a phone |
 | Waiting to ship | tasks in progress with a pull request recorded on their work, closed tasks waiting for a merge, and merged tasks waiting for a deploy, whenever they closed | latest activity for tasks still in progress or latest delivery time for closed tasks, newest first | 5, 3 on a phone |
-| Live | closed tasks whose change went live, and merged tasks of an Area that does not deploy, that reached that stage in the last 24 hours or 7 days | latest stage reached first | 4, 2 on a phone |
+| Delivered | closed tasks whose change went live, and merged tasks of an Area that does not deploy, that reached that stage in the last 24 hours or 7 days | latest stage reached first | 4, 2 on a phone |
 
 A neutral card in Waiting to ship gives the missing evidence in Text 3.
 It says Push not recorded for a commit without a pull request, Merge not
 recorded for a pull request or Deploy not recorded for merged work.
 A recorded merge or push moves a card within the column. A deploy, or a
-merge in an Area that does not deploy, moves it to Live.
+merge in an Area that does not deploy, moves it to Delivered. The card identifies Merged or Live and
+shows the recorded pull request or commit when available.
 
 A decision or an approval ships no code and has no card in the closed
 columns. A board with no card in any column shows `EmptyState`'s No tasks in
 progress or shipped this week; one the 24-hour window leaves empty stays, so
-its switch can widen it again. The List view still includes every task in
+its switch can widen it again. Agent activity includes every task in
 progress, including tasks waiting on a pull request. When the read of an Area's work waiting for a merge or a deploy fails, a banner over the board names the Area, with
 Retry, as the Tasks board does for an Area it could not read; a task the
 board read itself holds is placed by that read, never by an older read of
@@ -823,7 +824,7 @@ With `prefers-reduced-motion`, nothing travels, slides or fades in, and the
 pill appears and goes without fading: a card in another column is drawn
 there tinted Accent soft for 700 ms. The first draw animates nothing.
 
-#### List
+#### Agent activity
 
 Three groups, each a `GroupHeader` with its activity mark, its
 name, its count and, at its end from 640 px wide, what it holds in Text 3
@@ -927,21 +928,18 @@ tasks chart and the dated records behind the counts. The Area menu sets
 `?area=` for the whole page. `/tasks/productivity` redirects here and
 preserves the selection.
 
-The seven days, today and the six before it in the person's time zone
-([Dates](#dates)), open with four totals: changes shipped, decisions answered,
-Projects and epics finished, and approvals. A pull request counts once
-however many tasks it closed. The strip below (`ol`, named Recorded outcomes
-by day) names each day and its count of changes shipped, decisions answered,
-and Projects and epics finished. Its bar shows shipped in Done under
-decided in Text 2, each against the busiest day, with green rings for
-completed Projects and epics. A day with no outcomes
-shows a dash. Today uses Accent soft and `aria-current="date"`. When no merges are known
-before the week, the earliest recorded merge date appears beneath the strip.
+The totals cover today and the six days before it in the person's time zone
+([Dates](#dates)). Changes count a pull request once even when it closed
+several tasks. Approvals and decisions have their own counts. A count of
+finished Projects and epics appears when there are any. Dated outcomes
+follow, with a link to earlier weeks. When no merges are known before
+the week, the earliest recorded merge date appears beneath the outcomes.
 
-Beside the weekly counts on wide screens and below them on small screens, Open tasks
+Below the feed, Workload shows the open count and its change. Expand
+the section for the chart
 (`BurndownChart.tsx`, from `GET /api/tasks/burndown`,
 [Burn-down](api.md#burn-down)) shows the open workload of the last eight
-weeks for the Area in view: context for the wins, not a score. Its
+weeks for the Area in view. Its
 heading says Last 8 weeks and ends with its key, on a line of its own on a
 phone: Open, Created, Done and Closed, not done. Under it, the open count now in
 `text-heading` and, in Text 3, how it changed since the first recorded day
@@ -973,20 +971,15 @@ independently.
 
 Agent results link to the task and show available proof. They leave the
 weekly totals unchanged.
-Each day with recorded outcomes appears newest first under a `GroupHeader` naming the day
-(`Tue, Nov 10`), its count and, from 640 px wide, its wins in words (`42
-shipped, 10 decided`). A day shows eight wins, then Show more, a `ghost`
-button with the count it adds. Each win is a `Row` ending in `RowAge`:
-
-| Win | Row |
-|---|---|
-| Shipped | The `git-merge` icon, its first task's `RowId` and title as a link, `and 2 more` when it closed more, the pull request's number as a link after `git-pull-request`, or else the commit's first seven characters after `git-commit-horizontal`, and Merged or Live |
-| Decided | The `split` icon, the Decision type's, `RowId`, the title as a link, `Chose` and the option's label, and the person's `Avatar` |
-| Finished | 48 px tall: the Done mark at 20 px, `RowId`, the title as a link in semibold, and the number of direct children done. A registered Project is marked Project finished and links to its overview. An ordinary epic is marked Epic finished and links to its task. |
+Each day with activity appears newest first. On wide screens the heading
+also shows counts by kind. A day shows eight rows, then Show more.
+A change links to the task and shows Merged or Live with its pull request
+or short commit id when recorded. Decisions show the chosen option and
+who chose it. A finished Project opens its overview.
 
 At the foot, Show the 7 days before, a `ghost` button, reads the seven days
 before the oldest shown, back to eight weeks; there the foot says The feed
-reaches back 8 weeks. An empty first week says No recent decisions, deliveries or completions. An empty earlier week names its dates.
+reaches back 8 weeks. An empty first week says No recent outcomes or agent results. An empty earlier week names its dates.
 
 ### Settings and the first workspace
 

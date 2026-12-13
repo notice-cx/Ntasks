@@ -17,7 +17,7 @@ describe('the words and days of the wins', () => {
   it('names days in words', () => {
     expect(dayLabel('2026-11-10')).toBe('Tue, Nov 10');
     expect(weekdayDay('2026-11-10')).toBe('Tue 10');
-    expect(winsDayRule({ shipped: 42, decided: 10, finished: 1 })).toBe('42 shipped, 10 decided, 1 finished');
+    expect(winsDayRule({ shipped: 42, decided: 10, finished: 1 })).toBe('42 changes, 10 decided, 1 finished');
     expect(winsDayRule({ shipped: 0, decided: 0, finished: 2 })).toBe('2 finished');
   });
 
@@ -100,26 +100,27 @@ describe('recent activity', () => {
     };
     renderApp('/tasks/productivity', api);
 
-    const strip = await screen.findByRole('list', { name: 'Recorded outcomes by day' });
-    expect(within(strip).getAllByRole('listitem')).toHaveLength(7);
+    await screen.findByRole('heading', { name: 'Last 7 days' });
     const summary = document.querySelector('[data-wins-summary]') as HTMLElement;
     const totals = within(summary)
       .getAllByRole('term')
       .map((term) => [term.textContent, within(term.parentElement!).getByRole('definition').textContent]);
     expect(totals).toEqual([
-      ['Changes shipped', '2'],
-      ['Decisions answered', '1'],
-      ['Projects and epics finished', '0'],
+      ['Changes', '2'],
       ['Approvals', '1'],
+      ['Decisions answered', '1'],
     ]);
     expect(document.title).toBe('Recent activity — Ntasks');
     // The fixture's merges are its first, so the page says from when they are recorded.
     expect(document.querySelector('[data-wins-note]')?.textContent).toMatch(
-      /^Merges are recorded from \w{3}, \w{3} \d+\./,
+      /^Delivery results recorded since \w{3} \d+\./,
     );
 
     await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
-    expect(await screen.findByRole('region', { name: 'Open tasks' })).toBeTruthy();
+    const workload = (await screen.findByText('Workload')).closest('details')!;
+    expect(workload.open).toBe(false);
+    const feed = document.querySelector('[data-wins-page]')!;
+    expect(feed.compareDocumentPosition(workload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const kinds = [...document.querySelectorAll('[data-wins-row]')].map((row) => row.getAttribute('data-wins-row'));
     expect(kinds).toEqual(['decided', 'result', 'shipped', 'shipped']);
     const result = document.querySelector('[data-wins-row="result"]') as HTMLElement;
@@ -137,11 +138,9 @@ describe('recent activity', () => {
     expect(decided.textContent).toContain('Chose Email link only');
     const [live, merged] = [...document.querySelectorAll('[data-wins-row="shipped"]')] as HTMLElement[];
     expect(live!.textContent).toContain('Show the password rules under the field');
-    expect(
-      within(live!)
-        .getAllByRole('link', { name: '#39' })
-        .every((link) => link.getAttribute('href') === 'https://github.com/example/web/pull/39'),
-    ).toBe(true);
+    expect(within(live!).getByRole('link', { name: 'example/web#39' }).getAttribute('href')).toBe(
+      'https://github.com/example/web/pull/39',
+    );
     expect(live!.textContent).toContain('Live');
     expect(merged!.textContent).toContain('9f8e7d6');
     expect(merged!.textContent).toContain('Merged');
@@ -256,8 +255,6 @@ describe("the viewer's time zone", () => {
 
   it('puts a 6 pm win in Los Angeles under that day, today there', async () => {
     renderApp('/tasks/productivity', answered(), undefined, 'America/Los_Angeles');
-    const strip = await screen.findByRole('list', { name: 'Recorded outcomes by day' });
-    expect(within(strip).getAllByRole('listitem').at(-1)?.getAttribute('data-wins-day')).toBe('2026-11-09');
     await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
     expect(groupOf(document.querySelector('[data-wins-row="decided"]'))).toBe('Mon, Nov 9');
   });

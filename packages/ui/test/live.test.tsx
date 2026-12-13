@@ -174,7 +174,7 @@ describe('the Live board’s columns', () => {
 });
 
 /** The ids of the cards in a column of the Live board, in order. */
-async function boardCards(name: 'In progress' | 'Waiting to ship' | 'Live'): Promise<string[]> {
+async function boardCards(name: 'In progress' | 'Waiting to ship' | 'Delivered'): Promise<string[]> {
   const column = await screen.findByRole('region', { name });
   return [...column.querySelectorAll('[data-board-card]')].map((card) => card.getAttribute('data-board-card') ?? '');
 }
@@ -219,12 +219,21 @@ describe('the Live board', () => {
     Reflect.deleteProperty(Element.prototype, 'animate');
   });
 
-  it('opens on the board: work in progress, waiting to ship and live, and List shows the groups', async () => {
+  it('shows recorded delivery stages and switches to the activity groups', async () => {
     renderApp('/tasks/live');
     expect(await boardCards('In progress')).toEqual(['docs-n6j1', 'web-w6n2']);
     expect(await boardCards('Waiting to ship')).toEqual(['web-k3m9.2', 'web-k3m9.1']);
-    // The docs project does not deploy, so its merged work is live.
-    expect(await boardCards('Live')).toEqual(['web-j6y4', 'docs-y5u2']);
+    // The docs Area ends at merge and still shows the recorded stage.
+    expect(await boardCards('Delivered')).toEqual(['web-j6y4', 'docs-y5u2']);
+    const live = document.querySelector('[data-board-card="web-j6y4"]') as HTMLElement;
+    const merged = document.querySelector('[data-board-card="docs-y5u2"]') as HTMLElement;
+    expect(within(live).getByText('Live')).toBeTruthy();
+    expect(within(live).getByRole('link', { name: 'example/web#39' }).getAttribute('href')).toBe(
+      'https://github.com/example/web/pull/39',
+    );
+    expect(within(merged).getByText('Merged')).toBeTruthy();
+    expect(within(merged).getByText('9f8e7d6')).toBeTruthy();
+    expect(within(merged).queryByText('Live')).toBeNull();
     const waiting = document.querySelector('[data-board-card="web-k3m9.1"]') as HTMLElement;
     expect(waiting.hasAttribute('data-status-tint')).toBe(false);
     expect(waiting.querySelector('[data-live-context]')?.textContent).toBe('Merge not recorded');
@@ -239,7 +248,7 @@ describe('the Live board', () => {
     expect(summary.textContent).toContain('1 stalled');
     expect(summary.textContent).not.toContain('0 quiet');
     expect(within(summary).queryByRole('link')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'List' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Agent activity' }));
     expect(await liveRows('Active')).toEqual(['web-k3m9.2']);
     expect(document.querySelector('[data-live-board]')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Work in progress by activity' })).toBeNull();
@@ -302,19 +311,19 @@ describe('the Live board', () => {
     const live = seed.tasks.find((entry) => entry.id === 'web-j6y4') as FixtureTask;
     Object.assign(live, { metadata: null, closedBy: null, assignee: 'agent:claude' });
     renderApp('/tasks/live', createFixtureTasksApi({ seed }));
-    expect(await boardCards('Live')).toContain('web-j6y4');
+    expect(await boardCards('Delivered')).toContain('web-j6y4');
     const card = document.querySelector('[data-board-card="web-j6y4"]') as HTMLElement;
     expect(within(card).queryByRole('button', { name: 'Claude' })).toBeNull();
   });
 
-  it('shows who holds a task as an icon whose tooltip names them and their model, and says its activity to a screen reader', async () => {
+  it('shows who holds a task as an icon whose tooltip names them and their model, and labels the activity', async () => {
     const seed = fixtureSeed(Date.now());
     const held = seed.tasks.find((entry) => entry.id === 'web-k3m9.2') as FixtureTask;
     held.work = { branch: held.work?.branch };
     renderApp('/tasks/live', createFixtureTasksApi({ seed }));
     await boardCards('In progress');
     const card = document.querySelector('[data-board-card="web-k3m9.2"]') as HTMLElement;
-    expect(within(card).getByText('Active').className).toContain('sr-only');
+    expect(within(card).getByText('Active').className).not.toContain('sr-only');
     expect(within(card).getByText('Example web app').className).toContain('sr-only');
     fireEvent.focus(within(card).getByRole('button', { name: 'Codex' }));
     expect((await screen.findByRole('tooltip')).textContent).toBe('Codex · codex-example');
@@ -340,7 +349,7 @@ describe('the Live board', () => {
     expect(within(column).queryByRole('button', { name: /more/ })).toBeNull();
   });
 
-  it('keeps in Live the work shipped in the last 24 hours or 7 days, as the switch and the address say', async () => {
+  it('shows delivery results over the last 24 hours or 7 days, as the switch and the address say', async () => {
     const seed = fixtureSeed(Date.now());
     const model = seed.tasks.find((entry) => entry.id === 'web-j6y4') as FixtureTask;
     const liveAt = new Date(Date.now() - 2 * HOUR).toISOString();
@@ -353,15 +362,15 @@ describe('the Live board', () => {
     const api = createFixtureTasksApi({ seed });
     renderApp('/tasks/live', api);
     // web-j6y4 went live 28 hours ago and docs-y5u2 merged 2 days ago, its project's last stage.
-    expect(await boardCards('Live')).toEqual(['web-l9', 'web-j6y4', 'docs-y5u2']);
-    const live = screen.getByRole('region', { name: 'Live' });
+    expect(await boardCards('Delivered')).toEqual(['web-l9', 'web-j6y4', 'docs-y5u2']);
+    const live = screen.getByRole('region', { name: 'Delivered' });
     fireEvent.click(within(live).getByRole('button', { name: '24 hours' }));
-    expect(await boardCards('Live')).toEqual(['web-l9']);
+    expect(await boardCards('Delivered')).toEqual(['web-l9']);
     cleanup();
     renderApp('/tasks/live?shipped=day', api);
-    expect(await boardCards('Live')).toEqual(['web-l9']);
+    expect(await boardCards('Delivered')).toEqual(['web-l9']);
     expect(
-      within(screen.getByRole('region', { name: 'Live' }))
+      within(screen.getByRole('region', { name: 'Delivered' }))
         .getByRole('button', { name: '24 hours' })
         .getAttribute('aria-pressed'),
     ).toBe('true');
@@ -372,18 +381,18 @@ describe('the Live board', () => {
     // Only work that shipped days ago: nothing in progress, nothing waiting to ship.
     seed.tasks = seed.tasks.filter((entry) => entry.status !== 'in_progress' && entry.delivery?.stage !== 'built');
     renderApp('/tasks/live?shipped=day', createFixtureTasksApi({ seed }));
-    const live = await screen.findByRole('region', { name: 'Live' });
-    expect(await boardCards('Live')).toEqual([]);
+    const live = await screen.findByRole('region', { name: 'Delivered' });
+    expect(await boardCards('Delivered')).toEqual([]);
     fireEvent.click(within(live).getByRole('button', { name: '7 days' }));
-    expect(await boardCards('Live')).toEqual(['web-j6y4', 'docs-y5u2']);
+    expect(await boardCards('Delivered')).toEqual(['web-j6y4', 'docs-y5u2']);
   });
 
-  it('keeps the Live column’s time window while switching between Board and List', async () => {
+  it('keeps the delivery window while switching between Delivery and Agent activity', async () => {
     renderApp('/tasks/live?shipped=day');
-    fireEvent.click(await screen.findByRole('button', { name: 'List' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Agent activity' }));
     expect(await liveRows('Stalled')).toEqual(['web-w6n2']);
-    fireEvent.click(screen.getByRole('button', { name: 'Board' }));
-    const live = await screen.findByRole('region', { name: 'Live' });
+    fireEvent.click(screen.getByRole('button', { name: 'Delivery' }));
+    const live = await screen.findByRole('region', { name: 'Delivered' });
     expect(within(live).getByRole('button', { name: '24 hours' }).getAttribute('aria-pressed')).toBe('true');
   });
 
@@ -393,7 +402,7 @@ describe('the Live board', () => {
     const { queryClient } = renderApp('/tasks/live', api);
     expect(await boardCards('Waiting to ship')).toContain('web-k3m9.1');
     await shipBuiltTask(api, queryClient);
-    await waitFor(async () => expect(await boardCards('Live')).toEqual(['web-k3m9.1', 'web-j6y4', 'docs-y5u2']));
+    await waitFor(async () => expect(await boardCards('Delivered')).toEqual(['web-k3m9.1', 'web-j6y4', 'docs-y5u2']));
     expect(await boardCards('Waiting to ship')).toEqual(['web-k3m9.2']);
     const card = document.querySelector('[data-board-card="web-k3m9.1"]');
     const travel = started.find((entry) => entry.element === card);
@@ -420,7 +429,7 @@ describe('the Live board', () => {
     const { queryClient } = renderApp('/tasks/live', api);
     expect(await boardCards('Waiting to ship')).toContain('web-k3m9.1');
     await shipBuiltTask(api, queryClient);
-    await waitFor(async () => expect(await boardCards('Live')).toContain('web-k3m9.1'));
+    await waitFor(async () => expect(await boardCards('Delivered')).toContain('web-k3m9.1'));
     const card = document.querySelector('[data-board-card="web-k3m9.1"]') as HTMLElement;
     expect(card.hasAttribute('data-landed')).toBe(true);
     expect(started).toEqual([]);

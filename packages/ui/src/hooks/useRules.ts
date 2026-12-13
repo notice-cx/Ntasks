@@ -33,11 +33,12 @@ export function useRule(id: string) {
   });
 }
 
-export function useRuleActivity() {
+export function useRuleActivity(enabled = true) {
   const api = useTasksApi();
   return useQuery({
     queryKey: [...useRuleKey(), 'activity'],
     queryFn: ({ signal }) => api.ruleActivity!(signal),
+    enabled: enabled && api.ruleActivity !== undefined,
     refetchInterval: 60_000,
   });
 }
