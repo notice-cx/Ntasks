@@ -84,6 +84,8 @@
       @media (min-height: 1000px) {
         body {
           padding: 52px;
+          background-position: center bottom;
+          background-size: 100% 70%;
           gap: 78px;
         }
         .brand {
@@ -107,6 +109,8 @@
       @media (min-height: 1500px) {
         body {
           padding: 86px 80px 74px;
+          background-position: center bottom;
+          background-size: 100% 46%;
           gap: 54px;
         }
         .brand {
@@ -125,13 +129,31 @@
         .preview {
           justify-self: center;
           align-self: end;
-          width: 558px;
+          width: 438px;
           border-radius: 24px;
         }
         .preview img {
           width: 100%;
           margin: 0;
         }
+      }
+      /* The README uses the full valley as a wide masthead. */
+      @media (min-aspect-ratio: 5/2) {
+        body {
+          display: grid;
+          grid-template-rows: 1fr;
+          padding: 0 0 6vw;
+          place-items: center;
+        }
+        .address, h1, .preview { display: none; }
+        .brand {
+          font-size: 8.4vw;
+          line-height: 1;
+          gap: 1.6vw;
+          letter-spacing: -.045em;
+          color: #f5f7ff;
+        }
+        .brand svg { width: 7.1vw; height: 7.1vw; }
       }
     </style>
   </head>
@@ -143,7 +165,7 @@
     <h1><!--social-title--></h1>
     <picture class="preview">
       <source media="(min-height: 1500px)" srcset="../../docs/images/phone-dark.webp" />
-      <img src="../../docs/images/hero-dark.webp" alt="The example Ntasks Home screen shows requests waiting for review." />
+      <img src="../../docs/images/hero-dark.webp" alt="Home shows a rollout approval and the screen-reader check still in progress." />
     </picture>
   </body>
 </html>

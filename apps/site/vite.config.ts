@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
+import {
+  BLOSSOM_PATH,
+  BLOSSOM_VIEWBOX,
+  CLAUDE_ORANGE,
+  CLAUDE_PATH,
+  CLAUDE_VIEWBOX,
+} from '../../packages/ui/src/components/ui/brand-marks.ts';
 import { docsList } from './lib/landing-docs.ts';
 import { inlineMark } from './lib/mark.ts';
 import { DESCRIPTION, DOCS_BASE, PRODUCT_TITLE, SITE_TITLE } from './lib/site.ts';
@@ -24,6 +31,10 @@ const FIXED = {
   'apple-touch-icon.png': 'apps/web/public/brand/notice-icon-180.png',
 };
 
+const agentMarks = `
+  <symbol id="i-claude" viewBox="${CLAUDE_VIEWBOX}"><path fill="${CLAUDE_ORANGE}" stroke="none" d="${CLAUDE_PATH}"/></symbol>
+  <symbol id="i-codex" viewBox="${BLOSSOM_VIEWBOX}"><path fill="currentColor" stroke="none" d="${BLOSSOM_PATH}"/></symbol>`;
+
 function landing(): Plugin {
   return {
     name: 'ntasks-landing',
@@ -31,6 +42,7 @@ function landing(): Plugin {
       const mark = inlineMark(read('apps/web/public/brand/notice-icon.svg').toString(), 'mark');
       const page = withStatcounter(html)
         .replaceAll('<!--mark-->', mark)
+        .replace('<!--agent-marks-->', agentMarks)
         .replace('<!--social-title-->', PRODUCT_TITLE)
         .replace(
           '<!--product-head-->',

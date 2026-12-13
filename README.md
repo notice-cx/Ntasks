@@ -1,11 +1,6 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-    <img src="docs/images/logo-light.svg" height="56" alt="">
-  </picture>
-</p>
-
-<h1 align="center">Ntasks</h1>
+<h1 align="center">
+  <a href="https://ntasks.notice.cx/"><img src="docs/images/ntasks-yosemite.webp" width="100%" alt="Ntasks"></a>
+</h1>
 
 <p align="center">
   <strong>Project management purpose-built for agent teams.</strong>
