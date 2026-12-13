@@ -9,6 +9,9 @@ export interface HomeAsk {
   readonly areaName: string;
   readonly title: string;
   readonly kind: 'approve' | 'answer' | 'choose' | 'do' | 'done';
+  /** An approval can enable auto-merge while a separate check still holds the task. */
+  readonly pullRequest?: string;
+  readonly otherBlocker?: Pick<HomeTask, 'id' | 'title' | 'assignee'>;
   readonly canDecide: boolean;
   readonly question: string;
   readonly filedBy?: string;

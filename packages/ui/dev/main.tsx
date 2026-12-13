@@ -3,6 +3,7 @@
  * invented tasks held in the page, at the addresses the web app serves it
  * at, with the design system's gallery at /design.
  */
+import '../../../apps/web/src/home.css';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';

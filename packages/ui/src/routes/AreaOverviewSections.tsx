@@ -1,20 +1,55 @@
 import { actorIdentity, type AreaRoot, type ProjectActivity, type ProjectSummary } from '@ntasks/domain';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { EpicBadge } from '../components/EpicBadge';
 import { Avatar } from '../components/ui/avatar';
 import { Button } from '../components/ui/button';
-import { SegmentedProgress } from '../components/ui/segmented-progress';
+import { ProjectProgressLabels, SegmentedProgress } from '../components/ui/segmented-progress';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
-import type { BoardArea } from '../lib/board-read';
-import { ageMs, formatAge, formatInt } from '../lib/format';
+import { isWork, type BoardArea } from '../lib/board-read';
+import { ageMs, formatAge, formatInt, pullRequestName } from '../lib/format';
 import { markdownFirstParagraph, markdownPlainText } from '../lib/markdown-preview';
 import { usePaths } from '../lib/paths';
-import { STATUS_MARK_LABELS, statusMarkOfStored, statusTint } from '../lib/symbols';
-import { actorLabel, askVerb, type BoardTask } from '../lib/task-model';
+import { STATUS_MARK_LABELS, statusMarkFor, statusMarkOfStored, statusTint } from '../lib/symbols';
+import { actorLabel, askVerb, waitingOn, type BoardTask, type InboxAsk } from '../lib/task-model';
+import { requestQuestion } from './tasks/ask-queue';
 import './planning-overview.css';
+
+type PlanningBoard = {
+  byId: ReadonlyMap<string, BoardTask>;
+  statuses: ReadonlyMap<string, string>;
+  held: ReadonlySet<string>;
+};
+
+const TASK_PREVIEW = 3;
+
+function remainingWork(projectId: string, board: PlanningBoard, excluded: ReadonlySet<string>) {
+  const inProject = new Map([[projectId, true]]);
+  function includes(parent: string | null): boolean {
+    if (parent === null) return false;
+    const known = inProject.get(parent);
+    if (known !== undefined) return known;
+    inProject.set(parent, false);
+    const found = includes(board.byId.get(parent)?.parent ?? null);
+    inProject.set(parent, found);
+    return found;
+  }
+  const order = ['in-progress', 'blocked', 'waiting', 'open', 'parked'];
+  return [...board.byId.values()]
+    .filter(
+      (task) =>
+        task.status !== 'closed' &&
+        task.issueType !== 'decision' &&
+        isWork(task) &&
+        !excluded.has(task.id) &&
+        includes(task.parent),
+    )
+    .map((task) => ({ task, mark: statusMarkFor(task, board.statuses, board.held) }))
+    .sort((a, b) => order.indexOf(a.mark) - order.indexOf(b.mark))
+    .slice(0, TASK_PREVIEW);
+}
 
 export function PlanningProjects({
   area,
@@ -22,27 +57,50 @@ export function PlanningProjects({
   projects,
   count,
   preview = false,
+  board,
+  excluded,
+  showTaskPreview,
 }: {
   area: string;
   title?: string;
   projects: readonly ProjectSummary[];
   count: string;
   preview?: boolean;
+  board: PlanningBoard;
+  excluded: ReadonlySet<string>;
+  showTaskPreview: boolean;
 }) {
   const heading = useId();
   const list = useId();
   const [showAll, setShowAll] = useState(false);
+  const [expanded, setExpanded] = useState<string>();
   if (projects.length === 0) return null;
   const canExpand = preview && projects.length > 4;
   return (
     <section className="min-w-0" aria-labelledby={heading}>
       <h3 id={heading} className="planning-section-title">
         {title}
-        <span className="planning-section-count nums">{count}</span>
+        {count !== '1' ? <span className="planning-section-count nums">{count}</span> : null}
       </h3>
       <ul id={list} className="planning-projects">
         {(canExpand && !showAll ? projects.slice(0, 4) : projects).map((project) => (
-          <ProjectPanel key={project.id} area={area} project={project} />
+          <ProjectPanel
+            key={project.id}
+            area={area}
+            project={project}
+            board={board}
+            excluded={excluded}
+            showTasks={
+              showTaskPreview &&
+              project.progress.total > project.progress.done &&
+              (projects.length === 1 || expanded === project.id)
+            }
+            onToggle={
+              showTaskPreview && projects.length > 1 && project.progress.total > project.progress.done
+                ? () => setExpanded(expanded === project.id ? undefined : project.id)
+                : undefined
+            }
+          />
         ))}
       </ul>
       {canExpand ? (
@@ -60,76 +118,131 @@ export function PlanningProjects({
   );
 }
 
-function ProjectPanel({ area, project }: { area: string; project: ProjectSummary }) {
+function ProjectPanel({
+  area,
+  project,
+  board,
+  excluded,
+  showTasks,
+  onToggle,
+}: {
+  area: string;
+  project: ProjectSummary;
+  board: PlanningBoard;
+  excluded: ReadonlySet<string>;
+  showTasks: boolean;
+  onToggle?: () => void;
+}) {
   const paths = usePaths();
   const title = useId();
+  const preview = useId();
+  const href = paths.boundedProject(area, project.id);
   const { progress } = project;
   const mark = statusMarkOfStored(project.status);
   const description = project.description
     ? markdownFirstParagraph(project.description) || markdownPlainText(project.description)
     : '';
+  const work = showTasks ? remainingWork(project.id, board, excluded) : [];
+  const more = progress.total - progress.done - work.length;
   return (
-    <li className="planning-project">
-      <Link
-        className="planning-project-link"
-        to={paths.boundedProject(area, project.id)}
-        aria-labelledby={title}
-        title={project.title}
-      >
+    <li className="planning-project" data-preview={showTasks ? '' : undefined}>
+      <Link className="planning-project-link" to={href} aria-labelledby={title} title={project.title}>
         <div className="planning-project-heading">
           <h4 id={title} className="planning-project-title">
             {project.title}
           </h4>
-          <ArrowRight aria-hidden size={16} className="shrink-0 text-ink-3" />
-        </div>
-        {description ? <p className="planning-project-description">{description}</p> : null}
-        <div className="planning-project-progress">
-          <SegmentedProgress progress={progress} className="min-w-0 flex-1" />
-          <span className="nums shrink-0 text-meta text-ink-2">
-            {progress.total === 0
-              ? 'No delivery tasks'
-              : formatInt(progress.done) + ' of ' + formatInt(progress.total) + ' done'}
+          <span className="planning-project-open nums">
+            {progress.total > 0 ? formatInt(progress.total) + (progress.total === 1 ? ' task' : ' tasks') : null}
+            <ArrowUpRight aria-hidden size={15} />
           </span>
         </div>
-        {project.phases?.length || project.status !== 'open' || progress.blocked || progress.inProgress ? (
-          <ul className="planning-project-phases">
-            {project.phases?.length ? (
-              project.phases.map((phase) => {
-                const phaseMark = statusMarkOfStored(phase.status);
-                const delivered = 'resolution' in phase && phase.resolution === 'done';
-                const muted = phaseMark === 'done' && !delivered;
-                return (
-                  <li key={phase.id}>
-                    <StatusMark status={phaseMark} size={15} muted={muted} label={muted ? 'Closed' : undefined} />
-                    <span>{phase.title}</span>
-                  </li>
-                );
-              })
-            ) : project.status === 'open' ? (
-              <>
-                {progress.blocked ? (
-                  <li>
-                    <StatusMark status="blocked" size={15} label={null} />
-                    {formatInt(progress.blocked)} blocked
-                  </li>
-                ) : null}
-                {progress.inProgress ? (
-                  <li>
-                    <StatusMark status="in-progress" size={15} label={null} />
-                    {formatInt(progress.inProgress)} in progress
-                  </li>
-                ) : null}
-              </>
-            ) : (
-              <li>
-                <StatusMark status={mark} size={15} label={null} />
-                <span>{STATUS_MARK_LABELS[mark]}</span>
-              </li>
-            )}
-          </ul>
+        {description && !showTasks ? <p className="planning-project-description">{description}</p> : null}
+        {progress.total > 0 ? (
+          <>
+            <div className="planning-project-progress">
+              <SegmentedProgress progress={progress} />
+            </div>
+            <ProjectProgressLabels progress={progress} className="mt-1" />
+          </>
+        ) : (
+          <span className="text-meta text-ink-2">No delivery tasks</span>
+        )}
+        {project.status !== 'open' ? (
+          <span className="flex items-center gap-1.5 text-meta text-ink-2">
+            <StatusMark status={mark} size={14} label={null} /> {STATUS_MARK_LABELS[mark]}
+          </span>
         ) : null}
       </Link>
+      {onToggle ? (
+        <button
+          type="button"
+          className="planning-project-toggle"
+          aria-expanded={showTasks}
+          aria-controls={preview}
+          aria-label={(showTasks ? 'Hide' : 'Show') + ' open tasks for ' + project.title}
+          onClick={onToggle}
+        >
+          {showTasks ? 'Hide open tasks' : 'Show open tasks'} <ChevronDown aria-hidden size={14} />
+        </button>
+      ) : null}
+      <div id={preview} hidden={!showTasks || (work.length === 0 && more <= 0)}>
+        {work.length > 0 ? (
+          <ul className="planning-task-list planning-project-tasks" aria-label={'Open tasks in ' + project.title}>
+            {work.map(({ task, mark }) => (
+              <li key={task.id}>
+                <PlanningTaskLink
+                  id={task.id}
+                  title={task.title}
+                  mark={mark}
+                  detail={workRowDetail(task, mark, board) ?? task.id}
+                  blocked={mark === 'blocked'}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {more > 0 ? (
+          <Link to={href} className="planning-project-toggle">
+            {work.length ? 'View all open tasks' : 'Open Project tasks'} <ArrowRight aria-hidden size={14} />
+          </Link>
+        ) : null}
+      </div>
     </li>
+  );
+}
+
+function workRowDetail(task: BoardTask, mark: ReturnType<typeof statusMarkFor>, board: PlanningBoard) {
+  if (mark === 'blocked') {
+    const waiting = waitingOn(task, board.statuses);
+    if (waiting.length === 0) return 'Blocked';
+    return formatInt(waiting.length) + (waiting.length === 1 ? ' blocker' : ' blockers');
+  }
+  return task.assignee ? actorLabel(task.assignee, task.actors) : null;
+}
+
+function PlanningTaskLink({
+  id,
+  title,
+  mark,
+  detail,
+  blocked,
+}: {
+  id: string;
+  title: string;
+  mark: ReturnType<typeof statusMarkFor>;
+  detail: string;
+  blocked?: boolean;
+}) {
+  const paths = usePaths();
+  return (
+    <Link to={paths.task(id)} className="planning-task-link">
+      <StatusMark status={mark} />
+      <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">{title}</span>
+      <span className="planning-task-detail nums" title={detail}>
+        {detail}
+      </span>
+      {blocked ? <ChevronRight aria-hidden size={14} className="shrink-0 text-ink-3" /> : null}
+    </Link>
   );
 }
 
@@ -182,10 +295,12 @@ export function PlanningTasks({
   title,
   tasks,
   epicProgress,
+  board,
 }: {
   title: string;
   tasks: readonly AreaRoot[];
   epicProgress?: BoardArea['epicProgress'];
+  board?: PlanningBoard;
 }) {
   const paths = usePaths();
   const heading = useId();
@@ -197,9 +312,23 @@ export function PlanningTasks({
       </h3>
       <ul className="planning-task-list">
         {tasks.map((task) => {
-          const mark = statusMarkOfStored(task.status);
+          const row = board?.byId.get(task.id);
+          const mark = row && board ? statusMarkFor(row, board.statuses, board.held) : statusMarkOfStored(task.status);
           const epic = task.type === 'epic';
           const progress = epic ? epicProgress?.get(task.id) : undefined;
+          if (!epic && task.status !== 'closed') {
+            return (
+              <li key={task.id}>
+                <PlanningTaskLink
+                  id={task.id}
+                  title={task.title}
+                  mark={mark}
+                  detail={(row && board ? workRowDetail(row, mark, board) : null) ?? task.id}
+                  blocked={mark === 'blocked'}
+                />
+              </li>
+            );
+          }
           return (
             <li key={task.id}>
               <Link to={paths.task(task.id)} className="planning-task-link">
@@ -230,38 +359,65 @@ export function PlanningTasks({
   );
 }
 
-export function PlanningWaiting({
-  tasks,
-  epicNames,
-  more,
-}: {
-  tasks: readonly BoardTask[];
-  epicNames: ReadonlyMap<string, string>;
-  more?: string;
-}) {
+const ASK_LABEL: Record<InboxAsk, string> = {
+  approve: 'Approval',
+  choose: 'Decision',
+  answer: 'Question',
+  do: 'Request',
+  done: 'Task',
+};
+
+export function PlanningWaiting({ tasks, more }: { tasks: readonly BoardTask[]; more?: string }) {
   const paths = usePaths();
+  const location = useLocation();
   const heading = useId();
   if (tasks.length === 0) return null;
   return (
     <section className="planning-waiting" aria-labelledby={heading}>
-      <h3 id={heading} className="planning-waiting-heading">
-        <StatusMark status="waiting" label={null} size={16} /> Waiting for you
-        <span className="planning-waiting-count nums">{formatInt(tasks.length)}</span>
+      <h3 id={heading} className="planning-section-title planning-waiting-heading">
+        Waiting for you <span className="planning-waiting-count nums">{formatInt(tasks.length)}</span>
       </h3>
-      <ul className="m-0 grid list-none gap-3 divide-y divide-border p-0">
-        {tasks.slice(0, more ? 3 : tasks.length).map((task) => {
-          const parent = task.parent === null ? undefined : epicNames.get(task.parent);
-          const decision = task.issueType === 'decision' || askVerb(task) === 'choose';
+      <ul className="planning-waiting-list">
+        {tasks.slice(0, more ? 3 : tasks.length).map((task, index) => {
+          const ask = askVerb(task);
+          const recommendation = ask === 'choose' && task.choices?.options.find((option) => option.recommended);
+          const options = ask === 'choose' ? task.choices?.options.length : undefined;
+          const primary = index === 0 && ask === 'approve';
+          const href =
+            ask === 'done'
+              ? paths.task(task.id)
+              : paths.focus + '?' + new URLSearchParams({ area: task.project, task: task.id });
+          const action =
+            ask === 'choose' && options
+              ? 'Compare ' + formatInt(options) + ' options'
+              : ask === 'answer'
+                ? 'Answer question'
+                : ask === 'approve'
+                  ? 'Review approval'
+                  : 'Review request';
           return (
-            <li key={task.id} className="pb-3 last:pb-0">
-              <Link to={paths.task(task.id)} className="planning-waiting-link">
-                <span className="planning-waiting-title">{task.title}</span>
-                <span className="text-meta text-ink-2 [overflow-wrap:anywhere]">
-                  {task.id}
-                  {parent ? ' · ' + parent : ''}
+            <li key={task.id}>
+              <Link to={href} state={{ returnTo: location.pathname }} className="planning-waiting-link">
+                <span className="planning-waiting-kind">
+                  {primary ? <StatusMark status="waiting" label={null} /> : null}
+                  {ASK_LABEL[ask]}
                 </span>
-                <span className="planning-waiting-action">
-                  {decision ? 'Review decision' : 'Review task'} <ArrowRight size={14} aria-hidden />
+                <span className="planning-waiting-title">{requestQuestion(task)}</span>
+                {ask === 'approve' && task.pullRequest ? (
+                  <span className="text-label text-ink-2 [overflow-wrap:anywhere]">
+                    Approval turns on auto-merge for{' '}
+                    <span className="text-accent-text">{pullRequestName(task.pullRequest)}</span>.
+                  </span>
+                ) : null}
+                {recommendation ? (
+                  <span className="text-label text-ink-2 [overflow-wrap:anywhere]">
+                    Recommended · {recommendation.label}
+                  </span>
+                ) : null}
+                <span
+                  className={primary ? 'planning-waiting-action planning-waiting-primary' : 'planning-waiting-action'}
+                >
+                  {action} <ArrowRight size={14} aria-hidden />
                 </span>
               </Link>
             </li>
@@ -294,11 +450,9 @@ export function PlanningChanges({ changes }: { changes: readonly ProjectActivity
     );
   });
   return (
-    <section aria-labelledby={heading}>
-      <h3 id={heading} className="planning-section-title">
-        Recent changes
-      </h3>
-      <ul className="planning-changes">
+    <details className="planning-history">
+      <summary id={heading}>Recent changes</summary>
+      <ul className="planning-changes" aria-labelledby={heading}>
         {distinct.map((change) => {
           const actor = change.choice?.by ?? change.actor;
           const name = actorLabel(actor);
@@ -326,6 +480,6 @@ export function PlanningChanges({ changes }: { changes: readonly ProjectActivity
           );
         })}
       </ul>
-    </section>
+    </details>
   );
 }

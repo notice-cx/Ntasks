@@ -600,7 +600,37 @@ export function fixtureSeed(nowMs: number, planning = false): FixtureSeed {
       progress: { done: 2, total: 5, retired: 0, inProgress: 1, blocked: 2 },
       phases: [{ id: phase.id, title: phase.title, status: 'closed', progress: { done: 1, total: 1, retired: 0 } }],
     };
-    return { projects, tasks, comments, fields, aliases: new Map(), home: { planning: { web: { goal, project } } } };
+    const outcomes = tasks.flatMap((task, seq): HomeOutcome[] => {
+      const delivery = task.delivery;
+      const actor = task.metadata?.noticeos_closed_by;
+      if (!task.closedAt || (delivery?.stage !== 'merged' && delivery?.stage !== 'live') || typeof actor !== 'string')
+        return [];
+      const area = projects.find((area) => area.logicalKey === task.project)!;
+      return [
+        {
+          seq,
+          taskId: task.id,
+          title: task.title,
+          areaKey: task.project,
+          areaName: area.displayName,
+          actor,
+          model: null,
+          at: task.closedAt,
+          kind: 'closed',
+          deliveryStage: delivery.stage,
+          summary: null,
+          proof: delivery.pullRequest ? { url: delivery.pullRequest, label: 'Pull request' } : null,
+        },
+      ];
+    });
+    return {
+      projects,
+      tasks,
+      comments,
+      fields,
+      aliases: new Map(),
+      home: { planning: { web: { goal, project } }, outcomes },
+    };
   }
   return { projects, tasks, comments, fields, aliases: new Map() };
 }

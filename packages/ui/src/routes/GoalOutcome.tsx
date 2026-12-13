@@ -1,8 +1,10 @@
-import type { Goal, GoalCriterion } from '@ntasks/domain';
-import { ArrowRight, ArrowUpRight, Target, Timer } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { Goal, GoalCriterion, GoalObservation } from '@ntasks/domain';
+import { ArrowRight, ArrowUpRight, Target } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useNow } from '../hooks/useNow';
 import { httpUrl } from '../lib/custom-fields';
+import { calendarDay, dayIn, useTimeZone } from '../lib/dates';
+import { actorLabel } from '../lib/task-model';
 
 const COMPARISON = {
   lt: 'Under',
@@ -32,9 +34,8 @@ export function GoalAssessment({ goal }: { goal: Goal }) {
   return <span className="text-meta font-medium text-ink-2">{OUTCOMES[goal.attainment]}</span>;
 }
 
-export function GoalHeading({ goal, href, evidence }: { goal: Goal; href?: string; evidence?: ReactNode }) {
+export function GoalHeading({ goal, href }: { goal: Goal; href?: string }) {
   const { criterion, latestObservation } = goal;
-  const source = latestObservation && httpUrl(latestObservation.source);
   return (
     <header className="planning-goal-heading">
       <div className="min-w-0">
@@ -53,28 +54,56 @@ export function GoalHeading({ goal, href, evidence }: { goal: Goal; href?: strin
       </div>
       <section className="planning-goal-metric" aria-label="Success criterion">
         {href ? null : <h3 className="sr-only">Success criterion</h3>}
-        <p className="planning-goal-measure">
-          <Timer aria-hidden size={15} /> {criterion.measure}
-        </p>
-        <p className="planning-goal-target nums">{goalTarget(criterion)}</p>
+        <p className="planning-goal-measure">{criterion.measure}</p>
+        <div className="planning-goal-reading">
+          {latestObservation ? (
+            <strong className="planning-goal-current nums">
+              {measurement(latestObservation.value, latestObservation.unit)}
+            </strong>
+          ) : null}
+          <span className="planning-goal-target nums">Target {goalTarget(criterion, true)}</span>
+        </div>
+        {latestObservation ? (
+          <GoalEvidence observation={latestObservation} showActor={href === undefined} />
+        ) : (
+          <p className="m-0 text-meta text-ink-2">{criterion.population}</p>
+        )}
+        {latestObservation && latestObservation.population !== criterion.population ? (
+          <p className="m-0 text-meta text-ink-2">Target group · {criterion.population}</p>
+        ) : null}
         <GoalAssessment goal={goal} />
-        {evidence ??
-          (latestObservation &&
-            (source ? (
-              <a href={source} className="planning-goal-observation nums">
-                {measurement(latestObservation.value, latestObservation.unit)}
-                <span className="sr-only"> · Evidence from {new URL(source).hostname}</span>
-                <ArrowUpRight aria-hidden size={13} />
-              </a>
-            ) : (
-              <p className="planning-goal-observation nums">
-                {measurement(latestObservation.value, latestObservation.unit)}
-              </p>
-            )))}
-        <p className="m-0 text-meta text-ink-3">{criterion.population}</p>
       </section>
     </header>
   );
+}
+
+export function GoalEvidence({ observation, showActor }: { observation: GoalObservation; showActor: boolean }) {
+  const url = httpUrl(observation.source);
+  return (
+    <p className="planning-goal-evidence">
+      <GoalDate at={observation.observedAt} /> · {observation.population}
+      {showActor ? ' · Recorded by ' + actorLabel(observation.actor) : null}
+      {' · '}
+      {url === null ? (
+        observation.source
+      ) : (
+        <a
+          href={url}
+          aria-label={'Goal evidence source · ' + new URL(url).hostname}
+          className="inline-flex items-center gap-1 text-accent-text hover:underline"
+        >
+          Source
+          <ArrowUpRight aria-hidden size={13} />
+        </a>
+      )}
+    </p>
+  );
+}
+
+export function GoalDate({ at }: { at: string }) {
+  const zone = useTimeZone();
+  const now = useNow();
+  return <time dateTime={at}>{calendarDay(dayIn(Date.parse(at), zone), now, zone)}</time>;
 }
 
 export function CriterionLine({ criterion }: { criterion: GoalCriterion }) {

@@ -367,6 +367,14 @@ async function drive(): Promise<readonly Sample[]> {
     }),
     'approval',
   );
+  const check = await create({ title: 'Verify the server update' });
+  await tool(owner, 'link_tasks', { task: update, to: check, type: 'blocks' });
+  await tool(owner, 'claim_task', { task: check });
+  const releasePreview = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(releasePreview.asks.find((ask) => ask.taskId === performed)).toMatchObject({
+    pullRequest: 'https://github.com/example/site/pull/7',
+    otherBlocker: { id: check, title: 'Verify the server update' },
+  });
   await as('POST /api/gates/:id/performed', `/api/gates/${performed}/performed`, inProject({ note: 'Done here.' }));
 
   const mailing = (await tool(owner, 'create_task', { project: projectId, title: 'Email the list' })).id as string;

@@ -1,0 +1,21 @@
+/* Keep the site artwork out of the embeddable UI bundle. */
+[data-ntasks].dark .home-heading {
+  position: relative;
+  isolation: isolate;
+  min-height: clamp(68px, 7vw, 96px);
+}
+
+[data-ntasks].dark .home-heading::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 max(7rem, 18%);
+  z-index: -1;
+  pointer-events: none;
+  background: url('../../site/src/images/ridgeline.webp') center 30% / cover no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 38%);
+  opacity: 0.66;
+}
+
+@media (forced-colors: active) {
+  [data-ntasks].dark .home-heading::before { display: none; }
+}

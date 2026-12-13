@@ -825,10 +825,39 @@ export function createFixtureTasksApi({
       const area = areaByKey.get(task.project);
       const kind = inboxAsk(withLinks(task));
       if (!area || !kind) return [];
+      const pullRequest = gatedPullRequest(task);
+      const otherBlocker =
+        task.issueType === 'gate'
+          ? state.tasks
+              .filter(
+                (work) =>
+                  work.project === task.project &&
+                  work.status !== 'closed' &&
+                  work.dependencies.some((edge) => edge.type === 'blocks' && edge.id === task.id),
+              )
+              .flatMap((work) => work.dependencies)
+              .filter((edge) => edge.type === 'blocks' && edge.id !== task.id)
+              .map((edge) =>
+                state.tasks.find(
+                  (other) => other.id === edge.id && other.project === task.project && other.status !== 'closed',
+                ),
+              )
+              .find(Boolean)
+          : undefined;
       const recommendation = task.choices?.options.find((option) => option.recommended === true);
       return [
         {
           taskId: task.id,
+          ...(pullRequest ? { pullRequest } : {}),
+          ...(otherBlocker
+            ? {
+                otherBlocker: {
+                  id: otherBlocker.id,
+                  title: otherBlocker.title,
+                  assignee: otherBlocker.assignee ?? null,
+                },
+              }
+            : {}),
           areaKey: task.project,
           areaName: area.displayName,
           title: task.title,

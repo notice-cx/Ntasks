@@ -4,6 +4,7 @@ import { BrowserRouter } from 'react-router-dom';
 import '@notice-cx/ntasks-ui/styles.css';
 import { Shell } from './shell';
 import './shell.css';
+import './home.css';
 
 const root = document.getElementById('root');
 if (!root) throw new Error('index.html has no #root element.');

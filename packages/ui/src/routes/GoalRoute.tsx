@@ -1,6 +1,6 @@
-import type { AreaRoot, GoalHistoryEntry, GoalObservation } from '@ntasks/domain';
+import type { AreaRoot, GoalHistoryEntry } from '@ntasks/domain';
 import { useInfiniteQuery, useQueries } from '@tanstack/react-query';
-import { ArrowLeft, ArrowUpRight, Target } from 'lucide-react';
+import { ArrowLeft, Target } from 'lucide-react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, retryRead } from '../api/client';
 import { planningRefresh } from '../hooks/useOperatorHome';
@@ -9,17 +9,12 @@ import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
 import type { BoardArea } from '../lib/board-read';
-import { useNow } from '../hooks/useNow';
 import { useAnswerHides } from '../hooks/useTasks';
-import { calendarDay, dayIn, useTimeZone } from '../lib/dates';
-import { httpUrl } from '../lib/custom-fields';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
-import { actorLabel } from '../lib/task-model';
 import { PlanningRoots } from './AreaPlanning';
-import { PlanningWaiting } from './AreaOverviewSections';
 import { PlanningRequest } from './PlanningRequest';
-import { CriterionLine, GoalHeading, measurement } from './GoalOutcome';
+import { CriterionLine, GoalDate, GoalEvidence, GoalHeading, measurement } from './GoalOutcome';
 
 const BODY = 'planning-frame';
 
@@ -87,26 +82,14 @@ export default function GoalRoute() {
       <article className="planning-page" data-goal-detail="" aria-labelledby={`goal-${goal.id}`}>
         <div className="planning-goal">
           {back}
-          <GoalHeading
-            goal={goal}
-            evidence={
-              goal.latestObservation && (
-                <Evidence
-                  observation={goal.latestObservation}
-                  showPopulation={goal.latestObservation.population !== goal.criterion.population}
-                />
-              )
-            }
-          />
+          <GoalHeading goal={goal} />
         </div>
         <PlanningRoots
           key={goal.id}
           area={area}
           group={goal.id}
-          waiting={(roots) => {
-            const tasks = waiting(roots).filter((task) => !hides(task.id, area.fetchedAt));
-            return tasks.length ? <PlanningWaiting tasks={tasks} epicNames={area.epicNames} /> : null;
-          }}
+          waiting={waiting}
+          hideWaiting={(id) => hides(id, area.fetchedAt)}
         />
         <div className="planning-request">
           <PlanningRequest key={area.key + goal.id} area={area.key} goal={goal} />
@@ -183,32 +166,6 @@ function useGoalWaiting(area: BoardArea, goalId: string) {
   };
 }
 
-function Evidence({ observation, showPopulation = true }: { observation: GoalObservation; showPopulation?: boolean }) {
-  const url = httpUrl(observation.source);
-  return (
-    <div className="grid min-w-0 gap-1 [overflow-wrap:anywhere]">
-      <strong className="nums text-[20px]/6 font-semibold text-ink">
-        {measurement(observation.value, observation.unit)}
-      </strong>
-      {showPopulation ? <span className="text-meta text-ink-3">{observation.population}</span> : null}
-      <span className="text-meta text-ink-3">
-        Observed <GoalDate at={observation.observedAt} /> · recorded by {actorLabel(observation.actor)}
-      </span>
-      {url === null ? (
-        <p className="m-0 text-label text-ink-2">{observation.source}</p>
-      ) : (
-        <a
-          href={url}
-          className="inline-flex w-fit items-center gap-1 text-label text-accent-text underline-offset-3 hover:underline"
-        >
-          {new URL(url).hostname} <span className="sr-only">evidence source</span>{' '}
-          <ArrowUpRight aria-hidden size={14} />
-        </a>
-      )}
-    </div>
-  );
-}
-
 function HistoryRow({ entry }: { entry: GoalHistoryEntry }) {
   return (
     <li className="grid min-w-0 gap-1 py-2.5">
@@ -220,14 +177,13 @@ function HistoryRow({ entry }: { entry: GoalHistoryEntry }) {
           <CriterionLine criterion={entry.criterion} />
         </>
       ) : (
-        <Evidence observation={entry.observation} />
+        <>
+          <strong className="nums text-sm font-semibold text-ink">
+            {measurement(entry.observation.value, entry.observation.unit)}
+          </strong>
+          <GoalEvidence observation={entry.observation} showActor />
+        </>
       )}
     </li>
   );
-}
-
-function GoalDate({ at }: { at: string }) {
-  const zone = useTimeZone();
-  const now = useNow();
-  return <time dateTime={at}>{calendarDay(dayIn(Date.parse(at), zone), now, zone)}</time>;
 }

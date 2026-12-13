@@ -233,6 +233,10 @@ function droppedSince(row: TaskRow, dependencies: readonly LinkJson[], dependent
   return [...dropped.values()].sort(byId);
 }
 
+/** The JSON array of task t's external links. */
+export const EXTERNAL_LINKS = `(SELECT json_group_array(json_object('url', x.url, 'title', x.title, 'kind', x.kind))
+     FROM task_external_links x WHERE x.task_id = t.id)`;
+
 /** External links from their JSON array, ordered by URL, so every read lists them alike. */
 export function externalLinks(text: string): ExternalLink[] {
   return (JSON.parse(text) as ExternalLink[]).sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));

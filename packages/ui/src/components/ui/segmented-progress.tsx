@@ -1,5 +1,39 @@
 import type { ProjectProgress } from '@ntasks/domain';
+import { formatInt } from '../../lib/format';
 import { cn } from '../../lib/utils';
+import { StatusMark } from './symbols';
+
+function progressSegments({ done, inProgress = 0, blocked = 0, total }: ProjectProgress) {
+  return [
+    { count: done, color: 'bg-done', status: 'done', mark: 'done' },
+    { count: inProgress, color: 'bg-accent', status: 'in progress', mark: 'in-progress' },
+    { count: blocked, color: 'bg-block', status: 'blocked', mark: 'blocked' },
+    { count: total - done - inProgress - blocked, color: 'bg-border', status: 'remaining', mark: 'open' },
+  ] as const;
+}
+
+export function ProjectProgressLabels({
+  progress,
+  hideDone = false,
+  className,
+}: {
+  progress: ProjectProgress;
+  hideDone?: boolean;
+  className?: string;
+}) {
+  const segments = progressSegments(progress).filter(({ count, mark }) => count > 0 && (!hideDone || mark !== 'done'));
+  if (segments.length === 0) return null;
+  return (
+    <ul className={cn('nums m-0 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-meta text-ink-2', className)}>
+      {segments.map(({ count, status, mark }) => (
+        <li key={mark} className="flex items-center gap-1.5">
+          <StatusMark status={mark} size={14} label={null} />
+          {formatInt(count)} {status}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 export function SegmentedProgress({
   progress,
@@ -10,14 +44,8 @@ export function SegmentedProgress({
   label?: string;
   className?: string;
 }) {
-  const { done, inProgress = 0, blocked = 0, total } = progress;
-  const remaining = total - done - inProgress - blocked;
-  const segments = [
-    { count: done, color: 'bg-done', status: 'done' },
-    { count: inProgress, color: 'bg-accent', status: 'in progress' },
-    { count: blocked, color: 'bg-block', status: 'blocked' },
-    { count: remaining, color: 'bg-border', status: 'remaining' },
-  ].filter(({ count }) => count > 0);
+  const { done, total } = progress;
+  const segments = progressSegments(progress).filter(({ count }) => count > 0);
   return (
     <div
       role="progressbar"

@@ -99,6 +99,16 @@
   line-height: 1.3;
 }
 
+[data-ntasks] .project-work-counts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
 [data-ntasks] .project-work-count {
   color: var(--ink-3);
   font-size: 12px;
@@ -251,9 +261,11 @@
 }
 
 [data-ntasks] .project-work-need {
+  max-width: 32%;
   flex-shrink: 0;
   color: var(--ink-2);
   font-size: 12px;
+  text-align: end;
 }
 
 [data-ntasks] .project-work-rail {
