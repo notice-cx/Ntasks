@@ -1,6 +1,6 @@
 {
   "name": "@notice-cx/ntasks-ui",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "The Ntasks workspace as a React component, including decisions, Area planning, tasks and agent activity, with the signed-in person's permissions.",
   "license": "AGPL-3.0-only",
   "homepage": "https://github.com/notice-cx/Ntasks/tree/main/packages/ui#readme",
