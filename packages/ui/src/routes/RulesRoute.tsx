@@ -27,6 +27,8 @@ import {
   ruleTitle,
   RuleIcon,
   PermissionIcon,
+  isRuleReport,
+  type RuleReport,
 } from './rules/rule-display';
 import { MarkdownText } from './tasks/task-markdown';
 import { TaskPrefixesProvider } from './tasks/task-prefixes';
@@ -130,8 +132,16 @@ function RuleList({ focusComposer, areaKey }: { focusComposer: boolean; areaKey:
   const save = useSaveRule();
   const api = useTasksApi();
   const canManage = useCanManageRules() && api.createRule !== undefined;
+  const activity = useRuleActivity(read.data?.some((rule) => ruleEnforcement(rule.action) === 'external') ?? false);
   const areas = catalog.data ?? [];
   const rules = read.data?.filter((rule) => rule.status !== 'removed') ?? [];
+  const versions = new Map(rules.map((rule) => [rule.id, rule.version]));
+  const reports = new Map<string, RuleReport>();
+  for (const { ruleId, event } of activity.data ?? []) {
+    if (!reports.has(ruleId) && versions.get(ruleId) === event.version && isRuleReport(event)) {
+      reports.set(ruleId, event);
+    }
+  }
   usePageTitle('Rules');
 
   if (read.data === undefined) {
@@ -197,12 +207,26 @@ function RuleList({ focusComposer, areaKey }: { focusComposer: boolean; areaKey:
                       {rule.action === 'guidance' ? rule.instruction : ruleTitle(rule.action)}
                     </span>
                     <span className="text-meta text-ink-3 [overflow-wrap:anywhere]">
-                      {ruleStatus(rule)} · {enforcementLabel(rule.action)} ·{' '}
-                      {rule.areaIds.length > 2 ? `${rule.areaIds.length} Areas` : areaNames(areas, rule.areaIds)} ·{' '}
-                      {rule.id}
+                      {rule.areaIds.length > 2 ? `${rule.areaIds.length} Areas` : areaNames(areas, rule.areaIds)}
+                      {rule.repository ? ` · ${rule.repository}` : null}
+                      {' · '}
+                      {ruleStatus(rule)} · {enforcementLabel(rule.action)}
                     </span>
                     {rule.action !== 'guidance' ? (
-                      <span className="truncate text-meta text-ink-2">{rule.repository ?? rule.instruction}</span>
+                      <span className="line-clamp-2 text-meta text-ink-2 wrap-anywhere">{rule.instruction}</span>
+                    ) : null}
+                    {ruleEnforcement(rule.action) === 'external' ? (
+                      <RuleReportLine
+                        report={reports.get(rule.id)}
+                        areas={areas}
+                        empty={
+                          api.ruleActivity === undefined || activity.isError
+                            ? 'Tool reports unavailable here.'
+                            : activity.data === undefined
+                              ? 'Loading tool reports…'
+                              : 'No report in recent rule activity.'
+                        }
+                      />
                     ) : null}
                   </span>
                   <span className="flex items-center gap-1.5 text-label text-ink-2 max-sm:col-start-2 max-sm:row-start-2 max-sm:pt-1.5">
@@ -269,8 +293,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
   const task = useTask(rule.taskId, rule.status === 'draft' ? (taskArea?.key ?? null) : null, false, 15_000);
   const waiting = task.data && inboxAsk(task.data.task) !== null;
   const latestReport = rule.history.find(
-    (event) =>
-      event.version === rule.version && (event.kind === 'confirmed' || event.kind === 'blocked') && event.areaId,
+    (event): event is RuleReport => event.version === rule.version && isRuleReport(event),
   );
   const StateIcon = rule.status === 'active' ? CircleCheck : rule.status === 'paused' ? Pause : FileText;
   const prefixes = new Set(areas.map((area) => area.prefix));
@@ -291,7 +314,13 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
           </h1>
         </div>
         <span className="inline-flex items-center gap-1.5 text-label text-ink-2">
-          <StateIcon size={15} aria-hidden className={rule.status === 'active' ? 'text-done' : 'text-ink-3'} />
+          <StateIcon
+            size={15}
+            aria-hidden
+            className={
+              rule.status === 'active' && ruleEnforcement(rule.action) === 'ntasks' ? 'text-done' : 'text-ink-3'
+            }
+          />
           {ruleStatus(rule)} · {enforcementLabel(rule.action)}
         </span>
       </header>
@@ -321,14 +350,10 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
               {rule.status === 'active'
                 ? enforcementNote(rule.action)
                 : 'An agent will check this rule for each Area before it takes effect.'}
-              {rule.status === 'active' && ruleEnforcement(rule.action) === 'external' ? (
-                <span className={cn(WORDS, 'mt-1 block text-meta text-ink-3')}>
-                  {latestReport?.areaId
-                    ? `Latest report · ${areaNames(areas, [latestReport.areaId])} · ${actorLabel(latestReport.actor)} ${latestReport.kind === 'blocked' ? 'blocked' : 'confirmed'} an action`
-                    : 'No tool has reported an action for this version.'}
-                </span>
-              ) : null}
             </p>
+          ) : null}
+          {ruleEnforcement(rule.action) === 'external' ? (
+            <RuleReportLine report={latestReport} areas={areas} empty="No report for this version in rule history." />
           ) : null}
           {rule.summary ? (
             <section aria-label="Reviewed rule" className="min-w-0 border-t border-border pt-4">
@@ -482,6 +507,31 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
         </div>
       </div>
     </>
+  );
+}
+
+function RuleReportLine({
+  report,
+  areas,
+  empty,
+}: {
+  report: RuleReport | undefined;
+  areas: readonly TaskArea[];
+  empty: string;
+}) {
+  const zone = useTimeZone();
+  return (
+    <span className="text-meta text-ink-2 wrap-anywhere" data-rule-report="">
+      {report === undefined ? (
+        empty
+      ) : (
+        <>
+          Latest report · {areaNames(areas, [report.areaId])} · {actorLabel(report.actor)}{' '}
+          {report.kind === 'blocked' ? 'blocked' : 'confirmed'} an action ·{' '}
+          <time dateTime={report.at}>{calendarDay(dayIn(Date.parse(report.at), zone), Date.now(), zone)}</time>
+        </>
+      )}
+    </span>
   );
 }
 

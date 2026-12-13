@@ -1,6 +1,6 @@
 import { useId, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { BurndownDay, BurndownPage } from '../api/types';
-import { dayCounts, holdsTasks, isRecorded, niceCeil, openChange, weekTicks } from '../lib/burndown';
+import { dayCounts, holdsTasks, isRecorded, niceCeil, weekTicks } from '../lib/burndown';
 import { calendarDay, dayLabel } from '../lib/dates';
 import { formatInt } from '../lib/format';
 import { cn } from '../lib/utils';
@@ -34,7 +34,6 @@ export function BurndownChart({ page, nowMs, zone }: { page: BurndownPage; nowMs
       <h2 id={titleId} className="text-label font-semibold text-ink">
         Open tasks
       </h2>
-      <span className="text-meta text-ink-3">Last 8 weeks</span>
     </div>
   );
   if (first === -1 || !holdsTasks(days)) {
@@ -52,7 +51,6 @@ export function BurndownChart({ page, nowMs, zone }: { page: BurndownPage; nowMs
   const openMax = 2 * niceCeil(Math.max(...recorded.map((day) => day.open)) / 2);
   const flowMax = niceCeil(Math.max(...recorded.map((day) => Math.max(day.created, day.done + day.closedNotDone))));
   const today = days.at(-1)!;
-  const change = openChange(days);
   const x = (index: number) => `${((index + 0.5) / n) * 100}%`;
   const y = (open: number) => (1 - open / openMax) * 100;
   const points = days.flatMap((day, index) => (isRecorded(day) ? [`${index + 0.5},${y(day.open)}`] : []));
@@ -83,18 +81,6 @@ export function BurndownChart({ page, nowMs, zone }: { page: BurndownPage; nowMs
         {header}
         <Legend />
       </div>
-      <p className="nums flex flex-wrap items-baseline gap-x-2 text-sm font-normal text-ink-2" data-burndown-summary="">
-        <span>
-          <b className="text-heading text-ink">{formatInt(isRecorded(today) ? today.open : 0)}</b> open
-        </span>
-        {change !== null ? (
-          <span className="text-ink-3">
-            {change.change === 0
-              ? `Same as on ${calendarDay(change.since, nowMs, zone)}`
-              : `${formatInt(Math.abs(change.change))} ${change.change < 0 ? 'fewer' : 'more'} than on ${calendarDay(change.since, nowMs, zone)}`}
-          </span>
-        ) : null}
-      </p>
       <p className="nums min-h-4 text-meta text-ink-3" aria-live="polite" data-burndown-readout="">
         {shown === null
           ? isRecorded(today)

@@ -59,7 +59,7 @@ export type Stage = (typeof STAGES)[number];
 export const STAGE_LABELS: Readonly<Record<Stage, string>> = Object.freeze({
   progress: 'In progress',
   shipping: 'Waiting to ship',
-  live: 'Live',
+  live: 'Delivered',
 });
 
 export type LiveBoard = Readonly<Record<Stage, readonly BoardTask[]>>;
@@ -84,7 +84,7 @@ export function stageTime(task: BoardTask): string | null {
  * The Live board's columns. In progress uses the List view's activity order.
  * Waiting to ship holds tasks in progress whose work names a pull request,
  * built work waiting for a merge, and merged work waiting for a deploy.
- * Live holds work that reached its last stage within `shipped`. A decision
+ * Delivered holds work that reached its last stage within `shipped`. A decision
  * or approval ships nothing. The board read takes precedence over the
  * separate read of closed work still waiting to ship, which can lag behind.
  */

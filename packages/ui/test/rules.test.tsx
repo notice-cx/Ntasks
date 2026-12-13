@@ -61,9 +61,24 @@ it('shows reviewed Area details and keeps a removed rule in activity', async () 
   const now = Date.now();
   const seed = fixtureSeed(now);
   const reviewed = fixtureRule(now);
-  seed.rules = [reviewed.rule];
+  seed.rules = [
+    reviewed.rule,
+    {
+      ...reviewed.rule,
+      id: 'rule-2',
+      action: 'production_access',
+      version: reviewed.rule.version + 1,
+    },
+  ];
   seed.tasks.push(reviewed.task);
-  renderApp('/tasks/rules/rule-1', createFixtureTasksApi({ seed, rules: true }));
+  renderApp('/tasks/rules', createFixtureTasksApi({ seed, rules: true }));
+  const migration = await screen.findByRole('link', { name: /Database migrations/ });
+  expect(migration.textContent).toContain('Example web app');
+  expect(migration.textContent).toContain('Tool must check');
+  expect((await within(migration).findByText(/Latest report · Example web app/)).textContent).toContain('blocked');
+  const production = screen.getByRole('link', { name: /Production access/ });
+  expect(within(production).getByText('No report in recent rule activity.')).toBeTruthy();
+  fireEvent.click(migration);
   const definition = await screen.findByRole('article', { name: 'Rule definition' });
   expect(within(definition).getByRole('heading', { name: 'Why' })).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Example web app' })).toBeTruthy();

@@ -40,16 +40,16 @@ const STALLED_SHOWN = 5;
 
 /** What each group holds, in words. */
 const GROUP_RULES: Readonly<Record<Activity, string>> = Object.freeze({
-  active: 'Changed in the last hour',
-  quiet: 'Last change 1 hour to 1 day ago',
-  stalled: 'Nothing for 1 day or more',
+  active: 'Last update within 1 hour',
+  quiet: 'Last update 1 hour to 1 day ago',
+  stalled: '1 day or more since the last update, or none recorded',
 });
 
-/** The page's two views: the board, which it opens on, and the list, at `?view=list`. */
+/** The page's two views: Delivery, which it opens on, and Agent activity, at `?view=list`. */
 type LiveView = 'board' | 'list';
 const VIEWS: readonly { value: LiveView; label: string }[] = [
-  { value: 'board', label: 'Board' },
-  { value: 'list', label: 'List' },
+  { value: 'board', label: 'Delivery' },
+  { value: 'list', label: 'Agent activity' },
 ];
 
 /**
@@ -146,8 +146,8 @@ export function LiveRoute() {
         title={
           view === 'board'
             ? board.complete && waits.unread.length === 0
-              ? 'No tasks in progress or shipped this week'
-              : 'No tasks in progress or shipped this week in the projects that could be read'
+              ? 'No tasks in progress or delivered this week'
+              : 'No tasks in progress or delivered this week in the projects that could be read'
             : board.complete
               ? 'No tasks in progress'
               : 'No tasks in progress in the projects that could be read'
@@ -169,7 +169,8 @@ export function LiveRoute() {
             mark={<ActivityMark activity={activity} label={null} />}
             label={ACTIVITY_LABELS[activity]}
             count={tasks.length}
-            end={<span className="text-meta font-normal text-ink-3 max-sm:hidden">{GROUP_RULES[activity]}</span>}
+            className="h-auto min-h-9 flex-wrap gap-y-0.5 py-1.5"
+            end={<span className="text-meta font-normal text-ink-3">{GROUP_RULES[activity]}</span>}
           />
           {sections.map((section) => (
             <Fragment key={section.epic?.id ?? 'none'}>
@@ -214,6 +215,7 @@ export function LiveRoute() {
           role="group"
           data-live-summary=""
         >
+          <span className="text-meta text-ink-3">In-progress tasks</span>
           {activityCounts.map((activity) => (
             <span key={activity} className="nums inline-flex items-center gap-1.5 text-label font-medium text-ink-2">
               <ActivityMark activity={activity} label={null} />
@@ -336,7 +338,14 @@ function LiveRow({
       {task.assignee && holder ? (
         <Avatar name={holder} agent={isAgentActor(task.assignee)} model={claimedModel(task)} />
       ) : null}
-      <RowAge>{age === null ? '' : formatAge(age)}</RowAge>
+      <RowAge>
+        {age !== null ? (
+          <time dateTime={task.lastActivityAt ?? undefined}>
+            <span className="sr-only">Last activity </span>
+            {formatAge(age)}
+          </time>
+        ) : null}
+      </RowAge>
       <span
         className="hidden min-w-0 basis-full truncate ps-[23px] text-meta text-ink-3 max-sm:block"
         data-live-phone=""

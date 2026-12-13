@@ -1,11 +1,12 @@
 /**
- * The Live page's board: work in progress, waiting to ship or live, in
+ * The Live page's board: work in progress, waiting to ship or delivered, in
  * three columns. Between two reads a card travels to its new column.
  */
 import { GitBranch, GitMerge, GitPullRequest } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { AreaIcon } from '../../components/AreaIcon';
+import { DeliveryEvidence } from '../../components/DeliveryEvidence';
 import { Avatar } from '../../components/ui/avatar';
 import { StatusMark } from '../../components/ui/symbols';
 import { Tooltip } from '../../components/ui/tooltip';
@@ -31,7 +32,7 @@ import {
 } from '../../lib/live';
 import { usePaths } from '../../lib/paths';
 import { isAgentActor, statusTint } from '../../lib/symbols';
-import { actorLabel, claimedModel, closeAttribution, type BoardTask } from '../../lib/task-model';
+import { actorLabel, claimedModel, closeAttribution, stageLabel, type BoardTask } from '../../lib/task-model';
 import { cn } from '../../lib/utils';
 
 const PHONE = '(width < 40rem)';
@@ -43,7 +44,7 @@ const SHOWN: Readonly<Record<'wide' | 'phone', Readonly<Record<Stage, number>>>>
   phone: { progress: 3, shipping: 3, live: 2 },
 };
 
-/** The Live column's reach, as its switch words it. */
+/** The Delivered column's reach, as its switch words it. */
 const WINDOW_LABELS: readonly { value: ShippedWindow; label: string }[] = [
   { value: 'day', label: '24 hours' },
   { value: 'week', label: '7 days' },
@@ -112,7 +113,7 @@ export function LiveBoardView({
             end={
               stage === 'live' ? (
                 <Tabs
-                  label="Shipped within"
+                  label="Delivered within"
                   items={WINDOW_LABELS}
                   value={shipped}
                   onChange={onShipped}
@@ -155,7 +156,7 @@ function Column({
       data-live-column={stage}
       className="flex min-w-0 flex-col gap-2 rounded-xl bg-canvas p-2"
     >
-      <div className="flex min-h-6 min-w-0 items-center gap-2 px-1">
+      <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1">
         <h2 className="flex min-w-0 items-center gap-2 text-label font-semibold text-ink">
           {COLUMN_MARKS[stage]}
           <span className="whitespace-nowrap">{label}</span>
@@ -222,12 +223,25 @@ function Card({
   const actor = held ? task.assignee : (closer?.by ?? null);
   const name = actor ? actorLabel(actor, task.actors) : null;
   const model = held ? claimedModel(task) : (closer?.model ?? null);
-  const age = ageMs(nowMs, stageTime(task));
+  const at = stageTime(task);
+  const age = ageMs(nowMs, at);
+  const delivery = task.delivery;
   const next = held ? (task.work?.next ?? null) : null;
   const branch = held ? (task.work?.branch ?? null) : null;
   // What its holder recorded: the next step, else the branch where no pull request stands in for it.
   let context: ReactNode = null;
-  if (stage === 'shipping') context = <span>{shippingStep(task)}</span>;
+  if (stage === 'live' && delivery) {
+    context = (
+      <>
+        <span className={delivery.stage === 'live' ? 'text-done' : 'text-ink-2'}>{stageLabel(delivery.stage)}</span>
+        <DeliveryEvidence
+          pullRequest={delivery.pullRequest}
+          commit={delivery.mergeCommit ?? delivery.commit}
+          source={delivery.repository ?? project?.name}
+        />
+      </>
+    );
+  } else if (stage === 'shipping') context = <span>{shippingStep(task)}</span>;
   else if (next) context = <span className="truncate">Next: {next}</span>;
   else if (branch && !pr) {
     context = (
@@ -242,7 +256,11 @@ function Card({
       data-board-card={task.id}
       data-column={stage}
       data-activity={activity ?? undefined}
-      data-status-tint={stage === 'shipping' ? undefined : statusTint(held ? 'in-progress' : 'done', task.resolution)}
+      data-status-tint={
+        stage === 'progress' || delivery?.stage === 'live'
+          ? statusTint(held ? 'in-progress' : 'done', task.resolution)
+          : undefined
+      }
       className={cn(
         'relative flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-status-tint bg-background p-2.5 shadow-raise',
         'transition-colors duration-700 data-landed:border-accent data-landed:bg-accent-soft data-landed:bg-none data-landed:duration-0',
@@ -259,10 +277,9 @@ function Card({
           </>
         ) : null}
         <span className="nums whitespace-nowrap">{task.id}</span>
-        {/* The tint shows how recently its holder worked on it; a screen reader hears it. */}
-        {activity ? <span className="sr-only">{ACTIVITY_LABELS[activity]}</span> : null}
+        {activity ? <span>{ACTIVITY_LABELS[activity]}</span> : null}
         <span className="flex-1" />
-        {pr ? (
+        {pr && stage !== 'live' ? (
           <a
             href={pr}
             target="_blank"
@@ -285,7 +302,10 @@ function Card({
       </Link>
       {context || name || age !== null ? (
         <div className="flex min-w-0 items-center gap-1.5 text-meta text-ink-3">
-          <span className="flex min-w-0 flex-1 items-center gap-1" data-live-context={context ? '' : undefined}>
+          <span
+            className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5 gap-y-0.5"
+            data-live-context={context ? '' : undefined}
+          >
             {context}
           </span>
           {actor && name ? (
@@ -299,7 +319,12 @@ function Card({
               </button>
             </Tooltip>
           ) : null}
-          {age === null ? null : <span className="nums shrink-0">{formatAge(age)}</span>}
+          {age === null ? null : (
+            <time className="nums shrink-0" dateTime={at ?? undefined}>
+              <span className="sr-only">{held ? 'Last activity ' : 'Delivery recorded '}</span>
+              {formatAge(age)}
+            </time>
+          )}
         </div>
       ) : null}
     </article>

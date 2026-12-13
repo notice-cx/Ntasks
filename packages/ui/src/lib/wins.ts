@@ -23,7 +23,7 @@ export function winsByDay<T extends Pick<Win, 'at'>>(wins: readonly T[], zone: s
 /** A day's totals in words, leaving out kinds with zero. */
 export function winsDayRule(counts: Pick<WinsDay, 'shipped' | 'decided' | 'finished'>): string {
   return [
-    counts.shipped > 0 ? `${counts.shipped} shipped` : null,
+    counts.shipped > 0 ? `${counts.shipped} ${counts.shipped === 1 ? 'change' : 'changes'}` : null,
     counts.decided > 0 ? `${counts.decided} decided` : null,
     counts.finished > 0 ? `${counts.finished} finished` : null,
   ]

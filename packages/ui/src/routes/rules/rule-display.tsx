@@ -60,7 +60,9 @@ export function ruleStatus(rule: Rule): string {
 }
 
 export function enforcementLabel(action: RuleAction) {
-  return { ntasks: 'Ntasks', external: 'External policy', guidance: 'Agent instructions' }[ruleEnforcement(action)];
+  return { ntasks: 'Ntasks checks', external: 'Tool must check', guidance: 'Agent instruction' }[
+    ruleEnforcement(action)
+  ];
 }
 
 export function enforcementNote(action: RuleAction): string {
@@ -68,7 +70,7 @@ export function enforcementNote(action: RuleAction): string {
     case 'retire_duplicate':
       return 'Ntasks checks this rule before an agent can close a duplicate.';
     case 'guidance':
-      return 'Agents follow this instruction. It doesn’t change access to any tool.';
+      return 'This instruction guides agents and leaves tool access unchanged.';
     case 'dismiss_stale_review':
       return 'Your GitHub integration must check this rule before dismissing a review.';
     case 'database_migration':
@@ -78,4 +80,10 @@ export function enforcementNote(action: RuleAction): string {
     case 'release':
       return 'Your publishing tool must check this rule before a release.';
   }
+}
+
+export type RuleReport = RuleEvent & { kind: 'confirmed' | 'blocked'; areaId: NonNullable<RuleEvent['areaId']> };
+
+export function isRuleReport(event: RuleEvent): event is RuleReport {
+  return (event.kind === 'confirmed' || event.kind === 'blocked') && event.areaId !== undefined;
 }
