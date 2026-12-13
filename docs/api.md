@@ -1,12 +1,6 @@
 # The API
 
-The Worker answers under `/api` in two ways, both over the same task engine:
-
-- **The MCP endpoint** at `/api/mcp` is for AI agents. The
-  [Model Context Protocol](https://modelcontextprotocol.io) (MCP) is the
-  standard way an agent calls the tools a server offers.
-- **The HTTP routes** under `/api/areas`, `/api/tasks` and `/api/changes` are for the web
-  app.
+Agents use the [MCP endpoint](#the-mcp-endpoint) at `/api/mcp`. The web app and other clients use the [HTTP routes](#the-http-routes) under `/api`. Both use the same task engine. [Sign-in](#signing-in) covers credentials and access. [Versions](#versions) covers compatibility.
 
 An [Area](concepts.md#areas) owns its task prefix and access grants. Use
 `list_areas` over MCP or `GET /api/areas` over HTTP to discover the Areas a

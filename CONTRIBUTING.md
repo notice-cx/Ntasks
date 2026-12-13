@@ -34,7 +34,7 @@ runs Workers on Cloudflare, with a local task store and a local D1 database.
 | [`install.sh`](install.sh), [`skills/ntasks/`](skills/ntasks/) | The command that connects AI agents to Ntasks and installs the Ntasks skill, and the skill ([Connect an agent](docs/agents.md)) |
 | [`tools/migrate/`](tools/migrate/) | The commands that move a Beads task hub into the task store, and back a task store up and restore it, with a verifier |
 | [`tools/cli/`](tools/cli/) | The npm package `ntasks` and its command, `npx ntasks deploy`, which deploys a release to a Cloudflare account and updates it, with the build that makes the package and the Release workflow's notes |
-| [`tools/screenshots/`](tools/screenshots/) | The command that makes the pictures and animated walkthroughs of the web app in the README and the docs |
+| [`tools/screenshots/`](tools/screenshots/) | The local fixtures and commands for capturing the README and docs screenshots and checking phone layouts |
 | [`docs/`](docs/) | Concepts, architecture and the design system |
 | [`spec/`](spec/) | The Shared Work Protocol, a draft open contract for shared work, with its JSON Schemas and their tests, under its own licenses ([spec/README.md](spec/README.md)) |
 

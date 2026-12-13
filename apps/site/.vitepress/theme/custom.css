@@ -1,8 +1,6 @@
 /*
-  VitePress's default theme in the look of www.notice.cx (src/tokens.css):
-  paper and night backgrounds, the signal blue for links and the current
-  page, Inter headlines with tight tracking, the wordmark in Stack Sans
-  Notch, and hairlines instead of tinted panels.
+  The docs and protocol use the site's palette, type and wordmark. VitePress
+  supplies the search, sidebar and page outline.
 */
 
 :root,
@@ -11,7 +9,7 @@
   --vp-font-family-mono: var(--font-mono);
 
   --vp-c-bg: var(--background);
-  --vp-c-bg-alt: var(--background);
+  --vp-c-bg-alt: var(--canvas);
   --vp-c-bg-elv: var(--surface);
   --vp-c-bg-soft: var(--canvas);
 
@@ -26,7 +24,7 @@
   --vp-c-default-soft: var(--hover);
 
   --vp-c-brand-1: var(--accent-text);
-  --vp-c-brand-2: var(--accent);
+  --vp-c-brand-2: color-mix(in srgb, var(--accent-text) 80%, var(--ink));
   --vp-c-brand-3: var(--accent);
   --vp-c-brand-soft: var(--accent-soft);
 
@@ -42,17 +40,17 @@
   --vp-code-block-bg: var(--surface);
 
   --vp-nav-bg-color: var(--background);
-  --vp-sidebar-bg-color: var(--background);
+  --vp-sidebar-bg-color: var(--canvas);
   --vp-local-nav-bg-color: var(--background);
   --vp-shadow-3: var(--shadow-pop);
 
-  --vp-local-search-bg: var(--background);
-  --vp-local-search-result-bg: var(--surface);
+  --vp-local-search-bg: var(--surface);
+  --vp-local-search-result-bg: var(--background);
   --vp-local-search-result-border: var(--border);
-  --vp-local-search-result-selected-bg: var(--surface);
-  --vp-local-search-result-selected-border: var(--accent);
-  --vp-local-search-highlight-bg: var(--accent);
-  --vp-local-search-highlight-text: var(--on-accent);
+  --vp-local-search-result-selected-bg: var(--accent-soft);
+  --vp-local-search-result-selected-border: var(--accent-text);
+  --vp-local-search-highlight-bg: var(--accent-soft);
+  --vp-local-search-highlight-text: var(--accent-text);
 }
 
 ::selection {
@@ -60,11 +58,22 @@
   color: var(--on-accent);
 }
 
-/* The header: the mark and the wordmark, then the links in 14 px ink. */
+body {
+  font-optical-sizing: auto;
+  font-feature-settings: 'cv05', 'cv08';
+}
+
+.Layout :is(a, button, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+/* Header */
 
 .nt-mark-slot {
   display: inline-flex;
-  margin-right: 10px;
+  flex: none;
+  margin-inline-end: 10px;
   color: var(--ink);
 }
 
@@ -93,75 +102,261 @@
   }
 }
 
-.VPNavBarMenuLink {
+.VPNavBar .VPNavBarSearchButton {
+  height: auto;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink-2);
   font-size: 14px;
-  font-weight: 450;
 }
 
-/* The sidebar: groups labelled the way www.notice.cx labels its sections. */
+.VPNavBar .VPNavBarSearchButton:hover {
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.docs-site .VPNavBar .VPNavBarSearchButton .text {
+  display: inline;
+}
+
+div.VPLocalSearchBox .result {
+  border-width: 1px;
+  border-radius: 6px;
+  background: var(--vp-local-search-result-bg);
+  line-height: 1.45;
+}
+
+@media (min-width: 48rem) {
+  div.VPLocalSearchBox .shell {
+    width: min(calc(100vw - 4rem), 46rem);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    box-shadow: var(--shadow-pop);
+  }
+}
+
+/* Navigation */
 
 .VPSidebar {
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
 }
 
-.VPSidebarItem.level-0 > .item > .text {
-  color: var(--ink-2);
+@media (min-width: 60rem) {
+  .VPSidebar > .nav {
+    padding-block-start: 16px;
+  }
+}
+
+.VPSidebar .VPSidebarItem.level-0 {
+  padding-block-end: 16px;
+}
+
+.VPSidebar .VPSidebarItem.level-0 > .item > .text {
+  padding: 4px 8px;
+  color: var(--ink-3);
   font-size: 12px;
-  font-weight: 400;
-  letter-spacing: 1.25px;
-  text-transform: uppercase;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
-.VPSidebarItem.level-1 .text {
-  font-size: 14px;
+.VPSidebar .VPSidebarItem > .item > .link {
+  min-height: 32px;
+  padding-inline: 8px;
+  border-radius: 6px;
 }
 
-/* Page text */
+.VPSidebar .VPSidebarItem > .item > .link > .text {
+  line-height: 1.4;
+}
+
+.VPSidebar .VPSidebarItem > .item > .link:hover {
+  background: var(--hover);
+}
+
+.VPSidebar .VPSidebarItem > .item > .link[aria-current='page'] {
+  background: var(--accent-soft);
+}
+
+.VPSidebar .VPSidebarItem > .item > .link[aria-current='page'] > .text {
+  font-weight: 650;
+}
+
+.VPLocalNav :is(.menu, .VPLocalNavOutlineDropdown > button) {
+  min-height: 46px;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.VPLocalNav :is(.menu, .VPLocalNavOutlineDropdown > button):focus-visible {
+  outline-offset: -4px;
+}
+
+.VPDocAsideOutline .outline-title {
+  margin-block-end: 6px;
+  line-height: 1.5;
+}
+
+.Layout .VPDocOutlineItem .outline-link {
+  padding-block: 5px;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.Layout .VPDocOutlineItem .outline-link.active {
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+/* Reading column */
+
+.VPDoc > .container > .content {
+  min-width: 0;
+}
+
+@media (min-width: 60rem) {
+  .VPDoc > .container > .content {
+    padding-inline: 0;
+  }
+}
+
+@media (min-width: 80rem) {
+  .VPDoc > .container > .aside {
+    --docs-outline-width: 13rem;
+    --docs-outline-gap: 1.5rem;
+    flex: 0 0 calc(var(--docs-outline-width) + var(--docs-outline-gap));
+    padding-inline-start: var(--docs-outline-gap);
+  }
+
+  .VPDoc > .container > .aside :is(.aside-container, .aside-curtain) {
+    width: var(--docs-outline-width);
+  }
+}
+
+.docs-path {
+  margin-block-end: 12px;
+  color: var(--ink-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.docs-path ol,
+.docs-path li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.docs-path a {
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.docs-path a:hover {
+  color: var(--accent-text);
+}
+
+.vp-doc {
+  color: var(--ink-2);
+  font-size: 1rem;
+  line-height: 1.7;
+  overflow-wrap: break-word;
+}
+
+.vp-doc :is(h1, h2, h3, h4, h5, h6, strong) {
+  color: var(--ink);
+}
 
 .vp-doc h1 {
-  font-size: 40px;
-  font-weight: 560;
-  line-height: 1.1;
-  letter-spacing: -0.04em;
+  font-size: clamp(2rem, 1.55rem + 1.8vw, 2.75rem);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
 }
 
 .vp-doc h2 {
-  font-size: 28px;
-  font-weight: 560;
+  font-size: clamp(1.375rem, 1.2rem + 0.7vw, 1.75rem);
+  font-weight: 625;
+  line-height: 1.2;
   letter-spacing: -0.03em;
 }
 
 .vp-doc h3,
 .vp-doc h4 {
-  font-weight: 560;
+  font-weight: 625;
   letter-spacing: -0.015em;
 }
 
 .vp-doc a {
-  text-underline-offset: 2px;
+  text-underline-offset: 3px;
+}
+
+.vp-doc a strong {
+  color: inherit;
+}
+
+.vp-doc :not(pre, th, td) > code {
+  overflow-wrap: anywhere;
 }
 
 .vp-doc div[class*='language-'] {
+  margin-inline: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 8px;
+}
+
+@media (hover: none) {
+  .vp-doc [class*='language-'] > button.copy {
+    opacity: 1;
+  }
+
+  .vp-doc [class*='language-'] > button.copy + span.lang {
+    display: none;
+  }
+}
+
+.vp-doc table {
+  max-width: 100%;
+}
+
+.vp-doc :is(table, pre):focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: -2px;
 }
 
 .vp-doc table th {
-  background: var(--canvas);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.vp-doc :is(th, td) {
+  padding: 8px 12px;
+  vertical-align: top;
 }
 
 .vp-doc tr:nth-child(2n) {
-  background: transparent;
+  background: color-mix(in srgb, var(--surface) 60%, var(--background));
 }
 
-/* The docs' screenshots and diagrams. */
+.VPDocFooter .pager-link:hover {
+  background: var(--surface);
+}
+
+/* Screenshots and diagrams */
+
 .vp-doc img {
-  border-radius: 10px;
+  height: auto;
+  border-radius: 8px;
 }
 
 .vp-doc img[src$='.webp'] {
   border: 1px solid var(--border);
-  box-shadow: var(--shadow-pop);
 }
 
 .vp-doc .mermaid-diagram {
@@ -189,29 +384,49 @@
   font-family: var(--font-mono);
   font-size: 13px;
   white-space: pre;
+  overflow-wrap: normal;
 }
 
-/* The docs' home lists each page under a hairline, as the landing page does. */
-.docs-index .vp-doc ul {
-  padding-left: 0;
+/* The overview is a directory grouped by what the reader needs to do. */
+
+.docs-index .vp-doc h1 + p {
+  max-width: 60ch;
+  margin-block-start: 16px;
+  font-size: 1.0625rem;
+}
+
+.docs-index .vp-doc h2 {
+  margin-block: 40px 12px;
+  padding-block-start: 0;
+  border-top: 0;
+  --vp-extra-scroll-margin: 1.5rem;
+}
+
+.docs-index .vp-doc h2 .header-anchor {
+  top: 0;
+}
+
+.docs-index .vp-doc > div > ul {
+  padding-inline-start: 0;
   list-style: none;
 }
 
-.docs-index .vp-doc li {
+.docs-index .vp-doc > div > ul > li {
   margin: 0;
-  padding: 14px 0;
+  padding: 12px 0;
   border-top: 1px solid var(--border);
-  color: var(--ink-2);
 }
 
-.docs-index .vp-doc li > a:first-child {
-  color: var(--ink);
-  font-size: 17px;
-  font-weight: 560;
-  letter-spacing: -0.3px;
-  text-decoration: none;
+.docs-index .vp-doc > div > ul > li > a:first-child {
+  font-weight: 650;
 }
 
-.docs-index .vp-doc li > a:first-child:hover {
-  color: var(--accent-text);
+@media (prefers-reduced-motion: reduce) {
+  .Layout .VPBackdrop,
+  .Layout .VPSidebar,
+  .Layout .VPLocalNavOutlineDropdown .items,
+  .Layout .VPSidebar.open,
+  .Layout .VPDocAsideOutline .outline-marker {
+    transition: none;
+  }
 }

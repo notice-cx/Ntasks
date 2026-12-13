@@ -1,8 +1,7 @@
 /**
- * What the screenshots and the walkthroughs both start: the web app's pages
- * over invented tasks, served by the UI package's Vite server in fixture mode, and a headless Chrome or
- * Chromium driven over the Chrome DevTools Protocol, plus the Worker's own
- * pages, which they draw in place of the app's document.
+ * Serves the web app over invented tasks and runs a headless Chrome or
+ * Chromium for captures and phone fit checks. Worker-rendered pages replace
+ * the app's document when a capture needs one.
  */
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -32,7 +31,6 @@ interface WorkspaceAreas {
 
 /** The Worker's own pages (workers/api/src/access/pages.ts), as far as these scripts call them. */
 export interface WorkerPages {
-  signInPage(input: { signedInAs: string | null; oauthQuery: string | null; error: string | null }): Response;
   setupPage(input: { error: string | null }): Response;
   agentAccessPage(input: {
     personName: string;
@@ -187,16 +185,13 @@ async function startChrome(profile: string): Promise<{ chrome: ChildProcess; end
   }
 }
 
-/** One browser tab: the client and the session its requests go to. */
+/** One browser tab, with requests scoped to its DevTools session. */
 export interface Tab {
-  devtools: DevTools;
-  sessionId: string;
-  /** A request to this tab. */
   send: PageSend;
 }
 
 /** Opens a new tab with its Page domain enabled. */
-export async function openTab(devtools: DevTools): Promise<Tab> {
+async function openTab(devtools: DevTools): Promise<Tab> {
   const { targetId } = await devtools.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await devtools.send<{ sessionId: string }>('Target.attachToTarget', {
     targetId,
@@ -205,7 +200,7 @@ export async function openTab(devtools: DevTools): Promise<Tab> {
   const send: PageSend = (method, params = {}, signal) =>
     devtools.send(method, params, { sessionId, ...(signal ? { signal } : {}) });
   await send('Page.enable');
-  return { devtools, sessionId, send };
+  return { send };
 }
 
 /**

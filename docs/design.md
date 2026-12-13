@@ -1,8 +1,8 @@
 # Design system
 
-The web app's tokens, symbols and components, and the rules for using them.
-The code is in three places in [`@notice-cx/ntasks-ui`](../packages/ui/README.md), the
-package that holds the web app's pages:
+Use this reference when changing the web app. Start with [the rules](#the-rules), then check the [components](#components), [keyboard controls](#keyboard) and [copy](#copy) for the page you’re changing.
+
+The [UI package](../packages/ui/README.md) supplies the same styles and components to the standalone and embedded apps.
 
 | Path | Holds |
 |---|---|
@@ -10,16 +10,11 @@ package that holds the web app's pages:
 | [`packages/ui/src/components/ui/`](../packages/ui/src/components/ui/) | The components and the symbols that draw tasks, people and agents |
 | [`packages/ui/src/lib/symbols.ts`](../packages/ui/src/lib/symbols.ts) | Which status, priority and type mark a task gets, and which avatar a person or agent gets |
 
-The gallery, the page `/design` of the web app, draws every token, symbol and
-component from that code. Open it at http://localhost:5173/design with
-`pnpm --filter @notice-cx/ntasks-ui dev`, or at http://localhost:8787/design with
-`pnpm dev`. Its theme switch draws it in light or dark whatever the system
-prefers. `pnpm screenshots design` captures it in both themes
-([tools/screenshots](../tools/screenshots/README.md)):
+Run `pnpm --filter @notice-cx/ntasks-ui dev` and open the [design gallery](http://localhost:5173/design) to compare components in both themes. [Capture the gallery](../tools/screenshots/README.md) with `pnpm screenshots design`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/design-dark.webp">
-  <img src="images/design-light.webp" width="800" alt="The design gallery: the light and dark colour palettes, the type scale, spacing, radii and elevation, the status, priority and type marks, the avatars, the Lucide icons, and the components: buttons, fields, a menu, a decision card, a sign-in card, rows, labels and counts, an empty state, the rows that answer in place, and the app's frame with its sidebar and top bar.">
+  <img src="images/design-light.webp" width="800" alt="Design gallery with colour, type, spacing, task marks, avatars and example controls.">
 </picture>
 
 ## The rules
@@ -38,8 +33,8 @@ prefers. `pnpm screenshots design` captures it in both themes
   task's state there keeps the meanings above.
 - Plum means only a task's priority, and only Top and High: the work to do
   first.
-- Every action has a key, and the control shows it in a `Kbd`.
-- A row shows its task's id.
+- Show available shortcuts in a `Kbd`. Keep actions available by pointer and keyboard.
+- Show task IDs where readers need to identify or copy a reference.
 
 ## Colour
 
@@ -571,26 +566,12 @@ group that folds starts with a chevron and is a button with `aria-expanded`.
   apart. Its name says each part ("222 of 263 done, 5 waiting for you, 14
   blocked"). An epic with no tasks is an empty ring.
 
-### Home
-
-Home uses three sections in reading order. Waiting for you leads with the
-first request, a recorded recommendation and work the answer releases.
-One primary button opens it. More requests link to the full queue. Across
-your areas gives Goal measurements their units and targets, and shows
-Project phases with counts of completed tasks. Handled by agents names the
-actor and action and links to the task or recorded proof. The sections use
-the same order on a phone.
-
 ### The frame (`shell.tsx`)
 
 `AppShell` puts a 236 px `Sidebar` on Canvas beside the page on Background.
-The sidebar holds `SidebarHeader` (the workspace's icon and name, and the
-search button), `NavItem`s (a 16 px icon, a name and a count; the current
-one on Hover). Home, Waiting for you and All tasks appear together. The Activity group has direct links to Live and Recent activity.
-Only Waiting for you carries a count. A `NavSection` lists Areas using
-`ProjectBadge` (the icon read from an Area's website, or its prefix's
-first letter in a ringed square) and `SidebarSpacer`, which pushes Settings
-and Source code to the foot. `NavItem asChild` makes a router link the item. For a person in
+The sidebar starts with the workspace switcher and search. **Home**, **Waiting for you** and **All tasks** come first. Only Waiting for you carries a count. **Activity** groups Live and Recent activity. Rules appears below Activity when available. The Areas section uses `AreaIcon` for each Area. `SidebarSpacer` keeps Settings and Source code at the foot.
+
+`NavItem asChild` makes a router link the item. For a person in
 two or more workspaces, and for a deployment admin, the name is a `WorkspaceButton`: the name and a
 14 px `chevrons-up-down` in Text 3, Hover under the pointer and while its
 menu is open. Its menu lists the workspaces, each with its icon and the open
@@ -867,10 +848,10 @@ Text 3.
 
 ### Home
 
-The first request shows its effect, the relevant pull request or recommendation
-when available, and a link to review it. Each Area links to its own page.
+Home puts **Waiting for you** first. A single primary action opens the first request in the queue. The request shows its effect, the relevant pull request or recommendation
+when available, and a link to review it. **Across your areas** links to each Area’s overview.
 The measured result precedes the target and the Project's progress uses
-the same labels as its overview. Recent agent work links to the task and
+the same labels as its overview. **Handled by agents** links to each task and
 any recorded evidence. Empty sections take no space.
 In the standalone dark app a decorative Yosemite image sits at the far
 end of the Home heading. The title and navigation sit on a solid background.
@@ -961,21 +942,7 @@ finished Projects and epics appears when there are any. Dated outcomes
 follow, with a link to earlier weeks. When no merges are known before
 the week, the earliest recorded merge date appears beneath the outcomes.
 
-Below the feed, Workload shows the open count and its change. Expand
-the section for the chart
-(`BurndownChart.tsx`, from `GET /api/tasks/burndown`,
-[Burn-down](api.md#burn-down)) shows the open workload of the last eight
-weeks for the Area in view. Its
-heading says Last 8 weeks and ends with its key, on a line of its own on a
-phone: Open, Created, Done and Closed, not done. Under it, the open count now in
-`text-heading` and, in Text 3, how it changed since the first recorded day
-(`163 fewer than on Sep 16`). A line in Text 3 under that says today's
-tasks created and done, or the day pointed at, or stepped to with ← and →,
-Home and End once the chart has focus: `Sat, Oct 24: 12 open, 2 created, 4
-done`.
-
-The chart is two panels over one row of dates, each panel with its own
-scale, so no two measures share an axis:
+Below the feed, **Workload** shows the open count and its change. Expand it to see the last eight weeks for the selected Area. The [burn-down data](api.md#burn-down) supplies both panels of `BurndownChart.tsx`. Each has its own scale. Point at a day or use ← and → to see its numbers.
 
 | Panel | Draws |
 |---|---|

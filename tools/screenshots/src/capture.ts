@@ -1,15 +1,12 @@
 /**
- * Captures the screenshots of the web app in docs/images/: the pictures in
- * the README and docs/web-app.md, and the design gallery. It serves the app with its invented tasks
- * (Vite's fixture mode, no API), draws each page in a headless Chrome or
- * Chromium in light and in dark, and writes them as WebP.
+ * Captures the screenshots in docs/images/ from the app's local fixture and
+ * the Worker's HTML renderers. It draws each page in light and dark in a
+ * headless Chrome or Chromium and writes it as WebP.
  *
  * Run it from the repository root with `pnpm screenshots`, or name the shots
- * to take: `pnpm screenshots design`. `pnpm screenshots walkthroughs` records
- * the animated walkthroughs instead (walkthroughs.ts). It needs Chrome or
- * Chromium on this machine; set CHROME_PATH to one that is not in a usual
- * place. It drives the browser over the Chrome DevTools Protocol with Node's
- * own WebSocket, so it adds no dependency, and CI never runs it.
+ * to take: `pnpm screenshots design`. Set CHROME_PATH for a Chrome or
+ * Chromium in a different location. Node's WebSocket drives the browser over
+ * the Chrome DevTools Protocol. CI never runs captures.
  */
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -69,7 +66,7 @@ const workspace = {
   ],
 };
 
-// The desktop shots are 1100 pixels wide, so the README's 800-pixel pictures keep their text readable.
+// Desktop app captures allow room for the sidebar, content, and task details.
 const SHOTS: readonly Shot[] = [
   // Home leads the README and public site on desktop and phone.
   {
@@ -98,28 +95,10 @@ const SHOTS: readonly Shot[] = [
     ready: 'section[aria-label="Task progress"]',
   },
   {
-    name: 'project-task',
-    address: '/tasks/web-k3m9.2',
-    width: 1100,
-    height: 760,
-    scale: 1.5,
-    ready: '[data-markdown]',
-  },
-  // Draw the entire board, from Waiting for you to Done.
-  {
-    name: 'board',
-    address: '/tasks?view=all',
-    width: 1100,
-    height: 960,
-    scale: 1.5,
-    ready: '[data-task-row]',
-    fullPage: true,
-  },
-  {
     name: 'task',
     address: '/tasks/web-b2r6',
-    width: 1100,
-    height: 1120,
+    width: 1180,
+    height: 920,
     scale: 1.5,
     ready: '[data-markdown] pre .hljs-keyword',
   },
@@ -134,15 +113,23 @@ const SHOTS: readonly Shot[] = [
   },
   // The board: the example data's tasks in progress, then one each built, merged and live.
   { name: 'live', address: '/tasks/activity', width: 1100, height: 520, scale: 1.5, ready: '[data-board-card]' },
+  {
+    name: 'rules',
+    address: '/tasks/rules',
+    width: 1100,
+    height: 620,
+    scale: 1.5,
+    ready: '[data-rule-report] time',
+  },
   { name: 'phone', address: '/', width: 390, height: 1130, scale: 2, ready: 'section[aria-labelledby] h2' },
   {
-    name: 'sign-in',
-    address: '/',
+    name: 'setup',
+    address: '/sign-in',
     width: 560,
     height: 440,
     scale: 1.5,
-    ready: 'main h1',
-    workerPage: (pages) => pages.signInPage({ signedInAs: null, oauthQuery: null, error: null }),
+    ready: 'main input[name="auth_secret"]',
+    workerPage: (pages) => pages.setupPage({ error: null }),
   },
   {
     name: 'agent-access',
@@ -281,20 +268,12 @@ function chosenShots(names: readonly string[]): readonly Shot[] {
   if (names.length === 0) return SHOTS;
   const unknown = names.filter((name) => !SHOTS.some((shot) => shot.name === name));
   if (unknown.length > 0) {
-    throw new Error(
-      `No shot named ${unknown.join(', ')}. The shots are ${SHOTS.map((shot) => shot.name).join(', ')}, and walkthroughs records the animations.`,
-    );
+    throw new Error(`No shot named ${unknown.join(', ')}. The shots are ${SHOTS.map((shot) => shot.name).join(', ')}.`);
   }
   return SHOTS.filter((shot) => names.includes(shot.name));
 }
 
 async function main(names: readonly string[]) {
-  // `walkthroughs` first records the animated walkthroughs instead, all of them or the ones named after it.
-  if (names[0] === 'walkthroughs') {
-    const { recordWalkthroughs } = await import('./walkthroughs.ts');
-    await recordWalkthroughs(names.slice(1));
-    return;
-  }
   // `fit` checks that every page fits a phone's screen instead, and draws nothing (fit.ts).
   if (names[0] === 'fit') {
     const { checkFit } = await import('./fit.ts');

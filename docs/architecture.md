@@ -1,24 +1,15 @@
 # Architecture
 
-Ntasks is one Cloudflare Worker and a task store for each workspace. A
-**workspace** is the set of Areas, people, agents and services that work
-together; one deployment holds several, and none reaches another's tasks. The
-**task store** is a SQLite-backed Durable Object that holds one workspace's
-tasks and runs the task engine beside them. Sign-in, the workspaces and their
-members are in D1. The Worker answers the API, the MCP endpoint that AI agents
-connect to, and sign-in; Cloudflare serves the web app's files from the same
-deployment. This page shows how the parts fit, the limits the design keeps
-to, and the rules every change keeps. Read [Concepts](concepts.md) first for
-the task model itself.
+A Cloudflare Worker routes each request to the task store for its workspace. Each workspace keeps its Areas and tasks in its own SQLite-backed Durable Object. D1 holds sign-in, workspace membership and access. The same deployment serves the web app, HTTP API and MCP endpoint.
+
+Use [The parts](#the-parts) to find the code, [How a request is routed](#how-a-request-is-routed) to follow a request and [Rules every change keeps](#rules-every-change-keeps) when making a change. [Concepts](concepts.md) defines the task model.
 
 ## What is built
-
-Ntasks is in active development ahead of its first release.
 
 | Part | Today |
 |---|---|
 | Worker | Answers a health check at `/healthz` and the MCP endpoint, signs each API request in, and hands it to the task store of the workspace it reaches |
-| Web app | Home summarizes requests, progress and recent agent work. Waiting for you, Activity, All tasks, Area overviews and the Goal, Project and task pages share a sidebar; a workspace switcher, and the Settings page, whose tabs are where an owner renames the workspace, creates, renames, disables and sets the website of Areas, invites people, connects GitHub, registers its connected apps and makes and revokes its service credentials. It reads and writes through the Worker's routes. The pages are the package [`@notice-cx/ntasks-ui`](../packages/ui/README.md), which another site renders in its own page with the signed-in person's token; `pnpm --filter @notice-cx/ntasks-ui dev` serves them with invented tasks instead |
+| Web app | [The web app](web-app.md) serves Home, Waiting for you, Activity, All tasks, Areas, Goals, Projects, tasks and Rules. Settings manages workspace access and integrations. The pages ship in [`@notice-cx/ntasks-ui`](../packages/ui/README.md) and use the same API in the Worker and in an embedded app. |
 | Task model | The task id format, the vocabulary and the engine contract |
 | Workspaces | One deployment holds several workspaces, each with its own task store, people, agents and service credentials; a request reaches only its sender's workspaces |
 | Task store | One Durable Object for each workspace, which holds its tasks, applies its schema, enforces the database rules and answers repeated reads from memory |
@@ -26,13 +17,10 @@ Ntasks is in active development ahead of its first release.
 | API | The MCP endpoint's tools and the HTTP routes that read tasks and change them: filing, claiming, changing, commenting, closing, links, approval requests and each Area's custom fields; where a closed task's change is (built, merged or live), which a repository's signals and GitHub's webhook move on; a person's answers, picks, dismissals, approvals and disputes; owner answers an agent records; and agent statistics ([the API](api.md)) |
 | [Workspace Rules](api.md#workspace-rules) | An owner scopes a standing instruction to Areas. An agent reviews the draft through a linked task. The task store enforces rules for duplicate closures. Tools that act outside Ntasks check the relevant policy, enforce its conditions using their own access, and can report a specific result. |
 | Sign-in | A new deployment registers its GitHub App on its setup page; people sign in with GitHub, AI agents connect over OAuth 2.1, and services use revocable credentials of one workspace, each reaching only the Areas granted to it; a person signs in through a workspace's connected app, such as another product's page, which then acts as them in that workspace |
-| Deploys and updates | The npm package [`ntasks`](../tools/cli/README.md) holds a release: the bundled Worker, the web app's build and the D1 migrations. `npx ntasks deploy` deploys it to a Cloudflare account with wrangler and updates the deployment there, finding the Worker by name and keeping the D1 database it is bound to. A version tag publishes the package |
+| Deploys and updates | The npm package [`ntasks`](../tools/cli/README.md) holds a release: the bundled Worker, the web app's build and the D1 migrations. `npx ntasks deploy` deploys it to a Cloudflare account with wrangler and updates the deployment there, finding the Worker by name and keeping the D1 database it is bound to. The release workflow publishes the package after maintainer approval |
 | Backups and loads | A workspace's owner, or a service credential made for backups, reads the workspace's whole store page by page; [`tools/migrate`](../tools/migrate/README.md#back-up-and-restore) writes it to one file, restores it into a local copy of the store, and loads an import or a backup into an empty deployed store |
 
-Every API and MCP request is signed in, and an agent or a service reaches only
-the Areas granted to it. A new deployment refuses every request until its
-sign-in is set up; [SECURITY.md](../SECURITY.md) has the details, including
-which credentials keep working after `AUTH_SECRET` changes.
+Protected API and MCP requests require the caller to sign in and use the Areas their access allows. A deployment may also offer a read-only public workspace. [Sign-in](sign-in.md#who-can-call-ntasks) covers both cases and [SECURITY.md](../SECURITY.md) explains which credentials keep working after `AUTH_SECRET` changes.
 
 ## At a glance
 
