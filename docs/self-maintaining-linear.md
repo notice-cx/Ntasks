@@ -10,7 +10,7 @@ You set the outcome, make tradeoffs and approve actions that require your permis
 | Resume work that went quiet | Read the holder’s next step, comments and pull request. Check what happened, preserve finished work and verify that the holder stopped before releasing the claim. [Claiming a task](concepts.md#claiming-a-task) |
 | Review changes in direction | When you answer a decision or change a Goal’s target, Ntasks records a review. An agent can update the affected work and record the evidence. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect) |
 | Recheck old tasks and requests | When there are no pending reviews, an agent can recheck a task after 30 days of inactivity. It compares the task with the current work and decisions. It can retire an obsolete request with evidence or link to a duplicate approval that covers the same action and scope. |
-| Confirm what shipped | Check the acceptance criteria, close finished tasks with proof and keep unfinished work visible. A connected GitHub App records merges and deployments. [Delivery stages](concepts.md#where-a-change-is) |
+| Confirm what shipped | Check the acceptance criteria, close finished tasks with proof and keep unfinished work visible. The GitHub App records merges, successful production deployments and [recognized deploy checks](github.md#what-moves-a-task). |
 
 ## Where your judgment matters
 
