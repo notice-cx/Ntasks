@@ -1,7 +1,6 @@
 # Deploy and run Ntasks
 
-How to deploy Ntasks to your own Cloudflare account, set it up the first
-time, and run it on your machine.
+Use Node.js 22 or later and a Cloudflare account to deploy the packaged release. After deployment, set up sign-in and create your first Area. For development, you can also [run Ntasks locally](#run-it-locally).
 
 ## Deploy your own
 
@@ -9,27 +8,11 @@ time, and run it on your machine.
 npx ntasks deploy
 ```
 
-This deploys the latest Ntasks release to your Cloudflare account: one
-Worker, its D1 database and the Durable Object that holds the tasks.
+The [`ntasks` package](../tools/cli/README.md) contains the Worker, web app and D1 migrations. The command signs in to Cloudflare through Wrangler unless you already signed in or set `CLOUDFLARE_API_TOKEN`.
 
-- **You need** Node.js 22 or later and a Cloudflare account, and no copy of
-  this repository.
-- **It ships** the npm package [`ntasks`](../tools/cli/README.md), which holds
-  the built Worker, the web app and the D1 migrations, and deploys them with
-  wrangler.
+On the first run it creates or reuses a D1 database named `ntasks`, applies migrations and deploys the Worker. **Save the address and `AUTH_SECRET`** that the command prints. It displays the secret on this run only. Use it on the [sign-in setup page](#set-up-sign-in).
 
-The first run:
-
-1. Opens Cloudflare's login in your browser (`wrangler login`), unless
-   wrangler is logged in already or `CLOUDFLARE_API_TOKEN` is set.
-2. Creates a D1 database named `ntasks`, or uses the one of that name the
-   account already has, as after a first run that stopped, and applies the
-   D1 migrations it lacks. `--dry-run` names the database first; when it is
-   not Ntasks's, choose another name with `--name`.
-3. Makes an `AUTH_SECRET` and deploys a Worker named `ntasks` with it.
-4. Prints the Worker's address and the `AUTH_SECRET`. Keep a copy: the
-   [setup page](#set-up-sign-in) asks for it, and the command shows it only
-   on this run.
+If your account already uses the name `ntasks`, check the target with `--dry-run`. Choose a separate Worker and database with `--name` when the existing database belongs to another application.
 
 | Option | What it does |
 |---|---|
@@ -37,47 +20,15 @@ The first run:
 | `--name <name>` | Names the Worker and its D1 database, when `ntasks` is taken. |
 | `--account <id or name>` | Chooses the Cloudflare account when your login reaches several. |
 
-The command stops without changing anything when:
-
-- your login reaches several accounts and none is chosen;
-- the account's Worker of that name is not an Ntasks deployment: its deployed
-  version lacks the `TASK_STORE` Durable Object binding to the class
-  `TaskStore` or the D1 binding `DB`, or it has no deployed version and no D1
-  database of its name.
-
-An update replaces the Worker's code and applies migrations to its database.
-When the account holds other Workers, run it with `--dry-run` first: the plan
-names the account, the Worker, the database and the migrations.
+The command stops if your login reaches several accounts and you have not selected one. It also stops when the selected Worker does not match an Ntasks deployment. Existing deployments have the `TASK_STORE` Durable Object and `DB` D1 bindings. A Worker with no deployed version can resume setup if the account has a D1 database of the same name.
 
 ### Update
 
-Run `npx ntasks deploy` again. It:
+Run the deploy command again. It finds the Worker by name, keeps its bound database and secrets, applies new D1 migrations, then deploys the release and prints the before and after versions. Each workspace applies its own task store migrations at startup. To select a release, use `npx ntasks@<version> deploy`.
 
-1. finds the Worker in the account by name, and keeps the D1 database the
-   Worker is bound to;
-2. applies the D1 migrations that database lacks;
-3. deploys the latest release, and prints the release before and after.
+If you have an installed copy, `npx` uses that version. When the registry reports a newer release, the command shows both versions and asks before deploying the older copy. Use `npx ntasks@latest deploy` to select the newest release. If the registry is unavailable, the command reports that the check was skipped and proceeds. The release tag on the deployed Worker provides its version for the next run.
 
-The Worker's secrets stay as they are, and each workspace's task store applies
-its own migrations when it next starts. `npx ntasks@<version> deploy` deploys
-that release in place of the latest.
-
-npx runs a global or project install of `ntasks` as it is, without looking
-for a newer release. Such a copy reads the latest release from the npm
-registry first. When that is newer, the command prints both releases and
-the same command with its options run as `npx ntasks@latest deploy`, and
-deploys the older release only when you confirm in the terminal. When the registry cannot be reached, it says the
-check was skipped and deploys.
-
-Nothing is kept on your machine between runs: each deploy tags the Worker's
-version with its release, such as `v0.1.0`, and the next run reads the tag.
-
-**Moving to `npx ntasks deploy`.** A deployment made with the button or from a
-checkout can move to it, with `--name` set to its Worker's name when that is
-not `ntasks`; the first run shows its current release as unknown. A Worker
-connected to a repository still deploys that repository on each push, so
-disconnect it in the Cloudflare dashboard under Workers & Pages, the Worker,
-Settings, Builds.
+To switch a deployment made with the button or from a checkout, pass its Worker name with `--name` if it differs from `ntasks`. The first run may show the current release as unknown. Disconnect the old repository under **Workers & Pages → Worker → Settings → Builds** to stop deployments from that repository.
 
 #### Area storage upgrade and rollback
 
@@ -189,63 +140,28 @@ Worker, Settings, Builds. `npx ntasks deploy` applies them as well.
 
 ### Set up sign-in
 
-When the deploy finishes, set up sign-in with GitHub on the deployment's
-setup page:
-
-1. Open `/sign-in` at the Worker's address, such as
-   `https://ntasks.<your subdomain>.workers.dev/sign-in`. `npx ntasks deploy`
-   prints the address, and the Workers & Pages page of the Cloudflare
-   dashboard shows it.
-   - Sign-in is bound to the address the setup runs at, so use the one
-     people will use.
-   - On a custom domain, use one that
-     [Google Safe Browsing](https://transparencyreport.google.com/safe-browsing/search)
-     does not list as unsafe: Chrome blocks GitHub's return to the sign-in
-     callback on a domain it lists, even when the deployment's own address
-     is not listed.
-2. Enter `AUTH_SECRET`, the one `npx ntasks deploy` printed or the one you
-   made, and choose **Create the GitHub App**.
-3. GitHub shows the app it will create under your GitHub account. Create it.
-4. GitHub returns to Ntasks and asks you to authorize the app. You are
-   signed in as the deployment's admin.
+1. Open `/sign-in` on the address people will use, such as `https://ntasks.example.com/sign-in`. The deploy command and Cloudflare's **Workers & Pages** dashboard show the Worker's address. The address you use during setup becomes the sign-in address.
+2. Enter the `AUTH_SECRET` from deployment and choose **Create the GitHub App**.
+3. When GitHub shows the app it will create under your account, create it.
+4. When GitHub returns you to Ntasks, authorize the app. You sign in as the deployment admin.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-setup-dark.webp">
-  <img src="images/walkthrough-setup-light.webp" width="800" alt="On a new deployment's setup page, the cursor types the AUTH_SECRET, which shows masked, and presses Create the GitHub App.">
+  <source media="(prefers-color-scheme: dark)" srcset="images/setup-dark.webp">
+  <img src="images/setup-light.webp" width="560" alt="The first sign-in screen has an AUTH_SECRET field and a Create the GitHub App button.">
 </picture>
 
-[The setup page](sign-in.md#the-setup-page) describes what each step
-checks, and [Settings](sign-in.md#settings) the optional secrets that
-replace it with a GitHub OAuth app you register yourself.
-[How an AI agent connects](sign-in.md#how-an-ai-agent-connects)
-describes the steps an MCP client takes.
+If Chrome blocks the GitHub callback on a custom domain, check the domain in [Google Safe Browsing](https://transparencyreport.google.com/safe-browsing/search). For a hand-registered OAuth app or a change of address, see [Sign-in settings](sign-in.md#settings).
 
 ## First run
 
-A new deployment, or `pnpm dev`, needs `AUTH_SECRET` first
-([Sign-in](sign-in.md#settings)). Then:
+After [setting up sign-in](#set-up-sign-in), use the web app to create the space where people and agents will work.
 
-1. **Set up sign-in.** Open `/sign-in` at the deployment's address and run
-   the [setup page](sign-in.md#the-setup-page). The GitHub account
-   that creates the app is the deployment's admin.
-2. **Create a workspace.** An admin who belongs to no workspace sees one
-   step, New workspace, and owns the workspace it creates. A workspace keeps
-   its own Areas, tasks and members apart from every other. Its owner
-   renames it in Settings, Workspace.
-3. **Create an Area.** Settings, Areas opens with New Area: a name and
-   a prefix, the letters and digits that start every task id in the Area
-   (`web` gives `web-a1b2`). In Settings, Members, an owner invites people by
-   GitHub username; each joins when they first sign in.
-4. **Connect an agent.** Run
-   `curl -fsSL https://raw.githubusercontent.com/notice-cx/Ntasks/main/install.sh | bash`
-   on the agent's machine, or add the MCP endpoint, `<address>/api/mcp`, to
-   an MCP client by hand ([Connect an agent](agents.md)). The client signs in
-   with OAuth, and you allow it and choose its Areas on the approval page
-   ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects)).
+1. Choose **New workspace**. The deployment admin who creates the workspace becomes its owner. Rename it later in **Settings → Workspace**.
+2. In **Settings → Areas**, choose **New Area**. Give it a name and a prefix of letters and digits. For example, `web` creates task IDs like `web-a1b2`.
+3. To invite a person, use **Settings → Members** and enter their GitHub username. They join when they first sign in.
+4. [Connect an agent](agents.md) and choose the Areas it can access. Then open [Home](web-app.md#pages) to review work or open an Area to start planning.
 
-A person in two or more workspaces switches between them from the workspace
-name at the top of the sidebar. For a deployment admin that name always opens
-the menu, and its New workspace item creates another workspace.
+If you belong to several workspaces, switch using the workspace name at the top of the sidebar. A deployment admin can also create a workspace from that menu.
 
 ## Run it locally
 
@@ -260,12 +176,9 @@ pnpm --filter @ntasks/api exec wrangler d1 migrations apply DB --local
 pnpm dev
 ```
 
-The second command creates the local D1 database's tables. Run it again after
-pulling a change that adds a D1 migration.
+The second command creates the local D1 tables. Run it again after pulling a change that adds a D1 migration.
 
-`pnpm dev` builds the web app and starts the Worker at
-[http://localhost:8787](http://localhost:8787). The health check at
-`/healthz` answers `{"ok":true}`.
+Set `AUTH_SECRET` in `.dev.vars` for sign-in. See [Sign-in settings](sign-in.md#settings). `pnpm dev` builds the web app and starts the Worker at [http://localhost:8787](http://localhost:8787). The health check at `/healthz` answers `{"ok":true}` when the database is ready. To work with the UI and invented tasks, use the [package's fixture mode](../packages/ui/README.md#invented-tasks).
 
 To check a change the way CI does:
 

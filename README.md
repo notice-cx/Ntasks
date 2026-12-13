@@ -79,9 +79,9 @@ Protocol (MCP) and maintain the work during their sessions.
 | A pull request merges | [GitHub](docs/github.md) can report the merge and deployment. Unchecked requirements keep the task open until verified. |
 
 Open [Live](docs/images/live-dark.webp) to see who is working, what has
-stalled and what is waiting to ship. **Recent activity** puts completed
-work and decisions beside weekly totals and the trend in open tasks.
-[Watch the workflows](docs/web-app.md#walkthroughs).
+stalled and what is waiting to ship. **Recent activity** links each dated result to its
+evidence. Expand **Workload** for the eight-week trend in open tasks.
+[Explore the web app](docs/web-app.md#pages).
 
 ## Get started
 
@@ -138,7 +138,7 @@ Try the first handoff with your connected agent.
 - [Why Ntasks](docs/why-ntasks.md): the problems, with their sources.
 - [Concepts](docs/concepts.md): Areas, Goals, Projects, tasks, dependencies, claims,
   decisions and approvals, and how Ntasks differs from Beads.
-- [The web app](docs/web-app.md): every page, with animated walkthroughs.
+- [The web app](docs/web-app.md) shows how to review decisions and follow work through delivery.
 - [Deploy and run Ntasks](docs/deploy.md): deploying, the first run and local
   development.
 - [Connect an agent](docs/agents.md): the setup command, each agent by hand

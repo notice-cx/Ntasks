@@ -1,12 +1,12 @@
 # The task store
 
-The task store is the Durable Object behind Ntasks: one Cloudflare object
-for each workspace, with its own SQLite database, which holds the tables of
-that workspace's Areas and tasks, enforces the rules on them, and runs the
-engine that every part of Ntasks reads and writes through. This page is
-written for contributors working on the engine, the API or the import from
-Beads. Read [Concepts](concepts.md) first for the task model, and
-[Architecture](architecture.md) for where the store sits.
+Each workspace has a task store in a Cloudflare Durable Object with its own SQLite database. The store holds Areas, tasks and their history, enforces database rules and runs the task engine.
+
+- [Tables](#tables) lists the schema.
+- [Rules the database enforces](#rules-the-database-enforces) documents the invariants.
+- [The engine contract](#the-engine-contract) covers reads, writes and refusals.
+
+See [Concepts](concepts.md) for the task model or [Architecture](architecture.md) for request routing.
 
 A workspace's store is the object named `workspace:` followed by the
 workspace's id (`workspaceStore` in

@@ -12,6 +12,7 @@ import { docsSchema } from '../lib/discovery.ts';
 // under /docs/ beside the landing page, which vite.config.ts builds into the
 // same dist/.
 const docsDir = fileURLToPath(new URL('../../../docs/', import.meta.url));
+const sidebar = docsSidebar(docsDir);
 
 export default defineConfig({
   title: 'Ntasks',
@@ -52,6 +53,9 @@ export default defineConfig({
       pageData.frontmatter.editLink = false;
       pageData.frontmatter.prev = false;
       pageData.frontmatter.next = false;
+    } else {
+      const link = `/${pageData.relativePath.replace(/\.md$/, '')}`;
+      pageData.frontmatter.docsSection = sidebar.find((group) => group.items.some((item) => item.link === link))?.text;
     }
   },
   transformHead({ pageData }) {
@@ -94,14 +98,14 @@ export default defineConfig({
     // router from treating it as a docs page.
     logoLink: { link: '/', target: '_self' },
     nav: [
-      { text: 'Docs', link: '/', activeMatch: '^/docs/' },
-      { text: 'Get started', link: '/deploy' },
-      { text: 'Spec', link: `${SITE_ORIGIN}${SPEC_BASE}`, target: '_self' },
+      { text: 'Docs', link: '/', activeMatch: '^/' },
+      { text: 'Spec', link: `${SITE_ORIGIN}${SPEC_BASE}`, target: '_self', noIcon: true },
     ],
-    sidebar: docsSidebar(docsDir),
+    sidebar: [{ text: 'Overview', link: '/' }, ...sidebar],
+    sidebarMenuLabel: 'Browse docs',
     socialLinks: [{ icon: 'github', link: REPOSITORY, ariaLabel: 'Ntasks on GitHub' }],
     search: { provider: 'local' },
-    outline: { level: [2, 3] },
+    outline: { level: [2, 3], label: 'On this page' },
     editLink: { pattern: `${REPOSITORY}/edit/${BRANCH}/docs/:path`, text: 'Edit this page on GitHub' },
     externalLinkIcon: true,
     footer: {

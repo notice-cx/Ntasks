@@ -1,11 +1,8 @@
 # Embed the web app
 
-The npm package [`@notice-cx/ntasks-ui`](../packages/ui/README.md) holds the web app's
-pages as one React component, `NtasksApp`. Another site renders it inside one
-of its own pages. Home, the decision queue, Area planning, tasks, Live, Recent activity and Settings
-use addresses the host picks. The person’s access determines which data and actions are available. The Worker's
-own web app ([`apps/web`](../apps/web/README.md)) renders the same component
-on the Worker's origin.
+Render `NtasksApp` from [`@notice-cx/ntasks-ui`](../packages/ui/README.md) to put the Ntasks pages inside another React app. The host provides the user's access token and the base route. Ntasks uses that token to determine which data and actions the user can access.
+
+The standalone [web app](../apps/web/README.md) renders the same component on the Worker’s origin.
 
 ## What a host does
 

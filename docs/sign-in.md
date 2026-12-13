@@ -1,11 +1,11 @@
 # Sign-in
 
-Ntasks is reachable from the internet, so every API and MCP call names who
-sends it, and the Worker checks that sender before it does anything else.
-This page describes who can sign in, how, which workspaces and Areas each
-one reaches, and how to cut one off. It is written for contributors and for
-whoever deploys Ntasks. Read [Architecture](architecture.md) first for where
-sign-in sits and what a workspace is.
+Ntasks verifies the caller on protected API and MCP requests. People sign in with GitHub, agents connect through OAuth, and services use revocable credentials.
+
+- [Set up sign-in for a deployment](deploy.md#set-up-sign-in) or [configure sign-in](#settings).
+- Check [who can call Ntasks](#who-can-call-ntasks) and [how agents connect](#how-an-ai-agent-connects).
+- Integrate a [connected app](#connected-apps) or grant access to [a service](#a-service-acting-for-its-agents).
+- Manage [members and invitations](#members-and-invitations) or [revoke access](#cutting-a-caller-off).
 
 | Part                                                                       | Where                                                                                                                                 |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |

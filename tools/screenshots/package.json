@@ -2,7 +2,7 @@
   "name": "@ntasks/screenshots",
   "version": "0.0.0",
   "private": true,
-  "description": "Captures the screenshots and animated walkthroughs of the web app in the README and docs/, from its invented tasks, in light and dark.",
+  "description": "Captures the web app for the README and docs/ with local example data, in light and dark.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {

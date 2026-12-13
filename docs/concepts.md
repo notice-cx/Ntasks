@@ -1,12 +1,14 @@
 # Concepts
 
-An Area holds a team’s work. A Goal measures an outcome. A Project organizes work with a beginning and an end. Tasks can nest under other tasks, sit directly in an Area, or contribute to a Goal without a Project.
+Start with the hierarchy, then use the sections below to look up how work moves.
 
-It describes the task model. The [status table](architecture.md#what-is-built)
-shows which parts of it run today.
-
-<img src="images/what-ntasks-does.svg" width="100%"
-  alt="Diagram of one task list shared by you, Claude, Codex and any other AI agent, with the columns Ready, In progress and Done, and a lane for tasks waiting for you. Claude and Codex each take a ready task while Choose sign-in waits for your decision and Build sign-in is blocked on it. When you decide, Build sign-in moves to Ready and Claude takes it. A history line records each change and who made it.">
+| Term | What it means |
+|---|---|
+| [Workspace](architecture.md#workspaces) | The people, agents and Areas sharing a task list. |
+| [Area](#areas) | A long-lived home for work, such as one product or team. |
+| [Goal](#goals-projects-and-phases) | A measurable outcome for an Area. |
+| [Project](#goals-projects-and-phases) | A defined effort with a clear end. |
+| [Task](#tasks) | One piece of work, which may sit in a Project, under a Goal or directly in an Area. |
 
 ## Areas
 
@@ -70,27 +72,30 @@ Recording a new target also leaves a review for the next connected agent.
 
 ## Tasks
 
-A **task** is one piece of work. It has:
+A **task** describes an outcome and records who is doing the work, what it depends on and how it ended.
 
-- a **title**: the outcome, in plain words starting with a verb, of at most
-  70 characters;
-- a **description**: what to do, why, and where, in Markdown;
-- **acceptance**: the proof that the work is done, as a short checklist;
-- **notes**: context, decisions and evidence for work already filed,
-  such as progress and findings;
-- a **design**: how the work is to be built;
-- an **estimate**: how long the work should take, in whole minutes;
-- **external links**: pages outside Ntasks the work concerns, such as a pull
-  request or a document, each a URL with a title;
-- a **type**: `task`, `bug`, `feature`, `chore`, `epic` or `decision`;
-- a **priority**, from `0`, the most urgent, to `4`;
-- a **status**, one of:
-  - `open`: not started;
-  - `in_progress`: someone has claimed it and is working on it;
-  - `blocked`: set aside because something outside the task graph stops it,
-    such as a missing credential;
-  - `deferred`: set aside until a date recorded on the task;
-  - `closed`: finished, with a record of how it ended.
+| Field | What to record |
+|---|---|
+| Title | Outcome or action in plain words, starting with a verb and at most 70 characters. |
+| Description | What to do, why and where, in Markdown. |
+| Acceptance | The observable results under **Done when** in the app. |
+| Notes | Context, decisions and evidence for the work. |
+| Design | How to build it. |
+| Estimate | Time in whole minutes. |
+| External links | A title and URL for each pull request, document or other related page. |
+| Type | `task`, `bug`, `feature`, `chore`, `epic` or `decision`. |
+| Priority | A number from `0` (most urgent) to `4`. |
+
+The task list uses these labels.
+
+| In the web app | When it appears |
+|---|---|
+| **Open** | The task awaits a claim. Its stored status is `open`. |
+| **In progress** | Someone holds the task. Its status is `in_progress`. |
+| **Blocked** | A dependency or approval is outstanding, or the task has status `blocked` for an outside reason such as a missing credential. |
+| **Waiting for you** | A person has a request to answer or complete. |
+| **Parked** | The task is set aside, with status `deferred` and a date when provided. |
+| **Done** | The task is closed, with a record of how it ended. |
 
 A task's **id** is its Area's prefix, a hyphen and a short key of lowercase
 letters and digits, such as `web-a1b2`. A task **moved** to another Area
@@ -140,14 +145,7 @@ and [`get_task_guide`](api.md#the-mcp-endpoint) gives agents these rules:
 - **Approval.** The title is the action to approve, and the description has
   the approval's sections, with the exact commands under
   `## What the agent will do`.
-- **An ask to a person**, to decide, approve or do, says in plain words what
-  is waiting, why it is theirs to decide, and the exact place to act: the
-  button on the task's page in Ntasks, a link, or the command to run. Internal terms such as store migration or gate stay out of
-  it. For example, an approval titled "Approve merging Ntasks PR #88: Do
-  checklists, one new database column" opens with "You: press Approve on this
-  task to let the agent merge" and the pull request's link, where its first
-  draft repeated one sentence about "store migration 0003_gate_steps" as both
-  title and description.
+- **An ask to a person** names the decision, approval or step, why that person needs to act and where to act. Use the button label, destination or command. For example, write “Choose **Approve** to let the agent merge the linked pull request after its checks pass.”
 
 Creating or changing a task answers with advice when:
 
@@ -164,7 +162,7 @@ Creating or changing a task answers with advice when:
 - it asks a person and names no place to act, where a task with choices or
   steps to tick has one.
 
-Nothing is refused for it.
+These checks return writing advice with the saved task.
 
 ## Custom fields
 
@@ -329,11 +327,6 @@ comments on it:
 Each new value replaces the one before it. Releasing or closing the task
 clears them; its history keeps every value they had.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-live-work-dark.webp">
-  <img src="images/walkthrough-live-work-light.webp" width="800" alt="A held task's row shows the helper its agent works for and its last activity; the cursor opens it, and the page shows the assignee, last activity, next step, branch and pull request.">
-</picture>
-
 - **Last activity** is when the holder last changed or commented on the task.
   The task guide asks an agent to comment after each push to the task's
   branch, with the commit when the agent tested it, so the task shows active
@@ -442,11 +435,6 @@ for a merge or deploy. An explicit request for someone to approve a merge
 also appears in **Waiting for you** until they answer.
 [API](api.md#delivery) gives the rules.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/live-dark.webp">
-  <img src="images/live-light.webp" width="800" alt="Work in progress, work waiting to ship and live changes in three columns.">
-</picture>
-
 ## Decisions, approvals and steps to do
 
 Some steps only a person can take. Ntasks asks a person in three ways:
@@ -472,11 +460,6 @@ Some steps only a person can take. Ntasks asks a person in three ways:
   ticked, the task is ready again, and the agent checks the result before it
   continues.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-decide-dark.webp">
-  <img src="images/walkthrough-decide-light.webp" width="800" alt="The cursor picks the recommended option of a decision in Waiting for you, the decision leaves the list, and the task that waited on it moves from Blocked to Open with its Claim button.">
-</picture>
-
 ### What a person answers
 
 A task's **proposal** is what a person answers: its title, description,
@@ -497,10 +480,7 @@ An **answer** records:
 
 ### Who can answer
 
-Only a person signed in to the web app answers a decision, approves an
-approval, ticks a step or accepts a task as done on their own call directly.
-An agent or a service cannot, whatever Areas it was granted. Each tick
-records the person and the time.
+A person can answer a decision, approve an action, tick a step or accept a task directly. They can act in the web app or through a connected app they allowed to make decisions. Each tick records the person and the time. [Sign-in permissions](sign-in.md#who-can-call-ntasks)
 
 An agent may record an answer a person gave it somewhere else, such as in a
 chat. It names the option, the quote, where it was said and the proposal
@@ -511,11 +491,6 @@ task edited after the person answered cannot borrow the answer.
 The person can dispute a relayed approval: the approval opens again, and the
 tasks waiting on it are told to stop until a new approval. A relayed
 acceptance of a task as done can be disputed the same way.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="images/walkthrough-approve-dark.webp">
-  <img src="images/walkthrough-approve-light.webp" width="800" alt="An approval names its action, environment, scope and verification; the cursor approves it and the task shows Done, Approved; then an approval Claude recorded for a person shows the person's words and a Dispute button.">
-</picture>
 
 ## History and comments
 

@@ -1,8 +1,8 @@
 /*
   The site's colours and type, in the look of www.notice.cx, the Notice
   website this site belongs to. Light is that site's paper palette: warm
-  off-white, near-black ink and its signal blue. Dark is the night palette
-  the same site draws its dark bands in, with the brand's blue tint for links.
+  off-white, near-black ink and its signal blue. Dark pairs the landing
+  page's ink palette with the brand's blue tint for links.
 
   Light is the root's theme; `.dark` on <html> switches every token. The
   docs' theme switch and the landing page's both set it.
@@ -34,20 +34,20 @@
 
 .dark {
   color-scheme: dark;
-  --background: #202622;
-  --canvas: #1a1f1c;
-  --surface: #272e29;
-  --hover: #2c342f;
-  --border: #343c36;
-  --border-strong: #4a534c;
-  --ink: #f5f3ed;
-  --ink-2: #d7dcd2;
-  --ink-3: #a9afa5;
+  --background: #0b0e14;
+  --canvas: #10131b;
+  --surface: #151922;
+  --hover: #1d2330;
+  --border: #272d39;
+  --border-strong: #383f50;
+  --ink: #f3f5fb;
+  --ink-2: #bdc4d4;
+  --ink-3: #949db1;
   --accent: #2745d4;
   --accent-hover: #3550e0;
   --on-accent: #ffffff;
-  --accent-text: #b0b9ff;
-  --accent-soft: #2b3247;
+  --accent-text: #a7baff;
+  --accent-soft: #1c2543;
   --shadow-raise: 0 0 0 1px rgb(255 255 255 / 0.04);
   --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.06), 0 24px 48px -24px rgb(0 0 0 / 0.6);
 }

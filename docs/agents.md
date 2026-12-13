@@ -1,28 +1,8 @@
 # Connect an agent
 
-An AI agent works with Ntasks through the MCP endpoint, `/api/mcp`. Setting
-an agent up takes two steps, and [the setup command](#set-up-with-one-command)
-does both:
+Use the [setup command](#set-up-with-one-command) for Claude Code, OpenAI Codex CLI or Gemini CLI. For another MCP client, [register the endpoint by hand](#set-up-by-hand). You’ll sign in through your browser and choose the Areas to share.
 
-1. **Register the server** with the agent's MCP client. On first use the
-   client signs in with OAuth: Ntasks opens in your browser, and you allow the
-   agent and choose the Areas it may reach
-   ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects)).
-2. **Install the Ntasks skill**,
-   [`skills/ntasks/SKILL.md`](../skills/ntasks/SKILL.md). It gives the agent
-   standing rules: Ntasks is the only list of open work, work the agent finds
-   becomes a task, and `get_task_guide` holds the rest.
-
-The MCP server sends a writing checklist when an agent connects. Any
-connected agent can call `get_task_guide` for the full workflow and writing
-guide, and `get_task_template` for Markdown to start a Goal, Project, epic,
-task, bug, decision or request for a person to do steps. The skill tells the agent to
-file work it finds in any session.
-
-Start with `list_workspaces`. Read `get_task_guide` on the first connection and
-when `guideVersion` changes. Resume work you hold. Before picking new work,
-[check maintenance](#review-changes-when-you-reconnect), then call
-`list_tasks` with `ready: true`. Use `list_areas` to discover the Areas your sign-in can reach. `get_area_overview` shows measured Goals, Projects and standalone work in one Area. The [API reference](api.md#the-mcp-endpoint) documents the tools, arguments and access rules.
+Setup registers the `ntasks` MCP server at `/api/mcp` and installs the [Ntasks skill](#the-skill). The skill tells the agent to keep open work in Ntasks and read the current task guide.
 
 ## Choose Areas when connecting
 
@@ -41,32 +21,22 @@ to share in each workspace, then press **Allow**.
 
 ## Give an agent access to more Areas
 
-Suppose you shared **Example web app** and now need the agent to update
-**Example docs**. Ask the agent for its Area access link. A connected agent
-can share the workspace’s `areaAccessUrl` from `list_workspaces` and explain
-which Area it needs and why.
+Ask the agent for its Area access link and which Area it needs. The agent gets the workspace’s `areaAccessUrl` from `list_workspaces`.
 
-1. Open the link with the account that connected the agent. Check the agent,
-   workspace and access level.
-2. Select **Example docs** and press **Allow**. The review lists only Areas
-   the agent lacks. **Example web app** stays connected.
-3. The agent can call `list_areas` immediately using the same connection.
+1. Open the link with the account that connected the agent. Check the agent, workspace and access level.
+2. Select the additional Areas and choose **Allow**. The review lists Areas the agent can still be granted.
+3. Ask the agent to check the new access with `list_areas`. It can use the same connection.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/agent-area-review-dark.webp">
   <img src="images/agent-area-review-light.webp" width="420" alt="Review for the same agent. Additional Areas offers Example docs or all current and future Areas in the Example workspace.">
 </picture>
 
-Opening the link or pressing **Deny** leaves access unchanged. Adding Areas
-keeps the existing read or write level and preserves access in other workspaces.
+Adding Areas carries forward the current access level. Choose **Deny** to close the request without granting new access.
 
 ### When to reconnect
 
-To change the access level or connect another workspace, authorize the
-client again. **A fresh OAuth approval replaces the previous selection**
-for that client and account. You can select [up to ten workspaces](sign-in.md#how-an-ai-agent-connects)
-in one approval. Include every workspace and Area you want to keep.
-The agent loses access to any you leave out.
+To change the access level or connect another workspace, authorize the client again. **A fresh OAuth approval replaces the previous selection** for that client and account. Include every workspace and Area you want to keep. One approval can include [up to ten workspaces](sign-in.md#how-an-ai-agent-connects).
 
 ## Set up with one command
 
@@ -76,16 +46,9 @@ Run this on each machine your agents use:
 curl -fsSL https://raw.githubusercontent.com/notice-cx/Ntasks/main/install.sh | bash
 ```
 
-[`install.sh`](../install.sh):
+Enter the deployment's base address, such as `https://ntasks.example.com`. [The script](../install.sh) lists installed clients, asks which to set up and previews the changes for your confirmation. It then registers `ntasks` for all local repositories and installs the skill for each selected client.
 
-1. asks for your Ntasks address;
-2. lists the supported agents it finds on the machine and asks which to set
-   up;
-3. shows what it will change, and asks before changing anything;
-4. for each agent, registers an MCP server named `ntasks` at
-   `<address>/api/mcp` for all your local repositories, and writes the skill file.
-
-It needs no `sudo`.
+Use the client's sign-in command, then [choose Areas](#choose-areas-when-connecting).
 
 | Agent | It registers the server with | It writes the skill to | Sign-in step it prints |
 |---|---|---|---|
@@ -106,9 +69,7 @@ Run it again at any time:
   after you agree.
 - A skill file that differs from the repository's is replaced.
 
-The address is the deployment's origin, such as `https://ntasks.example.com`.
-An address without a scheme gets `https://`; `http://` is accepted only for
-`localhost` and `127.0.0.1`.
+An address without a scheme uses `https://`. For local development, `http://` is accepted on `localhost` or `127.0.0.1`.
 
 ### Running it without prompts
 
@@ -117,7 +78,7 @@ These options answer its questions:
 | Option | Environment variable | Effect |
 |---|---|---|
 | `--url <address>` | `NTASKS_URL` | The Ntasks address |
-| `--agents <list>` | `NTASKS_AGENTS` | The agents to set up, separated by commas: `claude`, `codex`, `gemini` |
+| `--agents <list>` | `NTASKS_AGENTS` | A comma-separated list of `claude`, `codex` or `gemini` |
 | `--yes` | `NTASKS_YES=1` | Makes the changes without asking, including replacing an `ntasks` server registered at another address or as a local command. Without it and without a terminal, the script stops at its first question and changes nothing |
 | | `NTASKS_REF` | The branch or tag of this repository the skill is downloaded from. Default `main` |
 | | `NTASKS_SKILL_SOURCE` | Another URL or a local file to read the skill from |
@@ -126,9 +87,6 @@ These options answer its questions:
 curl -fsSL https://raw.githubusercontent.com/notice-cx/Ntasks/main/install.sh \
   | bash -s -- --url https://ntasks.example.com --agents claude,codex --yes
 ```
-
-The script supports an agent only when its MCP command and its user skills
-folder are documented by its maker. Other agents connect by hand, below.
 
 ## Set up by hand
 
@@ -142,10 +100,7 @@ claude mcp add --transport http --scope user ntasks https://<your address>/api/m
 claude mcp login ntasks
 ```
 
-`claude mcp login` signs in from the shell; `/mcp` in a Claude Code session
-does the same. Copy [`skills/ntasks`](../skills/ntasks/) to
-`~/.claude/skills/ntasks`. Sources: [MCP](https://code.claude.com/docs/en/mcp),
-[skills](https://code.claude.com/docs/en/skills).
+You can also sign in with `/mcp` in a Claude Code session. Copy [`skills/ntasks`](../skills/ntasks/) to `~/.claude/skills/ntasks`. [MCP](https://code.claude.com/docs/en/mcp) · [Skills](https://code.claude.com/docs/en/skills)
 
 ### OpenAI Codex CLI
 
@@ -162,11 +117,7 @@ extension also reads:
 url = "https://<your address>/api/mcp"
 ```
 
-Codex registers itself with Ntasks through dynamic client registration, so it
-needs no client id. Copy [`skills/ntasks`](../skills/ntasks/) to
-`~/.agents/skills/ntasks`. Sources:
-[MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli),
-[skills](https://learn.chatgpt.com/docs/build-skills).
+Codex uses dynamic client registration. Copy [`skills/ntasks`](../skills/ntasks/) to `~/.agents/skills/ntasks`. [MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) · [Skills](https://learn.chatgpt.com/docs/build-skills)
 
 ### Gemini CLI
 
@@ -174,10 +125,7 @@ needs no client id. Copy [`skills/ntasks`](../skills/ntasks/) to
 gemini mcp add --transport http --scope user ntasks https://<your address>/api/mcp
 ```
 
-Sign in with `/mcp auth ntasks` in a Gemini CLI session. Copy
-[`skills/ntasks`](../skills/ntasks/) to `~/.agents/skills/ntasks`. Sources:
-[MCP](https://geminicli.com/docs/tools/mcp-server/),
-[skills](https://geminicli.com/docs/cli/skills/).
+Sign in with `/mcp auth ntasks` in a Gemini CLI session. Copy [`skills/ntasks`](../skills/ntasks/) to `~/.agents/skills/ntasks`. [MCP](https://geminicli.com/docs/tools/mcp-server/) · [Skills](https://geminicli.com/docs/cli/skills/)
 
 ### Any other MCP client
 
@@ -187,33 +135,23 @@ Sign in with `/mcp auth ntasks` in a Gemini CLI session. Copy
 | Transport | Streamable HTTP |
 | Sign-in | OAuth 2.1 with PKCE. The client finds the authorization server from `/.well-known/oauth-protected-resource/api/mcp` and registers itself (dynamic client registration, RFC 7591); no client id is needed |
 
-Name the server `ntasks`: the skill refers to its tools by that name.
+Use the server name `ntasks` so the skill can refer to its tools.
 
 ## The skill
 
-[`skills/ntasks/SKILL.md`](../skills/ntasks/SKILL.md) is the one copy of the
-standing rules, in the [Agent Skills](https://agentskills.io/specification)
-format. Its description tells the agent to load it at the start of every
-session and whenever it chooses, starts, finds or finishes work.
+The [Ntasks skill](../skills/ntasks/SKILL.md) tells the agent what to read at the start of a session and when choosing, starting, finding or finishing work. Clients that support [Agent Skills](https://agentskills.io/specification) load the whole `skills/ntasks` folder. For another client, copy the body of `SKILL.md` after the frontmatter into its instructions. Examples include [`~/.claude/CLAUDE.md`](https://code.claude.com/docs/en/memory), [`~/.codex/AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) or a repository’s instructions.
 
-- **An agent that reads skills:** copy the `skills/ntasks` folder into its
-  skills folder.
-- **An agent that does not:** paste the file's body, everything after the
-  frontmatter, into its instructions file: `~/.claude/CLAUDE.md` for Claude
-  Code in every project ([memory](https://code.claude.com/docs/en/memory)),
-  `~/.codex/AGENTS.md` for Codex
-  ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)),
-  or a repository's `CLAUDE.md` or `AGENTS.md`.
+### Start a working session
 
-The skill points to `get_task_guide` instead of repeating it, so the guide
-stays the one copy of the workflow. When the guide changes, `list_workspaces`
-returns a new `guideVersion`, and the skill tells the agent to read the guide
-again.
+1. Call `list_workspaces` and read `get_task_guide` on the first connection and whenever `guideVersion` changes.
+2. Resume tasks you already hold. Use `list_areas` to see accessible Areas and `get_area_overview` to see Goals, Projects and standalone work in one Area.
+3. Before taking new work, [check maintenance reviews](#review-changes-when-you-reconnect), then use `list_tasks` with `ready: true`.
+
+The [MCP reference](api.md#the-mcp-endpoint) lists the tools, arguments and access rules.
 
 ## Task templates
 
-Before drafting, call `get_task_template` with the matching type. Browse
-the same Markdown files here:
+Before drafting, call `get_task_template` for the matching type, or read the same Markdown in the skill's template folder.
 
 - [Goal](../skills/ntasks/templates/goal.md) describes a measured outcome
   with an agreed target. Use it with `create_goal`.
@@ -223,22 +161,11 @@ the same Markdown files here:
 - [Task](../skills/ntasks/templates/task.md) describes an outcome, its
   reason and the proof that it is done. Use this template for an epic
   too, setting `type: "epic"` and linking its children.
-- [Bug](../skills/ntasks/templates/bug.md): the failure, reproduction steps
-  and expected behavior.
-- [Decision](../skills/ntasks/templates/decision.md): a person's choice,
-  one recommendation and what happens next.
-- [Human action](../skills/ntasks/templates/human-action.md) (`human_action`):
-  steps a person ticks off to unblock a separate deliverable. Pass them to
-  `request_human_action` on the task with that deliverable. The last tick
-  closes the request. When the person's steps are the whole job, keep one
-  task with the `human` label. If it also waits on an approval, add `you-do`
-  so resolving the approval keeps the separate action with the person.
-  The person completes their action and marks
-  it done. The agent verifies within the approved scope and records the
-  outcome on the task, such as the deployed commit and the checks that
-  passed. Ask for a specific result when only the person can access it and
-  the agent needs it. For example, a request to export errors from a private
-  dashboard can unblock a separate task to fix the affected pages.
+- [Bug](../skills/ntasks/templates/bug.md) states the failure, reproduction steps and expected behavior.
+- [Decision](../skills/ntasks/templates/decision.md) gives the person a choice, one recommendation and what happens next.
+- [Human action](../skills/ntasks/templates/human-action.md) (`human_action`) lists the steps a person completes to unblock a different task. Use `request_human_action` on the task it unblocks.
+
+When a person's steps are the whole job, use one task with the `human` label. If it also needs approval, add `you-do` so that the action stays with the person once the approval is resolved. Ask for a specific result when only the person can access it and the agent needs it. After the person completes the work, verify within the approved scope and record the outcome.
 
 Replace the bracketed prompts and keep the sections that apply. Each file
 explains which tool fields to fill. Copy the whole skill folder to keep local
@@ -406,8 +333,7 @@ comment_on_task  { "task": "web-a1b2", "text": "Test written; the redirect drops
 close_task       { "task": "web-a1b2", "reason": "Fixed the redirect; the test passes.", "pr": "https://github.com/example/web/pull/42" }
 ```
 
-An agent that reaches more than one workspace also passes `workspace`, a
-`workspaceId` from `list_workspaces`, in each call.
+For each call in a multi-workspace connection, pass the `workspaceId` from `list_workspaces` as `workspace`.
 
 Give each independent outcome a task ID, including new requests during
 a session. Search with `list_tasks` first. Reuse a task only when it covers
@@ -469,7 +395,4 @@ link_tasks  { "task": "web-a1b2.4", "to": "web-a1b2.2", "type": "merges-after" }
 The claim's answer lists `web-a1b2.2` in `overlaps` when its holder recorded
 the same file; the link then shows on both tasks.
 
-`get_task_guide` gives the agent the rest: filing work, linking tasks,
-asking a person for a decision, an approval or steps to do, and the rules for
-[writing a task](concepts.md#writing-a-task). [The MCP endpoint](api.md#the-mcp-endpoint)
-lists every tool.
+Read `get_task_guide` for the current workflow, including how to write tasks and ask for decisions, approvals or steps. [Writing a task](concepts.md#writing-a-task)
