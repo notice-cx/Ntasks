@@ -306,9 +306,9 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
         data-task-row={task.id}
         tint={tint}
         onKeyDown={onKeyDown}
-        className={task.issueType === 'epic' ? 'bg-surface max-sm:h-12' : 'max-sm:h-12'}
+        className={task.issueType === 'epic' ? 'bg-surface' : undefined}
       >
-        <PriorityMark priority={task.priority} />
+        <PriorityMark priority={task.priority} className={task.priority > 1 ? 'max-sm:hidden' : undefined} />
         <RowId>{task.id}</RowId>
         <StatusMark status={mark} muted={tint === 'closed'} />
         {progress ? (
@@ -318,7 +318,7 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
         ) : null}
         <RowTitle
           to={progress ? paths.boundedProject(task.project, task.id) : paths.task(task.id)}
-          className={task.issueType === 'epic' ? 'font-semibold' : undefined}
+          className={task.issueType === 'epic' ? 'font-semibold' : done ? 'text-ink-2' : undefined}
           phoneDetail={progress ? `${task.id} · ${deliveryCount(progress)}` : task.id}
         >
           {task.title}

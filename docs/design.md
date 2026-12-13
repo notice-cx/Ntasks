@@ -24,7 +24,7 @@ prefers. `pnpm screenshots design` captures it in both themes
 
 ## The rules
 
-- Body text is 14 px. A list row is one line, 36 px tall.
+- Body text is 14 px. Desktop task rows are 36 px tall. Phone titles wrap.
 - Greys order the text: Text for titles and values, Text 2 for body and
   labels, Text 3 for ids, ages and other facts.
 - Accent, the Notice blue that [notice.cx](https://www.notice.cx) uses,
@@ -144,10 +144,10 @@ hyphen between figures stays a hyphen. Ids, ages and counts use it.
 | `text-heading` | 18 / 26, tracking −0.01em | 600 | A card's title, such as a decision's |
 | `text-body` | 15 / 25 | 400 | Task text: description, Done when, comments |
 | `text-sm` | 14 / 20 | 500 for row titles, 600 for sections | The interface's body: rows, sections, option labels |
-| `text-nav` | 13.5 / 20 | 500 | Sidebar items |
+| `text-nav` | 14 / 20 | 500 | Sidebar items |
 | `text-label` | 13 / 20 | 500 | Labels, buttons, fields, menu items, group headings |
 | `text-code` | 13 / 21 | 400 | Code, with `font-mono` |
-| `text-meta` | 12.5 / 16 | 400 | Ids, ages, row facts, small buttons |
+| `text-meta` | 13 / 16 | 400 | Ids, ages, row facts, small buttons |
 | `text-xs` | 12 / 16 | 500 | Counts, the sidebar's section headings |
 | `text-chip` | 11.5 / 16 | 500 | Badges |
 | `text-kbd` | 11 / 16 | 500 | Keys |
@@ -381,9 +381,11 @@ Each is in `packages/ui/src/components/ui/`.
 | Size | Height | Text | Use |
 |---|---|---|---|
 | `md` (default) | 30 px | 13 px | Top bars, forms, cards |
-| `sm` | 26 px | 12.5 px | Rows, dense bars |
+| `sm` | 26 px | 13 px | Rows, dense bars |
 
 On a touch screen (`pointer: coarse`), `md` is 36 px and `sm` 30 px.
+A labelled primary `md` action is at least 44 px high. Sidebar links are
+44 px high and tabs are 40 px high on touch screens.
 
 States: hover lightens a primary button by 8% and puts Hover under the others;
 keyboard focus draws a 2 px Accent outline 2 px outside the button; disabled
@@ -531,7 +533,12 @@ Waiting for merge it is how long since the task was created, so an edit does
 not reset how long it has waited, and its tip says so (`Created 3d ago`).
 
 `RowActions` (Claim, the row's menu) show while the row is hovered or holds
-focus, and never on a phone; every one is also in the row's menu. A waiting
+focus. On phones, task rows are at least 56 px high. The full title
+wraps above its id, and the two highest priorities keep their marks.
+Tapping the row opens the task. The Waiting for you view and phone boards
+use one link for each request. The action, question and known effect
+appear together. A request for work opens the task. Other requests open
+Focus. On wide All tasks and Area boards, a waiting
 row puts its answer in `RowAnswer`: Approve after Did it myself, which opens
 a Note under the row, a `Segmented` choice, or Answer. An approval that
 gates a pull request puts the compact `AutoMergeNote` before Did it myself:
@@ -544,7 +551,7 @@ disabled and each carries the reason as its description (`aria-describedby`;
 `Segmented` takes `describedBy`), shown to a pointer as a tip.
 
 `GroupHeader` heads a group: its status mark, its name and its count on
-Surface, 36 px. The Waiting for you group is Waiting text on Waiting soft.
+Surface, 36 px or 44 px on a phone. The Waiting for you group is Waiting text on Waiting soft.
 Only requests for a person appear in the Waiting for you view. Activity’s
 Waiting to ship column shows automatic delivery waits. A
 group that folds starts with a chevron and is a button with `aria-expanded`.
@@ -627,12 +634,19 @@ you"), and the action that fills it, when there is one.
 
 ### A task's page
 
+On a blocked task the first section names up to two open dependencies,
+starting with an approval when present. The review link opens Focus.
+Returning restores keyboard focus to the link. Other dependencies link to
+their tasks and show the assignee and next action when known. Related work
+and links expands to the full list. On narrow screens, Details, Done when
+and Activity expand in place.
+
 The top bar holds the task's path: its Area's badge and name, its parent task's
 id, then its id. Its end holds Copy link, the More menu (claim the task, add or edit the
 description, Done when, design and notes, add a link, move the task to
 another Area or parent task, copy the id or the link) and the task's verbs. When the task
-can be added to Next and the server supports it, Add to Next is the primary button
-after Close; it opens a popover with Note for the agent and Add to Next. A task
+can be added to Next and the server supports it, Add to Next follows
+Close. It is secondary on blocked tasks and primary otherwise. It opens a popover with Note for the agent and Add to Next. A task
 already in Next shows Remove from Next as a secondary button. A closed task
 shows Reopen and add to Next. Otherwise, Close is primary; on a task waiting for you, Approve after Did it myself,
 which opens a Note in the reading column, or Answer beside Close as. On an

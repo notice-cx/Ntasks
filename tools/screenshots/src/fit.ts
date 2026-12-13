@@ -132,12 +132,12 @@ async function open(tab: Tab, address: string): Promise<void> {
   });
 }
 
-/** Each task's page the board links to. */
+/** Include requests whose phone rows open directly in Focus. */
 async function taskPages(tab: Tab): Promise<string[]> {
   await open(tab, '/tasks?view=all');
   const links = await evaluate<string[]>(
     tab,
-    `[...new Set([...document.querySelectorAll('[data-task-row] a[href]')].map((link) => new URL(link.href).pathname))]`,
+    `[...new Set([...document.querySelectorAll('[data-task-row]')].map((row) => '/tasks/' + row.dataset.taskRow))]`,
   );
   return links.filter((address) => /^\/tasks\/[a-z]+-[a-z0-9.]+$/.test(address));
 }

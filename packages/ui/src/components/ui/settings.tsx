@@ -34,7 +34,7 @@ export function SettingsSection({
           <h2 id={titleId} className="m-0 text-page-title text-ink">
             {title}
           </h2>
-          {description === undefined ? null : <p className="m-0 text-label text-ink-2">{description}</p>}
+          {description === undefined ? null : <p className="m-0 max-w-prose text-sm text-ink-2">{description}</p>}
         </div>
         {action}
       </header>
@@ -43,7 +43,7 @@ export function SettingsSection({
   );
 }
 
-/** A panel of settings, under a heading in Text 3 when the section holds more than one. */
+/** A panel of settings, under a heading in Text 2 when the section holds more than one. */
 export function SettingsGroup({
   title,
   children,
@@ -61,7 +61,7 @@ export function SettingsGroup({
       className={cn('flex flex-col gap-2', className)}
     >
       {title === undefined ? null : (
-        <h3 id={titleId} className="m-0 text-meta font-medium text-ink-3">
+        <h3 id={titleId} className="m-0 text-sm font-semibold text-ink-2">
           {title}
         </h3>
       )}

@@ -363,7 +363,7 @@ export function NavItem({
     <Comp
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-7.5 items-center gap-2.25 rounded-md px-2 text-nav font-medium text-ink-2 no-underline',
+        'flex h-7.5 shrink-0 items-center gap-2.25 rounded-md px-2 text-nav pointer-coarse:h-11 font-medium text-ink-2 no-underline',
         'transition-colors duration-120 hover:bg-hover hover:text-ink focus-visible:outline-2 focus-visible:outline-accent',
         'aria-[current=page]:bg-hover aria-[current=page]:text-ink',
         '[&_svg]:shrink-0 [&>svg]:size-4 [&>svg]:text-ink-3 aria-[current=page]:[&>svg]:text-ink-2',

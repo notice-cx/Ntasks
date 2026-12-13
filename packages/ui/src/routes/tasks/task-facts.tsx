@@ -306,7 +306,11 @@ export function TaskFacts({
             <FactLink to={project.disabled === true ? paths.areas : paths.area(project.key)}>{project.name}</FactLink>
           </Fact>
           {planning?.project ? (
-            <Fact label="Project" valueText={planning.project.title}>
+            <Fact
+              label="Project"
+              valueText={planning.project.title}
+              className={planning.project.id === task.parent ? 'max-lg:hidden' : undefined}
+            >
               <FactLink to={paths.boundedProject(project.key, planning.project.id)}>{planning.project.title}</FactLink>
             </Fact>
           ) : null}

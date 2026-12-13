@@ -1,5 +1,5 @@
 import { Children, useRef, type ReactNode } from 'react';
-import { ChevronRight, GitPullRequest, Minus } from 'lucide-react';
+import { ArrowLeft, ChevronRight, GitPullRequest, Minus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { TaskResolution } from '@ntasks/domain';
 import type { TaskAcceptance, TaskAnswer, TaskChoice, TaskChoiceKey, TaskChoices, TaskDelivery } from '../../api/types';
@@ -44,6 +44,7 @@ export function TaskPath({
 }) {
   const here = useRef<HTMLSpanElement>(null);
   const crumb = 'flex min-w-0 max-w-1/4 items-center gap-1.5 text-ink-2 no-underline hover:text-ink';
+  const mobileAncestor = title != null && ancestor !== null;
   return (
     <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-1.5 text-label font-medium text-ink-3">
       {area ? (
@@ -57,20 +58,35 @@ export function TaskPath({
       ) : null}
       {ancestor ? (
         <>
-          <Link to={ancestor.to} title={ancestor.title ?? undefined} className={cn(crumb, 'max-sm:hidden')}>
-            <span className="truncate">{ancestor.label}</span>
+          <Link
+            to={ancestor.to}
+            title={ancestor.title ?? undefined}
+            className={cn(crumb, mobileAncestor ? 'max-sm:min-h-11 max-sm:max-w-full' : 'max-sm:hidden')}
+          >
+            {mobileAncestor ? <ArrowLeft aria-hidden size={15} className="shrink-0 sm:hidden" /> : null}
+            <span className={cn('truncate', ancestor.title && 'max-sm:hidden')}>{ancestor.label}</span>
+            {ancestor.title ? <span className="truncate sm:hidden">{ancestor.title}</span> : null}
           </Link>
           <ChevronRight aria-hidden size={14} className="shrink-0 max-sm:hidden" />
         </>
       ) : null}
-      <span ref={here} className="nums min-w-0 max-w-2/5 shrink-0 truncate text-ink" aria-current="page">
+      <span
+        ref={here}
+        className={cn('nums min-w-0 max-w-2/5 shrink-0 truncate text-ink', mobileAncestor && 'max-sm:sr-only')}
+        aria-current="page"
+      >
         {id}
       </span>
-      <CopyButton label="Copy the task id" target={here} text={() => id} className="-my-1 -ms-1" />
+      <CopyButton
+        label="Copy the task id"
+        target={here}
+        text={() => id}
+        className={cn('-my-1 -ms-1', mobileAncestor && 'max-sm:hidden')}
+      />
       {title ? (
         <>
-          <ChevronRight aria-hidden size={14} className="shrink-0" />
-          <span className="min-w-0 truncate text-ink" title={title}>
+          <ChevronRight aria-hidden size={14} className={cn('shrink-0', mobileAncestor && 'max-sm:hidden')} />
+          <span className={cn('min-w-0 truncate text-ink', mobileAncestor && 'max-sm:hidden')} title={title}>
             {title}
           </span>
         </>

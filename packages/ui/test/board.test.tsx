@@ -572,6 +572,11 @@ describe('the sidebar', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Open' })).toBeNull());
     const queue = await group('Waiting for you');
     expect(rowIds(queue)).toHaveLength(4);
+    const approval = within(queue).getByRole('link', { name: /Review release/ });
+    expect(within(approval).getByText(/turns on auto-merge for example\/web#57/)).toBeTruthy();
+    expect(within(approval).getByText(/Still open.*Check the sign-in form with a screen reader/)).toBeTruthy();
+    expect(within(queue).getAllByText('Compare options')).toHaveLength(2);
+    expect(within(queue).getByText('Answer question')).toBeTruthy();
     expect(within(queue).getByText(/Recommended.*Email link only/)).toBeTruthy();
     expect(screen.getByRole('link', { name: /Review one at a time/ })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'New task' })).toBeNull();

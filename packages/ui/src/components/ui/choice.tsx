@@ -232,7 +232,7 @@ function OptionFace({
 /** A tab of `Tabs` or `TabLinks`: the current one ringed on Surface, the others in Text 3. */
 function tabClass(on: boolean): string {
   return cn(
-    'inline-flex h-6.5 shrink-0 items-center rounded-md px-2.25 text-label font-medium whitespace-nowrap no-underline pointer-coarse:h-7.5',
+    'inline-flex h-6.5 shrink-0 items-center rounded-md px-2.25 text-label font-medium whitespace-nowrap no-underline pointer-coarse:h-10',
     'transition-colors duration-120 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
     on ? 'bg-surface text-ink inset-ring inset-ring-border' : 'text-ink-3 hover:text-ink',
   );

@@ -69,6 +69,25 @@ describe('a task page', () => {
     expect(within(links).queryByRole('link', { name: 'Write the API reference' })).toBeNull();
   });
 
+  it('shows the approval and the agent check before Details and preserves the review return', async () => {
+    renderApp('/tasks/web-k3m9.3');
+    const blockers = await screen.findByRole('region', { name: 'What holds this up' });
+    expect(await within(blockers).findByText('Announce the password error to screen readers')).toBeTruthy();
+    expect(within(blockers).getByText('Waiting on Codex')).toBeTruthy();
+    expect(within(blockers).getByRole('link', { name: 'example/web#57' })).toBeTruthy();
+    const detail = screen.getByRole('button', { name: /Details/ });
+    expect(blockers.compareDocumentPosition(detail)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    const review = within(blockers).getByRole('link', { name: 'Review request' });
+    expect(review.getAttribute('href')).toBe('/tasks/focus?task=web-g7p2');
+    fireEvent.click(review);
+    expect(
+      await screen.findByRole('heading', { name: 'Approve sending the new sign-in page to every visitor' }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: 'Back to task' }));
+    const returned = await screen.findByRole('link', { name: 'Review request' });
+    expect(document.activeElement).toBe(returned);
+  });
+
   it('shows why an approval is disabled for a read-only visitor', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks/web-g7p2', {
@@ -958,7 +977,7 @@ describe('a task page', () => {
       renderApp('/tasks?view=waiting', api);
       const waiting = await screen.findByRole('region', { name: 'Waiting for you' });
       const row = waiting.querySelector('[data-task-row="web-q8n5"]') as HTMLElement;
-      fireEvent.click(within(row).getByRole('link', { name: /^Update the support address/ }));
+      fireEvent.click(within(row).getByRole('link', { name: 'Review task Update the support address' }));
       const markDone = await enabledButton('Mark done');
       expect(screen.queryByRole('button', { name: 'Answer' })).toBeNull();
       fireEvent.click(screen.getByRole('checkbox', { name: 'Change the address' }));

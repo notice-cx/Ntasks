@@ -39,6 +39,7 @@ export function Row({
         'max-sm:has-[[data-row-link]]:[&_:is(button,a:not([data-row-link]))]:relative',
         'max-sm:has-[[data-row-link]]:[&_:is(button,a:not([data-row-link]))]:z-1',
         'max-sm:has-[[data-row-link]]:[&_button:disabled]:pointer-events-auto!',
+        'max-sm:data-[task-row]:h-auto max-sm:data-[task-row]:min-h-14 max-sm:data-[task-row]:py-2',
         tint && 'bg-status-tint',
         answer &&
           'max-sm:h-auto max-sm:flex-wrap max-sm:items-start max-sm:gap-y-2 max-sm:pt-2.5 max-sm:pb-3 max-sm:[&>svg]:mt-0.75 max-sm:[&>[data-priority-mark]]:mt-0.5',
@@ -61,7 +62,7 @@ export function RowId({ className, ...props }: ComponentProps<'span'>) {
   );
 }
 
-/** The title, truncated except in mobile rows that answer. Its link covers the row on mobile. */
+/** The title wraps on phones when the id appears below it. Its link covers the row on mobile. */
 export function RowTitle({
   className,
   children,
@@ -73,7 +74,7 @@ export function RowTitle({
     <span
       className={cn(
         'min-w-0 truncate font-medium text-ink',
-        'group-has-[[data-row-answer]]/row:max-sm:flex-1 group-has-[[data-row-answer]]/row:max-sm:whitespace-normal',
+        phoneDetail && 'max-sm:flex-1 max-sm:whitespace-normal max-sm:wrap-anywhere',
         className,
       )}
       {...props}
@@ -112,7 +113,13 @@ export function RowMeta({ className, ...props }: ComponentProps<'span'>) {
 /** Takes the free width between the title and the end of the row. */
 export function RowSpacer({ className }: { className?: string }) {
   return (
-    <span aria-hidden className={cn('min-w-3 flex-1 group-has-[[data-row-answer]]/row:max-sm:hidden', className)} />
+    <span
+      aria-hidden
+      className={cn(
+        'min-w-3 flex-1 group-data-[task-row]/row:max-sm:hidden group-data-[epic-row]/row:max-sm:hidden',
+        className,
+      )}
+    />
   );
 }
 
@@ -192,7 +199,7 @@ export function GroupHeader({
   return (
     <div
       className={cn(
-        'flex h-9 items-center gap-2 border-b border-border ps-5.5 pe-5 text-label font-semibold max-sm:px-4',
+        'flex h-9 items-center gap-2 border-b border-border ps-5.5 pe-5 text-label font-semibold max-sm:h-11 max-sm:px-4',
         tone === 'wait' ? 'bg-wait-soft text-wait-text' : 'bg-surface text-ink',
         className,
       )}
@@ -203,7 +210,7 @@ export function GroupHeader({
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className="-ms-1 flex items-center gap-2 rounded-md px-1 focus-visible:outline-2 focus-visible:outline-accent"
+          className="-ms-1 flex h-full flex-1 items-center gap-2 rounded-md px-1 focus-visible:outline-2 focus-visible:outline-accent"
         >
           {body}
         </button>
