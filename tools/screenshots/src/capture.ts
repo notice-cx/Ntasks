@@ -76,7 +76,7 @@ const SHOTS: readonly Shot[] = [
     name: 'hero',
     address: '/',
     width: 1100,
-    height: 736,
+    height: 870,
     scale: 1.5,
     ready: 'section[aria-labelledby] h2',
     framed: true,
@@ -134,7 +134,7 @@ const SHOTS: readonly Shot[] = [
   },
   // The board: the example data's tasks in progress, then one each built, merged and live.
   { name: 'live', address: '/tasks/activity', width: 1100, height: 520, scale: 1.5, ready: '[data-board-card]' },
-  { name: 'phone', address: '/', width: 390, height: 940, scale: 2, ready: 'section[aria-labelledby] h2' },
+  { name: 'phone', address: '/', width: 390, height: 1130, scale: 2, ready: 'section[aria-labelledby] h2' },
   {
     name: 'sign-in',
     address: '/',
