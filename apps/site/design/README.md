@@ -1,23 +1,32 @@
 # Website images and social assets
 
-The landing page shows Goals, Projects and Live. Social cards show Home.
+The landing page shows Home, Goals, Projects and Live. Social cards show Home.
 The app captures come from the example workspace via `pnpm screenshots`.
-The Yosemite Valley illustration in `src/images/ridgeline.webp` was generated with OpenAI image generation.
+The Yosemite Valley illustration in `src/images/ridgeline.webp` was generated with OpenAI image generation. The homepage layers the sky over the same landscape in each theme. December uses the visitor’s local date on page load. Reduced motion keeps the sky still and omits the sleigh, snow and shooting star.
 
 ## Intro video
 
 Run `pnpm --filter @ntasks/site run dev:landing` and open `/design/intro.html`
-at 1280 × 720 with a device scale of 1. Wait for the fonts and illustration
-to load. Pause the animations returned by `document.getAnimations()`. For each
+at 1280 × 720 with a device scale of 1. Wait for the fonts, illustration
+and Home capture to load. Pause the animations returned by `document.getAnimations()`. For each
 frame from 0 through 2189, set every animation’s `currentTime` to the frame
 number times 1000 / 30 milliseconds and capture the viewport. Encode at
 30 fps as H.264 with yuv420p and fast start. The 73-second film uses
 a stereo AAC mix of local Kokoro narration (af_heart) and an original
-instrumental score at 96 bpm. The sign-in times are example data.
+instrumental score at 96 bpm. For a visual update, copy the existing audio
+stream into the new file without re-encoding it. The film pairs the Home
+capture with animated close-ups of an example sign-in project. The film and landing page share the UI package’s agent marks.
 
 Keep `public/ntasks-intro.mp4`, the English captions in
 `public/ntasks-intro.vtt` and the transcript in `index.html` in sync.
 The browser loads the film when the visitor presses **Watch intro**.
+
+## README banner
+
+Open `/design/social-card.html` on the landing development server at
+2022 × 778 with a device scale of 1. At this width-to-height ratio the page
+shows the Ntasks wordmark over Yosemite. After the fonts and landscape load,
+capture the viewport as `docs/images/ntasks-yosemite.webp`.
 
 ## Social cards
 

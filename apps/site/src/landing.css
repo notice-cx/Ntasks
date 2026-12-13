@@ -125,8 +125,6 @@ code {
 :root {
   --blue: #405cea;
   --success: #187448;
-  --attention: #915a00;
-  --blocked: #b33640;
 }
 :root.dark {
   --background: #0b0e14;
@@ -141,8 +139,6 @@ code {
   --accent-text: #a7baff;
   --accent-soft: #1c2543;
   --success: #59d29c;
-  --attention: #f2bc63;
-  --blocked: #fb9298;
 }
 
 body {
@@ -441,12 +437,12 @@ body:has(dialog[open]) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .demo:has(.result:not([hidden])) [data-state],
+  .demo[data-answered] [data-state],
   .result:not([hidden]),
   .panel:not([hidden]) {
     animation: appear 280ms ease-out;
   }
-  .demo:has(.result:not([hidden])) li:has([data-state]) {
+  .demo[data-answered] li:has([data-state]) {
     animation: release 1.3s ease-out;
   }
   .button,
@@ -475,10 +471,28 @@ body:has(dialog[open]) {
   }
 }
 
-/* A working decision alongside the tasks it unlocks. */
+/* The example uses the web app's colors inside the site's own frame. */
 .demo {
+  --background: #fff;
+  --canvas: #f6f6f8;
+  --surface: #fafafb;
+  --hover: #f1f1f4;
+  --border: #e8e8ed;
+  --border-strong: #d4d4dc;
+  --ink: #17171c;
+  --ink-2: #474852;
+  --ink-3: #696b76;
+  --accent: #2745d4;
+  --accent-text: #2745d4;
+  --accent-soft: #eef0ff;
+  --wait: #8a5300;
+  --done: #1e8a4f;
+  --block: #d22f3d;
+
   width: min(990px, calc(100% - 96px));
-  background: var(--surface);
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--background);
   border: 1px solid var(--border-strong);
   border-radius: 15px;
   box-shadow:
@@ -487,12 +501,31 @@ body:has(dialog[open]) {
   scroll-margin-top: 8vh;
   font-size: 14px;
 }
+.dark .demo {
+  --background: #111216;
+  --canvas: #0b0c0f;
+  --surface: #17181d;
+  --hover: #1d1e24;
+  --border: #25262d;
+  --border-strong: #363741;
+  --ink: #ededf1;
+  --ink-2: #b3b5bf;
+  --ink-3: #8a8d98;
+  --accent: #4565ef;
+  --accent-text: #b0b9ff;
+  --accent-soft: #1c2347;
+  --wait: #f3c062;
+  --done: #46c486;
+  --block: #f2565f;
+}
 .demo-bar,
 .breadcrumb,
-.project-title,
 .progress,
+.progress-labels,
+.progress-labels li,
 .tasks li,
 .tasks span,
+.metric p,
 .waiting,
 .resolved,
 .answer,
@@ -505,9 +538,10 @@ body:has(dialog[open]) {
   gap: 10px;
 }
 .demo-bar {
-  height: 54px;
-  padding: 0 30px;
+  height: 48px;
+  padding-inline: 28px;
   color: var(--ink-2);
+  background: var(--canvas);
   justify-content: space-between;
   border-bottom: 1px solid var(--border);
 }
@@ -520,118 +554,159 @@ body:has(dialog[open]) {
   color: var(--ink-3);
 }
 .demo-label {
-  font: 500 11px var(--font-mono);
+  font-size: 12px;
   color: var(--ink-3);
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
 }
 .demo-body {
   display: grid;
-  grid-template-columns: minmax(0, 1.26fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 28px;
+  padding: 28px;
 }
 .project {
   grid-column: 1;
   grid-row: 1;
-  padding: 34px;
 }
-.project-title h2,
+.project h2,
 .decision legend,
 .result h3 {
   font-size: 22px;
   font-weight: 600;
-  line-height: 1.24;
-  letter-spacing: -0.032em;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
 }
-.project-title .icon {
-  width: 22px;
-  height: 22px;
-  color: var(--accent-text);
-}
-.progress {
-  margin-top: 14px;
+.metric {
+  padding-block: 14px 16px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--border);
   color: var(--ink-2);
   font-size: 13px;
-  white-space: nowrap;
 }
-progress {
-  border: 0;
+.metric p {
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.metric .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+}
+.metric strong {
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.progress {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.progress h3 {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.progress-bar {
+  flex-basis: 100%;
+  display: grid;
+  grid-template-columns: 2fr 1fr 2fr;
+  gap: 1px;
+  height: 5px;
   border-radius: 3px;
   overflow: hidden;
-  flex: 1;
-  height: 5px;
-  appearance: none;
-  background: var(--border);
 }
-progress::-webkit-progress-bar {
-  background: var(--border);
+.progress-bar span:first-child {
+  background: var(--done);
 }
-progress::-webkit-progress-value {
-  background: var(--success);
+.progress-bar span:nth-child(2) {
+  background: var(--accent);
 }
-progress::-moz-progress-bar {
-  background: var(--success);
+.progress-bar span:last-child {
+  background: var(--block);
 }
+.demo[data-answered] .progress-bar span:last-child {
+  background: var(--border-strong);
+}
+.progress-labels,
 .tasks {
   list-style: none;
   padding: 0;
-  margin: 23px 0 0;
+  margin: 0;
+}
+.progress-labels {
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  padding-block: 6px 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.progress-labels li {
+  gap: 5px;
+}
+.progress-labels .icon {
+  width: 13px;
+  height: 13px;
 }
 .tasks li {
-  min-height: 42px;
-  border-bottom: 1px solid var(--border);
+  min-height: 36px;
+  border-top: 1px solid var(--border);
   line-height: 1.35;
-}
-.tasks li:last-child {
-  border: none;
 }
 .tasks span {
   margin-left: auto;
-  gap: 7px;
+  gap: 6px;
   font-size: 12px;
   white-space: nowrap;
   color: var(--ink-2);
 }
 .tasks .icon {
+  width: 15px;
+  height: 15px;
+}
+.demo .working {
+  color: var(--accent);
+}
+.gated > .icon {
+  color: var(--block);
+}
+.demo[data-answered] .gated > .icon {
   color: var(--ink-3);
-  width: 16px;
-  height: 16px;
-}
-.tasks .working {
-  color: var(--blue);
-}
-.tasks span .icon {
-  color: inherit;
-}
-.tasks [data-state] {
-  color: var(--blocked);
-}
-.demo:has(.result:not([hidden])) [data-state] {
-  color: var(--accent-text);
 }
 .completed {
   color: var(--ink-3);
-  margin-top: 20px;
+  margin-top: 16px;
 }
 .completed li > .icon,
-.resolved {
-  color: var(--success);
+.resolved .icon {
+  color: var(--done);
 }
 .decision {
   display: grid;
-  padding: 30px;
-  background: var(--canvas);
-  border-radius: 0 0 14px 0;
-  border-inline-start: 1px solid var(--border);
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
 }
 .waiting,
 .resolved {
   gap: 6px;
   font-size: 13px;
   font-weight: 550;
-  margin-bottom: 14px;
+  margin-bottom: 8px;
 }
 .waiting {
-  color: var(--attention);
+  color: var(--wait);
+}
+.waiting .icon,
+.resolved .icon {
+  width: 15px;
+  height: 15px;
 }
 fieldset {
   min-width: 0;
@@ -644,51 +719,64 @@ fieldset {
 }
 fieldset p,
 .result h3 + p {
-  margin: 10px 0 16px;
+  margin: 8px 0 12px;
   color: var(--ink-2);
   line-height: 1.5;
 }
 .decision label {
-  padding: 8px 11px;
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 7px;
-  line-height: 1.42;
-  margin-top: 8px;
-  min-height: 42px;
+  align-items: start;
+  padding: 8px 10px;
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  line-height: 1.4;
+  margin-top: 6px;
 }
 .decision label:hover {
   background: var(--hover);
 }
 .decision label:has(:checked) {
   background: var(--accent-soft);
-  border-color: #7287ef;
+  border-color: var(--accent);
 }
 .decision input {
   flex: none;
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: var(--blue);
+  width: 15px;
+  height: 15px;
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}
+.decision input:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
 }
 .decision label small {
-  color: var(--accent-text);
+  color: var(--ink-2);
   font-size: 11px;
-  margin-left: auto;
+  white-space: nowrap;
+}
+.option-detail {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
 }
 .answer {
-  margin-top: 18px;
-  gap: 14px;
+  margin-top: 14px;
+  justify-content: space-between;
   font-size: 13px;
   color: var(--ink-3);
 }
 .demo .button {
-  min-height: 38px;
-  font-size: 14px;
-  padding-inline: 13px;
+  min-height: 36px;
+  font-size: 13px;
+  padding-inline: 12px;
 }
-.result {
-  padding-block: 30px;
+.demo .button.primary {
+  background: var(--accent);
+}
+.demo .button.primary:hover {
+  background: var(--accent-hover);
 }
 /* Keep the task list in place when the form gives way to the result. */
 .decision > * {
@@ -816,6 +904,11 @@ fieldset p,
   border: 1px solid var(--border);
   border-radius: 12px;
   overflow: hidden;
+}
+.screen-home {
+  aspect-ratio: 1749/1404;
+  background: transparent;
+  border: 0;
 }
 .screen img {
   display: block;
@@ -1002,13 +1095,11 @@ body:has(.not-found) .header-nav a {
   }
   .demo-body {
     grid-template-columns: minmax(0, 1.13fr) minmax(0, 1fr);
-  }
-  .project,
-  .decision {
+    gap: 22px;
     padding: 24px;
   }
   .tasks li {
-    padding-block: 7px;
+    padding-block: 6px;
   }
   .demo-bar {
     padding-inline: 24px;
@@ -1052,7 +1143,7 @@ body:has(.not-found) .header-nav a {
     gap: 38px;
   }
   .demo-body {
-    gap: 0;
+    gap: 22px;
   }
   .demo {
     max-width: 610px;
@@ -1060,24 +1151,12 @@ body:has(.not-found) .header-nav a {
   .project {
     grid-area: auto;
   }
-  .decision {
-    border: none;
-    border-bottom: 1px solid var(--border);
-    border-radius: 0;
-  }
   .hero-text {
     max-width: 460px;
   }
   .landscape {
     top: 120px;
     bottom: -114px;
-  }
-  .hero::before {
-    content: '';
-    position: absolute;
-    background: #0b0e14;
-    inset: -80px 0 0;
-    z-index: -2;
   }
   .landscape img {
     object-fit: fill;
@@ -1180,15 +1259,15 @@ body:has(.not-found) .header-nav a {
     height: 46px;
   }
   .demo-label {
-    font-size: 9px;
+    font-size: 11px;
   }
   .breadcrumb {
     gap: 5px;
     font-size: 12px;
   }
-  .decision,
-  .project {
-    padding: 22px 18px;
+  .demo-body,
+  .decision {
+    padding: 16px;
   }
   .decision label {
     gap: 7px;
@@ -1207,7 +1286,7 @@ body:has(.not-found) .header-nav a {
     font-size: 11px;
     gap: 4px;
   }
-  .project-title h2,
+  .project h2,
   .decision legend,
   .result h3 {
     font-size: 20px;
@@ -1272,7 +1351,6 @@ body:has(.not-found) .header-nav a {
   .landscape {
     height: 242px;
   }
-  .demo-label span,
   .header-actions .github {
     display: none;
   }
@@ -1283,19 +1361,222 @@ body:has(.not-found) .header-nav a {
   .hero .secondary small {
     display: none;
   }
-  .decision label {
-    flex-wrap: wrap;
-  }
-  .decision label small {
-    margin: 0;
-  }
   .connectors ul {
     gap: 14px;
   }
 }
 
+.sky {
+  position: absolute;
+  z-index: -2;
+  inset: -80px 0 -165px;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(#b6d9f5, #ecf4ff 40%, #fff1d7 73%, var(--background));
+}
+.dark .sky {
+  z-index: -1;
+  background: linear-gradient(#0b0e14 80px, transparent 130px);
+}
+.orb {
+  position: absolute;
+  width: clamp(38px, 4.4vw, 78px);
+  aspect-ratio: 1;
+  top: 17%;
+  right: 12%;
+  border-radius: 50%;
+  background: linear-gradient(#ffedaa, #ffbe56);
+  box-shadow: 0 0 32px 12px #fff3bd, 0 0 92px 45px #ffefc8aa;
+}
+.dark .orb {
+  background: none;
+  box-shadow: none;
+  filter: drop-shadow(0 0 9px #9eb9ff47);
+}
+.dark .orb::after {
+  content: '';
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #e2eaff;
+  mask-image: radial-gradient(circle at 69% 35%, transparent 49%, black 51%);
+}
+.clouds {
+  position: absolute;
+  width: 21%;
+  top: 16%;
+  right: 1%;
+  filter: drop-shadow(-81vw 2vw 1px #ffffffaa);
+}
+.stars,
+.stars::before,
+.stars::after {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  color: #e4eeff;
+}
+.stars {
+  top: 14%;
+  box-shadow: 3vw 6px, 8vw 56px, 18vw 12px, 23vw 110px, 71vw 1px, 78vw 113px,
+    91vw -5px, 96vw 37px;
+}
+.stars::before,
+.stars::after {
+  content: '';
+  box-shadow: 5vw 68px, 13vw 14px, 19vw 85px, 24vw 2px, 72vw 102px, 80vw 25px,
+    84vw 72px, 96vw -4px;
+}
+.stars::after {
+  top: -12px;
+  left: -3vw;
+  width: 1px;
+  height: 1px;
+}
+.meteor {
+  position: absolute;
+  top: 11%;
+  left: 14%;
+  width: 9vw;
+  height: 1px;
+  background: linear-gradient(90deg, white, transparent);
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dark .december::after {
+    content: '';
+    position: absolute;
+    top: 88px;
+    left: 0;
+    width: clamp(104px, 12.5vw, 184px);
+    aspect-ratio: 302 / 74;
+    background: url('./images/sleigh.svg') center / contain no-repeat;
+    transform: translateX(-100%);
+    animation: cross-sky 65s 2s linear infinite;
+  }
+  .dark .december .snow {
+    position: absolute;
+    inset: 80px 0 0;
+    overflow: hidden;
+    mask-image: linear-gradient(90deg, black, transparent 26% 74%, black);
+  }
+  .dark .december .snow::before {
+    content: '';
+    position: absolute;
+    inset: -230px -12px 0;
+    background:
+      radial-gradient(circle at 4% 56%, #fff 1px, transparent 1.8px),
+      radial-gradient(circle at 81% 95%, #d9e5ff 1px, transparent 1.6px),
+      radial-gradient(circle at 42% 35%, #eff6ff .8px, transparent 1.6px),
+      radial-gradient(circle at 22% 87%, #d3dfff .6px, transparent 1.3px),
+      radial-gradient(circle at 94% 15%, #fff 1.4px, transparent 2px),
+      radial-gradient(circle at 66% 63%, #e5eeff .8px, transparent 1.6px),
+      radial-gradient(circle at 59% 3%, #dcecff .5px, transparent 1.3px);
+    background-size: 244px 230px;
+    animation: snowfall 6s linear infinite;
+    opacity: .8;
+  }
+}
+@keyframes snowfall {
+  50% { transform: translate(9px, 115px); }
+  to { transform: translateY(230px); }
+}
+@keyframes cross-sky {
+  0% { transform: translate(calc(-100% - 4px), 4px) rotate(-3deg); }
+  10% { transform: translate(calc(50vw - 50%), 0); }
+  20%, 100% { transform: translate(calc(100vw + 3px), 4px) rotate(2deg); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .stars::before {
+    animation: twinkle 3.4s -1s ease-in-out infinite alternate;
+  }
+  .stars::after {
+    animation: twinkle 2.6s ease-in-out infinite alternate;
+  }
+  .meteor {
+    animation: shooting-star 43s 17s linear infinite;
+  }
+  .clouds {
+    animation: drift 32s ease-in-out infinite alternate;
+  }
+}
+@keyframes twinkle {
+  from { opacity: .12; }
+  to { opacity: 1; }
+}
+@keyframes shooting-star {
+  0% { opacity: 0; transform: rotate(-28deg); }
+  0.45% { opacity: .95; }
+  2%, 100% { opacity: 0; transform: rotate(-28deg) translateX(-12vw); }
+}
+@keyframes drift {
+  to { transform: translateX(4vw); }
+}
+:root:not(.dark) .site-header,
+:root:not(.dark) .hero {
+  color: #152640;
+}
+:root:not(.dark) :is(.header-nav a, .header-actions .github, .header-actions .icon-link, .hero-text, .hero .license) {
+  color: #314661;
+}
+:root:not(.dark) .header-cta {
+  color: white;
+  background: #162b48;
+}
+:root:not(.dark) .hero h1 span {
+  color: #294bc9;
+}
+:root:not(.dark) .hero .secondary {
+  color: #172846;
+  background: #ffffffbe;
+  border-color: #17284633;
+}
+:root:not(.dark) .hero .secondary small {
+  color: #415373;
+}
+:root:not(.dark) .landscape {
+  background: none;
+}
+:root:not(.dark) .landscape img {
+  /* Keep the same Yosemite skyline when the sky changes. */
+  object-fit: fill;
+  clip-path: polygon(0 36.3%, 5% 35%, 9% 33.2%, 10.5% 33.2%, 13.5% 35.2%, 16.2% 38.3%, 19.1% 40.6%, 19.8% 51.9%, 20.7% 54.8%, 21.4% 55.6%, 22% 59.3%, 23.2% 61%, 24.5% 66%, 27% 65.8%, 29% 65%, 31% 66.4%, 32.5% 67.7%, 33.5% 67.3%, 34.3% 68%, 35.5% 72%, 38% 73.3%, 39.5% 74.2%, 40.4% 76.2%, 42% 77.3%, 47% 76.5%, 50% 77%, 54% 75.3%, 56.5% 73.3%, 58.5% 73.8%, 61% 71%, 63% 69.8%, 64.5% 67%, 66.5% 67%, 70% 63%, 72% 61%, 73.5% 54.5%, 75% 54%, 77% 48.5%, 80% 45.5%, 81.2% 40.5%, 82% 40.1%, 83% 37.2%, 84.5% 27.5%, 88% 26.7%, 89.7% 27.2%, 91.6% 29%, 94.6% 33.2%, 96.4% 36%, 98% 41%, 100% 42%, 100% 100%, 0 100%);
+  filter: brightness(1.45) saturate(.72);
+  opacity: .77;
+  mask-image: linear-gradient(black 81%, transparent);
+}
+@media (max-width: 840px) {
+  .sky {
+    bottom: -114px;
+  }
+  .orb {
+    right: 7%;
+    top: 14%;
+  }
+  .clouds {
+    right: -4%;
+    top: 16%;
+  }
+}
+@media (max-width: 600px) {
+  .sky {
+    bottom: -64px;
+  }
+  .orb {
+    width: 28px;
+    top: 81px;
+    right: 9%;
+  }
+  .clouds { top: 92px; right: 0; }
+  .stars { top: 88px; }
+  .dark .december .snow { inset: auto 0 0; height: 208px; mask-image: linear-gradient(transparent, black 45%); }
+  .meteor { top: 87px; }
+  .dark .december::after { top: 86px; }
+}
+
 @media (scripting: none) {
-  .demo-label span,
+  .demo-label,
   .decision,
   .tabs,
   [data-copy],

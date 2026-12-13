@@ -42,6 +42,7 @@ function switchTheme(): void {
 }
 
 applyTheme();
+if (new Date().getMonth() === 11) document.querySelector('.sky')?.classList.add('december');
 systemDark.addEventListener('change', () => applyTheme());
 window.addEventListener('storage', (event) => {
   if (event.key === THEME_KEY) applyTheme();
@@ -95,16 +96,21 @@ if (watch && dialog && video) {
 }
 
 // This example stays in the browser. An answer releases work without completing it.
-const decision = document.querySelector<HTMLFormElement>('#decision');
-const result = document.querySelector<HTMLElement>('.result');
-if (decision && result) {
+const demo = document.querySelector('#see-it-work');
+const decision = demo?.querySelector<HTMLFormElement>('#decision');
+const result = demo?.querySelector<HTMLElement>('.result');
+const progressState = demo?.querySelector('[data-progress-state]');
+if (demo && decision && result && progressState) {
+  const statusLabels = demo.querySelectorAll('[data-state]');
+  const statusMarks = demo.querySelectorAll('[data-status-mark]');
   const showAnswer = (answer: string | null) => {
     const answered = answer !== null;
     decision.hidden = answered;
     result.hidden = !answered;
-    for (const state of document.querySelectorAll<HTMLElement>('[data-state]')) {
-      state.textContent = answered ? 'Ready' : 'Blocked';
-    }
+    demo.toggleAttribute('data-answered', answered);
+    progressState.textContent = answered ? '2 ready' : '2 blocked';
+    for (const label of statusLabels) label.textContent = answered ? 'Ready' : 'Blocked';
+    for (const mark of statusMarks) mark.setAttribute('href', answered ? '#i-open' : '#i-blocked');
     if (answered) {
       result.querySelector('[data-choice]')!.textContent = answer;
       result.querySelector('h3')?.focus({ preventScroll: true });
