@@ -2,7 +2,7 @@
 
 The landing page shows Home, Goals, Projects and Live. Social cards show Home.
 The app captures come from the example workspace via `pnpm screenshots`.
-The Yosemite Valley illustration in `src/images/ridgeline.webp` was generated with OpenAI image generation. The homepage layers the sky over the same landscape in each theme. December uses the visitor’s local date on page load. Reduced motion keeps the sky still and omits the sleigh, snow and shooting star.
+The Yosemite Valley illustration in `src/images/ridgeline.webp` was generated with OpenAI image generation. When the theme changes, the sky and mountains change brightness as the sun or moon sets behind the ridge and the other rises. December uses the visitor’s local date on page load. Reduced motion keeps the sky still and omits the sleigh, snow and shooting star.
 
 ## Intro video
 

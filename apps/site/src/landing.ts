@@ -22,7 +22,9 @@ function savedTheme(): string {
 /** Draws the page in the saved or system theme, and names the switch's next theme for screen readers. */
 function applyTheme(saved = savedTheme()): void {
   const dark = saved === 'dark' || (saved !== 'light' && systemDark.matches);
-  document.documentElement.classList.toggle('dark', dark);
+  const theme = document.documentElement.classList;
+  if (theme.contains('dark') !== dark) theme.add('theme-motion');
+  theme.toggle('dark', dark);
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-theme-switch]')) {
     button.setAttribute('aria-label', dark ? 'Switch to light theme' : 'Switch to dark theme');
   }
