@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.6.0...ntasks-v0.7.0) (2026-12-14)
+
+
+### Features
+
+* keep agent handoffs tied to independent checks ([#306](https://github.com/notice-cx/Ntasks/issues/306)) ([65e2997](https://github.com/notice-cx/Ntasks/commit/65e2997984e444d30fe2308a01185c5d71f2b83b))
+* **web:** put task status and decisions before work details ([#309](https://github.com/notice-cx/Ntasks/issues/309)) ([3c941e7](https://github.com/notice-cx/Ntasks/commit/3c941e7d0345e2c7d89616f6c5cec0371d6cfbf0))
+
+
+### Bug Fixes
+
+* **ui:** color measured results by whether they meet the goal ([#313](https://github.com/notice-cx/Ntasks/issues/313)) ([e472fdd](https://github.com/notice-cx/Ntasks/commit/e472fdd654a04c4fe401af768ab880fb10e782a9))
+* **ui:** keep embedded sample boards separate from saved workspaces ([#312](https://github.com/notice-cx/Ntasks/issues/312)) ([d09cd67](https://github.com/notice-cx/Ntasks/commit/d09cd671cb805e95a62e065be0eab45c8d327854))
+
 ## [0.6.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.5.0...ntasks-v0.6.0) (2026-12-13)
 
 
