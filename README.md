@@ -37,7 +37,7 @@ just says “pausing here.”
   <a href="docs/images/agent-handoff-1080.webp">
     <picture>
       <source media="(max-width: 540px)" srcset="docs/images/agent-handoff-390.webp">
-      <img src="docs/images/agent-handoff-1080.webp" width="960" alt="A task handed off by River shows the latest rule, passing checks for Help and Pricing, and a missing check for Account.">
+      <img src="docs/images/agent-handoff-1080.webp" width="960" alt="River’s handoff shows two of three checks passed, one instruction changed and the next step to check the Account link.">
     </picture>
   </a>
 </p>
