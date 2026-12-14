@@ -607,7 +607,7 @@ it('groups Project and loose work by Goal while showing its measurement separate
   renderApp('/areas/web', api);
   const group = await screen.findByRole('region', { name: goal.title });
   expect(within(group).getByText('Target met')).toBeTruthy();
-  expect(within(group).getByText('26 seconds')).toBeTruthy();
+  expect(within(group).getByText('26 seconds').getAttribute('data-goal-result')).toBe('met');
   expect(within(group).getByText('Target under 30 seconds')).toBeTruthy();
   const source = within(group).getByRole('link', { name: /evidence source/ });
   expect(source.getAttribute('href')).toBe('https://example.com/pilot');

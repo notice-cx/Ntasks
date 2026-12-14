@@ -125,6 +125,7 @@ code {
 :root {
   --blue: #405cea;
   --success: #187448;
+  --goal-missed: #995400;
 }
 :root.dark {
   --background: #0b0e14;
@@ -139,6 +140,7 @@ code {
   --accent-text: #a7baff;
   --accent-soft: #1c2543;
   --success: #59d29c;
+  --goal-missed: #f3b74f;
 }
 
 body {
@@ -584,7 +586,6 @@ body:has(dialog[open]) {
   color: var(--ink-3);
 }
 .metric strong {
-  color: var(--ink);
   font-size: 19px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -1142,6 +1143,9 @@ fieldset p,
   font-size: 28px;
   font-weight: 560;
   letter-spacing: -0.035em;
+}
+.shortfall {
+  color: var(--goal-missed);
 }
 .setup .primary {
   margin: 26px 20px 0 0;

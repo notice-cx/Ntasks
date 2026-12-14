@@ -134,7 +134,7 @@ it('opens the named decision and keeps measurement, Project delivery, and record
       'Ship the new sign-in page',
     );
     const areas = screen.getByRole('region', { name: 'Across your areas' });
-    expect(within(areas).getByText('34 seconds')).toBeTruthy();
+    expect(within(areas).getByText('34 seconds').getAttribute('data-goal-result')).toBe('missed');
     expect(within(areas).getByRole('progressbar').getAttribute('aria-valuetext')).toContain('1 of 3 done');
     expect(within(areas).getByRole('img', { name: 'Phase complete' })).toBeTruthy();
     const outcomes = screen.getByRole('region', { name: 'Handled by agents' });

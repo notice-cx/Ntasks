@@ -30,7 +30,7 @@ import { usePaths } from '../lib/paths';
 import { statusMarkOfStored, STATUS_MARK_LABELS } from '../lib/symbols';
 import { actorLabel, modelLabel, RESOLUTION_LABELS } from '../lib/task-model';
 
-import { GoalAssessment, goalTarget, measurement } from './GoalOutcome';
+import { GoalAssessment, GoalReading, goalTarget } from './GoalOutcome';
 
 const CARD = 'min-w-0 rounded-xl bg-surface inset-ring inset-ring-border';
 const LINK =
@@ -311,11 +311,7 @@ function AreaRow({ area }: { area: HomeArea }) {
             </Link>
           </h4>
           <p className="mt-2 mb-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-ink-2">
-            {latest ? (
-              <strong className="nums text-heading text-ink">{measurement(latest.value, latest.unit)}</strong>
-            ) : (
-              <GoalAssessment goal={goal} />
-            )}
+            {latest ? <GoalReading goal={goal} className="text-heading" /> : <GoalAssessment goal={goal} />}
             <span>Target {goalTarget(goal.criterion, true)}</span>
           </p>
           <p className="mt-1 mb-0 text-meta text-ink-2">

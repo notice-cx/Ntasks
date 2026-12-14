@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="370" height="92" viewBox="0 0 370 92" role="img" aria-labelledby="title">
+  <title id="title">Visits rose 4% after 28 days, short of the 10% goal.</title>
+  <style>
+    svg { font-family: system-ui, sans-serif; fill: #5d6058; font-size: 15px }
+    .paper { fill: #f5f3ed }
+    .value { fill: #252720; font-weight: 600; font-size: 28px }
+    .result { fill: #995400 }
+    @media (prefers-color-scheme: dark) {
+      svg { fill: #bdc4d4 }
+      .paper { fill: #151922 }
+      .value { fill: #f3f5fb }
+      .result { fill: #f3b74f }
+    }
+  </style>
+  <rect class="paper" width="370" height="92" rx="10"/>
+  <text x="20" y="31">Goal for visits</text>
+  <text x="20" y="68" class="value">+10%</text>
+  <text x="192" y="31">After 28 days</text>
+  <text x="192" y="68" class="value result">+4%</text>
+</svg>

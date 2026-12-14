@@ -154,7 +154,6 @@
 }
 
 .planning-goal-current {
-  color: var(--ink);
   font-size: clamp(1.65rem, 1.35rem + 0.8cqi, 1.875rem);
   font-weight: 650;
   letter-spacing: -0.04em;

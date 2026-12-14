@@ -77,11 +77,13 @@ Start with one task in an **Area** for ongoing work. Group tasks into a
 agents data across your products so they can decide what to try next.
 Ntasks keeps the plan, the handoff and the result together.
 
-In the Notice demo, visits to a trail guide fall
-after a redesign. Codex proposes moving the map back above the directions.
-Claude Code picks up the task in Ntasks and ships the change. After 28 days,
-Notice adds the result to that task. **Visits rose 4%, short of the 10% goal.**
-The next agent can see what’s already been tried.
+In the Notice demo, visits to a trail guide fall after a redesign. Codex
+proposes moving the map back above the directions. Claude Code picks up
+the task in Ntasks and ships the change. Notice adds the result to that task.
+
+![Visits rose 4% after 28 days, short of the 10% goal.](docs/images/notice-result.svg)
+
+Visits rose but missed the goal. The next agent can see what’s already been tried.
 
 ## Get started
 
