@@ -1041,6 +1041,7 @@ fieldset p,
 }
 .panel,
 .upkeep,
+.notice,
 .setup {
   display: grid;
   gap: 7%;
@@ -1107,6 +1108,41 @@ fieldset p,
   margin-top: 12px;
 }
 
+.notice {
+  align-items: center;
+}
+.notice-example {
+  padding: clamp(20px, 3vw, 40px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.notice-example p {
+  max-width: 56ch;
+  font-size: 16px;
+  margin-top: 12px;
+}
+.notice-example p:first-child {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.notice-example dl {
+  display: flex;
+  gap: 12%;
+  margin: 20px 0 0;
+  border-block: 1px solid var(--border);
+  padding-block: 16px;
+}
+.notice-example dt {
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.notice-example dd {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 560;
+  letter-spacing: -0.035em;
+}
 .setup .primary {
   margin: 26px 20px 0 0;
 }
@@ -1291,6 +1327,7 @@ body:has(.not-found) .header-nav a {
   .demo-body,
   .panel,
   .upkeep,
+  .notice,
   .setup {
     grid-template-columns: minmax(0, 1fr);
     gap: 38px;

@@ -71,6 +71,18 @@ Start with one task in an **Area** for ongoing work. Group tasks into a
 **Project** with a finish line and track the result with a **Goal**.
 [See how a team tracks sign-in speed](docs/web-app.md#follow-a-goal-to-its-tasks).
 
+## What should your agents build next?
+
+[Notice](https://www.notice.cx/) is an open-source Product Harness. It gives
+agents data across your products so they can decide what to try next.
+Ntasks keeps the plan, the handoff and the result together.
+
+In the Notice demo, visits to a trail guide fall
+after a redesign. Codex proposes moving the map back above the directions.
+Claude Code picks up the task in Ntasks and ships the change. After 28 days,
+Notice adds the result to that task. **Visits rose 4%, short of the 10% goal.**
+The next agent can see what’s already been tried.
+
 ## Get started
 
 Ntasks runs on your own Cloudflare account, within
