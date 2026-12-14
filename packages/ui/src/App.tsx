@@ -221,7 +221,7 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
       pollMs={live ? LIVE_POLL_MS : CHANGE_POLL_MS}
     >
       <AccountTimeZone>
-        <AppShell sidebar={<AppSidebar />} place={sidebar}>
+        <AppShell sidebar={<AppSidebar />} place={sidebar} remember={api.rememberWorkspace !== false}>
           <div className="page-arrive">
             {/* Moving to another address tries again, without rebuilding a page that did not fail. */}
             <PageBoundary resetKey={pathname}>

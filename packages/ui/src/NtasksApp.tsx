@@ -110,7 +110,7 @@ function Placed({
     <Root theme={theme}>
       {/* A new Ntasks starts the app again, with none of the last one's reads. */}
       <App
-        key={apiOrigin}
+        key={api?.rememberWorkspace === false ? `isolated:${apiOrigin ?? ''}` : apiOrigin}
         api={calls}
         paths={paths}
         atSiteRoot={atSiteRoot}

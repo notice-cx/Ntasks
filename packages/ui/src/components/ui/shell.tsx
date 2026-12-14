@@ -87,16 +87,18 @@ const SidebarContext = createContext<SidebarState | null>(null);
 export function AppShell({
   sidebar,
   place = 'beside',
+  remember = true,
   children,
   className,
 }: {
   sidebar: ReactNode;
   place?: SidebarPlace;
+  remember?: boolean;
   children: ReactNode;
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(storedCollapsed);
+  const [collapsed, setCollapsed] = useState(() => remember && place === 'beside' && storedCollapsed());
   const wide = useMedia(WIDE);
   const sidebarId = useId();
   const opener = useRef<HTMLButtonElement>(null);
@@ -117,8 +119,8 @@ export function AppShell({
     refocus.current =
       focused !== null && (focused === opener.current || !!document.getElementById(sidebarId)?.contains(focused));
     setCollapsed(!collapsed);
-    storeCollapsed(!collapsed);
-  }, [place, wide, open, dismiss, collapsed, sidebarId]);
+    if (remember) storeCollapsed(!collapsed);
+  }, [place, wide, open, dismiss, collapsed, sidebarId, remember]);
   useLayoutEffect(() => {
     if (!refocus.current) return;
     refocus.current = false;

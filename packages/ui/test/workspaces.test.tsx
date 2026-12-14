@@ -64,6 +64,26 @@ async function sidebarLink(name: string | RegExp) {
 }
 
 describe('the workspace switcher', () => {
+  it('keeps a sample board separate from the saved workspace and sidebar', async () => {
+    const { api } = twoWorkspaceServer();
+    window.localStorage.setItem('ntasks.workspace', TWO);
+    window.localStorage.setItem('ntasks.sidebar', 'hidden');
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...window.matchMedia(''), matches: true });
+    renderApp('/tasks', { ...api, rememberWorkspace: false });
+    await sidebarLink('Example web app');
+    const collapsed = () => screen.getByRole('navigation', { name: 'Ntasks' }).hasAttribute('data-collapsed');
+    expect(collapsed()).toBe(false);
+    expect(window.localStorage.getItem('ntasks.workspace')).toBe(TWO);
+    fireEvent.click(screen.getByRole('button', { name: 'Example' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Example Labs' }));
+    await sidebarLink('Example research');
+    fireEvent.keyDown(window, { key: '[' });
+    expect(collapsed()).toBe(true);
+    fireEvent.keyDown(window, { key: '[' });
+    expect(collapsed()).toBe(false);
+    expect(window.localStorage.getItem('ntasks.sidebar')).toBe('hidden');
+  });
+
   it('sends the workspace chosen on every request after it, and opens it again on the next load', async () => {
     const { api, sent } = twoWorkspaceServer();
     const first = renderApp('/tasks', api);

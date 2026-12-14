@@ -167,8 +167,17 @@ import { createFixtureTasksApi } from '@notice-cx/ntasks-ui/fixture';
 <NtasksApp api={createFixtureTasksApi()} basePath="/tasks" />;
 ```
 
-It holds invented data, so a page served to people imports it only in a
-development build.
+Import the fixture only in a development build. When a sample shares an origin with a signed-in app, set `rememberWorkspace`
+to `false` on the supplied API. The sample starts in the first workspace and
+keeps workspace and sidebar choices in memory. Set `sampleNow` to the time
+of the sample in milliseconds since the Unix epoch to show relative dates
+as of that time. Polling and Undo still use real time.
+
+```tsx
+const sampleNow = Date.parse('2026-01-12T12:00:00Z');
+const api = createFixtureTasksApi({ now: () => sampleNow });
+<NtasksApp api={{ ...api, rememberWorkspace: false, sampleNow }} />;
+```
 
 ### Everything the package exports
 
@@ -199,7 +208,7 @@ resolution, Vite's default.
 | `/tasks/settings/services` | For an owner: the workspace's service credentials, each with the Areas it reaches, Backup and Load. New credential takes a Name, required, each Area's access (No access, Read, or Read and change), Back up the workspace and Load tasks into this workspace while it is empty; it needs an Area grant, Backup or Load. The token shows once, with Copy token, until Done. Each credential has Revoke; a revoked one stays listed under Revoked, since it keeps its name. Anyone else has no such tab. |
 | `/tasks/settings/you` | The current identity’s name. A person can set the time zone for dates across workspaces. |
 
-Every page opens in a workspace (`src/components/WorkspaceGate.tsx`): the
+By default, every page opens in a workspace (`src/components/WorkspaceGate.tsx`): the
 one chosen last in this browser, kept in local storage, else the first
 `GET /api/workspaces` lists. A sign-in that reaches none sees one step
 instead: a deployment admin (`deploymentAdmin` in `GET /api/access/me`)
