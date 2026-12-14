@@ -826,17 +826,15 @@ fieldset p,
   width: 16px;
   height: 16px;
 }
-.evidence :is(strong, .icon) {
-  color: var(--wait);
+.evidence :is(strong, .icon),
+.handoff:is([data-step="changed"], [data-step="outdated"]) .speaker .icon {
+  color: var(--ink-2);
 }
-.handoff:is([data-step="verified"], [data-step="done"]) [data-count],
-.evidence [data-check="passed"] .icon,
-.handoff[data-step="done"] .speaker .icon,
-.handoff[data-step="verified"] .speaker .icon {
+.handoff[data-step="done"] .speaker .icon {
   color: var(--done);
 }
-.evidence [data-check="passed"] strong {
-  color: var(--ink-2);
+.handoff[data-step="blocked"] .speaker .icon {
+  color: var(--block);
 }
 .attempt {
   display: flex;
@@ -856,11 +854,6 @@ fieldset p,
 .speaker .icon {
   width: 20px;
   height: 20px;
-}
-.handoff[data-step="blocked"] .speaker .icon,
-.handoff[data-step="changed"] .speaker .icon,
-.handoff[data-step="outdated"] .speaker .icon {
-  color: var(--wait);
 }
 .attempt h3 {
   font-weight: 590;

@@ -26,7 +26,7 @@
         --mint: #58d69e;
         --blue: #aec3ff;
         --muted: #b2b6c5;
-        --gold: #ffc36e;
+        --blocked: #f2565f;
       }
       section {
         position: absolute;
@@ -60,14 +60,14 @@
       code { font: 480 1.75vw var(--font-mono); color: var(--muted); }
       .checks { margin-top: 1.4vw; }
       .line { border-top: 1px solid #333842; padding: 1.3vw 0; }
-      .line b { margin-left: auto; font-weight: 540; font-size: 1.85vw; color: var(--mint); }
-      .line i { width: 1.55vw; height: 1.55vw; border-radius: 50%; box-shadow: inset 0 0 0 .33vw #161920; background: var(--mint); border: .16vw solid var(--mint); }
-      .partial .line:last-child b, .outdated .line b, .warning { color: var(--gold); }
-      .partial .line:last-child i, .outdated .line i { background: transparent; border-color: var(--gold); }
+      .line b { margin-left: auto; font-weight: 540; font-size: 1.85vw; color: var(--muted); }
+      .line i { width: 1.55vw; height: 1.55vw; border-radius: 50%; box-shadow: inset 0 0 0 .33vw #161920; background: var(--muted); border: .16vw solid var(--muted); }
+      .partial .line:last-child i, .outdated .line i { background: transparent; }
       .outdated .line i { border-style: dashed; }
+      .blocked { color: var(--blocked); }
       .success { color: var(--mint); }
       .stamp { font-size: 2.4vw; font-weight: 580; letter-spacing: -.035em; }
-      .delivery { height: .7vw; background: linear-gradient(90deg,#536eff,var(--mint)); border-radius: 1vw; transform-origin: left; }
+      .delivery { height: .7vw; background: linear-gradient(90deg,#536eff,var(--blue)); border-radius: 1vw; transform-origin: left; }
       .url { font-size: 2.25vw; font-weight: 500; }
     </style>
   </head>
@@ -92,7 +92,7 @@
         <div class="row">Link checker <code>a745b98a21</code></div>
         <div class="checks"><div class="line"><i></i> Help opens the guide <b>Passed</b></div><div class="line"><i></i> Pricing opens the plans <b>Passed</b></div><div class="line"><i></i> Account opens the profile <b>Missing</b></div></div>
       </div>
-      <div class="stamp warning" data-delay="4.7">Still open · Account needs a passing result.</div>
+      <div class="stamp blocked" data-delay="4.7">Still open · Account needs a passing result.</div>
     </section>
     <section>
       <div class="label">Same task &nbsp; / &nbsp; web-b2r6</div>
@@ -127,8 +127,8 @@
       <div class="label">Prevent a repeat</div>
       <h2>Same failure on two commits?</h2>
       <div class="panel">
-        <div class="row"><code>824df43</code><span class="warning">Account failed</span></div>
-        <div class="row"><code>ed91a28</code><span class="warning">Account failed</span></div>
+        <div class="row"><code>824df43</code><span>Account failed</span></div>
+        <div class="row"><code>ed91a28</code><span>Account failed</span></div>
         <p>Compare the failures and add a regression test for the shared cause.</p>
       </div>
     </section>
@@ -141,7 +141,7 @@
     <section>
       <div class="label">GitHub delivery</div>
       <h2>Has the change reached your users?</h2>
-      <div class="row"><span>Pull request</span><span data-delay="1.7">Merged</span><b class="success" data-delay="3.3">Live</b></div>
+      <div class="row"><span>Pull request</span><span data-delay="1.7">Merged</span><b data-delay="3.3">Live</b></div>
       <div class="delivery"></div>
     </section>
     <section class="panorama">
