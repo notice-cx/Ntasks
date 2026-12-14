@@ -14,8 +14,8 @@ export const REPOSITORY = 'https://github.com/notice-cx/Ntasks';
 /** The branch that links to files outside docs/ open on GitHub. */
 export const BRANCH = 'main';
 
-export const PRODUCT_TITLE = 'Project management for agent teams';
-export const SITE_TITLE = `Ntasks · ${PRODUCT_TITLE}`;
+export const PRODUCT_TITLE = 'Your AI agents forget. Ntasks remembers.';
+export const SITE_TITLE = 'Ntasks · Shared tasks and independent checks for AI agents';
 
 export const DESCRIPTION =
-  'Open-source project management for AI agent teams. Agents keep tasks current and track what shipped. You set goals, make decisions and approve sensitive changes.';
+  'An open-source task tracker for AI agents. Resume work across sessions, keep your rules in view and require checks from your CI service before agents finish.';

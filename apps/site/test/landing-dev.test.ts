@@ -15,7 +15,7 @@ function imageUrls(html: string): string[] {
   return urls.filter((url) => url !== '');
 }
 
-test("the landing page's dev server serves every image the page names", async () => {
+test('the landing dev server serves the images for the homepage and social cards', async () => {
   const server = await createServer({
     root: site,
     configFile: `${site}vite.config.ts`,
@@ -26,16 +26,19 @@ test("the landing page's dev server serves every image the page names", async ()
     await server.listen();
     const origin = server.resolvedUrls?.local[0];
     assert.ok(origin);
-    const html = await (await fetch(origin)).text();
-    const images = imageUrls(html)
-      .map((url) => new URL(url, origin))
-      .filter((url) => url.origin === new URL(origin).origin);
-    assert.ok(images.length > 0);
-    for (const image of images) {
-      const response = await fetch(image);
-      await response.arrayBuffer();
-      assert.equal(response.status, 200, image.pathname);
-      assert.match(response.headers.get('content-type') ?? '', /^image\//u, image.pathname);
+    for (const path of ['/', '/design/social-card.html']) {
+      const page: URL = new URL(path, origin);
+      const html = await (await fetch(page)).text();
+      const images = imageUrls(html)
+        .map((url) => new URL(url, page))
+        .filter((url) => url.origin === page.origin);
+      assert.ok(images.length > 0, path);
+      for (const image of images) {
+        const response = await fetch(image);
+        await response.arrayBuffer();
+        assert.equal(response.status, 200, image.pathname);
+        assert.match(response.headers.get('content-type') ?? '', /^image\//u, image.pathname);
+      }
     }
   } finally {
     await server.close();

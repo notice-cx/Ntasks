@@ -379,11 +379,6 @@ summary:focus-visible,
   margin-inline: 5px;
 }
 
-.hero .secondary small {
-  color: #b1bacf;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
 dialog {
   width: min(1080px, 94vw);
   max-height: 94dvh;
@@ -787,6 +782,178 @@ fieldset p,
 }
 .result strong {
   color: var(--ink);
+}
+.handoff .demo-body {
+  align-items: stretch;
+}
+.evidence {
+  padding: 4px 0;
+}
+.evidence h2 {
+  font-size: 24px;
+  letter-spacing: -.032em;
+  line-height: 1.25;
+  font-weight: 595;
+}
+.revision, .evidence li, .speaker, .attempt-actions, .watch-intro {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.revision {
+  color: var(--ink-2);
+  font-size: 13px;
+  justify-content: space-between;
+  margin: 18px 0 10px;
+}
+.handoff strong {
+  font-weight: 550;
+}
+.evidence ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.evidence li {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.evidence li strong {
+  margin-left: auto;
+  font-size: 13px;
+}
+.evidence li .icon {
+  width: 16px;
+  height: 16px;
+}
+.evidence :is(strong, .icon) {
+  color: var(--wait);
+}
+.handoff:is([data-step="verified"], [data-step="done"]) [data-count],
+.evidence [data-check="passed"] .icon,
+.handoff[data-step="done"] .speaker .icon,
+.handoff[data-step="verified"] .speaker .icon {
+  color: var(--done);
+}
+.evidence [data-check="passed"] strong {
+  color: var(--ink-2);
+}
+.attempt {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 22px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  gap: 20px;
+}
+.speaker {
+  font-size: 14px;
+  font-weight: 550;
+  gap: 7px;
+}
+.speaker .icon {
+  width: 20px;
+  height: 20px;
+}
+.handoff[data-step="blocked"] .speaker .icon,
+.handoff[data-step="changed"] .speaker .icon,
+.handoff[data-step="outdated"] .speaker .icon {
+  color: var(--wait);
+}
+.attempt h3 {
+  font-weight: 590;
+  letter-spacing: -.028em;
+  font-size: 21px;
+  margin: 14px 0 6px;
+  line-height: 1.25;
+}
+.attempt p, .attempt noscript {
+  color: var(--ink-2);
+  line-height: 1.5;
+}
+.attempt-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.restart {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+}
+.restart:hover {
+  background: var(--hover);
+}
+.demo-note {
+  max-width: 65ch;
+  margin-top: 24px;
+  font-size: 14px;
+  text-align: center;
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.watch-intro {
+  margin: 28px auto 0;
+  width: fit-content;
+  font-weight: 550;
+  font-size: 15px;
+  gap: 7px;
+}
+.watch-intro small {
+  color: var(--ink-3);
+}
+.section.decisions {
+  padding-bottom: 36px;
+  text-align: center;
+}
+.decisions p {
+  margin-inline: auto;
+  max-width: 54ch;
+  text-wrap: balance;
+}
+.decisions h2 {
+  margin-inline: auto;
+}
+.tour {
+  margin-top: clamp(64px, 7vw, 112px);
+}
+@media (max-width: 600px) {
+  .handoff .demo-body {
+    gap: 8px;
+  }
+  .attempt {
+    padding: 16px;
+    gap: 16px;
+  }
+  .evidence h2 {
+    font-size: 21px;
+  }
+  .evidence li, .revision {
+    gap: 6px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .evidence li strong, .revision {
+    font-size: 12px;
+  }
+  .revision {
+    flex-wrap: wrap;
+  }
+  .handoff .demo-label {
+    text-transform: capitalize;
+  }
+  .handoff .demo-label span {
+    display: none;
+  }
+  .attempt-actions .button, .restart {
+    min-height: 42px;
+  }
 }
 .connectors {
   text-align: center;
@@ -1347,9 +1514,6 @@ body:has(.not-found) .header-nav a {
     padding-inline: 9px;
     gap: 6px;
   }
-  .hero .secondary small {
-    display: none;
-  }
   .connectors ul {
     gap: 14px;
   }
@@ -1573,9 +1737,6 @@ body:has(.not-found) .header-nav a {
   background: #ffffffbe;
   border-color: #17284633;
 }
-:root:not(.dark) .hero .secondary small {
-  color: #415373;
-}
 .landscape img {
   clip-path: polygon(0 36.3%, 5% 35%, 9% 33.2%, 10.5% 33.2%, 13.5% 35.2%, 16.2% 38.3%, 19.1% 40.6%, 19.8% 51.9%, 20.7% 54.8%, 21.4% 55.6%, 22% 59.3%, 23.2% 61%, 24.5% 66%, 27% 65.8%, 29% 65%, 31% 66.4%, 32.5% 67.7%, 33.5% 67.3%, 34.3% 68%, 35.5% 72%, 38% 73.3%, 39.5% 74.2%, 40.4% 76.2%, 42% 77.3%, 47% 76.5%, 50% 77%, 54% 75.3%, 56.5% 73.3%, 58.5% 73.8%, 61% 71%, 63% 69.8%, 64.5% 67%, 66.5% 67%, 70% 63%, 72% 61%, 73.5% 54.5%, 75% 54%, 77% 48.5%, 80% 45.5%, 81.2% 40.5%, 82% 40.1%, 83% 37.2%, 84.5% 27.5%, 88% 26.7%, 89.7% 27.2%, 91.6% 29%, 94.6% 33.2%, 96.4% 36%, 98% 41%, 100% 42%, 100% 100%, 0 100%);
 }
@@ -1616,6 +1777,8 @@ body:has(.not-found) .header-nav a {
 
 @media (scripting: none) {
   .demo-label,
+  .attempt-actions,
+  [data-explanation],
   .decision,
   .tabs,
   [data-copy],

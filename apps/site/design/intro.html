@@ -2,7 +2,7 @@
 <html lang="en" class="dark">
   <head>
     <meta charset="utf-8" />
-    <title>Ntasks product tour · 1:13</title>
+    <title>Ntasks product tour · 1:05</title>
     <link rel="stylesheet" href="../src/tokens.css" />
     <style>
       @font-face {
@@ -17,245 +17,155 @@
       }
       * { box-sizing: border-box; }
       body {
-        margin: 0;
+        background: #0b0e14;
+        color: #f2f4fc;
         overflow: hidden;
-        background: #101114;
-        color: #eeeef1;
-        font: 460 2.1vw/1.38 var(--font-sans);
-        letter-spacing: -.018em;
-        --green: #46c28d;
-        --red: #ee606d;
-        --blue: #4863f5;
+        margin: 0;
+        font: 460 2.15vw/1.35 var(--font-sans);
+        letter-spacing: -.02em;
+        --mint: #58d69e;
+        --blue: #aec3ff;
+        --muted: #b2b6c5;
+        --gold: #ffc36e;
       }
       section {
         position: absolute;
         inset: 0;
+        padding: 4vw 12vw 0;
+        background: radial-gradient(ellipse at top, #171d30, #0b0e14 85%);
         display: grid;
         align-content: center;
-        padding: 4vw 12vw 0;
-        background: #101114;
+        gap: 1.8vw;
       }
       .panorama {
         background: #0b0e14 url('../src/images/ridgeline.webp') center bottom / 100% auto no-repeat;
         text-align: center;
         align-content: start;
-        padding-top: 8vw;
+        padding-top: 8.8vw;
         gap: 1.6vw;
       }
-      .brand {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        font: 560 4vw var(--font-wordmark);
-        gap: 1vw;
-        letter-spacing: -.04em;
-      }
+      .brand, .label, .line, .row, .identity { display: flex; align-items: center; gap: 1vw; }
+      .brand { justify-content: center; font: 570 4vw var(--font-wordmark); letter-spacing: -.04em; }
       .brand svg { width: 3.6vw; height: 3.6vw; }
       h1, h2, p { margin: 0; }
       h1, h2 { font-weight: 590; letter-spacing: -.046em; line-height: 1.09; }
-      h1 { font-size: 5vw; }
-      h2 { font-size: 3.65vw; margin: .7vw 0 2.5vw; }
-      b { font-weight: 590; }
-      em { font-style: normal; color: #b2bcff; }
-      .amber { color: #f0b13c; }
-      .green { color: var(--green); }
-      .red { color: var(--red); }
-      .subtle, small { color: #b5b5be; font-size: 1.75vw; }
-      .home { padding: 0; align-content: start; overflow: hidden; }
-      .home img { width: 100%; margin-top: 3vw; transform-origin: 50% 92%; }
-      .row, .line { display: flex; align-items: center; gap: 1.1vw; }
+      h1 { font-size: 5.4vw; }
+      h2 { font-size: 4vw; }
+      .label, em { color: var(--blue); font-style: normal; }
+      .label { font-size: 1.85vw; font-weight: 550; }
+      .agent { width: 2.5vw; height: 2.5vw; color: white; }
+      .panel { padding: 2.5vw 3vw; background: #161920; border: 1px solid #343841; border-radius: 1.4vw; }
+      .panel p { margin-top: 1.3vw; color: var(--muted); }
       .row { justify-content: space-between; }
-      .line { padding: 1.1vw 0; border-top: 1px solid #313238; }
-      .line > :last-child { margin-left: auto; }
-      .done { color: #a9a9b5; }
-      .line:not(.done) + .done { margin-top: 2vw; }
-      .dot {
-        display: inline-grid;
-        place-items: center;
-        width: 1.55vw;
-        height: 1.55vw;
-        border-radius: 50%;
-        font-size: 1.1vw;
-        font-weight: 800;
-        color: #101114;
-        background: var(--green);
-      }
-      .blocked { background: var(--red); }
-      .working { border: .21vw solid var(--blue); background: linear-gradient(90deg,transparent 50%,var(--blue) 50%); }
-      .bar {
-        height: .8vw;
-        margin: .9vw 0 1.5vw;
-        border-radius: 1vw;
-        background: linear-gradient(90deg,var(--green) 40%,var(--blue) 40% 60%,var(--red) 60%);
-        transform-origin: left;
-      }
-      .panel { background: #17181d; border-radius: 1.25vw; border: 1px solid #2b2c33; padding: 2.6vw; }
-      .panel h2 { font-size: 3.1vw; }
-      .panel p { margin: .7vw 0 2vw; }
-      .option {
-        display: flex;
-        gap: 1.4vw;
-        padding: 1.35vw;
-        margin: .9vw 0;
-        border: 2px solid #303139;
-        border-radius: .85vw;
-      }
-      .option small { display: block; }
-      kbd { border: 1px solid #555762; font: 500 1.7vw var(--font-sans); padding: .1vw .7vw; border-radius: .4vw; align-self: start; }
-      .answer { padding: .75vw 1.5vw; background: var(--blue); color: white; border-radius: .6vw; }
-      .pointer { position: absolute; width: 2.6vw; top: 25vw; left: 53vw; }
-      .state { display: inline-grid; }
-      .state > * { grid-area: 1/1; }
-      .row .state:not(.measure), .ready .state { text-align: right; }
-      .measure { font-size: 6vw; font-weight: 580; letter-spacing: -.055em; }
-      .measure-row { align-items: baseline; margin: .5vw 0 1.8vw; }
-      .measure-row > span:last-child { font-size: 2.4vw; }
-      .agent { color: white; width: 1.14em; height: 1.14em; vertical-align: -.18em; margin-right: .36em; }
-      .tabs { background: #232429; padding: .5vw 1.2vw; border-radius: .7vw; }
-      .tabs small { margin-left: 1.2vw; }
+      code { font: 480 1.75vw var(--font-mono); color: var(--muted); }
+      .checks { margin-top: 1.4vw; }
+      .line { border-top: 1px solid #333842; padding: 1.3vw 0; }
+      .line b { margin-left: auto; font-weight: 540; font-size: 1.85vw; color: var(--mint); }
+      .line i { width: 1.55vw; height: 1.55vw; border-radius: 50%; box-shadow: inset 0 0 0 .33vw #161920; background: var(--mint); border: .16vw solid var(--mint); }
+      .partial .line:last-child b, .outdated .line b, .warning { color: var(--gold); }
+      .partial .line:last-child i, .outdated .line i { background: transparent; border-color: var(--gold); }
+      .outdated .line i { border-style: dashed; }
+      .success { color: var(--mint); }
+      .stamp { font-size: 2.4vw; font-weight: 580; letter-spacing: -.035em; }
+      .delivery { height: .7vw; background: linear-gradient(90deg,#536eff,var(--mint)); border-radius: 1vw; transform-origin: left; }
+      .url { font-size: 2.25vw; font-weight: 500; }
     </style>
   </head>
   <body>
     <svg width="0" height="0" style="position:absolute"><!--agent-marks--></svg>
     <section class="panorama">
       <div class="brand"><!--mark-->Ntasks</div>
-      <h1>Project management<br>for <em>agent teams.</em></h1>
-    </section>
-    <section class="home">
-      <img src="../../docs/images/hero-dark.webp" alt="Home in the example workspace">
-    </section>
-    <section class="goal">
-      <div class="subtle">◎ &nbsp; Goal</div>
-      <h2>Help returning testers sign in faster</h2>
-      <div class="line">Median sign-in time <small>Returning testers</small></div>
-      <div class="row measure-row">
-        <span class="measure">34 seconds</span>
-        <span>Target <b>under 30 seconds</b></span>
-      </div>
-      <div class="line subtle">Dec 11 · Recorded by <span><svg class="agent"><use href="#i-claude" /></svg>Claude Code</span> <em>Source ↗</em></div>
-    </section>
-    <section class="work">
-      <div class="subtle">Example web app &nbsp; / &nbsp; Project</div>
-      <h2>Ship the new sign-in page</h2>
-      <div class="row"><b>Task progress</b><small>3 open &nbsp; 2 of 5 done</small></div>
-      <div class="bar"></div>
-      <div class="line"><i class="dot working"></i>Test screen reader support <small><svg class="agent"><use href="#i-claude" /></svg>Claude Code</small></div>
-      <div class="line"><i class="dot blocked">×</i>Build the sign-in form <small>Blocked</small></div>
-      <div class="line"><i class="dot blocked">×</i>Write the tester guide <small>Blocked</small></div>
-      <div class="line done"><i class="dot">✓</i>Create pilot accounts <small><svg class="agent"><use href="#i-codex" /></svg>Codex</small></div>
-      <div class="line done"><i class="dot">✓</i>Verify email delivery <small><svg class="agent"><use href="#i-claude" /></svg>Claude Code</small></div>
+      <h1>Your AI agents forget.<br><em>Ntasks remembers.</em></h1>
     </section>
     <section>
+      <div class="label">Example web app &nbsp; / &nbsp; web-b2r6</div>
+      <h2>Check the footer links</h2>
       <div class="panel">
-        <div class="row"><span class="amber">◉ &nbsp; Your choice</span><small>Example web app</small></div>
-        <h2>How should testers sign in?</h2>
-        <div class="option"><kbd>A</kbd><div>Email links only<small>One sign-in path to build and test.</small></div></div>
-        <div class="option"><kbd>B</kbd><div>Email links and codes<small>Use a code if you open email on another device.</small></div></div>
-        <div class="row subtle" style="margin-top:1.6vw">Unblocks 2 tasks <b class="answer">Answer &nbsp; ↵</b></div>
+        <div class="identity"><svg class="agent" aria-hidden="true"><use href="#i-claude"/></svg> Claude Code</div>
+        <p>“I fixed all three links. They’re ready to ship.”</p>
       </div>
-      <svg class="pointer" viewBox="0 0 30 36"><path fill="white" stroke="black" stroke-width="1.4" d="M3 2v29l8-8 6 12 6-3-6-12h11z"/></svg>
     </section>
-    <section class="ready">
-      <div class="subtle">Waiting for you &nbsp; / &nbsp; Decision recorded</div>
-      <h2>Email links only</h2>
-      <p class="subtle" style="margin-bottom:1.5vw">Ship the new sign-in page</p>
-      <div class="line">Build the sign-in form <span class="state"><span class="red">Blocked</span><span>Ready</span><em><svg class="agent"><use href="#i-codex" /></svg>Codex</em></span></div>
-      <div class="line">Write the tester guide <span class="state"><span class="red">Blocked</span><span>Ready</span><em><svg class="agent"><use href="#i-claude" /></svg>Claude Code</em></span></div>
-    </section>
-    <section>
-      <div class="subtle">Example web app &nbsp; / &nbsp; Task</div>
-      <h2>Add a code entry screen</h2>
-      <div class="line">Status <span class="state"><span>Open</span><span class="subtle">Closed · No longer needed</span></span></div>
-      <div class="line reason">Decision <em>Email links only ↗</em></div>
-    </section>
-    <section>
-      <div class="subtle">Rules &nbsp; / &nbsp; Version 1</div>
-      <div class="row"><h2>Duplicate tasks</h2><span class="state"><small>Draft</small><small class="green">Active · Ntasks checks</small></span></div>
+    <section class="partial">
+      <div class="label">Independent checks</div>
+      <h2>2 of 3 passed</h2>
       <div class="panel">
-        <small>Your instruction</small>
-        <p>Agents can close duplicate tasks once they link the original task.</p>
-        <div class="line">Permission <b>Agents can act</b></div>
-        <div class="line">Areas <span>Example web app</span></div>
+        <div class="row">Link checker <code>a745b98a21</code></div>
+        <div class="checks"><div class="line"><i></i> Help opens the guide <b>Passed</b></div><div class="line"><i></i> Pricing opens the plans <b>Passed</b></div><div class="line"><i></i> Account opens the profile <b>Missing</b></div></div>
+      </div>
+      <div class="stamp warning" data-delay="4.7">Still open · Account needs a passing result.</div>
+    </section>
+    <section>
+      <div class="label">Same task &nbsp; / &nbsp; web-b2r6</div>
+      <h2>Pick up where the last session stopped.</h2>
+      <div class="panel">
+        <div class="row">
+          <span class="identity"><svg class="agent" aria-hidden="true"><use href="#i-claude"/></svg> Claude Code</span>
+          <em>→</em>
+          <span class="identity"><svg class="agent" aria-hidden="true"><use href="#i-codex"/></svg> Codex</span>
+        </div>
+        <div data-delay="3.5">
+          <p class="row"><span>Help and Pricing passed</span><code>a745b98a21</code></p>
+          <p><em>Updated rule</em> · Check Account as a signed-in visitor.</p>
+        </div>
       </div>
     </section>
     <section>
-      <div class="row"><h2>Live</h2><span class="tabs">Delivery <small>Agent activity</small></span></div>
-      <div class="line"><span class="state" style="margin:0"><span>Waiting to ship</span><span class="green">Delivered</span></span></div>
-      <div class="panel">
-        <div class="row"><small>Example web app</small><em>#42 ↗</em></div>
-        <h2>Build the sign-in form</h2>
-        <div class="state"><small>Merge not recorded</small><small>Merged · Deploy not recorded</small><b class="green">Live · example/web</b></div>
+      <div class="label">Link checker &nbsp; / &nbsp; a745b98a21</div>
+      <h2>Account opened the profile.</h2>
+      <div class="panel"><div class="checks"><div class="line"><i></i> Help opens the guide <b>Passed</b></div><div class="line"><i></i> Pricing opens the plans <b>Passed</b></div><div class="line"><i></i> Account opens the profile <b>Passed</b></div></div></div>
+      <div class="stamp success" data-delay="4.2">3 of 3 passed · Codex closed the task.</div>
+    </section>
+    <section class="outdated">
+      <div class="label">Before closing &nbsp; / &nbsp; New commit</div>
+      <h2>What if the code changes?</h2>
+      <div class="panel" data-delay="2.75">
+        <div class="row">Check the new commit <code>a745b98a21 → 5eb6da921f</code></div>
+        <div class="checks"><div class="line"><i></i> Help opens the guide <b>Outdated</b></div><div class="line"><i></i> Pricing opens the plans <b>Outdated</b></div><div class="line"><i></i> Account opens the profile <b>Outdated</b></div></div>
       </div>
     </section>
-    <section class="goal">
-      <div class="subtle">◎ &nbsp; Goal</div>
-      <h2>Help returning testers sign in faster</h2>
-      <div class="line">Median sign-in time <small>Returning testers</small></div>
-      <div class="row measure-row">
-        <span class="state measure"><span>34 seconds</span><span class="green">24 seconds</span></span>
-        <span>Target <b>under 30 seconds</b></span>
+    <section>
+      <div class="label">Prevent a repeat</div>
+      <h2>Same failure on two commits?</h2>
+      <div class="panel">
+        <div class="row"><code>824df43</code><span class="warning">Account failed</span></div>
+        <div class="row"><code>ed91a28</code><span class="warning">Account failed</span></div>
+        <p>Compare the failures and add a regression test for the shared cause.</p>
       </div>
-      <div class="line subtle reading">Dec 12 · Recorded by <span><svg class="agent"><use href="#i-codex" /></svg>Codex</span> <b class="green result">✓ &nbsp; Target met</b></div>
+    </section>
+    <section>
+      <div class="label">You choose the evidence</div>
+      <h2>Which tasks need a second check?</h2>
+      <div class="panel"><em>Independent check</em><p>Your selected service tests the recorded commit.</p></div>
+      <div class="panel" data-delay="3"><em>Agent report</em><p>The agent records what it checked and what it found.</p></div>
+    </section>
+    <section>
+      <div class="label">GitHub delivery</div>
+      <h2>Has the change reached your users?</h2>
+      <div class="row"><span>Pull request</span><span data-delay="1.7">Merged</span><b class="success" data-delay="3.3">Live</b></div>
+      <div class="delivery"></div>
     </section>
     <section class="panorama">
       <div class="brand"><!--mark-->Ntasks</div>
-      <h1>Connect your <em>agents.</em></h1>
-      <p>ntasks.notice.cx</p>
+      <h1>Try your first handoff.</h1>
+      <p class="url">ntasks.notice.cx</p>
     </section>
     <script>
-      const starts = [0, 3.6, 7.6, 12.5, 20, 30, 37.5, 45, 52.5, 60, 67.5];
-      const reveal = { opacity: [0, 1], transform: ['translateY(1.2vw)', 'translateY(0)'] };
-      function cue(el, frames, start, duration = .5, fill = 'both') {
-        el.animate(frames, {
-          delay: start * 1000, duration: duration * 1000, fill, easing: 'cubic-bezier(.25,.7,.25,1)',
-        });
-      }
-      function stagger(selector, start, delay) {
-        document.querySelectorAll(selector).forEach((el, i) => cue(el, reveal, start + i * delay));
-      }
-      document.querySelectorAll('section').forEach((scene, index) => {
+      const starts = [0, 3.65, 7.75, 17.16, 28.88, 37.58, 44.33, 49.03, 55.19, 60.3];
+      const scenes = [...document.querySelectorAll('section')];
+      for (const [index, scene] of scenes.entries()) {
         const start = starts[index];
-        if (index) cue(scene, { opacity: [0, 1] }, start, .35);
-        if (starts[index + 1]) cue(scene, { opacity: [1, 0] }, starts[index + 1] + .35, 0, 'forwards');
-        if (!scene.matches('.home')) {
-          cue(scene, { transform: ['translateY(.8vw)', 'translateY(0)'] }, start);
-        }
-      });
-      stagger('.panorama:first-child > *', 0, .2);
-      cue(document.querySelector('.home img'), { transform: ['scale(1)', 'scale(1.065)'] }, 4.1, 3.85);
-      cue(document.querySelector('.measure-row > span:last-child'), reveal, 8.45);
-      cue(document.querySelector('.measure'), reveal, 10.45);
-      cue(document.querySelector('.bar'), { transform: ['scaleX(0)', 'scaleX(1)'] }, 13.35, 1);
-      stagger('.work .line', 13.8, .35);
-      stagger('.option', 21.7, .75);
-      cue(document.querySelector('.pointer'), [
-        { opacity: 0, transform: 'translate(22vw, 14vw)' },
-        { opacity: 1, transform: 'translate(0, 0)', offset: .33 },
-        { opacity: 1, transform: 'translate(0, 0)', offset: .53 },
-        { opacity: 1, transform: 'translate(24vw, 17vw)' },
-      ], 25.7, 3);
-      cue(document.querySelector('.option'), { borderColor: ['#303139', '#617aff'], background: ['transparent','#20263d'] }, 26.8, .25);
-      const answer = document.querySelector('.answer');
-      cue(answer, { opacity: [.45, 1] }, 26.8, .25);
-      cue(answer, { transform: ['scale(1)', 'scale(.94)', 'scale(1)'] }, 28.7, .3);
-      const [form, guide, request, rule, column, delivery, reading] = document.querySelectorAll('.state');
-      function change(group, ...times) {
-        times.forEach((at, i) => {
-          cue(group.children[i], { opacity: [1, 0] }, at - .17, .17, 'forwards');
-          cue(group.children[i + 1], reveal, at, .42);
+        const end = starts[index + 1] ?? 65.5;
+        scene.animate([{ opacity: 0 }, { opacity: 1, offset: .045 }, { opacity: 1, offset: .96 }, { opacity: 0 }],
+          { delay: start * 1000, duration: (end - start) * 1000, fill: 'both' });
+        [...scene.children].forEach((item,i) => {
+          const enter = (element, delay) => element.animate(
+            [{ transform: 'translateY(14px)', opacity: 0 }, { transform: 'translateY(0)', opacity: 1 }],
+            { delay: (start + delay) * 1000, duration: 420, easing: 'ease-out', fill: 'both' });
+          enter(item, Number(item.dataset.delay ?? .1 + i * .11));
+          for (const child of item.querySelectorAll('[data-delay]')) enter(child, Number(child.dataset.delay));
         });
       }
-      change(form, 31, 32.95);
-      change(guide, 31.2, 34.85);
-      cue(document.querySelector('.reason'), reveal, 40.6);
-      change(request, 42.8);
-      change(rule, 50.45);
-      change(column, 58.3);
-      change(delivery, 56.55, 58.3);
-      change(reading, 63.3);
-      cue(document.querySelector('.reading'), reveal, 63.3);
-      cue(document.querySelector('.result'), reveal, 64.8);
-      cue(document.querySelector('.panorama p'), reveal, 68.6);
+      document.querySelector('.delivery').animate([{scale: '0 1'},{scale:'1 1'}],{delay:55800,duration:2700,fill:'both'});
     </script>
   </body>
 </html>

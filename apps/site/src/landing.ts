@@ -3,6 +3,7 @@ import '@fontsource-variable/jetbrains-mono/index.css';
 import '@fontsource-variable/stack-sans-notch/index.css';
 import './tokens.css';
 import './landing.css';
+import { handoffDemo } from './handoff.ts';
 
 // The key VitePress keeps the docs' theme choice under, so the landing page
 // and the docs show the same theme: 'dark', 'light', or 'auto' for the
@@ -97,8 +98,11 @@ if (watch && dialog && video) {
   dialog.addEventListener('close', () => video.pause());
 }
 
-// This example stays in the browser. An answer releases work without completing it.
-const demo = document.querySelector('#see-it-work');
+const handoff = document.querySelector<HTMLElement>('#see-it-work');
+if (handoff) handoffDemo(handoff);
+
+// An answer releases work without completing it.
+const demo = document.querySelector('#decision-example');
 const decision = demo?.querySelector<HTMLFormElement>('#decision');
 const result = demo?.querySelector<HTMLElement>('.result');
 const progressState = demo?.querySelector('[data-progress-state]');
