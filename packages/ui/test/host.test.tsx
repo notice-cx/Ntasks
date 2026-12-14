@@ -142,6 +142,17 @@ describe('a host page', () => {
     expect(await screen.findByRole('heading', { name: TASK })).toBeTruthy();
   });
 
+  it('shows activity relative to the time of an embedded sample', async () => {
+    const sampleNow = Date.parse('2025-02-03T14:00:00Z');
+    const api = createFixtureTasksApi({ now: () => sampleNow });
+    render(
+      <MemoryRouter initialEntries={['/tasks?view=all']}>
+        <NtasksApp api={{ ...api, sampleNow }} />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('Active 12m ago')).toBeTruthy();
+  });
+
   it("opens a project's pages under the host's mount path by default", async () => {
     render(
       <MemoryRouter initialEntries={['/work/tasks']}>

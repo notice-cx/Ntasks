@@ -36,7 +36,8 @@ export function WorkspaceGate() {
   const answers = useAnswerQueue();
   const client = useQueryClient();
   const list = useWorkspaceList();
-  const [chosen, setChosen] = useState(storedWorkspace);
+  const remember = api.rememberWorkspace !== false;
+  const [chosen, setChosen] = useState(() => (remember ? storedWorkspace() : null));
   const workspace = list.data ? openingWorkspace(list.data, chosen) : null;
   const id = workspace?.workspaceId ?? null;
   /** The workspace every API call and every cached read is in. */
@@ -53,9 +54,9 @@ export function WorkspaceGate() {
       client.removeQueries({ predicate: inWorkspace });
     }
     api.selectWorkspace(id);
-    storeWorkspace(id);
+    if (remember) storeWorkspace(id);
     setReady(id);
-  }, [id, ready, api, answers, client]);
+  }, [id, ready, api, answers, client, remember]);
 
   const switchTo = useCallback((next: string) => setChosen(next), []);
   const navigate = useNavigate();

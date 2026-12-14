@@ -108,6 +108,10 @@ export interface RuleActivityEntry {
 }
 
 export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
+  /** Set false for a sample to keep workspace and sidebar choices in memory only. */
+  readonly rememberWorkspace?: boolean;
+  /** Fixed time for relative dates in sample data, in milliseconds since the Unix epoch. */
+  readonly sampleNow?: number;
   /** The workspace every call after this one is made in; null names none, as a sender who reaches one may. */
   selectWorkspace(workspaceId: string | null): void;
   /** The workspaces this sign-in reaches, with its role in each. */

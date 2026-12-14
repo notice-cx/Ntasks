@@ -520,6 +520,7 @@ function RuleReportLine({
   empty: string;
 }) {
   const zone = useTimeZone();
+  const now = useTasksApi().sampleNow ?? Date.now();
   return (
     <span className="text-meta text-ink-2 wrap-anywhere" data-rule-report="">
       {report === undefined ? (
@@ -528,7 +529,7 @@ function RuleReportLine({
         <>
           Latest report · {areaNames(areas, [report.areaId])} · {actorLabel(report.actor)}{' '}
           {report.kind === 'blocked' ? 'blocked' : 'confirmed'} an action ·{' '}
-          <time dateTime={report.at}>{calendarDay(dayIn(Date.parse(report.at), zone), Date.now(), zone)}</time>
+          <time dateTime={report.at}>{calendarDay(dayIn(Date.parse(report.at), zone), now, zone)}</time>
         </>
       )}
     </span>
@@ -540,7 +541,7 @@ function RuleHistory({ events, all = false }: { events: readonly RuleActivityEnt
   const areas = useTaskAreas();
   const zone = useTimeZone();
   const prefixes = new Set(areas.data?.map((area) => area.prefix));
-  const now = Date.now();
+  const now = useTasksApi().sampleNow ?? Date.now();
   if (events.length === 0) return <p className="m-0 text-label text-ink-2">No rule activity yet.</p>;
   return (
     <ol className="m-0 min-w-0 list-none p-0">
