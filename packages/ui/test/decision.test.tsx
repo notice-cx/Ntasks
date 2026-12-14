@@ -26,9 +26,16 @@ describe('answering a decision', () => {
   it('picks an option on the task page, sent after the Undo window', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks/web-d4x1', api);
-    expect(await screen.findByText('Which sign-in methods should the page offer?')).toBeTruthy();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Which sign-in methods should the page offer?' }),
+    ).toBeTruthy();
     const facts = screen.getByRole('complementary', { name: 'Facts' });
     expect(within(facts).getByText('Waiting for you')).toBeTruthy();
+    const first = screen.getByRole('radio', { name: /Email link only/ });
+    expect(first.compareDocumentPosition(facts)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(first.compareDocumentPosition(document.querySelector('[data-task-field="Description"]')!)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
     fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), { target: { value: 'Fewer paths to support.' } });
     // A press selects an option; Answer sends it.
     await waitFor(() =>
@@ -53,6 +60,14 @@ describe('answering a decision', () => {
     });
     // Read again, the page records who chose and how, with the options as a record.
     const choice = await screen.findByRole('region', { name: 'Choice' });
+    const description = screen.getByRole('button', { name: 'Description' });
+    expect(choice.compareDocumentPosition(description)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(description.getAttribute('aria-expanded')).toBe('false');
+    expect(within(choice).getByText('Fewer paths to support.')).toBeTruthy();
+    const options = within(choice).getByText('All options');
+    expect(options.closest('details')!.open).toBe(false);
+    fireEvent.click(options);
+    expect(options.closest('details')!.open).toBe(true);
     expect(choice.querySelector('[data-choice-chosen]')?.getAttribute('data-choice-option')).toBe('a');
     expect(within(choice).queryByRole('radio')).toBeNull();
   });

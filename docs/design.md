@@ -501,7 +501,10 @@ beside it (Not now on Focus) and Answer with its `↵`. Answer is disabled
 until an option is selected; Enter sends the selected option, and Enter on a
 focused option sends that one. Focus draws it on a card with `shadow-pop`,
 headed by Your choice, the id, the Area and the age; a task's page draws
-it under the description. On Focus, an approval that gates a pull request
+the question as the heading and shows the options before the description.
+Affected work appears before Answer. On a completed choice, show the
+answer and note first. All options and Description open on demand.
+On Focus, an approval that gates a pull request
 shows the same auto-merge line as a task's page just above its buttons.
 
 ### Rows (`row.tsx`)
@@ -513,13 +516,11 @@ fill lets the hover and keyboard focus backgrounds show through. Its
 parts, left to right:
 
 `PriorityMark`, `RowId` (84 px column), `StatusMark`, `RowTitle` (cut with an
-ellipsis), `RowMeta` facts (checks `1/3`, comments, `Waits on web-k3m9.2`,
+ellipsis), `RowMeta` facts (checks `1/3`, comments, `Waits on web-k3m9.2` or a count for multiple tasks,
 on an open task that relies on a dropped one `Relies on dropped web-h1z8`
 after a `circle-alert` icon, each id a link to its task,
-`Until 11 Nov`, on a ready task that is not an epic `Estimate 1h 30m` or
-`No estimate` after a `clock` icon from 1024 px wide, where the title keeps
-room beside it, on a held task `For page-rebuild-2` and
-`Active 12m ago`, and on a closed task how a close where nothing shipped
+`Until 11 Nov`, an estimate when recorded on a ready task other than an epic
+from 1024 px wide, on a held task `Active 12m ago`, and on a closed task how a close where nothing shipped
 ended, or where its change is: Built, Merged or Live, and `No proof` on work
 done without a commit, pull request or link) and badges,
 `RowSpacer`, then `RowActions`, the assignee's `Avatar` and `RowAge` (34 px,
@@ -624,7 +625,8 @@ and Activity expand in place.
 
 The top bar holds the task's path: its Area's badge and name, its parent task's
 id, then its id. Its end holds Copy link, the More menu (claim the task, add or edit the
-description, Done when, design and notes, add a link, move the task to
+description, Done when, design and notes, set independent checks when available,
+add a link, move the task to
 another Area or parent task, copy the id or the link) and the task's verbs. When the task
 can be added to Next and the server supports it, Add to Next follows
 Close. It is secondary on blocked tasks and primary otherwise. It opens a popover with Note for the agent and Add to Next. A task
@@ -642,8 +644,9 @@ each after a `circle-alert` icon in Text 3: Check:, the dropped task's title
 as a link, which this relies on, closed as won't do or no longer needed),
 how a closed task ended (with where its change is: Built, Merged or Live,
 its pull request as a link and its commit, or the link that shows the work,
-or No proof), the description, a decision's card or its recorded
-choice, Done when as a checklist with its count, Design, Notes, Links, an
+or No proof), blockers or a pending choice, the next step and check
+summary when available, the description, any recorded choice, Done when,
+Design, Notes, Links, an
 epic's Tasks with their `Progress`, and Activity. A section's heading is
 `text-sm` semibold with its count in Text 3; an empty description, Done
 when, Design, Notes or Links takes no room, and the More menu adds it. The
@@ -660,32 +663,39 @@ Surface panel under the links: Kind first, a page's (Link, Pull request or
 Document) and a task's (Waits on, Related, Duplicates, Replaces or Merges
 after), then for a page URL\* and Title\*, both required, or for a task
 Task\*, its id. Two tasks hold one link, so a new kind replaces the one the
-pair had. Activity is one line per moment, oldest
-first: the actor's 20 px avatar (an icon where the read names nobody), what
-they did, and its age at the end; a comment's words sit under its line. The
-comment box ends the page, with Comment and its `⌘↵`.
+pair had.
+
+Expand the handoff or checks to review the evidence, changed instructions
+and previous work. On ordinary tasks, long descriptions have a preview.
+Design, Notes and long or completed checklists open on demand. A checklist
+covered by independent checks folds separately from the results.
+
+Activity runs oldest first. With more than four entries, the last two and
+pinned comments stay visible. Expand the earlier entries to see the rest.
+Test results expand to show the command, counts and commit. For people
+who can comment, focusing the comment box reveals Comment and its `⌘↵`.
 
 The right column is 300 px on Canvas, ruled off by Border: each fact as a
 line (`Fact` in `src/components/Fact.tsx`), its name in Text 3 and its value
-in Text, an absence such as None or Nobody in Text 3, then when the task was
-created and last changed. A fact this sign-in may change is pressable along
+in Text. Show populated fields only. The Area is already in the desktop
+path. Add field offers unset fields the person can change. A fact this
+sign-in may change is pressable along
 its whole line, which turns Hover and shows a chevron while pointed at or
 focused, and opens a menu of values; a fact it may not change is only its
-words. Below 1024 px wide the facts sit between the title and the text.
+words. Below 1024 px wide, status and the current holder appear above the
+title. Details opens the fields after the task text, before Activity.
 
 A fact's menu is one of four kinds: a value to pick (Status, Priority,
-Assignee, Epic), values to turn on and off (Labels), a date with Tomorrow,
+Assignee, Parent task), values to turn on and off (Labels), a date with Tomorrow,
 In a week and In a month (Parked until, Due), or a value to type, with
 presets where there are some (Estimate takes `90`, `45m`, `1h 30m`, `1.5h`
 or `1:30` and shows hours and minutes). A typed value that does not fit
 shows what is wrong under its field, as `FieldError` draws it, and is not
 saved. None takes a value off.
 
-Under Assignee, which names the helper its holder works through (`claude for
-page-rebuild-2`), a held task that is not closed shows its holder's work in
-hand as facts it may not change: Last activity (`12m ago`), Next step,
-Branch, Pull request (a link), Commit, Worktree and Session (a link when it
-is a URL), each only when recorded.
+Work details holds creation and update times. For a held task it also
+shows the recorded helper, model, last activity, branch, pull request,
+commit, worktree, session and files touched.
 
 After the task's own facts come the custom fields the task holds a value
 for, under the names the Area gave them, in the order it defined them.
@@ -728,7 +738,7 @@ order reads nothing again; `list_tasks` takes the same orders as `sort` and
 
 A stalled task's page shows, under its title, a block in the surface of a
 closed task's summary: a pause mark, Where it stopped, and how long its holder
-has done nothing on it; then the next step, branch, pull request and the
+has gone without an update, then the next step, pull request and the
 holder's last comment, each on its own line; then Free it, a primary button,
 beside one line saying what freeing does. A board row of a stalled task says
 Stalled, with the holder's last activity, in place of Active.
@@ -783,9 +793,8 @@ shadow. Its first line is its Area's icon at 16 px (`AreaIcon`), with
 the Area's name for a screen reader, the
 task's id in Text 3 and, at the end, the pull request's number as a link
 after `git-pull-request`. Then the title as a link, two lines at most. Its
-last line, in Text 3, is what is next for it: in the In progress column, Next and
-the next step, else the branch after `git-branch` when there is no pull
-request, else Nothing recorded; on a card waiting to ship, the step left.
+last line in Text 3 shows a recorded next step or what remains before a
+change ships.
 That line ends with the `Avatar` of who holds the task, or closed it, at
 18 px, a button whose `Tooltip` names them and the model they named, and how
 long ago its holder last worked on it for tasks in progress, or when its
@@ -838,10 +847,8 @@ an epic draws no epic lines.
 
 A row is its activity mark, `RowId`, the title as a link to the task, then
 `RowMeta` facts: Next and the next step in Text 2, the pull request's number
-as a link after `git-pull-request` or else the branch after `git-branch`, the
-helper after `bot`, and Nothing recorded when the holder never wrote to it.
-The next step and the branch give way before the title when the row is
-narrow. The holder's `Avatar` and `RowAge`, how long since their last
+as a link after `git-pull-request`. The next step gives way before the
+title when the row is narrow. The holder's `Avatar` and `RowAge`, how long since their last
 change, end the row. On a phone the row takes two lines: the mark, the
 title, the avatar and the age, then the holder's name and the next step in
 Text 3.

@@ -101,7 +101,7 @@ export function DecisionAnswer({
         </Button>
       </div>
       {disabledReason ? (
-        <span id={reasonId} className="sr-only">
+        <span id={reasonId} className="text-label text-ink-2">
           {disabledReason}
         </span>
       ) : null}

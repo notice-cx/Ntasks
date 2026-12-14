@@ -453,9 +453,9 @@ describe('the Live page', () => {
     expect(within(held).getByRole('link', { name: '#42' }).getAttribute('href')).toBe(
       'https://github.example.com/example/web/pull/42',
     );
-    // Without a pull request, the branch stands in.
+    // Worktree and branch names are available on the task.
     const stalled = document.querySelector('[data-live-row="web-w6n2"]') as HTMLElement;
-    expect(stalled.querySelector('[data-live-branch]')?.textContent).toContain('claude/sign-in-timing');
+    expect(stalled.textContent).not.toContain('claude/sign-in-timing');
     // A row opens its task.
     fireEvent.click(within(held).getByRole('link', { name: 'Check the sign-in form with a screen reader' }));
     expect(await screen.findByRole('heading', { name: 'Check the sign-in form with a screen reader' })).toBeTruthy();
@@ -486,7 +486,7 @@ describe('the Live page', () => {
     expect(screen.queryByRole('button', { name: /more/ })).toBeNull();
   });
 
-  it('links a pull request only when it is a web address, and shows the branch instead', async () => {
+  it('keeps invalid pull request addresses and branch names off the Live list', async () => {
     const seed = fixtureSeed(Date.now());
     const held = seed.tasks.find((entry) => entry.id === 'web-k3m9.2') as FixtureTask;
     held.work = { ...held.work, pr: 'javascript:alert(1)' };
@@ -494,7 +494,7 @@ describe('the Live page', () => {
     await liveRows('Active');
     const row = document.querySelector('[data-live-row="web-k3m9.2"]') as HTMLElement;
     expect(row.querySelector('[data-live-pr]')).toBeNull();
-    expect(row.querySelector('[data-live-branch]')?.textContent).toContain('codex/sign-in-a11y');
+    expect(row.textContent).not.toContain('codex/sign-in-a11y');
   });
 
   it('puts each task under its epic’s line, with the epic’s progress, and the tasks in no epic last', async () => {

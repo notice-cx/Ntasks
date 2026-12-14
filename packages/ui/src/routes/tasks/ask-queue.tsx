@@ -160,19 +160,16 @@ export function WaitingGroup({
                   to={ask === 'done' ? paths.task(task.id) : `${paths.focus}?${params}`}
                   state={{ returnTo }}
                   aria-labelledby={`${requestId}-action ${requestId}-title`}
-                  aria-describedby={`${requestId}-context`}
+                  aria-describedby={`${requestId}-area ${requestId}-context`}
                   className="flex min-h-16 min-w-0 items-center gap-3 border-b border-border px-5.5 py-2 text-ink no-underline hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent max-sm:px-4"
                 >
                   <Icon size={16} aria-hidden className="shrink-0 self-start text-wait-text" />
                   <div className="min-w-0 flex-1">
-                    <span id={`${requestId}-action`} className="block text-label font-semibold text-wait-text">
-                      {requestAction(task, ask, deploysOf?.(task) === true)}
-                    </span>
-                    <span id={`${requestId}-title`} className="block text-sm font-medium [overflow-wrap:anywhere]">
-                      {requestQuestion(task)}
-                    </span>
-                    <div id={`${requestId}-context`}>
-                      <span className="block text-meta text-ink-3">
+                    <div className="flex flex-wrap items-baseline gap-x-2">
+                      <span id={`${requestId}-action`} className="text-label font-semibold text-wait-text">
+                        {requestAction(task, ask, deploysOf?.(task) === true)}
+                      </span>
+                      <span id={`${requestId}-area`} className="min-w-0 truncate text-meta text-ink-3">
                         <span className="max-sm:hidden">{task.id} · </span>
                         {areaNameOf(task)}
                         {task.filedBy ? (
@@ -185,12 +182,24 @@ export function WaitingGroup({
                           </span>
                         ) : null}
                       </span>
+                    </div>
+                    <span id={`${requestId}-title`} className="block text-sm font-medium [overflow-wrap:anywhere]">
+                      {requestQuestion(task)}
+                    </span>
+                    <div id={`${requestId}-context`}>
                       {consequence ? (
                         <span className="mt-1 block text-meta text-ink-2 [overflow-wrap:anywhere]">{consequence}</span>
                       ) : null}
                       {impact ? (
                         <div className="mt-1.5">
-                          <RequestImpactSummary impact={impact} />
+                          {phone && impact.remaining && !impact.more ? (
+                            <span className="block text-meta text-ink-2">
+                              Still open · {impact.remaining.title}
+                              {moreLabel(impact.remaining.more)}
+                            </span>
+                          ) : (
+                            <RequestImpactSummary impact={impact} />
+                          )}
                         </div>
                       ) : null}
                     </div>

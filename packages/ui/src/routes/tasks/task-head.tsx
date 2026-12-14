@@ -29,7 +29,7 @@ export interface TaskPageStatus {
 
 /**
  * The task's place, as the top bar's title: its Area and its Project or
- * immediate parent, then its ID and title. The links are also in Facts.
+ * immediate parent, then its ID. A decision headed by its question keeps its title here. The links are also in Facts.
  */
 export function TaskPath({
   id,
@@ -43,8 +43,8 @@ export function TaskPath({
   ancestor: { label: string; title?: string | null; to: string } | null;
 }) {
   const here = useRef<HTMLSpanElement>(null);
-  const crumb = 'flex min-w-0 max-w-1/4 items-center gap-1.5 text-ink-2 no-underline hover:text-ink';
-  const mobileAncestor = title != null && ancestor !== null;
+  const crumb = 'flex min-w-0 max-w-2/5 items-center gap-1.5 text-ink-2 no-underline hover:text-ink';
+  const mobileAncestor = ancestor !== null;
   return (
     <nav aria-label="Path" className="flex min-w-0 flex-1 items-center gap-1.5 text-label font-medium text-ink-3">
       {area ? (
@@ -72,7 +72,7 @@ export function TaskPath({
       ) : null}
       <span
         ref={here}
-        className={cn('nums min-w-0 max-w-2/5 shrink-0 truncate text-ink', mobileAncestor && 'max-sm:sr-only')}
+        className={cn('nums min-w-0 sm:max-w-2/5 truncate text-ink', mobileAncestor && 'max-sm:sr-only')}
         aria-current="page"
       >
         {id}
@@ -85,8 +85,8 @@ export function TaskPath({
       />
       {title ? (
         <>
-          <ChevronRight aria-hidden size={14} className={cn('shrink-0', mobileAncestor && 'max-sm:hidden')} />
-          <span className={cn('min-w-0 truncate text-ink', mobileAncestor && 'max-sm:hidden')} title={title}>
+          <ChevronRight aria-hidden size={14} className="shrink-0 max-sm:hidden" />
+          <span className="min-w-0 truncate text-ink max-sm:hidden" title={title}>
             {title}
           </span>
         </>
@@ -356,7 +356,16 @@ export function ChoiceSummary({
       </div>
       {choice.note ? <p className="m-0 text-body whitespace-pre-line text-ink">{choice.note}</p> : null}
       {choices ? (
-        <OptionList question={choices.question} options={cardOptions(choices)} value={choice.option} readOnly />
+        <details className="text-label text-ink-2">
+          <summary className="w-fit cursor-pointer py-1">All options</summary>
+          <OptionList
+            className="mt-2"
+            question={choices.question}
+            options={cardOptions(choices)}
+            value={choice.option}
+            readOnly
+          />
+        </details>
       ) : null}
     </section>
   );

@@ -2,6 +2,8 @@ import { criteriaOf, PROVED_TYPES, type Verification } from '@ntasks/domain';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { ArrowRight, ChevronRight, ListChecks } from 'lucide-react';
+import { MenuItem } from '../../components/ui/menu';
 import { useTasksApi } from '../../api/context';
 import type { LiveTaskDetail, TaskArea, LiveTask } from '../../api/types';
 import { Button } from '../../components/ui/button';
@@ -11,7 +13,7 @@ import { actorLabel } from '../../lib/task-model';
 import { usePaths } from '../../lib/paths';
 import { LinkedText } from '../../components/ui/linked-text';
 
-function SetChecks({
+export function SetChecks({
   task,
   area,
   plan,
@@ -108,138 +110,201 @@ function SetChecks({
   );
 }
 
-export function WorkSummary({ details, area }: { details: LiveTaskDetail; area: TaskArea }) {
-  const paths = usePaths();
+/** Owners configure the checker from the task actions, separate from reading its results. */
+export function CheckAction({
+  details,
+  area,
+  onEdit,
+}: {
+  details: LiveTaskDetail;
+  area: TaskArea;
+  onEdit: () => void;
+}) {
   const api = useTasksApi();
-  const { continuation: info, task, verificationVersion: version } = details;
-  const [editing, setEditing] = useState(false);
-  const plan = info?.verification;
-  const items = criteriaOf(task.acceptance);
-  const canManage =
-    api.requireChecks &&
-    version !== undefined &&
-    !area.disabled &&
-    task.status !== 'closed' &&
-    (plan ||
-      ((PROVED_TYPES as readonly string[]).includes(task.issueType) &&
-        !task.choices &&
-        !task.labels.includes('human') &&
-        items.some((item) => !item.ticked)));
-  if (!info && !canManage) return null;
-  const prior = info?.previous;
-  const next = task.work?.next ?? prior?.work.next;
-  const previous = prior?.work.pr ?? prior?.work.commit?.slice(0, 10) ?? prior?.work.branch;
-  const prevention = info?.prevention;
+  const { task, continuation, verificationVersion } = details;
+  const plan = continuation?.verification;
+  if (!api.requireChecks || verificationVersion === undefined || area.disabled || task.status === 'closed') return null;
+  if (
+    !plan &&
+    (!(PROVED_TYPES as readonly string[]).includes(task.issueType) ||
+      task.choices ||
+      task.labels.includes('human') ||
+      !criteriaOf(task.acceptance).some((item) => !item.ticked))
+  )
+    return null;
   return (
-    <div className="flex min-w-0 flex-col gap-3 text-label text-ink-2 [overflow-wrap:anywhere]">
-      {prior ? (
-        <div>
-          <h2 className="text-sm font-semibold text-ink">Handoff from {actorLabel(prior.holder, details.actors)}</h2>
-          {previous ? (
-            <p>
-              Last recorded work · <LinkedText text={previous} />
-            </p>
-          ) : null}
-          {prior.reported ? (
-            <p>
-              {actorLabel(prior.reported.by, details.actors)} reported · <code>{prior.reported.command}</code>{' '}
-              {prior.reported.result}
-              {prior.reported.commit ? ' on ' + prior.reported.commit.slice(0, 10) : ''}
-            </p>
-          ) : null}
-          {next ? (
-            <p>
-              <span className="font-medium text-ink">Next</span> · {next}
-            </p>
-          ) : null}
+    <MenuItem icon={<ListChecks aria-hidden />} onSelect={onEdit}>
+      {plan ? 'Change required checks' : 'Require independent checks'}
+    </MenuItem>
+  );
+}
+
+export function WorkSummary({ details, stalled }: { details: LiveTaskDetail; stalled: boolean }) {
+  const paths = usePaths();
+  const { task, continuation: info } = details;
+  const prior = info?.previous;
+  const plan = info?.verification;
+  const active = task.status !== 'closed' && !stalled;
+  const next = active ? task.work?.next || prior?.work.next : undefined;
+  const prevention = info?.prevention;
+  const rules = info?.rules ?? [];
+  const decisions = info?.decisions ?? [];
+  const updates = [...rules, ...decisions].filter((item) => item.changed).length;
+  const items = criteriaOf(task.acceptance);
+  const checks =
+    plan?.required.map((number) => {
+      const result = plan.results.find((r) => r.number === number);
+      const status = !result
+        ? 'Missing'
+        : result.commit !== plan.commit
+          ? 'Outdated'
+          : result.result === 'passed'
+            ? 'Passed'
+            : 'Failed';
+      return { number, result, status, text: items[number - 1]?.text };
+    }) ?? [];
+  const passed = checks.filter((check) => check.status === 'Passed').length;
+  const outstanding = checks.filter((check) => check.status !== 'Passed');
+  const reason = outstanding.find((item) => item.status === 'Failed') ?? outstanding[0];
+  const showPrior =
+    prior &&
+    (prior.reported ||
+      prior.work.pr ||
+      prior.work.branch ||
+      (prior.work.commit && prior.work.commit !== plan?.commit) ||
+      (prior.work.next && prior.work.next !== next));
+  const hasDetails = !!(showPrior || plan || rules.length || decisions.length || prevention);
+  if (!next && !hasDetails) return null;
+
+  return (
+    <section
+      aria-label="Work summary"
+      className="flex min-w-0 flex-col gap-2 text-label text-ink-2 [overflow-wrap:anywhere]"
+    >
+      {next || (active && reason?.text) ? (
+        <div className="flex flex-col gap-1">
+          <h2 className="m-0 inline-flex items-center gap-1.5 font-medium">
+            <ArrowRight size={15} aria-hidden />
+            {next ? 'Next step' : reason?.status === 'Failed' ? 'Failed check' : 'Needs checking'}
+            {next && !task.work?.next && prior && (plan || !showPrior)
+              ? ' from ' + actorLabel(prior.holder, details.actors)
+              : null}
+          </h2>
+          <p className="m-0 text-body text-ink">
+            <LinkedText text={next || reason?.text || ''} />
+          </p>
         </div>
       ) : null}
-      {info?.rules?.length || info?.decisions?.length ? (
-        <details open={info?.rules?.some((r) => r.changed) || info?.decisions?.some((d) => d.changed)}>
-          <summary className="cursor-pointer font-medium text-ink">Rules and decisions</summary>
-          {info.rules?.map((rule) => (
-            <p className="mt-2 whitespace-pre-line" key={rule.id}>
-              {rule.changed ? <strong>Updated · </strong> : null}
-              {rule.instruction}
-            </p>
-          ))}
-          {info.decisions?.map((d) => (
-            <p className="mt-2" key={d.id}>
-              {d.changed ? <strong>Updated · </strong> : null}
-              <Link to={paths.task(d.id)} className="text-accent-text">
-                {d.title}
-              </Link>{' '}
-              · {d.answer}
-              {d.relayed ? ' (relayed)' : ''}
-            </p>
-          ))}
+      {hasDetails ? (
+        <details className="group/work">
+          <summary className="flex min-h-8 cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 rounded-md text-label max-sm:min-h-11 focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+            <span className="inline-flex items-center gap-2 font-medium text-ink">
+              <ChevronRight aria-hidden className="size-4 shrink-0 text-ink-3 group-open/work:rotate-90" />
+              {plan
+                ? `${passed} of ${checks.length} checks passed`
+                : prior && showPrior
+                  ? `Handoff from ${actorLabel(prior.holder, details.actors)}`
+                  : rules.length || decisions.length
+                    ? 'Rules and decisions'
+                    : 'Prevent a repeat'}
+            </span>
+            {reason ? (
+              <span>
+                {!plan?.commit
+                  ? 'Commit needed'
+                  : ['Failed', 'Missing', 'Outdated']
+                      .map((status) => {
+                        const n = outstanding.filter((c) => c.status === status).length;
+                        return n ? `${n} ${status.toLowerCase()}` : null;
+                      })
+                      .filter(Boolean)
+                      .join(' · ')}
+              </span>
+            ) : null}
+            {updates ? (
+              <span>{updates === 1 ? '1 instruction changed' : `${updates} instructions changed`}</span>
+            ) : null}
+          </summary>
+          <div className="mt-2 flex flex-col gap-4 rounded-lg bg-surface p-4">
+            {plan ? (
+              <div>
+                <h2 className="font-semibold text-ink">Independent checks</h2>
+                {plan.commit ? (
+                  <span className="text-ink-3">
+                    Commit <code title={plan.commit}>{plan.commit.slice(0, 10)}</code>
+                  </span>
+                ) : info?.nextCheck ? (
+                  <p>{info.nextCheck}</p>
+                ) : null}
+                <ul className="m-0 mt-2 flex list-none flex-col gap-2 p-0">
+                  {checks.map(({ number, status, result, text }) => (
+                    <li key={number}>
+                      <span className="font-medium text-ink">{status}</span> · {text}
+                      {result ? (
+                        <p className="m-0 text-ink-2">
+                          {actorLabel(result.by, details.actors)}
+                          {result.commit !== plan.commit ? ' · ' + result.commit.slice(0, 10) : ''} ·{' '}
+                          <LinkedText text={result.evidence} />
+                        </p>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {prior && showPrior ? (
+              <div>
+                <h2 className="font-semibold text-ink">Handoff from {actorLabel(prior.holder, details.actors)}</h2>
+                {prior.work.next && prior.work.next !== next ? <p>{prior.work.next}</p> : null}
+                {prior.work.pr ? <LinkedText text={prior.work.pr} /> : null}
+                {prior.work.commit && prior.work.commit !== plan?.commit ? (
+                  <p>
+                    Commit <code title={prior.work.commit}>{prior.work.commit.slice(0, 10)}</code>
+                  </p>
+                ) : null}
+                {prior.work.branch ? <p>Branch {prior.work.branch}</p> : null}
+                {prior.reported ? (
+                  <p>
+                    {actorLabel(prior.reported.by, details.actors)} reported · <code>{prior.reported.command}</code>{' '}
+                    {prior.reported.result}
+                    {prior.reported.commit ? ' on ' + prior.reported.commit.slice(0, 10) : ''}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+            {rules.length || decisions.length ? (
+              <div>
+                <h2 className="font-semibold text-ink">Rules and decisions</h2>
+                {rules.map((rule) => (
+                  <p className="mt-2 whitespace-pre-line" key={rule.id}>
+                    {rule.changed ? <strong>Updated · </strong> : null}
+                    {rule.instruction}
+                  </p>
+                ))}
+                {decisions.map((d) => (
+                  <p className="mt-2" key={d.id}>
+                    {d.changed ? <strong>Updated · </strong> : null}
+                    <Link to={paths.task(d.id)} className="text-accent-text">
+                      {d.title}
+                    </Link>{' '}
+                    · {d.answer}
+                    {d.relayed ? ' (relayed)' : ''}
+                  </p>
+                ))}
+              </div>
+            ) : null}
+            {prevention ? (
+              <div>
+                <h2 className="font-semibold text-ink">Prevent a repeat</h2>
+                <p>{prevention.suggestion}</p>
+                {prevention.examples.map((example) => (
+                  <div key={example}>{example}</div>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </details>
       ) : null}
-      {plan ? (
-        <section>
-          <h2 className="text-sm font-semibold text-ink">
-            Independent checks · {plan.results.filter((r) => r.result === 'passed' && r.commit === plan.commit).length}{' '}
-            of {plan.required.length} passed
-          </h2>
-          {plan.commit && plan.commit !== prior?.work.commit ? (
-            <p className="text-ink-3">
-              Commit <code title={plan.commit}>{plan.commit.slice(0, 10)}</code>
-            </p>
-          ) : null}
-          <ul className="mt-2 flex flex-col gap-2">
-            {plan.required.map((number) => {
-              const result = plan.results.find((r) => r.number === number);
-              const status = !result
-                ? 'Missing'
-                : result.commit !== plan.commit
-                  ? 'Outdated'
-                  : result.result === 'passed'
-                    ? 'Passed'
-                    : 'Failed';
-              return (
-                <li key={number}>
-                  <span className="font-medium text-ink">{status}</span> · {items[number - 1]?.text}
-                  {result ? (
-                    <p className="text-ink-3">
-                      {actorLabel(result.by, details.actors)}
-                      {result.commit !== plan.commit ? ' · ' + result.commit.slice(0, 10) : ''} ·{' '}
-                      <LinkedText text={result.evidence} />
-                    </p>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          {!plan.commit && info?.nextCheck ? <p className="mt-2">{info.nextCheck}</p> : null}
-        </section>
-      ) : null}
-      {canManage && version !== undefined ? (
-        editing ? (
-          <SetChecks
-            key={version}
-            task={task}
-            area={area}
-            plan={plan}
-            version={version}
-            onCancel={() => setEditing(false)}
-          />
-        ) : (
-          <Button size="sm" className="self-start" onClick={() => setEditing(true)}>
-            {plan ? 'Change required checks' : 'Require independent checks'}
-          </Button>
-        )
-      ) : null}
-      {prevention ? (
-        <details>
-          <summary className="cursor-pointer font-medium text-ink">Prevent a repeat</summary>
-          <p className="mt-2">{prevention.suggestion}</p>
-          {prevention.examples.map((example) => (
-            <div key={example} className="text-ink-3">
-              {example}
-            </div>
-          ))}
-        </details>
-      ) : null}
-    </div>
+    </section>
   );
 }

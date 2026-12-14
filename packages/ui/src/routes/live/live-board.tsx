@@ -2,7 +2,7 @@
  * The Live page's board: work in progress, waiting to ship or delivered, in
  * three columns. Between two reads a card travels to its new column.
  */
-import { GitBranch, GitMerge, GitPullRequest } from 'lucide-react';
+import { GitMerge, GitPullRequest } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { AreaIcon } from '../../components/AreaIcon';
@@ -196,7 +196,7 @@ function Column({
  * title, then what is next for it and, at the end, the icon of who holds it
  * or closed it, whose name and model show in a tooltip, and how long ago
  * the holder worked on it or its delivery moved. In the In progress column,
- * the card shows the holder's next step or branch and a tint for their activity.
+ * the card shows the holder's next step and a tint for their activity.
  */
 function Card({
   task,
@@ -227,8 +227,6 @@ function Card({
   const age = ageMs(nowMs, at);
   const delivery = task.delivery;
   const next = held ? (task.work?.next ?? null) : null;
-  const branch = held ? (task.work?.branch ?? null) : null;
-  // What its holder recorded: the next step, else the branch where no pull request stands in for it.
   let context: ReactNode = null;
   if (stage === 'live' && delivery) {
     context = (
@@ -243,14 +241,6 @@ function Card({
     );
   } else if (stage === 'shipping') context = <span>{shippingStep(task)}</span>;
   else if (next) context = <span className="truncate">Next: {next}</span>;
-  else if (branch && !pr) {
-    context = (
-      <>
-        <GitBranch aria-hidden size={12} className="shrink-0" />
-        <span className="truncate">{branch}</span>
-      </>
-    );
-  } else if (held && age === null) context = <span>Nothing recorded</span>;
   return (
     <article
       data-board-card={task.id}

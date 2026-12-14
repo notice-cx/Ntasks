@@ -1,4 +1,4 @@
-import { Activity as ActivityIcon, Bot, GitBranch, GitPullRequest, Layers } from 'lucide-react';
+import { Activity as ActivityIcon, GitPullRequest, Layers } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PageSkeleton, ReadBanner, ReadFailed } from '../components/surface';
@@ -270,7 +270,7 @@ function EpicLine({ epic }: { epic: EpicSummary }) {
 
 /**
  * A task in progress: its activity, id and title, then what its holder
- * recorded (the next step, the pull request or else the branch, the helper),
+ * recorded (the next step and pull request),
  * the holder and how long ago they last worked on it. On a phone the holder
  * and the next step take a second line.
  */
@@ -292,10 +292,7 @@ function LiveRow({
   const next = task.work?.next ?? null;
   // A pull request that is not an http or https address shows no link, as on the task page.
   const pr = task.work?.pr ? httpUrl(task.work.pr) : null;
-  const branch = task.work?.branch ?? null;
-  const phoneLine = [holder, next ? `Next: ${next}` : null, age === null ? 'Nothing recorded' : null]
-    .filter((part) => part !== null)
-    .join(' · ');
+  const phoneLine = [holder, next ? `Next · ${next}` : null].filter((part) => part !== null).join(' · ');
   return (
     <Row
       data-live-row={task.id}
@@ -320,19 +317,7 @@ function LiveRow({
             {pullRequestLabel(pr)}
           </a>
         </RowMeta>
-      ) : branch ? (
-        <RowMeta className="min-w-0 shrink-[4]" data-live-branch="">
-          <GitBranch aria-hidden />
-          <span className="truncate">{branch}</span>
-        </RowMeta>
       ) : null}
-      {task.for ? (
-        <RowMeta>
-          <Bot aria-hidden />
-          For <span className="text-ink-2">{task.for}</span>
-        </RowMeta>
-      ) : null}
-      {age === null ? <RowMeta>Nothing recorded</RowMeta> : null}
       {/* On a phone the title takes the free width, which the spacer would halve. */}
       <RowSpacer className="max-sm:hidden" />
       {task.assignee && holder ? (

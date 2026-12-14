@@ -1,7 +1,7 @@
 /**
  * A task page's side panel: each fact as its name and its value in plain
  * words, the ones this sign-in may change opening a menu of values, then
- * when the task was created and last changed.
+ * work history available on demand.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { FolderKanban, Layers, Moon, Plus } from 'lucide-react';
@@ -35,6 +35,7 @@ import {
 } from '../../lib/symbols';
 import { actorLabel, claimedModel, TASK_STATUSES } from '../../lib/task-model';
 import { usePaths } from '../../lib/paths';
+import { useShortcut } from '../../hooks/useShortcut';
 import { cn } from '../../lib/utils';
 import type { TaskPageStatus } from './task-head';
 import { isInNext } from './next';
@@ -149,7 +150,7 @@ const ESTIMATE_PRESETS: FactChoice[] = [30, 60, 120, 240, 480].map((minutes) => 
   label: formatMinutes(minutes),
 }));
 
-/** The word a cleared value takes, as an absent fact reads. */
+/** The choice that clears a value. */
 const NONE = 'None';
 
 /**
@@ -177,6 +178,16 @@ function actorChoice(actor: string, actors: readonly TaskActor[] | undefined): F
     mark: <Avatar name={name} agent={isAgentActor(actor)} size={18} decorative />,
   };
 }
+
+type BuiltInField = {
+  label: string;
+  shortcut?: string;
+  empty: boolean;
+  valueText: string;
+  display?: ReactNode;
+  editor: FactEditor | null;
+  onSave: (next: string, on?: boolean) => Promise<boolean>;
+};
 
 export function TaskFacts({
   task,
@@ -223,7 +234,126 @@ export function TaskFacts({
   const parked = (task.deferUntil ?? '').slice(0, 10);
   const due = (task.dueAt ?? '').slice(0, 10);
   const estimate = task.estimateMinutes == null ? null : formatMinutes(task.estimateMinutes);
+  const hasWorkDetails =
+    task.assignee &&
+    (helper ||
+      model ||
+      task.lastActivityAt ||
+      task.work?.branch ||
+      task.work?.pr ||
+      task.work?.commit ||
+      task.work?.session ||
+      task.work?.worktree ||
+      task.work?.touches?.length);
   const parentName = parentTitle ?? parent?.title ?? task.parent;
+  const builtIns: BuiltInField[] = [
+    {
+      label: 'Assignee',
+      shortcut: 'a',
+      empty: !holder,
+      valueText: holder ?? '',
+      editor: can('assignee') ? assigneeEditor(task, people, actors) : null,
+      onSave: (next) => save(assigneeChange(task, next)),
+      display:
+        task.assignee && holder ? (
+          <>
+            <Avatar name={holder} agent={isAgentActor(task.assignee)} model={model} decorative />
+            <span>{holder}</span>
+          </>
+        ) : null,
+    },
+    {
+      label: 'Parent task',
+      empty: !task.parent,
+      valueText: parentName ?? '',
+      editor: can('parent')
+        ? {
+            kind: 'choice',
+            value: task.parent ?? '',
+            choices: [
+              ...epics
+                .filter((row) => row.id !== task.id && row.status !== 'closed')
+                .map((row) => ({ value: row.id, label: row.title, mark: <Layers aria-hidden /> })),
+              { value: '', label: 'None' },
+            ],
+            other: 'Another task id',
+          }
+        : null,
+      onSave: (next) => save({ label: 'the parent task', edit: { parent: next }, undo: { parent: task.parent ?? '' } }),
+      display: task.parent ? <FactLink to={paths.task(task.parent)}>{parentName}</FactLink> : null,
+    },
+    {
+      label: 'Labels',
+      empty: taskLabels.length === 0,
+      valueText: taskLabels.join(', '),
+      editor: can('addLabels')
+        ? {
+            kind: 'toggle',
+            values: taskLabels,
+            choices: labels.map((label) => ({ value: label, label })),
+            other: 'New label',
+          }
+        : null,
+      onSave: (label, on = true) =>
+        on
+          ? save({ label: `label ${label}`, edit: { addLabels: [label] }, undo: { removeLabels: [label] } })
+          : save({ label: `label ${label}`, edit: { removeLabels: [label] }, undo: { addLabels: [label] } }),
+      display: taskLabels.map((label) => (
+        <Badge key={label} dot>
+          <span data-task-label={label}>{label}</span>
+        </Badge>
+      )),
+    },
+    {
+      label: 'Parked until',
+      shortcut: 'z',
+      empty: !parked,
+      valueText: parked ? calendarDay(parked, nowMs, zone) : '',
+      editor: can('defer') ? { kind: 'date', value: parked, presets: dayPresets(nowMs, zone), clear: 'Unpark' } : null,
+      onSave: (next) => save({ label: 'the parked date', edit: { defer: next }, undo: { defer: parked } }),
+      display: parked ? (
+        <>
+          <Moon aria-hidden size={14} className="text-ink-3" />
+          <span className="nums">{calendarDay(parked, nowMs, zone)}</span>
+        </>
+      ) : null,
+    },
+    {
+      label: 'Due',
+      empty: !due,
+      valueText: due ? calendarDay(due, nowMs, zone) : '',
+      editor: can('dueAt')
+        ? { kind: 'date', value: due, presets: dayPresets(nowMs, zone), clear: NONE, field: 'Due date' }
+        : null,
+      onSave: (next) =>
+        save({
+          label: 'the due date',
+          edit: { dueAt: next === '' ? null : next },
+          undo: { dueAt: due === '' ? null : due },
+        }),
+    },
+    {
+      label: 'Estimate',
+      empty: estimate === null,
+      valueText: estimate ?? '',
+      editor: can('estimateMinutes')
+        ? {
+            kind: 'text',
+            value: estimate ?? '',
+            field: 'Estimate',
+            presets: ESTIMATE_PRESETS,
+            clear: NONE,
+            check: (text) => (parseMinutes(text, TASK_LIMITS.estimateMinutes) === null ? 'Not a duration' : null),
+          }
+        : null,
+      onSave: (next) =>
+        save({
+          label: 'the estimate',
+          edit: { estimateMinutes: next === '' ? null : parseMinutes(next, TASK_LIMITS.estimateMinutes) },
+          undo: { estimateMinutes: task.estimateMinutes ?? null },
+        }),
+    },
+  ];
   const type = projectRoot ? 'Project task' : typeLabel(task.issueType, task.awaitType, (task.steps ?? null) !== null);
   const definitions = useAreaFields(project.key).data?.fields ?? [];
   const values = task.fields ?? {};
@@ -269,179 +399,44 @@ export function TaskFacts({
             <PriorityMark priority={task.priority} label={null} />
             {priorityLabel(task.priority)}
           </Fact>
-          <Fact
-            label="Assignee"
-            shortcut="a"
-            valueText={holder === null ? 'Nobody' : helper ? `${holder} for ${helper}` : holder}
-            muted={holder === null}
-            editor={can('assignee') ? assigneeEditor(task, people, actors) : null}
-            onSave={(next) => save(assigneeChange(task, next))}
-          >
-            {task.assignee && holder ? (
-              <>
-                <Avatar name={holder} agent={isAgentActor(task.assignee)} model={model} decorative />
-                {/* The name keeps its room; the helper and the model give way first. */}
-                <span>{holder}</span>
-                {helper ? <span className="shrink-[100] font-normal text-ink-2">for {helper}</span> : null}
-                {model ? <span className="shrink-[100] font-normal text-ink-3">{model}</span> : null}
-              </>
+          {builtIns.map(({ label, empty, shortcut, valueText, display, editor, onSave }) => {
+            if (empty) return null;
+            const line = { label, valueText, editor, onSave };
+            return label === 'Parent task' ? (
+              <LinkedFact key={label} {...line}>
+                {display}
+              </LinkedFact>
             ) : (
-              'Nobody'
-            )}
-          </Fact>
-          {task.assignee && !closed ? <WorkFacts task={task} nowMs={nowMs} /> : null}
-          <Fact label="Type" valueText={type}>
-            {projectRoot ? (
-              <FolderKanban size={14} aria-hidden />
-            ) : (
-              <TypeMark
-                type={typeMarkFor(task.issueType, task.awaitType, (task.steps ?? null) !== null)}
-                size={14}
-                label={null}
-              />
-            )}
-            {type}
-          </Fact>
-          <Fact label="Area" valueText={project.name}>
+              <Fact key={label} {...line} {...(shortcut ? { shortcut } : {})} wrap={label === 'Labels'}>
+                {display ?? <span className="nums">{valueText}</span>}
+              </Fact>
+            );
+          })}
+          {type === 'Task' ? null : (
+            <Fact label="Type" valueText={type}>
+              {projectRoot ? (
+                <FolderKanban size={14} aria-hidden />
+              ) : (
+                <TypeMark
+                  type={typeMarkFor(task.issueType, task.awaitType, (task.steps ?? null) !== null)}
+                  size={14}
+                  label={null}
+                />
+              )}
+              {type}
+            </Fact>
+          )}
+          <Fact label="Area" valueText={project.name} className="lg:hidden">
             <FactLink to={project.disabled === true ? paths.areas : paths.area(project.key)}>{project.name}</FactLink>
           </Fact>
-          {planning?.project ? (
-            <Fact
-              label="Project"
-              valueText={planning.project.title}
-              className={planning.project.id === task.parent ? 'max-lg:hidden' : undefined}
-            >
+          {planning?.project && planning.project.id !== task.parent ? (
+            <Fact label="Project" valueText={planning.project.title}>
               <FactLink to={paths.boundedProject(project.key, planning.project.id)}>{planning.project.title}</FactLink>
             </Fact>
           ) : null}
           {planning?.goal ? (
             <Fact label="Goal" valueText={planning.goal.title}>
               <FactLink to={paths.areaGoal(project.key, planning.goal.id)}>{planning.goal.title}</FactLink>
-            </Fact>
-          ) : null}
-          <LinkedFact
-            label="Parent task"
-            valueText={parentName ?? 'None'}
-            muted={!task.parent}
-            editor={
-              can('parent')
-                ? {
-                    kind: 'choice',
-                    value: task.parent ?? '',
-                    choices: [
-                      ...epics
-                        .filter((row) => row.id !== task.id && row.status !== 'closed')
-                        .map((row) => ({ value: row.id, label: row.title, mark: <Layers aria-hidden /> })),
-                      { value: '', label: 'None' },
-                    ],
-                    other: 'Another task id',
-                  }
-                : null
-            }
-            onSave={(next) =>
-              save({ label: 'the parent task', edit: { parent: next }, undo: { parent: task.parent ?? '' } })
-            }
-          >
-            {task.parent ? <FactLink to={paths.task(task.parent)}>{parentName}</FactLink> : 'None'}
-          </LinkedFact>
-          <Fact
-            label="Labels"
-            valueText={taskLabels.length > 0 ? taskLabels.join(', ') : 'None'}
-            muted={taskLabels.length === 0}
-            wrap
-            editor={
-              can('addLabels')
-                ? {
-                    kind: 'toggle',
-                    values: taskLabels,
-                    choices: labels.map((label) => ({ value: label, label })),
-                    other: 'New label',
-                  }
-                : null
-            }
-            onSave={(label, on = true) =>
-              on
-                ? save({ label: `label ${label}`, edit: { addLabels: [label] }, undo: { removeLabels: [label] } })
-                : save({ label: `label ${label}`, edit: { removeLabels: [label] }, undo: { addLabels: [label] } })
-            }
-          >
-            {taskLabels.length > 0
-              ? taskLabels.map((label) => (
-                  <Badge key={label} dot>
-                    <span data-task-label={label}>{label}</span>
-                  </Badge>
-                ))
-              : 'None'}
-          </Fact>
-          {parked !== '' || can('defer') ? (
-            <Fact
-              label="Parked until"
-              shortcut="z"
-              valueText={parked === '' ? 'None' : calendarDay(parked, nowMs, zone)}
-              muted={parked === ''}
-              editor={
-                can('defer') ? { kind: 'date', value: parked, presets: dayPresets(nowMs, zone), clear: 'Unpark' } : null
-              }
-              onSave={(next) => save({ label: 'the parked date', edit: { defer: next }, undo: { defer: parked } })}
-            >
-              {parked === '' ? (
-                'None'
-              ) : (
-                <>
-                  <Moon aria-hidden size={14} className="text-ink-3" />
-                  <span className="nums">{calendarDay(parked, nowMs, zone)}</span>
-                </>
-              )}
-            </Fact>
-          ) : null}
-          {due !== '' || can('dueAt') ? (
-            <Fact
-              label="Due"
-              valueText={due === '' ? NONE : calendarDay(due, nowMs, zone)}
-              muted={due === ''}
-              editor={
-                can('dueAt')
-                  ? { kind: 'date', value: due, presets: dayPresets(nowMs, zone), clear: NONE, field: 'Due date' }
-                  : null
-              }
-              onSave={(next) =>
-                save({
-                  label: 'the due date',
-                  edit: { dueAt: next === '' ? null : next },
-                  undo: { dueAt: due === '' ? null : due },
-                })
-              }
-            >
-              {due === '' ? NONE : <span className="nums">{calendarDay(due, nowMs, zone)}</span>}
-            </Fact>
-          ) : null}
-          {estimate !== null || can('estimateMinutes') ? (
-            <Fact
-              label="Estimate"
-              valueText={estimate ?? NONE}
-              muted={estimate === null}
-              editor={
-                can('estimateMinutes')
-                  ? {
-                      kind: 'text',
-                      value: estimate ?? '',
-                      field: 'Estimate',
-                      presets: ESTIMATE_PRESETS,
-                      clear: NONE,
-                      check: (text) =>
-                        parseMinutes(text, TASK_LIMITS.estimateMinutes) === null ? 'Not a duration' : null,
-                    }
-                  : null
-              }
-              onSave={(next) =>
-                save({
-                  label: 'the estimate',
-                  edit: { estimateMinutes: next === '' ? null : parseMinutes(next, TASK_LIMITS.estimateMinutes) },
-                  undo: { estimateMinutes: task.estimateMinutes ?? null },
-                })
-              }
-            >
-              {estimate === null ? NONE : <span className="nums">{estimate}</span>}
             </Fact>
           ) : null}
           {customFields.map(({ key, field, value }) => (
@@ -457,6 +452,7 @@ export function TaskFacts({
           ))}
         </dl>
         <AddField
+          builtIns={builtIns}
           fields={addable}
           values={values}
           nowMs={nowMs}
@@ -468,10 +464,28 @@ export function TaskFacts({
           <Badge>In Next</Badge>
         </section>
       ) : null}
-      <div className="mx-2 border-t border-border pt-3 text-meta leading-5.5 text-ink-3" data-task-stamps="">
-        {task.createdAt ? <div>Created {formatAge(ageMs(nowMs, task.createdAt))} ago</div> : null}
-        {task.updatedAt ? <div>Updated {formatAge(ageMs(nowMs, task.updatedAt))} ago</div> : null}
-      </div>
+      {task.createdAt || task.updatedAt || hasWorkDetails ? (
+        <details className="mx-2 border-t border-border pt-3 text-meta text-ink-2" data-task-stamps="">
+          <summary className="cursor-pointer py-1">Work details</summary>
+          {hasWorkDetails ? (
+            <dl className="-mx-2 my-1 flex flex-col">
+              {helper ? (
+                <Fact label="Helper" valueText={helper}>
+                  {helper}
+                </Fact>
+              ) : null}
+              {model ? (
+                <Fact label="Model" valueText={model}>
+                  {model}
+                </Fact>
+              ) : null}
+              <WorkFacts task={task} nowMs={nowMs} />
+            </dl>
+          ) : null}
+          {task.createdAt ? <div>Created {formatAge(ageMs(nowMs, task.createdAt))} ago</div> : null}
+          {task.updatedAt ? <div>Updated {formatAge(ageMs(nowMs, task.updatedAt))} ago</div> : null}
+        </details>
+      ) : null}
     </aside>
   );
 }
@@ -607,11 +621,13 @@ function useFieldPick(
  * field holds a value.
  */
 function AddField({
+  builtIns,
   fields,
   values,
   nowMs,
   onSave,
 }: {
+  builtIns: readonly BuiltInField[];
   /** The fields this sign-in may set, in the order the project defined them. */
   fields: readonly TaskField[];
   values: Readonly<Record<string, TaskFieldValue>>;
@@ -620,23 +636,48 @@ function AddField({
 }) {
   const zone = useTimeZone();
   const [open, setOpen] = useState(false);
-  const [pickedKey, setPickedKey] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ builtIn: string } | { custom: string } | null>(null);
   const unset = fields.filter((field) => values[field.key] === undefined);
-  const picked = fields.find((field) => field.key === pickedKey) ?? null;
+  const missing = builtIns.filter((p) => p.empty && p.editor);
+  const builtIn =
+    selection && 'builtIn' in selection ? builtIns.find((p) => p.label === selection.builtIn && p.editor) : undefined;
+  const picked = selection && 'custom' in selection ? (fields.find((f) => f.key === selection.custom) ?? null) : null;
   const value = picked ? values[picked.key] : undefined;
   const pick = useFieldPick(picked, value, (next, before) =>
     picked ? onSave(picked, next, before) : Promise.resolve(false),
   );
-  // A multiple choice keeps its menu open after its first option is set, when the field has left `unset`.
-  if (unset.length === 0 && !open) return null;
-  const editor = picked ? customFieldEditor(picked, value, nowMs, zone) : null;
+  const saving = useRef(new Set<string>());
+  function openBuiltIn(shortcut: string) {
+    const match = missing.find((p) => p.shortcut === shortcut);
+    if (match) {
+      setSelection({ builtIn: match.label });
+      setOpen(true);
+    }
+  }
+  useShortcut('a', () => openBuiltIn('a'), !open && missing.some((p) => p.shortcut === 'a'));
+  useShortcut('z', () => openBuiltIn('z'), !open && missing.some((p) => p.shortcut === 'z'));
+  // A multi-select can stay open while its first saved choice moves it out of the list of empty fields.
+  if (!missing.length && !unset.length && !open) return null;
+  const current = builtIn?.editor ?? (picked ? customFieldEditor(picked, value, nowMs, zone) : null);
+  const editor =
+    current?.kind === 'choice' && builtIn?.empty
+      ? { ...current, choices: current.choices.filter((choice) => choice.value !== '') }
+      : current;
+  const name = builtIn?.label ?? picked?.name;
   const toggle = (next: boolean) => {
     setOpen(next);
-    if (!next) setPickedKey(null);
+    if (!next) setSelection(null);
   };
   const choose = (next: string, on?: boolean) => {
     if (editor?.kind !== 'toggle') toggle(false);
-    void pick(next, on);
+    if (!builtIn) {
+      void pick(next, on);
+      return;
+    }
+    const key = builtIn.label + ':' + next;
+    if (saving.current.has(key)) return;
+    saving.current.add(key);
+    void builtIn.onSave(next, on).finally(() => saving.current.delete(key));
   };
   return (
     <Menu open={open} onOpenChange={toggle}>
@@ -648,23 +689,32 @@ function AddField({
             'transition-colors duration-120 hover:bg-hover hover:text-ink-2 focus-visible:outline-2 focus-visible:outline-accent aria-expanded:bg-hover',
           )}
           data-add-field=""
+          data-fact-edit=""
         >
           <Plus aria-hidden size={14} />
           Add field
         </button>
       </MenuTrigger>
       <MenuContent
-        label={picked?.name ?? 'Add field'}
-        panelKey={picked?.key ?? ''}
-        footer={picked && editor ? factMenuFooter(picked.name, editor, choose) : null}
+        label={name ?? 'Add field'}
+        panelKey={builtIn ? 'builtIn:' + builtIn.label : (picked?.key ?? '')}
+        footer={name && editor ? factMenuFooter(name, editor, choose) : null}
       >
-        {picked && editor
+        {editor
           ? factMenuItems(editor, choose)
-          : unset.map((field) => (
-              <MenuItem key={field.key} submenu onSelect={() => setPickedKey(field.key)}>
-                {field.name}
-              </MenuItem>
-            ))}
+          : [
+              ...missing.map((p) => (
+                <MenuItem key={'builtIn:' + p.label} submenu onSelect={() => setSelection({ builtIn: p.label })}>
+                  {p.label}
+                </MenuItem>
+              )),
+              ...unset.map((field) => (
+                <MenuItem key={field.key} submenu onSelect={() => setSelection({ custom: field.key })}>
+                  {field.name}
+                  {builtIns.some((p) => p.label === field.name) ? ' (custom field)' : null}
+                </MenuItem>
+              )),
+            ]}
       </MenuContent>
     </Menu>
   );
@@ -727,10 +777,10 @@ function CustomFieldFact({
 function WorkFacts({ task, nowMs }: { task: LiveTask; nowMs: number }) {
   const work = task.work ?? {};
   const line = (label: string, value: string | undefined, link = false) => {
-    if (value === undefined) return null;
+    if (!value) return null;
     const url = link ? httpUrl(value) : null;
     return (
-      <Fact label={label} valueText={value} wrap={label === 'Next step'}>
+      <Fact label={label} valueText={value}>
         {url ? <ExternalFactLink href={url} /> : <span className="[overflow-wrap:anywhere]">{value}</span>}
       </Fact>
     );
@@ -743,7 +793,6 @@ function WorkFacts({ task, nowMs }: { task: LiveTask; nowMs: number }) {
           <span className="nums">{active}</span>
         </Fact>
       ) : null}
-      {line('Next step', work.next)}
       {line('Branch', work.branch)}
       {line('Pull request', work.pr, true)}
       {line('Commit', work.commit)}

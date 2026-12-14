@@ -92,22 +92,22 @@ describe('the board', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).toBeNull();
   });
 
-  it('shows on a held task’s row the helper its holder works through and when the holder last wrote to it', async () => {
+  it('shows last activity on a held task without the helper name', async () => {
     renderApp('/tasks');
     const held = (await group('In progress')).querySelector('[data-task-row="web-k3m9.2"]') as HTMLElement;
-    expect(held.querySelector('[data-row-helper]')?.textContent).toContain('a11y-check-1');
+    expect(held.textContent).not.toContain('a11y-check-1');
     expect(held.querySelector('[data-row-activity]')?.textContent).toContain('12m');
     const unheld = (await group('Open')).querySelector('[data-task-row="web-b2r6"]') as HTMLElement;
     expect(unheld.querySelector('[data-row-helper], [data-row-activity]')).toBeNull();
   });
 
-  it('shows on a ready task’s row its estimate, or that it has none', async () => {
+  it('shows estimates on ready tasks only when set', async () => {
     renderApp('/tasks');
     const open = await group('Open');
     const estimate = (section: HTMLElement, id: string) =>
       section.querySelector(`[data-task-row="${id}"] [data-row-estimate]`)?.textContent ?? null;
     expect(estimate(open, 'web-b2r6')).toContain('45m');
-    expect(estimate(open, 'web-t5w3')).toBe('No estimate');
+    expect(estimate(open, 'web-t5w3')).toBeNull();
     // A task someone holds is past choosing, whatever its estimate.
     expect(estimate(await group('In progress'), 'web-k3m9.2')).toBeNull();
   });

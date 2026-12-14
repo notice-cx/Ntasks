@@ -33,7 +33,7 @@ import {
   type TaskPlanningContext,
   type TaskResolution,
 } from '@ntasks/domain';
-import { WorkSummary } from './tasks/work-summary';
+import { CheckAction, SetChecks, WorkSummary } from './tasks/work-summary';
 import { ApiError } from '../api/client';
 import type {
   ClosedChildrenPage,
@@ -134,6 +134,7 @@ import {
   toggleTaskListLine,
 } from './tasks/task-markdown';
 import { usePageTitle } from '../lib/page-title';
+import { markdownPlainText } from '../lib/markdown-preview';
 import { EpicTasks } from './tasks/epic-tasks';
 import { taskDependents } from './tasks/request-summary';
 
@@ -211,7 +212,12 @@ export function TaskRoute() {
           key={task.id}
           task={task}
           project={project}
-          path={path(task.parent ? { id: task.parent, title: parentTitle } : null, task.title)}
+          path={path(
+            task.parent ? { id: task.parent, title: parentTitle } : null,
+            task.status !== 'closed' && task.choices && task.choices.question.trim() !== task.title.trim()
+              ? task.title
+              : undefined,
+          )}
           fetchedAt={detail.dataUpdatedAt || null}
           details={detail.data}
           comments={detail.data.comments}
@@ -281,7 +287,13 @@ export function TaskRoute() {
 
 /** The panel under the title where an action that needs words is finished. */
 type Panel =
-  { kind: 'close-done' } | { kind: 'accept' } | { kind: 'answer' } | { kind: 'performed' } | { kind: 'move' } | null;
+  | { kind: 'close-done' }
+  | { kind: 'accept' }
+  | { kind: 'answer' }
+  | { kind: 'performed' }
+  | { kind: 'move' }
+  | { kind: 'checks' }
+  | null;
 
 /** The task's Markdown fields, each read and edited in place. */
 type TextField = 'description' | 'acceptance' | 'design' | 'notes';
@@ -572,6 +584,15 @@ function TaskPage({
         reviewing={ask === 'done'}
         onDone={() => setPanel(null)}
       />
+    ) : panel?.kind === 'checks' && details.verificationVersion !== undefined && !closed && !project.disabled ? (
+      <SetChecks
+        key={details.verificationVersion}
+        version={details.verificationVersion}
+        area={project}
+        task={task}
+        plan={details.continuation?.verification}
+        onCancel={() => setPanel(null)}
+      />
     ) : panel?.kind === 'move' ? (
       <MoveForm task={task} project={project} parentTitle={parentTitle} onDone={() => setPanel(null)} />
     ) : panel?.kind === 'performed' && (ask === 'approve' || ask === 'do') ? (
@@ -603,6 +624,7 @@ function TaskPage({
   const statuses = useMemo(() => new Map(siblings.map((row) => [row.id, row.status])), [siblings]);
   const mark = statusMarkFor(task, statuses);
   const blocked = mark === 'blocked';
+  const stalled = !closed && !!task.assignee && activityOf(task, nowMs) === 'stalled';
   const actionsInDetails = blocked && phone && ask === null;
   const tint = statusTint(mark, task.resolution);
   const status = {
@@ -659,6 +681,16 @@ function TaskPage({
             task={task}
             claim={claimable && ask === null && !answered ? { project: key, disabledReason: claimReason } : null}
             onEdit={setEditing}
+            checks={
+              <CheckAction
+                details={details}
+                area={project}
+                onEdit={() => {
+                  closeAs.cancel();
+                  setPanel({ kind: 'checks' });
+                }}
+              />
+            }
             onAddLink={() => setAddingLink(true)}
             onAddSubtask={
               !closed && !project.disabled && operationAvailable(capabilities, 'create')
@@ -699,8 +731,12 @@ function TaskPage({
                 <StatusMark status={status.mark} muted={status.muted} label={null} />
                 {status.label}
               </span>
-              <span className="nums min-w-0 truncate text-meta text-ink-3">{task.id}</span>
-              <span className="ms-auto shrink-0">{priorityLabel(task.priority)} priority</span>
+              {task.assignee && !closed ? (
+                <span className="truncate">· {actorLabel(task.assignee, actors)}</span>
+              ) : null}
+              {!choices && !closed && task.priority <= 1 ? (
+                <span className="ms-auto shrink-0">{priorityLabel(task.priority)} priority</span>
+              ) : null}
             </div>
             {projectRoot ? (
               <Badge icon={<FolderKanban size={12} aria-hidden />} className="rounded-sm bg-hover px-1.5 font-semibold">
@@ -710,7 +746,7 @@ function TaskPage({
               <EpicBadge />
             ) : null}
             <h1 className="m-0 text-task-title text-ink [overflow-wrap:anywhere] max-sm:text-page-title">
-              <LinkedText text={task.title} />
+              <LinkedText text={choices?.question.trim() || task.title} />
             </h1>
             {capabilities.rules === true && typeof reviewRuleId === 'string' && RULE_ID.test(reviewRuleId) ? (
               <Button variant="ghost" size="sm" asChild className="-ms-2">
@@ -726,7 +762,7 @@ function TaskPage({
               {panelBody}
             </div>
           ) : null}
-          {!closed && task.assignee && activityOf(task, nowMs) === 'stalled' ? (
+          {stalled && task.assignee ? (
             <WhereItStopped
               task={task}
               heldBy={task.assignee}
@@ -789,7 +825,32 @@ function TaskPage({
               onShowLinks={() => setShowLinks(true)}
             />
           ) : null}
-          {details.continuation ? <WorkSummary details={details} area={project} /> : null}
+          {choices ? (
+            <section aria-label="Decision" className="flex flex-col gap-3" data-task-decision="">
+              <DecisionAnswer
+                choices={choices}
+                value={option}
+                onChange={setOption}
+                note={note}
+                onNote={setNote}
+                onAnswer={choose}
+                disabledReason={chooseReason}
+                beforeActions={decisionImpact}
+              />
+            </section>
+          ) : null}
+          {!choices && steps === null && task.choice ? (
+            <ChoiceSummary
+              choice={task.choice}
+              choices={task.choices ?? null}
+              by={actorOf(task.choice.by, null, actors)}
+              nowMs={nowMs}
+            />
+          ) : answered && picked !== null && task.choices ? (
+            <OptionList question={task.choices.question} options={cardOptions(task.choices)} value={picked} readOnly />
+          ) : null}
+          {hasAnswer ? decisionImpact : null}
+          <WorkSummary details={details} stalled={stalled} />
           <TaskText
             task={task}
             project={key}
@@ -800,6 +861,11 @@ function TaskPage({
             reviewing={panel?.kind === 'accept' || accept.isPending}
             onTicking={setTicking}
             collapseChecklist={blocked}
+            checksCoverList={
+              !!details.continuation?.verification &&
+              details.continuation.verification.required.length === criteriaOf(task.acceptance).length
+            }
+            concise={!isGate(task) && !projectRoot && ask === null}
             decision={
               steps !== null ? (
                 <StepList
@@ -812,41 +878,9 @@ function TaskPage({
                   actors={actors}
                   nowMs={nowMs}
                 />
-              ) : choices ? (
-                <section aria-label="Decision" className="flex flex-col gap-3" data-task-decision="">
-                  {choices.question.trim() === task.title.trim() ? null : (
-                    <h2 className="m-0 text-sm font-semibold text-ink">{choices.question}</h2>
-                  )}
-                  <DecisionAnswer
-                    choices={choices}
-                    value={option}
-                    onChange={setOption}
-                    note={note}
-                    onNote={setNote}
-                    onAnswer={choose}
-                    disabledReason={chooseReason}
-                    beforeActions={decisionImpact}
-                  />
-                </section>
-              ) : task.choice ? (
-                <ChoiceSummary
-                  choice={task.choice}
-                  choices={task.choices ?? null}
-                  by={actorOf(task.choice.by, null, actors)}
-                  nowMs={nowMs}
-                />
-              ) : answered && picked !== null && task.choices ? (
-                <OptionList
-                  question={task.choices.question}
-                  options={cardOptions(task.choices)}
-                  value={picked}
-                  readOnly
-                />
               ) : null
             }
           />
-          {!details.continuation ? <WorkSummary details={details} area={project} /> : null}
-          {hasAnswer ? decisionImpact : null}
           {task.issueType === 'epic' ||
           (closedChildren?.items.length ?? 0) > 0 ||
           siblings.some(
@@ -877,7 +911,7 @@ function TaskPage({
           <DetailButton
             label="Details"
             icon={<List aria-hidden />}
-            summary={task.assignee ? actorLabel(task.assignee, actors) : 'Unassigned'}
+            summary={closed && task.assignee ? actorLabel(task.assignee, actors) : undefined}
             open={showDetails}
             contentId={detailsId}
             onToggle={() => setShowDetails((open) => !open)}
@@ -1012,6 +1046,7 @@ function MoreMenu({
   task,
   claim,
   onEdit,
+  checks,
   onAddLink,
   onAddSubtask,
   onReply,
@@ -1021,6 +1056,7 @@ function MoreMenu({
   task: Pick<LiveTask, 'id' | 'description' | 'acceptance' | 'design' | 'notes'>;
   claim: { project: string; disabledReason: string | null } | null;
   onEdit: (field: TextField) => void;
+  checks: ReactNode;
   onAddLink: () => void;
   onAddSubtask: (() => void) | null;
   onReply: (() => void) | null;
@@ -1077,6 +1113,7 @@ function MoreMenu({
               </MenuItem>
             );
           })}
+        {checks}
         {canEdit('addExternalLinks') || canEdit('addLinks') ? (
           <MenuItem icon={<Plus aria-hidden />} onSelect={onAddLink}>
             Add link
@@ -1147,6 +1184,26 @@ function DetailButton({
   );
 }
 
+function Brief({ source }: { source: string }) {
+  const [full, setFull] = useState(false);
+  const plain = useMemo(() => markdownPlainText(source), [source]);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      {full ? (
+        <MarkdownText source={source} />
+      ) : (
+        <p className="m-0 line-clamp-3 text-body text-ink [overflow-wrap:anywhere]">
+          {plain.slice(0, 480)}
+          {plain.length > 480 ? '…' : ''}
+        </p>
+      )}
+      <Button variant="ghost" className="-ms-2" size="sm" aria-expanded={full} onClick={() => setFull(!full)}>
+        {full ? 'Show less' : 'Read full description'}
+      </Button>
+    </div>
+  );
+}
+
 function TaskText({
   task,
   project,
@@ -1157,6 +1214,8 @@ function TaskText({
   reviewing,
   onTicking,
   collapseChecklist,
+  checksCoverList,
+  concise,
   decision,
 }: {
   task: LiveTask;
@@ -1168,11 +1227,15 @@ function TaskText({
   reviewing: boolean;
   onTicking: (ticking: boolean) => void;
   collapseChecklist: boolean;
+  checksCoverList: boolean;
+  concise: boolean;
   decision: ReactNode;
 }) {
   const capabilities = useCapabilities(project);
   const save = useFieldSave(task.id, project);
   const closed = task.status === 'closed';
+  const decided =
+    closed && task.issueType === 'decision' && !!(task.choice || (task.answer && !task.answer.disputedBy));
   const description = projectRoot ? projectBrief(task.description, task.acceptance) : task.description;
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => setShown(null), [task.acceptance]);
@@ -1243,6 +1306,7 @@ function TaskText({
         field="description"
         value={mergeOutcome ? description : task.description}
         displayedValue={description}
+        fold={decided}
         hidden={projectRoot && revision !== null}
         writable={!closed && fieldAvailable(capabilities, 'description')}
         editing={editing === 'description'}
@@ -1253,7 +1317,11 @@ function TaskText({
             : save({ label: 'the description', edit: { description: next }, undo: { description: task.description } })
         }
       >
-        <MarkdownText source={description} />
+        {concise && !decided && description.length > 640 ? (
+          <Brief source={description} />
+        ) : (
+          <MarkdownText source={description} />
+        )}
       </LongText>
       {decision}
       {checklist && (
@@ -1263,7 +1331,8 @@ function TaskText({
           value={task.acceptance}
           heading
           collapseOnMobile={collapseChecklist}
-          count={checklist.total > 0 ? `${checklist.done}/${checklist.total}` : undefined}
+          fold={checksCoverList || (concise && (closed || checklist.total > 5))}
+          count={!checksCoverList && checklist.total > 0 ? `${checklist.done}/${checklist.total}` : undefined}
           writable={canTick}
           editing={editing === 'acceptance'}
           onEditing={(on) => onEditing(on ? 'acceptance' : null)}
@@ -1316,6 +1385,7 @@ function TaskText({
             label={label}
             field={field}
             value={value}
+            fold={concise}
             heading
             writable={!closed && fieldAvailable(capabilities, field)}
             editing={editing === field}
@@ -1343,6 +1413,7 @@ function LongText({
   heading = false,
   hidden = false,
   collapseOnMobile = false,
+  fold = false,
   count,
   writable,
   editing,
@@ -1358,6 +1429,7 @@ function LongText({
   heading?: boolean;
   hidden?: boolean;
   collapseOnMobile?: boolean;
+  fold?: boolean;
   count?: string | undefined;
   writable: boolean;
   editing: boolean;
@@ -1404,18 +1476,25 @@ function LongText({
       className={cn('group/text relative min-w-0 flex-col gap-2', hidden ? 'hidden' : 'flex')}
       data-task-field={label}
     >
-      {collapseOnMobile ? (
-        <DetailButton
-          label={label}
-          icon={<ClipboardCheck aria-hidden />}
-          summary={count}
-          open={open}
-          contentId={contentId}
-          onToggle={() => setExpanded(!expanded)}
-        />
+      {collapseOnMobile || fold ? (
+        <div className={cn('flex items-center gap-2', !fold && 'lg:hidden')}>
+          <DetailButton
+            desktop={fold}
+            label={label}
+            icon={field === 'acceptance' ? <ClipboardCheck aria-hidden /> : <FileText aria-hidden />}
+            summary={count}
+            open={open}
+            contentId={contentId}
+            onToggle={() => setExpanded(!expanded)}
+          />
+          {open ? edit : null}
+        </div>
       ) : null}
-      <div id={contentId} className={cn('flex min-w-0 flex-col gap-2', collapseOnMobile && !open && 'max-lg:hidden')}>
-        {heading ? (
+      <div
+        id={contentId}
+        className={cn('flex min-w-0 flex-col gap-2', !open && (fold ? 'hidden' : collapseOnMobile && 'max-lg:hidden'))}
+      >
+        {fold ? null : heading ? (
           <div className={cn(collapseOnMobile && 'max-lg:hidden')}>
             <SectionHeading title={label} count={count}>
               {edit}
@@ -2021,6 +2100,7 @@ function Activity({
         id: `comment-${comment.id}`,
         at: comment.createdAt,
         kind: 'comment',
+        pinned: !!comment.pinned,
         actor: who,
         label: (
           <>
@@ -2101,6 +2181,7 @@ function CommentBox({ id, project }: { id: string; project: string }) {
   const comment = useCommentOnTask();
   const retryKey = useRetryKey();
   const [text, setText] = useState('');
+  if (!writable) return null;
   function send() {
     const words = text.trim();
     if (words === '' || comment.isPending) return;
@@ -2119,9 +2200,8 @@ function CommentBox({ id, project }: { id: string; project: string }) {
   return (
     <form
       className={cn(
-        'mt-2 flex flex-col rounded-lg bg-background inset-ring inset-ring-border',
+        'group/comment mt-2 flex flex-col rounded-lg bg-background inset-ring inset-ring-border',
         'transition-[box-shadow] duration-120 focus-within:inset-ring-accent focus-within:ring-3 focus-within:ring-accent-soft',
-        !writable && 'opacity-45',
       )}
       onSubmit={(event) => {
         event.preventDefault();
@@ -2131,8 +2211,7 @@ function CommentBox({ id, project }: { id: string; project: string }) {
       <textarea
         aria-label="Comment"
         placeholder="Comment"
-        disabled={!writable}
-        rows={2}
+        rows={1}
         value={text}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
@@ -2140,13 +2219,18 @@ function CommentBox({ id, project }: { id: string; project: string }) {
           event.preventDefault();
           send();
         }}
-        className="max-h-80 min-h-14 w-full resize-none border-0 bg-transparent px-3.5 pt-3 text-sm text-ink outline-none field-sizing-content placeholder:text-ink-3 disabled:cursor-not-allowed"
+        className="max-h-80 min-h-11 w-full resize-none border-0 bg-transparent px-3.5 py-3 text-sm text-ink outline-none field-sizing-content placeholder:text-ink-3 focus:min-h-14"
       />
-      <div className="flex items-center justify-end px-2.5 pb-2.5">
+      <div
+        className={cn(
+          'items-center justify-end px-2.5 pb-2.5',
+          text ? 'flex' : 'hidden group-focus-within/comment:flex',
+        )}
+      >
         <Button
           type="submit"
           size="sm"
-          disabled={!writable || text.trim() === '' || comment.isPending}
+          disabled={text.trim() === '' || comment.isPending}
           aria-keyshortcuts="Meta+Enter Control+Enter"
           data-task-comment=""
         >

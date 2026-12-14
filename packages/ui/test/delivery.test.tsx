@@ -38,11 +38,12 @@ describe('a closed task with a delivery', () => {
     expect(await screen.findByText(task.closeReason)).toBeTruthy();
   });
 
-  it('puts the task name after the ID copy button and delivery details in the tinted bar', async () => {
+  it('keeps the copy button and delivery in the tinted bar without repeating the heading', async () => {
     renderApp(`/tasks/${BUILT}`);
     const bar = await taskBar();
     const path = within(bar).getByRole('navigation', { name: 'Path' });
-    const title = within(path).getByText('Draw the sign-in form');
+    expect(within(path).queryByText('Draw the sign-in form')).toBeNull();
+    const title = screen.getByRole('heading', { level: 1, name: 'Draw the sign-in form' });
     const copy = within(path).getByRole('button', { name: 'Copy the task id' });
     expect(copy.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(bar.classList.contains('bg-done/18')).toBe(true);
