@@ -861,7 +861,12 @@ export interface TaskEngine extends RuleEngine {
   taskDetail(
     areaId: AreaId,
     taskId: string,
-  ): Promise<{ task: Task; planning: TaskPlanningContext | null; hasClosedChildren: boolean } | null>;
+  ): Promise<{
+    task: Task;
+    planning: TaskPlanningContext | null;
+    hasClosedChildren: boolean;
+    signals?: import('./verification.ts').WorkSignals;
+  } | null>;
   closedChildren(areaId: AreaId, taskId: string, after?: string): Promise<ClosedChildrenPage>;
   /** What the task's parent holds for it (ParentContext), cut to
    * PARENT_CONTEXT_LIMITS; null when the task has no parent or the Area

@@ -123,6 +123,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
   /** One workspace read for Home. Null means this server does not offer it. */
   home?(signal?: AbortSignal): Promise<HomePage | null>;
+  requireChecks?(id: string, input: { version: number; required: number[]; serviceId?: string }): Promise<void>;
   rules?(signal?: AbortSignal): Promise<readonly Rule[]>;
   ruleActivity?(signal?: AbortSignal): Promise<readonly RuleActivityEntry[]>;
   rule?(id: string, signal?: AbortSignal): Promise<Rule>;
@@ -779,6 +780,7 @@ export function createHttpTasksApi(
     projects: (signal) => scope().projects(signal),
     board: (project, signal, fields) => scope().board(project, signal, fields),
     delivery: (project, signal) => scope().delivery(project, signal),
+    requireChecks: (id, input) => scope().requireChecks!(id, input),
     task: (id, project, signal) => scope().task(id, project, signal),
     formerTask: (id, signal) => scope().formerTask(id, signal),
     listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
@@ -1181,6 +1183,9 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const created = await answerJson(response, unreadable);
       if (!isRecord(created) || typeof created.id !== 'string') throw new UnreadableAnswer(unreadable);
       return { id: created.id, project };
+    },
+    async requireChecks(id, input) {
+      await writeJson(fetch, 'POST', taskPath(id, 'verification'), { ...input }, 'Independent checks', 'versioned');
     },
     async updateTask(id, project, edit, options) {
       await write('PATCH', taskPath(id), { ...edit, ...(await bodyScope(project)) }, `Task ${id}`, options);

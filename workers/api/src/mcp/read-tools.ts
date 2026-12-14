@@ -27,6 +27,7 @@ import {
   type TaskStatus,
   type TaskType,
 } from '@ntasks/domain';
+import { continuation } from '../continuation.ts';
 import { areaSummary } from '../area-view.ts';
 import { reachable, SCOPES, type Principal } from '../auth.ts';
 import { areaOf, linksSeenBy, namedAreaOf, areaOfTask, taskOf } from '../lookup.ts';
@@ -612,8 +613,9 @@ async function oneTask(context: ToolContext, args: Args, taskId: string, mode: '
     (alone ? await engine.taskDetail(project.id, taskId) : null) ?? {
       task: await taskOf(context, project, taskId),
       planning: null,
+      signals: undefined,
     };
-  const [{ task, planning }, comments, links, parent] = await Promise.all([
+  const [{ task, planning, signals }, comments, links, parent] = await Promise.all([
     taskWithPlanning(),
     engine.listComments(project.id, taskId),
     linksSeenBy(context),
@@ -630,6 +632,7 @@ async function oneTask(context: ToolContext, args: Args, taskId: string, mode: '
   return {
     project: project.key,
     task: mcpTask(links.task(task), context.now()),
+    ...(alone ? await continuation(context, task, signals) : {}),
     ...(planning === null ? {} : { planning }),
     ...(parent === null ? {} : { parent: parentView(parent) }),
     ...(children === null ? {} : { openChildren: children.map(childView) }),

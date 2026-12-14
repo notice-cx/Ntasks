@@ -8,6 +8,7 @@
 import type { TaskEngine } from '@ntasks/domain';
 import { AREAS_PATH } from './area-view.ts';
 import { SCOPES, type Principal } from './auth.ts';
+import { verificationRoute } from './http/verification.ts';
 import { backupRoute } from './http/backup.ts';
 import { areaOverviewRoute, goalPlacementRoute } from './http/area-overview.ts';
 import { homeRoute } from './http/home.ts';
@@ -233,6 +234,13 @@ function routesOf(pathname: string): Routes | null {
   if (!task) return null;
   const { taskId } = task;
   switch (task.part) {
+    case 'verification':
+      return {
+        POST: (context, url, request) => verificationRoute(context, url, request, taskId, true),
+        scope: SCOPES.manage,
+      };
+    case 'results':
+      return { POST: (context, url, request) => verificationRoute(context, url, request, taskId, false) };
     case 'history':
       return { GET: (context, url) => historyRoute(context, url, taskId) };
     case 'decision-impact':

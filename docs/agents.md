@@ -307,11 +307,29 @@ See [the connected tool example](api.md#check-and-report-an-external-action).
 
 ## Working on a task
 
+Read `continuation` when it appears on `get_task`, `claim_task`, a claimed
+`create_task`, `update_task` or a single-task `comment_on_task`. The task page
+uses the same information.
+
+- Check the active instructions for this Area and answers to directly linked
+  decisions in the same Area. Repository rules use the recorded GitHub pull
+  request. Changes since the recorded claim are marked `changed`. Check the
+  applicable rule again before acting. An external tool enforces its own
+  permissions.
+- On handoff, compare the previous holder's work and reported test with
+  current service results. Follow `nextCheck` when present. A quiet session
+  still owns the task until it releases it or an authorized takeover occurs.
+- If the same command or required item failed on two commits, compare the
+  cited revisions before adding a regression test. Two reopens can also
+  prompt a review of missed outcomes. These suggestions draw on up to 64
+  recent work events on this task. They leave policy unchanged.
+
 Keep existing criteria when adding scope. To reword, replace, remove or tick an
 unchecked criterion with `update_task`, send `checks` with the affected
 criteria in their original order. Each entry gives the prior `criterion`
 text and `evidence` for the result, replacement task or decision. On
-`close_task`, send one check per remaining unchecked criterion. Leave the
+`close_task`, send one check per remaining unchecked criterion outside any
+[independent checks](api.md#independent-checks). Leave the
 task open if a required result is still unverified. Merges and the last
 child closing both leave outstanding criteria for the agent to check.
 See [proof of work done](api.md#proof-of-work-done).

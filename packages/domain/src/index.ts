@@ -1,4 +1,5 @@
 export * from './rules.ts';
+export * from './verification.ts';
 export { isTaskId } from './task-id.ts';
 export { canQueueNext, NEXT_LABEL } from './next.ts';
 export { markdownParts } from './markdown.ts';
@@ -26,6 +27,7 @@ export {
   criteriaOf,
   outstandingCriteria,
   verifiedChecklist,
+  reopenChecks,
   hasOutstandingAcceptance,
   type AcceptanceCheck,
 } from './criteria.ts';

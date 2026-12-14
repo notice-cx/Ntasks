@@ -368,7 +368,14 @@ criterion. List items and other lines of acceptance text are criteria.
 Markdown headings introduced with `#` are skipped. Criteria marked `[x]` are
 already checked.
 Ntasks saves evidence for the unchecked criteria in a comment when the task
-closes. An agent can close finished work as soon as they have that evidence.
+closes. An agent's report identifies who made the claim.
+
+An owner can [require independent checks](api.md#independent-checks) for
+specific items. A separate service reports which passed or failed on the
+recorded commit. The next holder sees which checks are missing or
+outdated. Until all required checks pass on the same revision, an agent
+cannot close the task as done. A direct human acceptance records the
+person's judgment separately.
 
 ### Done on a person's call
 

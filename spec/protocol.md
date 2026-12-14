@@ -592,6 +592,13 @@ criterion on a close as `done`. It MUST match the evidence to the current
 criteria and record it in the same transaction as the close. A person's
 acceptance as done follows [STATE-15](#state-15).
 
+A server MAY require independent evidence for selected criteria. If it
+does, it MUST distinguish a sender's report from the designated verifier's
+result and MUST refuse an agent's close as done while a required result is
+missing, failed or for a different revision. A change of holder alone MUST
+NOT invalidate a result for the same work or transfer authority to verify
+it. A direct human acceptance MAY record a waiver under [STATE-15](#state-15).
+
 A server can also check [discovered work](#ext-5) before closing delivery
 work as done.
 

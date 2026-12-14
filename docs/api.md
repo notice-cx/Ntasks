@@ -644,7 +644,8 @@ separate work.
 
 ### Proof of work done
 
-When closing a task as done, supply evidence for every unchecked criterion.
+When closing a task as done, supply evidence for every unchecked criterion
+except those covered by [independent checks](#independent-checks).
 Use `checks` with `close_task` on a single task or the HTTP close route.
 Each entry has `criterion`, the current text without the list marker or
 checkbox, and `evidence`, the verified result or a link to it. Send them in
@@ -663,14 +664,17 @@ Give the check, observed result and scope of each claim. Distinguish
 successful writes from results that met the criterion. Identify samples
 and unchecked cases. Ntasks checks the criterion text, order and presence
 of evidence. The caller verifies that the evidence supports the claim.
+Ntasks attributes this report to the caller. A test with a failed result
+or a positive failure count belongs on a progress comment. A close as done
+with that test is refused.
 
 The same `checks` format applies to `update_task` and API edits that remove,
 reword, replace or tick unchecked criteria. Supply only those affected, in their
 previous order. Give the proof, the ID of the replacement task or the
 decision that superseded the requirement. The accepted edit records that
 evidence in a comment. Adding or reordering criteria needs no checks.
-People signed in through the browser can tick and edit the checklist
-directly. A connected app editing an unchecked criterion supplies
+People signed in through the browser can tick and edit items without
+independent checks directly. A connected app editing an unchecked criterion supplies
 `checks` even when it embeds the web interface.
 
 A close as `done` shows what proves the work: `commit` or `pr`, which start
@@ -680,8 +684,67 @@ returns the link as `closeLink`. A task, bug, feature or chore closed as
 done with none of the three, where the work details its holder recorded
 count as they do for delivery, reads `proof: "none"` in `get_task` and
 `list_tasks`, and its close answers with a warning that names the proof
-`close_task` takes. Nothing is refused for it. A decision, an approval and an
+`close_task` takes. An ordinary task can still close without proof. A decision, an approval and an
 epic close without proof.
+
+### Independent checks
+
+A workspace owner can require a result from a specific service for up to
+20 unchecked items on an open task, feature, bug or chore. Use a separate
+[service credential](sign-in.md) with write access to the Area. Keep it in
+the trusted runner and out of the agent's environment. The credential
+grants ordinary write access too. Ntasks authenticates the sender and
+matches the result to the task and commit. The service runs the tests and
+is responsible for checking the right repository, revision and outcome.
+
+1. In **Settings → Services**, give the runner write access to the Area.
+   Open the task, choose **Require independent checks**, select the runner
+   and tick the items. The task needs unchecked criteria first.
+2. Record the full commit (40 or 64 hexadecimal digits) and any pull
+   request in the holder's work details, for example with
+   `comment_on_task`. Releasing a claim preserves the check target.
+3. As the service, read `GET /api/tasks/:id?area=<areaId>` with the service
+   bearer token. Read `verificationVersion`, `task.acceptance` and
+   `continuation.verification`. Its `required` numbers count criteria from 1.
+   Check the recorded `commit` and `pr` against the revision your runner
+   actually tested. Reject an unexpected item or target in the runner.
+4. Send one `POST /api/tasks/:id/results` per item using the same token,
+   without an agent delegation header. Use the current
+   `verificationVersion` as `version` and the verification object's `id` as
+   `plan`. For example, the runner can report the following result.
+
+```json
+{
+  "version": 12,
+  "plan": "b2262c82-1170-407b-844c-a3ba022865ed",
+  "number": 2,
+  "commit": "fedcba9876543210fedcba9876543210fedcba98",
+  "result": "passed",
+  "evidence": "Pricing opened the plans page for a signed-out visitor."
+}
+```
+
+`result` is `passed` or `failed`. Supply 1 to 512 characters of evidence.
+The latest result for each item includes the service name and time.
+A new commit makes earlier results outdated. Changing the pull request,
+reopening the task or changing the requirement clears current results.
+Read again before reporting another item. A stale version or target returns
+`409`. Never attach an old observation to a new target.
+
+The owner action uses `POST /api/tasks/:id/verification` with
+`version`, `serviceId` (the credential UUID) and `required` (for example
+`[1, 2, 3]`). To remove the requirement, send `version` and `required: []`
+alone. Both write routes return the new `version` and use that version
+for concurrency control. They refuse an idempotency header.
+
+A required item stays in its original position with its original text
+until the owner changes the requirement. Neither ticking the box, a merge
+nor relaying a person's acceptance can bypass a missing result. To close
+as done, use the checked commit and pull request. The close can take them
+from the task. Send `checks` for the other outstanding items in order.
+Older clients may still send all items. Ntasks checks the service results
+in either case. A person can still [accept the task directly](#done-on-a-persons-call).
+Waived items remain distinct from service results.
 
 ### Done on a person's call
 
@@ -2024,6 +2087,8 @@ and when.
 | `POST /api/gates/:id/resolve` | `areaId`, and optionally `reason` and `proposalVersion` | Approves an approval: it closes as `done` with the reason, `Approved` when left out, and the tasks waiting on it are free of it. Each of them labelled `human` without `you-do` that is neither a decision nor a gate and offers no options goes back to ready work, open, unassigned and without the label, with a comment to keep within the approval, as after an approval an agent relays. The person's approval becomes the approval's recorded answer, so one an agent relayed before it can no longer be disputed. A request to do steps is refused: it takes ticks, not an approval. |
 | `POST /api/gates/:id/decline` | `areaId`, and optionally `proposalVersion` | Closes the approval as `wont-do` and records `answer.option: "decline"` and `permission: none`. Every open task waiting on it gets a comment that the action requires a new approval. A request to do steps and a closed approval are refused with `409`. |
 | `POST /api/gates/:id/performed` | `areaId`, and optionally `note` (at most 2,033 characters) and `proposalVersion` | Records that the person achieved the requested outcome themselves, on an approval or a request to do steps: it closes as `done` with the reason `Did it myself` or `Did it myself: <note>`, and its recorded answer reads `option: "done"`, with `permission: none`, so no agent does the action. Each task waiting on it gets a comment that the person did it and to check the result, and each labelled `human` without `you-do` that is neither a decision nor a gate and offers no options goes back to ready work, open, unassigned and without the label. On a request to do steps, existing ticks, notes and stuck marks are preserved, including steps left unticked when the person got the same result another way. A closed request is refused with `409`. |
+| `POST /api/tasks/:id/verification` | `version`, `required`, `serviceId` when selecting items | The workspace owner sets or removes [independent checks](#independent-checks). |
+| `POST /api/tasks/:id/results` | `version`, `plan`, `number`, `commit`, `result`, `evidence` | The selected service records a result for one required item. |
 | `POST /api/tasks/:id/accept` | `areaId`, `met` (the numbers of the criteria that are met, from 1, each once; `[]` when none is), `proposalVersion`, and optionally `reason` (at most 2,048 characters) | Accepts a task as done on the person's call ([Done on a person's call](#done-on-a-persons-call)): it closes as `done` with the reason, `Accepted as done` when left out, and `closeAcceptance` records the person and each criterion, met or waived. Another holder does not refuse it. `proposalVersion` is required, so the criteria recorded are the ones the person read. A number the task has no criterion at is refused with `400` and `field: "met"`; an approval, a request to do steps, a closed task, and a task that waits on an open approval or has children that are not closed are refused with `409`. |
 | `POST /api/tasks/:id/release` | `areaId`, `holder` (optional) | Frees a task someone holds, on the person's call: nobody holds it then, a task in progress is open again, and a blocked or deferred one keeps its status. A comment keeps who freed it and where the work stopped: the holder and its helper, its last activity, its work details and its last comment, cut to fit one comment. A task nobody holds, and a closed one, is refused with `409`. `holder` is the holder the person's page showed, which the web app always sends: a task someone else holds now is refused with `409` and nothing changes. An agent releases its own claim with `update_task`, sending `assignee: ""`. It frees a task someone else holds only with `reconcile_task` action `release` and its evidence. |
 | `POST /api/tasks/:id/dispute` | `areaId` | Withdraws an approval or an acceptance as done that an agent relayed with `reconcile_task`. On an acceptance, the task opens again with its close kept in its history, and it and each task waiting on it get a comment; a person's own acceptance is refused. On an approval: its record loses its permission and names who disputed it, the approval opens again, and it and each task waiting on it get a comment saying the recorded action must stop until a new approval. Disputing it again changes nothing, and tells the waiting tasks nothing again. Once the person approves it directly, a dispute of it is refused. |

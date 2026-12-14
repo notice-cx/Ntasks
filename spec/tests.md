@@ -30,6 +30,8 @@ protocol appears in neither table.
 | STATE-7 | `workers/api/test/api/write-tools.test.ts` › "refuses a task held by someone else, one waiting on an approval or on open children, and a person’s decision" |
 | STATE-7 | `workers/api/test/api/write-tools.test.ts` › "closes a duplicate, linking it to the task it duplicates" |
 | STATE-7 | `workers/api/test/api/write-tools.test.ts` › "requires current evidence for every unchecked criterion before closing as done" |
+| STATE-7 | `workers/api/test/api/verification.test.ts` › "keeps two links through a handoff and closes only the checked revision" |
+| STATE-7 | `workers/api/test/api/verification.test.ts` › "separates ordinary reports, mixed requirements and a direct human waiver" |
 | STATE-7 | `workers/api/test/api/http-writes.test.ts` › "refuses each kind of delivery proof when the close is not done" |
 | STATE-8 | `workers/api/test/engine/writes.test.ts` › "reopens a closed task with no close left on it, and keeps the earlier close in history (rule 6)" |
 | STATE-8 | `workers/api/test/api/delivery.test.ts` › "is cleared by a reopen and kept in history, and a close without a commit or pull request has none" |
