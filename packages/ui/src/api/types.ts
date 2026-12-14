@@ -7,6 +7,7 @@
  */
 import type {
   AcceptanceCheck,
+  TaskContinuation,
   ClosedChildrenPage,
   ProjectProgress,
   TaskPlanningContext,
@@ -479,6 +480,8 @@ export interface ParentContext {
 
 /** One task and its comments: the task page's read. */
 export interface LiveTaskDetail {
+  continuation?: TaskContinuation;
+  verificationVersion?: number;
   closedChildren?: ClosedChildrenPage;
   actors?: readonly TaskActor[];
   project: string;

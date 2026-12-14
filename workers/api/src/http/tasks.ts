@@ -20,6 +20,7 @@ import {
 } from '@ntasks/domain';
 import { mayReachArea, reachable, SCOPES, type Principal } from '../auth.ts';
 import { burndown } from '../burndown.ts';
+import { continuation } from '../continuation.ts';
 import { areaOf, formerIdsOf, linksSeenBy } from '../lookup.ts';
 import {
   allEvents,
@@ -411,6 +412,11 @@ async function taskDetail(context: ReadContext, area: Area, taskId: string): Pro
     repo: '',
     readAt,
     task: view,
+    ...(await continuation(context, task, detail?.signals)),
+    ...(context.principal.kind === 'person' && context.principal.scopes.includes(SCOPES.manage)
+      ? { verificationVersion: task.version }
+      : {}),
+    ...(context.principal.kind === 'service' ? { verificationVersion: task.version } : {}),
     comments: comments.map(commentView),
     parent: parent === null ? null : parentView(parent),
     ...(hasClosedChildren ? { closedChildren: await engine.closedChildren(area.id, taskId) } : {}),
@@ -496,6 +502,8 @@ function departureSeenBy(principal: Principal, event: TaskEvent): TaskEvent {
 export type TaskPart =
   | 'history'
   | 'closed-children'
+  | 'verification'
+  | 'results'
   | 'decision-impact'
   | 'comments'
   | 'close'
@@ -510,7 +518,7 @@ export type TaskPart =
  * names, or null for another path. */
 export function taskPath(pathname: string): { readonly taskId: string; readonly part: TaskPart | null } | null {
   const match =
-    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|comments|close|respond|choose|dismiss|dispute|accept|release|decision-impact))?$/u.exec(
+    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|verification|results|comments|close|respond|choose|dismiss|dispute|accept|release|decision-impact))?$/u.exec(
       pathname,
     );
   if (!match || !isTaskId(match[1])) return null;

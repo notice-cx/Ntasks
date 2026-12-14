@@ -33,10 +33,12 @@ import {
   type TaskPlanningContext,
   type TaskResolution,
 } from '@ntasks/domain';
+import { WorkSummary } from './tasks/work-summary';
 import { ApiError } from '../api/client';
 import type {
   ClosedChildrenPage,
   LiveEpic,
+  LiveTaskDetail,
   LiveTask,
   ParentContext,
   TaskActor,
@@ -211,6 +213,7 @@ export function TaskRoute() {
           project={project}
           path={path(task.parent ? { id: task.parent, title: parentTitle } : null, task.title)}
           fetchedAt={detail.dataUpdatedAt || null}
+          details={detail.data}
           comments={detail.data.comments}
           parentContext={detail.data.parent ?? null}
           planning={planning}
@@ -288,6 +291,7 @@ function TaskPage({
   project,
   path,
   fetchedAt,
+  details,
   comments,
   parentContext,
   planning,
@@ -306,6 +310,7 @@ function TaskPage({
   path: ReactNode;
   /** When this browser received the task's read, by its own clock. */
   fetchedAt: number | null;
+  details: LiveTaskDetail;
   comments: TaskComment[];
   /** What the task's parent holds for it, from the task's read; null when it has no parent. */
   parentContext: ParentContext | null;
@@ -784,6 +789,7 @@ function TaskPage({
               onShowLinks={() => setShowLinks(true)}
             />
           ) : null}
+          {details.continuation ? <WorkSummary details={details} area={project} /> : null}
           <TaskText
             task={task}
             project={key}
@@ -839,6 +845,7 @@ function TaskPage({
               ) : null
             }
           />
+          {!details.continuation ? <WorkSummary details={details} area={project} /> : null}
           {hasAnswer ? decisionImpact : null}
           {task.issueType === 'epic' ||
           (closedChildren?.items.length ?? 0) > 0 ||

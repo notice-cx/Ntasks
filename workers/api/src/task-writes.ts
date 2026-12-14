@@ -11,6 +11,8 @@ import {
   canQueueNext,
   COMMIT_SHA,
   closedByNtasks,
+  criteriaOf,
+  nextCheck,
   changedOutstandingCriteria,
   outstandingCriteria,
   hasOutstandingAcceptance,
@@ -67,6 +69,7 @@ import {
   shippedCard,
 } from './noticeos-fields.ts';
 import { Refused } from './refused.ts';
+import { verificationOf } from './engine/verification.ts';
 
 export interface WriteContext extends Reader {
   /** The current time as UTC ISO 8601 text. */
@@ -1152,7 +1155,7 @@ function checkedAcceptance(
         return `Criterion ${number}${showText ? `: ${text}` : ''}\n${quoted}`;
       })
       .join('\n\n');
-  const label = prefix + (revision ? 'Revised acceptance criteria' : 'Verified acceptance criteria');
+  const label = prefix + (revision ? 'Revised acceptance criteria' : 'Reported acceptance evidence');
   const full = `${label}\n\n${details(true)}`;
   if (full.length <= TASK_LIMITS.comment) return full;
   const brief = `${label} by number ${revision ? 'before the edit' : 'at close'}\n\n${details(false)}`;
@@ -1232,9 +1235,36 @@ export async function closeTask(
       current.acceptance &&
       closing.checks === undefined &&
       (await context.engine.taskDetail(project.id, id))?.planning?.project?.id === id;
+    if (resolution === 'done' && (closing.test?.result === 'failed' || (closing.test?.failed ?? 0) > 0)) {
+      const message =
+        'A failed test cannot support completion. Record it in a progress comment and check the affected work before closing.';
+      throw refused('refused: ' + message, message);
+    }
+    const plan = verificationOf(current);
+    let checks = closing.checks;
+    if (plan && resolution === 'done') {
+      const missing = nextCheck(plan, criteriaOf(current.acceptance));
+      if (missing) throw refused('refused: ' + missing, missing);
+      // A connected runner supplies its own evidence. Older clients still send all criteria.
+      const items = outstandingCriteria(current.acceptance);
+      if (!checks || checks.length !== items.length) {
+        const ordinary = items.filter((c) => !plan.required.includes(c.number));
+        if ((checks?.length ?? 0) !== ordinary.length)
+          throw refused(
+            'refused: Send evidence for the remaining items only.',
+            'Send evidence for the remaining items only.',
+          );
+        let index = 0;
+        checks = items.map((c) =>
+          plan.required.includes(c.number)
+            ? { criterion: c.text, evidence: 'See independent check ' + c.number + '.' }
+            : checks![index++]!,
+        );
+      }
+    }
     const comment =
       resolution === 'done' && !projectBrief
-        ? checkedAcceptance(current.id, outstandingCriteria(current.acceptance), closing.checks)
+        ? checkedAcceptance(current.id, outstandingCriteria(current.acceptance), checks)
         : undefined;
     const acceptance = comment === undefined ? current.acceptance : verifiedChecklist(current.acceptance);
     const shipped = resolution === 'done' ? shippedCard(current.metadata, closing.reason, context.now()) : null;
@@ -1247,7 +1277,19 @@ export async function closeTask(
         reason: closing.reason,
         resolution,
         ...(duplicateOf === undefined ? {} : { duplicateOf }),
-        ...(resolution === 'done' ? closeProof(closing, current.type, current.work) : {}),
+        ...(resolution === 'done'
+          ? closeProof(
+              closing,
+              current.type,
+              plan
+                ? {
+                    ...current.work,
+                    ...(plan.commit ? { commit: plan.commit } : {}),
+                    ...(plan.pr ? { pr: plan.pr } : {}),
+                  }
+                : current.work,
+            )
+          : {}),
         ...(closing.test === undefined ? {} : { test: closing.test }),
       },
       ...(comment === undefined ? {} : { comment }),
@@ -1290,7 +1332,7 @@ async function keptByMerge(
     return 'it is no longer in progress with its work naming this pull request';
   const never = neverClosedByMerge(task);
   if (never !== null) return never;
-  if (hasOutstandingAcceptance(task.acceptance)) return MERGE_NEEDS_ACCEPTANCE;
+  if (verificationOf(task) || hasOutstandingAcceptance(task.acceptance)) return MERGE_NEEDS_ACCEPTANCE;
   if (
     task.dependents.some((edge) => edge.type === 'discovered-from') &&
     (await context.engine.unclassifiedDiscoveryIds(project.id, task.id, 1)).length

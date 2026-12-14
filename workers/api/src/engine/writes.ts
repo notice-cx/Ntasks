@@ -60,6 +60,7 @@ import {
   type TaskStep,
   type TaskTestResult,
   type TaskType,
+  reopenChecks,
   type TaskWork,
   type TaskWrite,
   type WriteResult,
@@ -73,6 +74,7 @@ import { checkDuplicateRetirement } from './rules.ts';
 import type { Reads } from './reads.ts';
 import { deliveryOf, DROPPED, toField, toTask, type FieldRow, type StoredTaskRow } from './rows.ts';
 import * as check from './validate.ts';
+import { guardVerification, VERIFICATION } from './verification.ts';
 
 /** The helper agent and the agent session a change was made through, as its history event records them. */
 interface Through {
@@ -2962,9 +2964,18 @@ export class Writes {
     const status = (columns.status as string | undefined) ?? current.status;
     if (status === 'in_progress' && current.startedAt === null) change('started_at', 'startedAt', at);
 
-    if (write.metadata !== null) {
+    const revisedChecks = guardVerification(current, write);
+    if (write.metadata !== null || revisedChecks) {
       const metadata: Record<string, Json> = { ...current.metadata };
-      for (const [key, value] of Object.entries(write.metadata)) {
+      if (revisedChecks) {
+        metadata[VERIFICATION] = revisedChecks;
+        if (write.reopen) {
+          const acceptance = set.acceptance ?? current.acceptance;
+          const reopened = reopenChecks(acceptance, revisedChecks.required);
+          if (reopened !== acceptance) change('acceptance', 'acceptance', reopened);
+        }
+      }
+      for (const [key, value] of Object.entries(write.metadata ?? {})) {
         if (value === null) delete metadata[key];
         else metadata[key] = value;
       }

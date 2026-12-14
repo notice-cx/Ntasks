@@ -29,8 +29,12 @@ export interface AcceptanceCheck {
  * continues the criterion before it, as a list item wrapped over two lines does.
  */
 export function criteriaOf(acceptance: string): Criterion[] {
+  return readCriteria(acceptance);
+}
+
+function readCriteria(acceptance: string, start?: (number: number, line: number) => void): Criterion[] {
   const criteria: { text: string; ticked: boolean }[] = [];
-  for (const line of acceptance.split(/\r?\n/u)) {
+  for (const [index, line] of acceptance.split(/\r?\n/u).entries()) {
     if (line.trim() === '' || HEADING.test(line)) continue;
     const item = ITEM.exec(line);
     const last = criteria.at(-1);
@@ -39,7 +43,10 @@ export function criteriaOf(acceptance: string): Criterion[] {
       continue;
     }
     const text = (item === null ? line : line.slice(item[0].length)).trim();
-    if (text !== '') criteria.push({ text, ticked: item?.[1] === 'x' || item?.[1] === 'X' });
+    if (text !== '') {
+      criteria.push({ text, ticked: item?.[1] === 'x' || item?.[1] === 'X' });
+      start?.(criteria.length, index);
+    }
   }
   return criteria;
 }
@@ -73,6 +80,16 @@ export function verifiedChecklist(acceptance: string): string {
       ),
     )
     .join('\n');
+}
+
+/** Only boxes backed by the invalidated results need to be unchecked on reopen. */
+export function reopenChecks(acceptance: string, required: readonly number[]): string {
+  const lines = acceptance.split('\n');
+  readCriteria(acceptance, (number, line) => {
+    if (required.includes(number))
+      lines[line] = lines[line]!.replace(ITEM, (marker) => marker.replace(/\[x\]/iu, '[ ]'));
+  });
+  return lines.join('\n');
 }
 
 /** Whether any criterion still needs to be checked before automatic closure. */

@@ -118,6 +118,11 @@ export function answerOf(task: Pick<Task, 'type' | 'metadata' | 'steps'>) {
   };
 }
 
+// The task detail exposes service results once, under continuation. Boards stay compact.
+function publicMetadata({ ntasks_verification: _verification, ...metadata }: JsonObject) {
+  return metadata;
+}
+
 /** A task as the web app's pages read it, at `now`, the time of the read. */
 export function webTask(task: Task, now: string) {
   const stalled = isStalled(task, now);
@@ -180,7 +185,7 @@ export function webTask(task: Task, now: string) {
     externalLinks: task.externalLinks.map(({ url, title, kind }) => ({ url, title, kind })),
     fields: task.fields,
     comments: task.commentCount,
-    metadata: task.metadata,
+    metadata: publicMetadata(task.metadata),
     createdAt: task.createdAt,
     startedAt: task.startedAt,
     closeReason: task.close?.reason ?? null,
@@ -263,7 +268,7 @@ export function mcpTask(task: Task, now: string) {
     externalLinks: web.externalLinks,
     fields: task.fields,
     commentCount: task.commentCount,
-    metadata: task.metadata,
+    metadata: web.metadata,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     startedAt: task.startedAt,

@@ -32,6 +32,73 @@ async function addField(name: string): Promise<void> {
 }
 
 describe('a task page', () => {
+  it('requires a writable service for selected items and shows its results on the current revision', async () => {
+    const api = createFixtureTasksApi();
+    const id = 'web-b2r6';
+    task(api, id)!.acceptance = '- [ ] Help opens the guide.\n- [ ] Account opens the profile.';
+    const commit = 'a'.repeat(40);
+    const service = {
+      id: 'checker',
+      name: 'Link checks',
+      createdAt: new Date().toISOString(),
+      revokedAt: null,
+      backup: false,
+      restore: false,
+    };
+    const requireChecks = vi.fn(async () => {});
+    renderApp('/tasks/' + id, {
+      ...api,
+      requireChecks,
+      areaServiceCredentials: async () => [
+        { ...service, grants: [{ areaId: 'p-web', access: 'write' }] },
+        { ...service, id: 'reader', name: 'Read only', grants: [{ areaId: 'p-web', access: 'read' }] },
+      ],
+      task: async (...args) => ({
+        ...(await api.task(...args)),
+        verificationVersion: 7,
+        continuation: {
+          verification: {
+            id: 'plan',
+            definition: 'links',
+            serviceId: service.id,
+            required: [1, 2],
+            commit,
+            pr: null,
+            results: [
+              {
+                number: 1,
+                by: 'service:Link checks',
+                at: service.createdAt,
+                commit,
+                result: 'passed',
+                evidence: 'Help opened the guide.',
+              },
+              {
+                number: 2,
+                by: 'service:Link checks',
+                at: service.createdAt,
+                commit: 'b'.repeat(40),
+                result: 'passed',
+                evidence: 'Account opened the profile.',
+              },
+            ],
+          },
+        },
+      }),
+    });
+    expect(await screen.findByText('Independent checks · 1 of 2 passed')).toBeTruthy();
+    expect(screen.getByText('Outdated')).toBeTruthy();
+    fireEvent.click(await enabledButton('Change required checks'));
+    expect(await screen.findByRole('option', { name: 'Link checks' })).toBeTruthy();
+    expect(screen.queryByRole('option', { name: 'Read only' })).toBeNull();
+    const items = within(screen.getByRole('group', { name: 'Items to check' }));
+    fireEvent.click(items.getByRole('checkbox', { name: 'Account opens the profile.' }));
+    fireEvent.click(await enabledButton('Require checks'));
+    await waitFor(() =>
+      expect(requireChecks).toHaveBeenCalledWith(id, { version: 7, serviceId: service.id, required: [1] }),
+    );
+  });
+
   it('shows the task whole: its path, title, description, Done when and facts', async () => {
     renderApp('/tasks/web-b2r6');
     expect(

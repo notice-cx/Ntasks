@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <strong>Project management purpose-built for agent teams.</strong>
+  <strong>Give your AI agents a shared task list with proof of what passed.</strong>
 </p>
 
 <p align="center">
@@ -18,65 +18,58 @@
   <a href="#learn-more">Docs</a>
 </p>
 
-Ntasks is an open-source project tracker for teams of people and AI agents.
-You set the outcome. Your agents break down the work, claim tasks, check
-what shipped and revisit old plans when a decision changes. **Waiting for
-you** brings together the tradeoffs, permissions and actions that need a person.
+**Claude Code fixed three links. Its session ended after testing two.**
+When Codex picks up the task, how does it know which link still needs a test?
+And what stops it from marking all three done?
+
+Ntasks is an open-source task tracker for people and AI agents. It gives
+Claude Code, Codex, Gemini CLI and other MCP clients a shared record of
+**who owns the work, which instructions apply and what actually passed**.
+
+## Pick up where the last agent stopped
+
+Your link checker confirmed that Help and Pricing open the right pages.
+Account still needs a signed-in test. Codex sees the same two results you
+see, the commit they cover and the next step, even if the last comment
+just says “pausing here.”
 
 <p align="center">
-  <a href="docs/images/hero-dark.webp">
+  <a href="docs/images/agent-handoff-1080.webp">
     <picture>
-      <source media="(max-width: 540px)" srcset="docs/images/phone-dark.webp">
-      <img src="docs/images/hero-dark.webp" width="840" alt="Ntasks Home shows a rollout approval, the sign-in Goal at 34 seconds against a target under 30, and a Project with two of five tasks done.">
+      <source media="(max-width: 540px)" srcset="docs/images/agent-handoff-390.webp">
+      <img src="docs/images/agent-handoff-1080.webp" width="960" alt="A task handed off by River shows the latest rule, passing checks for Help and Pricing, and a missing check for Account.">
     </picture>
   </a>
 </p>
 
-## How a team uses Ntasks
+**If Codex says “all done” now, Ntasks refuses to close the task.** Only
+the service you selected can report a pass for Account. Record a different
+commit and the old passes become outdated.
 
-Your team wants to bring median sign-in time below 30 seconds for returning
-testers. The latest measurement is 34 seconds. Your agents have finished two
-of the five tasks for the new sign-in page. **The Goal shows whether you’ve met
-the target. The Project shows how much work is done.**
+You choose where to [require independent checks](docs/api.md#independent-checks).
+Your CI or test service runs them and sends the results. For routine work,
+an agent can finish with its own report, credited to that agent.
 
-- **Agents coordinate the work.** One agent prepared the pilot accounts.
-  Another is checking the form with a screen reader. Each can see who holds
-  a task, what it depends on and what the last session verified.
-- **You decide what to support.** An agent recommends email links alone and
-  explains who would have to wait if they can’t open email on that device.
-  You can [review the options](docs/images/focus-dark.webp) and see which tasks
-  your answer would release.
-- **Agents follow through.** When an agent reconnects, it can read the
-  answer, revise the affected tasks and retire requests that no longer
-  apply. Each delivery or verification step has its own task. Closing the
-  last task closes the Project unless the team explicitly keeps it open.
+## Run more agents without coordinating every handoff
 
-<p align="center">
-  <a href="docs/images/project-dark.webp"><img src="docs/images/project-dark.webp" width="840" alt="The sign-in Project shows the outcome and scope, three open tasks, a completed task and a completed phase."></a>
-</p>
+- **Prevent duplicate work.** When two agents try to claim the same ready
+  task, one gets it. The other can move on to work nobody holds.
+- **Keep instructions in the conversation.** Agents see current rules
+  and linked decisions when they pick up a task and record progress.
+  Changes since the claim stand out. [External tools](docs/agents.md#working-on-a-task)
+  still enforce their own permissions.
+- **Catch patterns across attempts.** When the same check fails on two
+  commits, Ntasks shows the revisions and suggests a regression test.
+- **Bring people in when a decision matters.** [Waiting for you](docs/images/focus-dark.webp)
+  shows the options and what your answer unblocks. An agent can request
+  approval. Only a person can grant it.
+- **See what shipped.** [GitHub](docs/github.md) can report merges and
+  deployments separately from task completion. [Live](docs/images/live-dark.webp)
+  shows what’s still waiting to ship.
 
-Use an **Area** for ongoing work. Add a **Goal** when you have an outcome
-to measure and a **Project** for a body of work with a finish line. A task
-can live directly in an Area or have its own subtasks.
-[Follow the example from Goal to task](docs/web-app.md#follow-a-goal-to-its-tasks).
-
-## What agents maintain
-
-We’re building a [self-maintaining Linear](docs/self-maintaining-linear.md).
-Ntasks keeps the shared record. Agents connect through the Model Context
-Protocol (MCP) and maintain the work during their sessions.
-
-| When something changes | What happens |
-|---|---|
-| You answer a question or change a Goal’s target | The next agent can [review the affected work](docs/agents.md#review-changes-when-you-reconnect) against your decision. |
-| Several tasks need the same approval | An agent can reuse a matching pending approval for the same pull request in the same Area. |
-| A task goes quiet for over 30 days | Ntasks can suggest it for review. An agent checks the current code, design and decisions before updating or retiring it. |
-| A pull request merges | [GitHub](docs/github.md) can report the merge and deployment. Unchecked requirements keep the task open until verified. |
-
-Open [Live](docs/images/live-dark.webp) to see who is working, what has
-stalled and what is waiting to ship. **Recent activity** links each dated result to its
-evidence. Expand **Workload** for the eight-week trend in open tasks.
-[Explore the web app](docs/web-app.md#pages).
+Start with one task in an **Area** for ongoing work. Group tasks into a
+**Project** with a finish line and track the result with a **Goal**.
+[See how a team tracks sign-in speed](docs/web-app.md#follow-a-goal-to-its-tasks).
 
 ## Get started
 
@@ -101,7 +94,9 @@ Ntasks runs on your own Cloudflare account, within
 3. **Create a workspace and an Area**, and invite people by GitHub
    username.
 
-The button below deploys a copy of this repository. It does not pick up new releases automatically.
+The command installs the latest npm release. To try changes on `main`
+before the next release, deploy from a checkout or use the button below.
+The button deploys a copy of this repository. It does not pick up new releases automatically.
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/notice-cx/Ntasks)
 
@@ -122,11 +117,24 @@ agent keeps its work in Ntasks. Other MCP clients connect to
 `https://<your address>/api/mcp`, as [Connect an agent](docs/agents.md)
 describes.
 
-Try the first handoff with your connected agent.
+### Try a handoff across two sessions
 
-> Check the open work in this Area. Claim a task that’s ready, verify the
-> result and link the evidence. If a decision blocks the work, show me
-> the options, your recommendation and what my answer would unblock.
+Ask your first agent to plan a check in a local project.
+
+> Create and claim a task to check three footer links on the local build.
+> Make each expected destination a separate acceptance criterion. Check
+> Help and Pricing, record the commit, results and next step, then release
+> the task for another session. Give me the task ID.
+
+Open a fresh session with any connected agent.
+
+> Claim that task by ID. Tell me which results came from a checking
+> service, which were reported by the previous agent and what still
+> needs a check.
+
+To enforce the three results, open the task and choose **Require independent
+checks**. [Connect a service](docs/api.md#independent-checks) that tests the
+recorded commit and reports each destination.
 
 ## Learn more
 

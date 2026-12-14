@@ -663,19 +663,46 @@ export class Reads {
   }
 
   async taskDetail(areaId: AreaId, taskId: string) {
+    // Read only the fields used at pickup. Long discussions do not crowd out a handoff.
+    // A rule covering several Areas shares only the steps written for this Area.
+    const history = `(SELECT json_group_array(json_object('at',at,'kind',kind,'actor',actor,'version',version,
+      'changes',json_object('assignee',json_extract(changes,'$.assignee'),'work',json_extract(changes,'$.work'),
+      'test',coalesce(json_extract(changes,'$.test'),json_extract(changes,'$.close.test')),
+      'check',json_extract(changes,'$.metadata.ntasks_verification.results[#-1]'),
+      'definition',json_extract(changes,'$.metadata.ntasks_verification.definition'))))
+      FROM (SELECT at,kind,actor,version,changes FROM task_events INDEXED BY task_events_by_task
+      WHERE task_id=t.id AND area_id=t.area_id AND (kind IN ('reopened','closed')
+        OR json_type(changes,'$.assignee') IS NOT NULL OR json_type(changes,'$.work') IS NOT NULL
+        OR json_type(changes,'$.test') IS NOT NULL OR json_type(changes,'$.metadata.ntasks_verification.results[0]') IS NOT NULL)
+      ORDER BY seq DESC LIMIT 64))`;
+    const instructions = `(SELECT json_group_array(json_object('id','rule-'||r.id,'action',r.action,
+      'version',r.version,'effect',json_extract(r.definition,'$.effect'),'updatedAt',json_extract(r.definition,'$.updatedAt'),
+      'repository',json_extract(r.definition,'$.repository'),
+      'instruction',CASE WHEN json_array_length(r.area_ids)=1 THEN json_extract(r.definition,'$.instruction') ELSE '' END,
+      'details',json_extract(a.value,'$.details')))
+      FROM effective_rules r CROSS JOIN json_each(r.definition,'$.adaptations') a
+      WHERE t.status<>'closed' AND json_extract(a.value,'$.areaId')=t.area_id
+      AND EXISTS(SELECT 1 FROM areas WHERE id=t.area_id AND disabled_at IS NULL))`;
     const row = await this.#db
       .prepare(
-        tasksAmong(`${TASK_COLUMNS}, ${TASK_PLANNING} AS planning,
+        tasksAmong(`${TASK_COLUMNS}, ${TASK_PLANNING} AS planning, ${history} AS work_history,
+        ${instructions} AS instructions,
         EXISTS(SELECT 1 FROM tasks c INDEXED BY tasks_closed_by_parent
                WHERE c.parent_id = t.id AND c.area_id = t.area_id AND c.closed_at IS NOT NULL) AS has_closed_children`),
       )
       .bind(areaId, this.#now(), JSON.stringify([taskId]))
-      .first<TaskRow & { planning: string | null; has_closed_children: number }>();
+      .first<
+        TaskRow & { planning: string | null; has_closed_children: number; work_history: string; instructions: string }
+      >();
     return row === null
       ? null
       : {
           task: toTask(row),
           hasClosedChildren: row.has_closed_children === 1,
+          signals: {
+            history: JSON.parse(row.work_history),
+            rules: JSON.parse(row.instructions),
+          } as import('@ntasks/domain').WorkSignals,
           planning: row.planning === null ? null : (JSON.parse(row.planning) as TaskPlanningContext),
         };
   }

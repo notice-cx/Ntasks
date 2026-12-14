@@ -862,8 +862,57 @@ async function drive(): Promise<readonly Sample[]> {
   ).toMatchObject({ outcome: 'allow', enforcement: 'external', matches: [{ id: rule.id }] });
   const service = (body: Body) => as('POST /api/access/services', '/api/access/services', body);
   const reporter = (await service({ name: 'Review checks', grants: [{ projectId, access: 'write' }] })).service as {
+    id: string;
     token: string;
   };
+  const links = await create({ title: 'Test the footer', acceptance: 'Help opens the guide.' });
+  const revision = 'a'.repeat(40);
+  const checkPath = task(links);
+  const detail = () => as('GET /api/tasks/:id', checkPath + '?area=' + projectId);
+  const destination = await offer('Pick the Help destination', 'Where should Help lead?');
+  await tool(owner, 'link_tasks', { task: links, to: destination, type: 'related' });
+  await as('POST /api/tasks/:id/choose', task(destination, '/choose'), inProject({ option: 'a' }));
+  await tool(owner, 'claim_task', {
+    task: links,
+    branch: 'footer',
+    pr: 'https://github.com/example/launch/pull/13',
+    commit: revision,
+    next: 'Check Help.',
+  });
+  for (const commit of ['b'.repeat(40), revision]) {
+    await tool(owner, 'comment_on_task', {
+      task: links,
+      text: 'Check failed.',
+      test: { command: 'links', result: 'failed', commit },
+    });
+  }
+  await as('POST /api/tasks/:id/verification', checkPath + '/verification', {
+    serviceId: reporter.id,
+    required: [1],
+    version: (await detail()).verificationVersion,
+  });
+  await tool(owner, 'update_task', { task: links, assignee: '' });
+  const beforeResult = await detail();
+  expect(beforeResult.continuation).toMatchObject({ decisions: [{ id: destination, answer: 'Launch day' }] });
+  const resultPath = checkPath + '/results';
+  await keep(
+    samples,
+    'POST /api/tasks/:id/results',
+    resultPath,
+    await call(resultPath, {
+      method: 'POST',
+      headers: { ...agentHeaders, authorization: 'Bearer ' + reporter.token },
+      body: JSON.stringify({
+        version: beforeResult.verificationVersion,
+        plan: (beforeResult.continuation as { verification: { id: string } }).verification.id,
+        number: 1,
+        commit: revision,
+        result: 'passed',
+        evidence: 'Help opened the guide.',
+      }),
+    }),
+  );
+  await detail();
   const reportPath = `${rulePath}/report`;
   const reportInput = {
     version: active.version,

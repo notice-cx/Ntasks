@@ -13,7 +13,8 @@ const OWNER: Principal = {
 };
 
 it('requires a browser owner for management and an authenticated agent with access to every Area to review', async () => {
-  const owner = api({ principal: OWNER });
+  let tick = 0;
+  const owner = api({ principal: OWNER, now: () => new Date(++tick * 1000).toISOString() });
   const first = await owner.engine.createArea({
     id: 'ops:legacy',
     key: 'ops.example.com',
@@ -127,6 +128,11 @@ it('requires a browser owner for management and an authenticated agent with acce
     body: { events: [{ ruleId: rule.id, event: { kind: 'activated' } }] },
   });
 
+  const pickup = await read<{ id: string }>(limited, 'create_task', {
+    area: first.id,
+    title: 'Prepare the report',
+    claim: true,
+  });
   const custom = { ...draft, action: 'guidance', instruction: 'Ask before publishing reports for either team.' };
   const next = (await send(owner, 'POST', '/api/rules', custom)).body.rule as Rule;
   await read(reviewer, 'claim_task', { task: next.taskId });
@@ -141,6 +147,17 @@ it('requires a browser owner for management and an authenticated agent with acce
       { areaId: second.id, details: 'Ask before sharing the monthly finance report.' },
     ],
   });
+  const refreshed = await read(limited, 'comment_on_task', { task: pickup.id, text: 'Preparing report.' });
+  expect(refreshed.continuation).toMatchObject({
+    rules: expect.arrayContaining([
+      expect.objectContaining({
+        id: next.id,
+        changed: true,
+        instruction: expect.stringContaining('weekly web report'),
+      }),
+    ]),
+  });
+  expect(JSON.stringify(refreshed)).not.toContain('finance');
   const check = { area: first.id, action: 'guidance' };
   expect(await read(reviewer, 'check_rules', check)).toMatchObject({
     outcome: 'guidance',

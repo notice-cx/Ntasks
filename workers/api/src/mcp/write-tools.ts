@@ -115,6 +115,7 @@ import {
 import { reachable } from '../auth.ts';
 import { linksSeenBy, namedAreaOf } from '../lookup.ts';
 import { commentView, mcpTask, parentView, writtenView, type McpTaskField } from '../views.ts';
+import { continuation } from '../continuation.ts';
 import { overlapsOf } from '../overlaps.ts';
 import { gatedPullRequest, githubPullOf, pullRequestUrl, shippedArgs, type ProofNames } from '../delivery.ts';
 import { possibleDuplicates } from '../similar.ts';
@@ -1201,6 +1202,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
     );
     return {
       ...(await written(context, detail, result.task, shown, result.replayed)),
+      ...(await continuation(context, result.task)),
       ...lintIfAny(lintView(await lintOf(context, project.id, [result.task]), taskId, adviceOn(result.task))),
       ...(warnings.length > 0 ? { warnings } : {}),
     };
@@ -1455,6 +1457,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const gate = result.reusedApproval ?? result.created[0];
       return {
         ...(await written(context, detail, result.task, filedShown(result.task), result.replayed)),
+        ...(result.task.assignee ? await continuation(context, result.task) : {}),
         ...(gate === undefined ? {} : approvalOf(id, gate)),
         ...(task.done === undefined
           ? lintIfAny(
@@ -1652,6 +1655,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       return {
         ...answer,
         ...(parent === null ? {} : { parent: parentView(parent) }),
+        ...(await continuation(context, result.task)),
         ...(overlaps.length === 0 ? {} : { overlaps }),
       };
     },
@@ -1716,9 +1720,12 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           test,
         );
         // Only a comment that records touches is checked against the other work in progress.
-        const touched = work?.work?.touches === undefined ? null : await context.engine.getTask(project.id, taskId);
+        const latest =
+          one || work?.work?.touches !== undefined ? await context.engine.getTask(project.id, taskId) : null;
+        const touched = work?.work?.touches === undefined ? null : latest;
         const overlaps = touched === null ? [] : await overlapsOf(context, touched);
         return {
+          ...(one && latest ? await continuation(context, latest) : {}),
           ...(detail === 'full'
             ? { comment: commentView(comment), replayed }
             : { task: taskId, commentId: comment.id, ...(comment.pinned ? { pinned: true } : {}), replayed }),
