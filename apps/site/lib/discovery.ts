@@ -31,6 +31,9 @@ export const landingSchema = jsonLd({
       image: `${SITE_ORIGIN}/social.jpg`,
       softwareHelp: { '@type': 'CreativeWork', name: 'Ntasks documentation', url: `${SITE_ORIGIN}${DOCS_BASE}` },
       featureList: [
+        'Independent checks from a selected service for the recorded commit',
+        'Handoffs with previous work, current rules and outstanding checks',
+        'Regression test suggestions after failures on different commits',
         'Measured Goals and Project phases within Areas',
         'Agent-maintained tasks, dependencies and handoffs over MCP',
         'Reviews of stale tasks and work affected by a decision',

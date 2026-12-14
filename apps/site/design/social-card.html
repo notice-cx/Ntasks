@@ -65,11 +65,15 @@
         line-height: 1.04;
         letter-spacing: -0.05em;
         text-wrap: balance;
+        color: #b4c9ff;
+      }
+      h1::first-line {
+        color: #f5f7ff;
       }
       .preview {
         display: block;
         justify-self: center;
-        width: 76%;
+        width: 70%;
         overflow: hidden;
         border: 1px solid var(--border-strong);
         border-radius: 18px 18px 0 0;
@@ -77,9 +81,7 @@
       }
       .preview img {
         display: block;
-        /* The desktop capture has a transparent margin around the app. */
-        width: 106%;
-        margin: -3% -3% 0;
+        width: 100%;
       }
       @media (min-height: 1000px) {
         body {
@@ -102,7 +104,8 @@
           font-size: 88px;
         }
         .preview {
-          align-self: start;
+          align-self: center;
+          width: 100%;
           border-radius: 18px;
         }
       }
@@ -129,7 +132,7 @@
         .preview {
           justify-self: center;
           align-self: end;
-          width: 438px;
+          width: 784px;
           border-radius: 24px;
         }
         .preview img {
@@ -164,8 +167,8 @@
     </header>
     <h1><!--social-title--></h1>
     <picture class="preview">
-      <source media="(min-height: 1500px)" srcset="../../docs/images/phone-dark.webp" />
-      <img src="../../docs/images/hero-dark.webp" alt="Home shows a rollout approval and the screen-reader check still in progress." />
+      <source media="(min-height: 1500px)" srcset="../../docs/images/agent-handoff-390.webp" />
+      <img src="../../docs/images/agent-handoff-1080.webp" alt="The footer task shows two checks passed and one missing." />
     </picture>
   </body>
 </html>

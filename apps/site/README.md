@@ -5,13 +5,12 @@ The site at [ntasks.notice.cx](https://ntasks.notice.cx): the landing page at
 `/docs/`, and the Shared Work Protocol in [`spec/`](../../spec/) at
 `/spec/`, the last two with search, a sidebar and light and dark themes.
 The landing page and docs share the theme preference, Inter text and a
-Stack Sans Notch wordmark. The landing page keeps the illustrated header
-dark in both themes.
+Stack Sans Notch wordmark. The illustration follows the visitor’s theme.
 
 | Path | Holds |
 |---|---|
 | `protocol/` | The Shared Work Protocol: VitePress reads `spec/` in place and serves it at `/spec/` with the docs' theme, and copies `spec/schemas/` to `/spec/v0/schemas/`, the address each schema's `$id` names |
-| `index.html`, `404.html`, `src/` | The landing page and the 404 page for addresses outside `/docs/`, built with Vite. The page's script runs the theme switch, intro video, sign-in decision example, product tour tabs and copy buttons. The example changes only the page in the visitor's browser |
+| `index.html`, `404.html`, `src/` | The landing page and the 404 page for addresses outside `/docs/`, built with Vite. The page's script runs the theme switch, handoff demo, intro video, sign-in decision, product tour tabs and copy buttons. Both examples run in the browser. The handoff uses the domain’s `nextCheck` rule with simulated link checker results |
 | `.vitepress/` | The docs: [VitePress](https://vitepress.dev) reads `docs/` in place, with its default theme in those colours and fonts |
 | `lib/` | The rules both builds share: how the docs' Markdown renders, the sidebar, the link check |
 | `src/tokens.css` | The colours and fonts both builds use, taken from www.notice.cx |

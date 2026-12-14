@@ -1,7 +1,7 @@
 import type { HeadConfig } from 'vitepress';
 import { PRODUCT_TITLE, SITE_ORIGIN } from './site.ts';
 
-const IMAGE_ALT = `Ntasks. ${PRODUCT_TITLE}. Home shows a rollout approval and the screen-reader check still in progress.`;
+const IMAGE_ALT = `Ntasks. ${PRODUCT_TITLE} The footer task shows two checks passed and one missing.`;
 
 export const iconHead: HeadConfig[] = [
   ['link', { rel: 'icon', href: '/favicon.ico', sizes: '16x16 32x32 48x48' }],

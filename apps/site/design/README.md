@@ -1,25 +1,28 @@
 # Website images and social assets
 
-The landing page shows Home, Goals, Projects and Live. Social cards show Home.
+The landing page shows Home, Goals, Projects and Live. Social cards show the handoff for a task with one missing check.
 The app captures come from the example workspace via `pnpm screenshots`.
 The Yosemite Valley illustration in `src/images/ridgeline.webp` was generated with OpenAI image generation. When the theme changes, the sky and mountains change brightness as the sun or moon sets behind the ridge and the other rises. December uses the visitor’s local date on page load. Reduced motion keeps the sky still and omits the sleigh, snow and shooting star.
 
 ## Intro video
 
 Run `pnpm --filter @ntasks/site run dev:landing` and open `/design/intro.html`
-at 1280 × 720 with a device scale of 1. Wait for the fonts, illustration
-and Home capture to load. Pause the animations returned by `document.getAnimations()`. For each
-frame from 0 through 2189, set every animation’s `currentTime` to the frame
+at 1280 × 720 with a device scale of 1. Wait for the fonts and illustration to load.
+Pause the animations returned by `document.getAnimations()`. For each frame
+from 0 through 1949, set every animation’s `currentTime` to the frame
 number times 1000 / 30 milliseconds and capture the viewport. Encode at
-30 fps as H.264 with yuv420p and fast start. The 73-second film uses
-a stereo AAC mix of local Kokoro narration (af_heart) and an original
-instrumental score at 96 bpm. For a visual update, copy the existing audio
-stream into the new file without re-encoding it. The film pairs the Home
-capture with animated close-ups of an example sign-in project. The film and landing page share the UI package’s agent marks.
+30 fps as H.264 with yuv420p and fast start. The 65-second film uses
+a stereo AAC mix at 48 kHz of local Kokoro narration (af_heart, speed 1.02)
+and an original instrumental score at 96 bpm. For a visual update, copy
+the existing audio stream into the new file without re-encoding it.
+
+The film follows the footer link task from Claude Code to Codex and shows
+what happens if the commit changes. The film and landing page share the UI
+package’s agent marks.
 
 Keep `public/ntasks-intro.mp4`, the English captions in
 `public/ntasks-intro.vtt` and the transcript in `index.html` in sync.
-The browser loads the film when the visitor presses **Watch intro**.
+The browser loads the film when the visitor presses **Watch the handoff**.
 
 ## README banner
 
@@ -42,8 +45,9 @@ Run the landing development server and open `/design/social-card.html`.
 Capture the page at each size above with a device scale of 1, once its local
 fonts and image have loaded. The layout changes at the square and portrait
 sizes. The source uses the site's dark theme, installed fonts, Notice mark
-and Home screenshots. The landscape and square layouts use the desktop
-capture. The portrait layout uses the phone capture.
+and the handoff screenshots from `docs/images/`. The landscape and square
+layouts use `agent-handoff-1080.webp`. The portrait layout uses
+`agent-handoff-390.webp`.
 The design source is not included in the site build.
 
 `public/social.webp` retains the old link-preview URL and is a WebP export
