@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { Button } from './ui/button';
 import { Avatar } from './ui/avatar';
 import { ageMs, formatAge } from '../lib/format';
 
@@ -12,6 +13,7 @@ export interface TimelineEntry {
   /** What stands in the avatar's place when nobody is named: a 16 px icon or mark. */
   icon?: ReactNode;
   label: ReactNode;
+  pinned?: boolean;
   body?: ReactNode;
 }
 
@@ -36,10 +38,26 @@ export function TaskTimeline({
   nowMs: number;
   composer: ReactNode;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const ordered = timelineOrder(entries);
+  const recent = ordered.filter((entry, index) => entry.pinned || index >= ordered.length - 2);
+  const older = ordered.length - recent.length;
+  const canFold = ordered.length > 4 && older > 0;
   return (
     <div className="flex flex-col gap-1" data-task-timeline="">
+      {canFold ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="-ms-2 self-start text-ink-2"
+          aria-expanded={expanded}
+          onClick={() => setExpanded(!expanded)}
+        >
+          {expanded ? 'Hide earlier activity' : `Show ${older} earlier ${older === 1 ? 'update' : 'updates'}`}
+        </Button>
+      ) : null}
       <ol className="m-0 flex list-none flex-col p-0" aria-label="Activity">
-        {timelineOrder(entries).map((entry) => {
+        {(canFold && !expanded ? recent : ordered).map((entry) => {
           const age = ageMs(nowMs, entry.at);
           return (
             <li key={entry.id} className="flex flex-col" data-timeline-entry={entry.kind}>

@@ -72,13 +72,15 @@ To prioritize a task, choose **Add to Next** on its row or task page. The task p
 ## Task details
 
 - **See what blocks a task.** Follow the dependency or choose **Review request**. Expand **Related work and links** for the other connections. A warning about a dropped dependency links to the dropped task and its resolution.
-- **Find the handoff.** **Facts** shows who holds the task, the latest activity and next step, and the recorded branch and pull request. **From the parent task** shows comments pinned for subtasks.
+- **See what’s next.** Look below the title for the next step or an outstanding check. Expand the check count to see results and evidence. Workspace owners can choose **More → Require independent checks** on eligible tasks to set the service and items to verify.
+- **Update the task.** On phones, open **Details**. Select a value to change it or **Add field** to set a missing value, such as a due date or assignee.
+- **Review the history.** Expand **Work details** for the branch, pull request and last activity a holder recorded. **From the parent task** shows comments pinned for subtasks. In a long **Activity** list, expand earlier updates to see the full history.
 - **Change the task’s place.** Use **More → Add subtask** to start a child. **More → Move to…** moves the task and its descendants to an Area and parent. A move across Areas assigns new task IDs and redirects the old links.
 - **Review completion.** Open the commit, pull request or evidence link recorded on a closed task. **Close → Done, my call** lets you confirm the criteria that are met and record your reason for waiving any that remain. [Done on a person’s call](concepts.md#done-on-a-persons-call)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/task-dark.webp">
-  <img src="images/task-light.webp" width="800" alt="A task page shows the description, Done when, activity and a Facts panel with status, assignee and Area.">
+  <img src="images/task-light.webp" width="800" alt="A bug report shows its description, checklist, activity, status, priority and estimate. Add field opens the other available fields.">
 </picture>
 
 ## Work in progress and delivery

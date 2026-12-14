@@ -132,7 +132,7 @@ Open a fresh session with any connected agent.
 > service, which were reported by the previous agent and what still
 > needs a check.
 
-To enforce the three results, open the task and choose **Require independent
+To enforce the three results, open the task and choose **More → Require independent
 checks**. [Connect a service](docs/api.md#independent-checks) that tests the
 recorded commit and reports each destination.
 

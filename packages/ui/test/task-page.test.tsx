@@ -86,9 +86,15 @@ describe('a task page', () => {
         },
       }),
     });
-    expect(await screen.findByText('Independent checks · 1 of 2 passed')).toBeTruthy();
+    const summary = await screen.findByText('1 of 2 checks passed');
+    expect(screen.getByText('1 outdated')).toBeTruthy();
+    expect(screen.getByText('Needs checking').nextElementSibling?.textContent).toBe('Account opens the profile.');
+    expect(summary.closest('details')!.open).toBe(false);
+    fireEvent.click(summary);
+    expect(summary.closest('details')!.open).toBe(true);
     expect(screen.getByText('Outdated')).toBeTruthy();
-    fireEvent.click(await enabledButton('Change required checks'));
+    fireEvent.click(await enabledButton('More'));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Change required checks' }));
     expect(await screen.findByRole('option', { name: 'Link checks' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: 'Read only' })).toBeNull();
     const items = within(screen.getByRole('group', { name: 'Items to check' }));
@@ -107,7 +113,7 @@ describe('a task page', () => {
     expect(within(fact('Status')).getByText('Open')).toBeTruthy();
     expect(within(fact('Priority')).getByText('Top')).toBeTruthy();
     expect(within(fact('Type')).getByText('Bug')).toBeTruthy();
-    expect(within(fact('Assignee')).getByText('Nobody')).toBeTruthy();
+    for (const name of ['Assignee', 'Parent task', 'Labels', 'Parked until', 'Due']) expect(fact(name)).toBeNull();
     expect(within(fact('Area')).getByRole('link', { name: 'Example web app' }).getAttribute('href')).toBe('/areas/web');
     const doneWhen = document.querySelector('[data-task-field="Done when"]') as HTMLElement;
     expect(within(doneWhen).getByText('0/2')).toBeTruthy();
@@ -118,6 +124,23 @@ describe('a task page', () => {
     const projectLink = within(path).getByRole('link', { name: 'Example web app' });
     expect(projectLink.getAttribute('href')).toBe('/areas/web');
     expect(within(path).getByText('web-b2r6')).toBeTruthy();
+  });
+
+  it('previews a long description and preserves its links and checklist controls on expansion', async () => {
+    const api = createFixtureTasksApi();
+    const entry = task(api, 'web-t5w3')!;
+    entry.description = 'Check the updated copy. '.repeat(32) + '[Full reference](https://example.com/guide)';
+    entry.acceptance = Array.from({ length: 6 }, (_, i) => '- [ ] Check ' + (i + 1)).join('\n');
+    renderApp('/tasks/web-t5w3', api);
+    const more = await screen.findByRole('button', { name: 'Read full description' });
+    expect(screen.queryByRole('link', { name: 'Full reference' })).toBeNull();
+    fireEvent.click(more);
+    expect(screen.getByRole('link', { name: 'Full reference' }).getAttribute('href')).toBe('https://example.com/guide');
+    const checklist = screen.getByRole('button', { name: /^Done when/ });
+    expect(checklist.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(checklist);
+    expect(checklist.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Edit done when' })).toBeTruthy();
   });
 
   it('puts release impact before Answer and keeps only distinct links in Links', async () => {
@@ -163,6 +186,9 @@ describe('a task page', () => {
     });
     expect(await screen.findByText('Read-only: tasks cannot be changed here.')).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Approve' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Add field' })).toBeNull();
+    expect(screen.queryByRole('textbox', { name: 'Comment' })).toBeNull();
+    expect(fact('Estimate')).toBeNull();
   });
 
   it('allows retry with task read diagnostics out of the way', async () => {
@@ -188,9 +214,15 @@ describe('a task page', () => {
   it('shows the helper a held task’s holder works through, its work details and its last activity', async () => {
     renderApp('/tasks/web-k3m9.2');
     await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' });
-    expect(fact('Assignee').textContent).toContain('a11y-check-1');
+    expect(fact('Assignee').textContent).not.toContain('a11y-check-1');
+    const details = screen.getByText('Work details');
+    expect(details.closest('details')!.open).toBe(false);
+    fireEvent.click(details);
+    expect(fact('Helper').textContent).toContain('a11y-check-1');
     expect(fact('Last activity').textContent).toContain('12m');
-    expect(fact('Next step').textContent).toContain('Announce the password error to screen readers');
+    expect(screen.getByRole('region', { name: 'Work summary' }).textContent).toContain(
+      'Announce the password error to screen readers',
+    );
     expect(fact('Branch').textContent).toContain('codex/sign-in-a11y');
     expect(fact('Touches').textContent).toContain('src/pages/sign-in/fields.ts');
     expect(within(fact('Pull request')).getByRole('link').getAttribute('href')).toBe(
@@ -240,6 +272,32 @@ describe('a task page', () => {
     await screen.findByRole('heading', { level: 1, name: 'Ship the new sign-in page' });
     await waitFor(() => expect(document.querySelector('[data-comment-pinned]')?.textContent).toBe('Pinned'));
     expect(screen.queryByRole('region', { name: 'From the parent task' })).toBeNull();
+  });
+
+  it('keeps pinned notes and recent updates in view and reveals the rest in order', async () => {
+    const api = createFixtureTasksApi();
+    api.state.comments.set(
+      'web-b2r6',
+      ['Pinned note', 'First update', 'Second update', 'Last update'].map((text, i) => ({
+        id: String(i),
+        text,
+        author: 'agent:codex',
+        pinned: i === 0,
+        createdAt: new Date(Date.now() + i).toISOString(),
+      })),
+    );
+    renderApp('/tasks/web-b2r6', api);
+    const toggle = await screen.findByRole('button', { name: 'Show 2 earlier updates' });
+    const activity = within(screen.getByRole('list', { name: 'Activity' }));
+    expect(activity.getByText('Pinned note')).toBeTruthy();
+    expect(activity.queryByText('First update')).toBeNull();
+    expect(activity.getByText('Last update')).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(activity.getByText('First update').compareDocumentPosition(activity.getByText('Second update'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    fireEvent.click(toggle);
+    expect(activity.queryByText('First update')).toBeNull();
   });
 
   it('starts with the comment summary and lets readers expand and collapse its Markdown', async () => {
@@ -448,7 +506,7 @@ describe('a task page', () => {
     fireEvent.click(await enabledButton('More'));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Claim' }));
     await waitFor(() => expect(task(api, 'web-b2r6')?.assignee).toBe(FIXTURE_ACTOR));
-    expect(await within(fact('Assignee')).findByText(FIXTURE_ACTOR)).toBeTruthy();
+    await waitFor(() => expect(fact('Assignee')?.textContent).toContain(FIXTURE_ACTOR));
     const bar = screen.getByRole('navigation', { name: 'Path' }).closest('header');
     expect(bar?.classList.contains('bg-accent/14')).toBe(true);
     expect(await screen.findByText('claimed this', { exact: false })).toBeTruthy();
@@ -556,6 +614,7 @@ describe('a task page', () => {
     await waitFor(() => expect(task(api, 'web-k3m9.2')?.design).toBe('Announce each error with `aria-live`.'));
     expect(await screen.findByText('aria-live')).toBeTruthy();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Notes' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit notes' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Notes' }), {
       target: { value: 'Every error is announced.' },
@@ -567,7 +626,7 @@ describe('a task page', () => {
   it('edits the estimate as hours and minutes, and takes it off', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks/web-t5w3', api);
-    fireEvent.click(await enabledButton('Estimate: None'));
+    await addField('Estimate');
     const menu = await screen.findByRole('menu', { name: 'Estimate' });
     expect(
       within(menu)
@@ -583,7 +642,7 @@ describe('a task page', () => {
     fireEvent.change(typed, { target: { value: '1h 15m' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save estimate' }));
     await waitFor(() => expect(task(api, 'web-t5w3')?.estimateMinutes).toBe(75));
-    expect(await within(fact('Estimate')).findByText('1h 15m')).toBeTruthy();
+    await waitFor(() => expect(fact('Estimate')?.textContent).toContain('1h 15m'));
 
     fireEvent.click(await enabledButton('Estimate: 1h 15m'));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'None' }));
@@ -593,11 +652,11 @@ describe('a task page', () => {
   it('sets the due date and takes it off', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks/web-t5w3', api);
-    fireEvent.click(await enabledButton('Due: None'));
+    await addField('Due');
     fireEvent.change(await screen.findByLabelText('Due date'), { target: { value: '2030-01-15' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save due date' }));
     await waitFor(() => expect(task(api, 'web-t5w3')?.dueAt).toBe('2030-01-15T00:00:00.000Z'));
-    expect(await within(fact('Due')).findByText('Jan 15, 2030')).toBeTruthy();
+    await waitFor(() => expect(fact('Due')?.textContent).toContain('Jan 15, 2030'));
 
     fireEvent.click(await enabledButton('Due: Jan 15, 2030'));
     fireEvent.click(await screen.findByRole('menuitem', { name: 'None' }));
@@ -889,17 +948,19 @@ describe('a task page', () => {
         .map((item) => item.textContent);
     };
     expect(lines()).toEqual(['area', 'story_points']);
-    expect(await offered()).toEqual(['Release date', 'Spec', 'Team']);
+    expect(await offered()).toEqual(expect.arrayContaining(['Assignee', 'Due', 'Release date', 'Spec', 'Team']));
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Team' }));
     fireEvent.change(typedField('Team'), { target: { value: 'Growth' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save team' }));
     await waitFor(() => expect(task(api, 'web-b2r6')?.fields?.team).toBe('Growth'));
     await waitFor(() => expect(lines()).toEqual(['area', 'story_points', 'team']));
-    expect(await offered()).toEqual(['Release date', 'Spec']);
+    const remaining = await offered();
+    expect(remaining).toEqual(expect.arrayContaining(['Release date', 'Spec']));
+    expect(remaining).not.toContain('Team');
   });
 
-  it('offers no Add field once every field of the project holds a value', async () => {
+  it('still offers missing built-in fields when every custom field has a value', async () => {
     const api = createFixtureTasksApi();
     api.state.fields.set(
       'web',
@@ -907,7 +968,10 @@ describe('a task page', () => {
     );
     renderApp('/tasks/web-b2r6', api);
     await enabledButton('Product area: Email');
-    expect(screen.queryByRole('button', { name: 'Add field' })).toBeNull();
+    fireEvent.click(await enabledButton('Add field'));
+    const fields = within(await screen.findByRole('menu', { name: 'Add field' }));
+    expect(fields.queryByText('Product area')).toBeNull();
+    expect(fields.getByText('Assignee')).toBeTruthy();
   });
 
   it("names a custom field from its key, read-only, while the project's fields cannot be read", async () => {
@@ -1128,7 +1192,8 @@ describe('a task page', () => {
       const api = createFixtureTasksApi();
       renderApp('/tasks/web-w6n2', api);
       const block = await screen.findByRole('region', { name: 'Where it stopped' });
-      expect(within(block).getByText('claude/sign-in-timing')).toBeTruthy();
+      expect(within(block).queryByText('claude/sign-in-timing')).toBeNull();
+      expect(fact('Branch').textContent).toContain('claude/sign-in-timing');
 
       fireEvent.click(await enabledButton('Free it', block));
 

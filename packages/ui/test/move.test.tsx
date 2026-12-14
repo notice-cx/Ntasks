@@ -117,7 +117,9 @@ describe('Move to…', () => {
     fireEvent.change(epic, { target: { value: 'web-k3m9.2' } });
     fireEvent.click(move);
 
-    expect(await within(fact('Parent task')).findByText('Check the sign-in form with a screen reader')).toBeTruthy();
+    await waitFor(() =>
+      expect(fact('Parent task')?.textContent).toContain('Check the sign-in form with a screen reader'),
+    );
     expect(sent).toEqual([{ ids: ['web-t5w3'], project: 'web', parent: 'web-k3m9.2', withChildren: true }]);
     expect(where()).toBe('/tasks/web-t5w3');
     expect(api.state.tasks.find((row) => row.id === 'web-t5w3')?.parent).toBe('web-k3m9.2');
@@ -131,7 +133,7 @@ describe('Move to…', () => {
     const { epic, move } = await openMove();
     fireEvent.change(epic, { target: { value: '' } });
     fireEvent.click(move);
-    expect(await within(fact('Parent task')).findByText('None')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-fact="Parent task"]')).toBeNull());
     expect(sent).toEqual([{ ids: ['web-k3m9.4'], project: 'web', parent: null, withChildren: true }]);
   });
 

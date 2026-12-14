@@ -6,7 +6,7 @@ import type { LiveTask, TaskComment } from '../../api/types';
 import { Button } from '../../components/ui/button';
 import { useReleaseTask } from '../../hooks/useTasks';
 import { httpUrl } from '../../lib/custom-fields';
-import { ageMs, formatAge } from '../../lib/format';
+import { ageMs, formatAge, pullRequestName } from '../../lib/format';
 
 /** One line of the block: its name, then what the holder left. */
 function Line({ label, children }: { label: string; children: ReactNode }) {
@@ -21,7 +21,7 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
 /**
  * A stalled task's "Where it stopped" block, under its title: who held it and
  * how long they have done nothing on it, what they left (the next step,
- * branch, pull request and their last comment), then Free it, which a person
+ * pull request and their last comment), then Free it, which a person
  * presses to hand the task back on their own call. The comment the free adds
  * keeps the same lines, since the holder's work details go with the claim.
  * The free names the holder shown here, so it never frees a later claim.
@@ -59,23 +59,16 @@ export function WhereItStopped({
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-label text-ink-2">
         <CirclePause aria-hidden size={16} className="text-ink-3" />
         <h2 className="m-0 text-sm font-semibold text-ink">Where it stopped</h2>
-        <span>
-          {holder} {age === null ? 'has recorded nothing here' : `has done nothing here for ${formatAge(age)}`}
-        </span>
+        <span>{age === null ? `No updates from ${holder}` : `Last update from ${holder} · ${formatAge(age)} ago`}</span>
       </div>
-      {task.work?.next || task.work?.branch || task.work?.pr || last ? (
+      {task.work?.next || task.work?.pr || last ? (
         <dl className="m-0 grid grid-cols-[110px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-label text-ink max-sm:grid-cols-1">
           {task.work?.next ? <Line label="Next step">{task.work.next}</Line> : null}
-          {task.work?.branch ? (
-            <Line label="Branch">
-              <code className="font-mono text-meta">{task.work.branch}</code>
-            </Line>
-          ) : null}
           {task.work?.pr ? (
             <Line label="Pull request">
               {pr ? (
                 <a href={pr} target="_blank" rel="noreferrer" className="text-accent-text no-underline hover:underline">
-                  {pr}
+                  {pullRequestName(pr)}
                 </a>
               ) : (
                 task.work.pr
@@ -108,7 +101,7 @@ export function WhereItStopped({
           {release.isPending ? 'Freeing…' : 'Free it'}
         </Button>
         <span className="text-label text-ink-3">
-          Back to Open, held by nobody. This block stays on the task as a comment.
+          {disabledReason ?? 'Reopens the task for someone else and saves the handoff as a comment.'}
         </span>
       </div>
     </section>

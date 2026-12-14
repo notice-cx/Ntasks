@@ -698,7 +698,7 @@ matches the result to the task and commit. The service runs the tests and
 is responsible for checking the right repository, revision and outcome.
 
 1. In **Settings → Services**, give the runner write access to the Area.
-   Open the task, choose **Require independent checks**, select the runner
+   Open the task, choose **More → Require independent checks**, select the runner
    and tick the items. The task needs unchecked criteria first.
 2. Record the full commit (40 or 64 hexadecimal digits) and any pull
    request in the holder's work details, for example with

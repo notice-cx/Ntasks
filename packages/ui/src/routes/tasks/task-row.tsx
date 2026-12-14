@@ -6,7 +6,6 @@
 import {
   Activity,
   ArrowUpRight,
-  Bot,
   Check,
   ChevronLeft,
   Clock,
@@ -118,10 +117,7 @@ function RowPanel({ children }: { children: ReactNode }) {
   );
 }
 
-/** The facts after a row's title: type, labels, epic progress, checks, comments, what it waits on, the dropped
- * tasks it relies on, when it
- * unparks, for a ready task its estimate, for a task someone holds the helper they work through and when
- * they last wrote to it, and for a closed task how it ended or where its change is. */
+/** Show recorded estimates and the work a person can act on. Agent setup belongs on the task. */
 function RowFacts({ task, mark, context }: { task: BoardTask; mark: StatusMarkKey; context: RowContext }) {
   const type = typeMarkFor(task.issueType, task.awaitType, (task.steps ?? null) !== null);
   const labels = task.labels.filter((label) => label !== 'human' && label !== NEXT_LABEL).slice(0, 2);
@@ -138,7 +134,6 @@ function RowFacts({ task, mark, context }: { task: BoardTask; mark: StatusMarkKe
   const resolution = task.status === 'closed' && task.resolution && task.resolution !== 'done' ? task.resolution : null;
   const stage = task.status === 'closed' ? (task.delivery?.stage ?? null) : null;
   const held = task.assignee !== null && task.status !== 'closed';
-  const helper = held ? (task.for ?? null) : null;
   const active = held && task.lastActivityAt ? formatAge(ageMs(context.nowMs, task.lastActivityAt)) : null;
   const stalled = held && activityOf(task, context.nowMs) === 'stalled';
   return (
@@ -173,7 +168,7 @@ function RowFacts({ task, mark, context }: { task: BoardTask; mark: StatusMarkKe
       {waits.length > 0 ? (
         <RowMeta>
           <LinkIcon aria-hidden />
-          Waits on <span className="text-ink-2">{waits.join(', ')}</span>
+          Waits on <span className="text-ink-2">{waits.length === 1 ? waits[0] : `${waits.length} tasks`}</span>
         </RowMeta>
       ) : null}
       {dropped.length > 0 ? (
@@ -187,22 +182,16 @@ function RowFacts({ task, mark, context }: { task: BoardTask; mark: StatusMarkKe
           Until {until}
         </RowMeta>
       ) : null}
-      {sized ? (
+      {sized && task.estimateMinutes != null ? (
         // Below 1024 px the sidebar leaves the row too narrow for the title beside a badge, a checklist and this.
         <RowMeta data-row-estimate="" className="max-lg:hidden">
           <Clock aria-hidden />
-          {task.estimateMinutes == null ? 'No estimate' : `Estimate ${formatMinutes(task.estimateMinutes)}`}
+          Estimate {formatMinutes(task.estimateMinutes)}
         </RowMeta>
       ) : null}
       {resolution ? <RowMeta>{RESOLUTION_LABELS[resolution]}</RowMeta> : null}
       {stage ? <RowMeta data-delivery-stage={stage}>{stageLabel(stage)}</RowMeta> : null}
       {task.status === 'closed' && task.proof === 'none' ? <RowMeta data-row-proof="none">No proof</RowMeta> : null}
-      {helper ? (
-        <RowMeta data-row-helper="">
-          <Bot aria-hidden />
-          For <span className="text-ink-2">{helper}</span>
-        </RowMeta>
-      ) : null}
       {stalled ? (
         <RowMeta data-row-activity="stalled">
           <ActivityMark activity="stalled" size={13} label={null} />
