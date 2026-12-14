@@ -839,6 +839,17 @@ function TaskPage({
               />
             </section>
           ) : null}
+          {!choices && steps === null && task.choice ? (
+            <ChoiceSummary
+              choice={task.choice}
+              choices={task.choices ?? null}
+              by={actorOf(task.choice.by, null, actors)}
+              nowMs={nowMs}
+            />
+          ) : answered && picked !== null && task.choices ? (
+            <OptionList question={task.choices.question} options={cardOptions(task.choices)} value={picked} readOnly />
+          ) : null}
+          {hasAnswer ? decisionImpact : null}
           <WorkSummary details={details} stalled={stalled} />
           <TaskText
             task={task}
@@ -867,24 +878,9 @@ function TaskPage({
                   actors={actors}
                   nowMs={nowMs}
                 />
-              ) : task.choice ? (
-                <ChoiceSummary
-                  choice={task.choice}
-                  choices={task.choices ?? null}
-                  by={actorOf(task.choice.by, null, actors)}
-                  nowMs={nowMs}
-                />
-              ) : answered && picked !== null && task.choices ? (
-                <OptionList
-                  question={task.choices.question}
-                  options={cardOptions(task.choices)}
-                  value={picked}
-                  readOnly
-                />
               ) : null
             }
           />
-          {hasAnswer ? decisionImpact : null}
           {task.issueType === 'epic' ||
           (closedChildren?.items.length ?? 0) > 0 ||
           siblings.some(
@@ -1238,6 +1234,8 @@ function TaskText({
   const capabilities = useCapabilities(project);
   const save = useFieldSave(task.id, project);
   const closed = task.status === 'closed';
+  const decided =
+    closed && task.issueType === 'decision' && !!(task.choice || (task.answer && !task.answer.disputedBy));
   const description = projectRoot ? projectBrief(task.description, task.acceptance) : task.description;
   const [shown, setShown] = useState<string | null>(null);
   useEffect(() => setShown(null), [task.acceptance]);
@@ -1308,6 +1306,7 @@ function TaskText({
         field="description"
         value={mergeOutcome ? description : task.description}
         displayedValue={description}
+        fold={decided}
         hidden={projectRoot && revision !== null}
         writable={!closed && fieldAvailable(capabilities, 'description')}
         editing={editing === 'description'}
@@ -1318,7 +1317,11 @@ function TaskText({
             : save({ label: 'the description', edit: { description: next }, undo: { description: task.description } })
         }
       >
-        {concise && description.length > 640 ? <Brief source={description} /> : <MarkdownText source={description} />}
+        {concise && !decided && description.length > 640 ? (
+          <Brief source={description} />
+        ) : (
+          <MarkdownText source={description} />
+        )}
       </LongText>
       {decision}
       {checklist && (

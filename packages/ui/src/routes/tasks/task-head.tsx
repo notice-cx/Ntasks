@@ -356,7 +356,16 @@ export function ChoiceSummary({
       </div>
       {choice.note ? <p className="m-0 text-body whitespace-pre-line text-ink">{choice.note}</p> : null}
       {choices ? (
-        <OptionList question={choices.question} options={cardOptions(choices)} value={choice.option} readOnly />
+        <details className="text-label text-ink-2">
+          <summary className="w-fit cursor-pointer py-1">All options</summary>
+          <OptionList
+            className="mt-2"
+            question={choices.question}
+            options={cardOptions(choices)}
+            value={choice.option}
+            readOnly
+          />
+        </details>
       ) : null}
     </section>
   );

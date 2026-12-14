@@ -60,6 +60,14 @@ describe('answering a decision', () => {
     });
     // Read again, the page records who chose and how, with the options as a record.
     const choice = await screen.findByRole('region', { name: 'Choice' });
+    const description = screen.getByRole('button', { name: 'Description' });
+    expect(choice.compareDocumentPosition(description)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(description.getAttribute('aria-expanded')).toBe('false');
+    expect(within(choice).getByText('Fewer paths to support.')).toBeTruthy();
+    const options = within(choice).getByText('All options');
+    expect(options.closest('details')!.open).toBe(false);
+    fireEvent.click(options);
+    expect(options.closest('details')!.open).toBe(true);
     expect(choice.querySelector('[data-choice-chosen]')?.getAttribute('data-choice-option')).toBe('a');
     expect(within(choice).queryByRole('radio')).toBeNull();
   });

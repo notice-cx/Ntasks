@@ -502,7 +502,9 @@ until an option is selected; Enter sends the selected option, and Enter on a
 focused option sends that one. Focus draws it on a card with `shadow-pop`,
 headed by Your choice, the id, the Area and the age; a task's page draws
 the question as the heading and shows the options before the description.
-Affected work appears before Answer. On Focus, an approval that gates a pull request
+Affected work appears before Answer. On a completed choice, show the
+answer and note first. All options and Description open on demand.
+On Focus, an approval that gates a pull request
 shows the same auto-merge line as a task's page just above its buttons.
 
 ### Rows (`row.tsx`)
