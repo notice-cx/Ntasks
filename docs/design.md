@@ -67,10 +67,11 @@ a hex value.
 | Accent text | `--accent-text` | `#2745D4` | `#B0B9FF` | Links, task ids in text, code keywords |
 | Accent soft | `--accent-soft` | `#EEF0FF` | `#1C2347` | The selected option, the focus halo of a field |
 | Waiting for you | `--wait` | `#B57100` | `#F0B13C` | The Waiting for you mark |
-| Waiting text | `--wait-text` | `#8A5300` | `#F3C062` | Amber words: the Waiting for you heading and count |
+| Waiting text | `--wait-text` | `#8A5300` | `#F3C062` | The Waiting for you heading and count, measurements short of the target |
 | Waiting soft | `--wait-soft` | `#FDF5E6` | `#221C10` | The Waiting for you group's background |
 | Blocked | `--block` | `#D22F3D` | `#F2565F` | The Blocked mark |
 | Success | `--done` | `#1E8A4F` | `#46C486` | The Done mark, strings in code |
+| Success text | `--done-text` | `#187448` | `#46C486` | Measurements that meet the target |
 | Priority | `--priority` | `#9429A5` | `#A441B3` | The Top priority tag |
 | On priority | `--on-priority` | `#FFFFFF` | `#FFFFFF` | The Top tag's figure |
 | Priority text | `--priority-text` | `#9429A5` | `#DE9BE9` | The High tag's figure |
@@ -870,7 +871,11 @@ Area links in the sidebar open `/areas/<key>`. The Area
 name and icon sit above the Overview and Tasks links. Overview groups Projects
 and standalone work by Goal, then shows work without a Goal. A Goal has a
 heading, a measured result, its target and a dated source when available.
-A missing measurement has its own label. Each Project shows progress by
+On Home, Area and Goal pages the latest measurement uses Success text
+when it meets the target and amber Waiting text when it misses. The target
+stays neutral. Missing a target alone does not establish a decline from
+a baseline. A missing measurement has its own label.
+Each Project shows progress by
 status with visible counts. Its preview links to open tasks. Completed
 phases keep a checkmark and count when collapsed. A task has a disclosure
 only when it has children. The five most recent closures appear below open

@@ -30,6 +30,16 @@ export function goalTarget(criterion: Pick<GoalCriterion, 'comparison' | 'target
   return `${lowercase ? comparison.toLowerCase() : comparison} ${measurement(criterion.target, criterion.unit)}`;
 }
 
+export function GoalReading({ goal, className }: { goal: Goal; className: string }) {
+  const latest = goal.latestObservation;
+  if (!latest) return null;
+  return (
+    <strong className={`nums ${className}`} data-goal-result={goal.attainment}>
+      {measurement(latest.value, latest.unit)}
+    </strong>
+  );
+}
+
 export function GoalAssessment({ goal }: { goal: Goal }) {
   return <span className="text-meta font-medium text-ink-2">{OUTCOMES[goal.attainment]}</span>;
 }
@@ -56,11 +66,7 @@ export function GoalHeading({ goal, href }: { goal: Goal; href?: string }) {
         {href ? null : <h3 className="sr-only">Success criterion</h3>}
         <p className="planning-goal-measure">{criterion.measure}</p>
         <div className="planning-goal-reading">
-          {latestObservation ? (
-            <strong className="planning-goal-current nums">
-              {measurement(latestObservation.value, latestObservation.unit)}
-            </strong>
-          ) : null}
+          <GoalReading goal={goal} className="planning-goal-current" />
           <span className="planning-goal-target nums">Target {goalTarget(criterion, true)}</span>
         </div>
         {latestObservation ? (

@@ -49,6 +49,7 @@
   --wait-soft: #fdf5e6;
   --block: #d22f3d;
   --done: #1e8a4f;
+  --done-text: #187448;
   --priority: #9429a5;
   --on-priority: #ffffff;
   --priority-text: #9429a5;
@@ -94,6 +95,7 @@
   --wait-soft: #221c10;
   --block: #f2565f;
   --done: #46c486;
+  --done-text: var(--done);
   --priority: #a441b3;
   --on-priority: #ffffff;
   --priority-text: #de9be9;
@@ -350,6 +352,13 @@
   .page-arrive > * {
     animation: none;
   }
+}
+
+[data-goal-result='met'] {
+  color: var(--done-text);
+}
+[data-goal-result='missed'] {
+  color: var(--wait-text);
 }
 
 /* Code blocks in task text are highlighted by rehype-highlight, which marks
