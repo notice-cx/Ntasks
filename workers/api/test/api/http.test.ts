@@ -3,6 +3,7 @@
 import type { Area, TaskEngine } from '@ntasks/domain';
 import { env, exports } from 'cloudflare:workers';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { createWorker } from '../../src/worker.ts';
 import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
 import { api, get, grantedOnly, NOBODY, ORIGIN, worker, type TestApi } from './helpers.ts';
 
@@ -45,6 +46,21 @@ describe('who may read', () => {
     const response = await worker(null).fetch(new Request(`${ORIGIN}/api/tasks/projects`), env);
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: 'sign_in_required' });
+  });
+
+  it('denies a backup without challenging the credential when verification throws', async () => {
+    const unavailable = createWorker({
+      authenticator: () => ({
+        async authenticate() {
+          throw new Error('private diagnostic');
+        },
+        challenge: () => new Response(null, { status: 401 }),
+      }),
+    });
+    const response = await unavailable.fetch(new Request(`${ORIGIN}/api/backup`), env);
+    expect(response.status).toBe(503);
+    expect(response.headers.has('www-authenticate')).toBe(false);
+    expect(await response.json()).toEqual({ error: 'authentication_unavailable' });
   });
 
   it('refuses a sender without the read scope', async () => {
