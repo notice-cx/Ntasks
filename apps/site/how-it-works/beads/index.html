@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="canonical" href="https://ntasks.notice.cx/how-it-works/beads/" />
+    <meta property="og:site_name" content="Ntasks" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ntasks.notice.cx/how-it-works/beads/" />
+    <!--product-head-->
+    <!--icons-->
+    <!--theme-->
+    <script type="module" src="/src/appearance.ts"></script>
+    <link rel="stylesheet" href="/src/how-it-works.css" />
+    <link rel="stylesheet" href="/src/guides.css" />
+  </head>
+  <body>
+    <!--site-header-->
+    <main id="main" class="how guide wrap">
+      <div class="how-intro">
+        <a class="guide-back" href="/how-it-works/#beads">← How it works</a>
+        <h1><!--Ntasks--> vs Beads</h1>
+        <p>We started with <a href="https://github.com/gastownhall/beads">Steve Yegge’s Beads</a> inside NoticeOS. We kept its model of linked work and built a separate service so people could make decisions alongside their agents.</p>
+      </div>
+
+      <section class="comparison" aria-label="Choosing a task system">
+        <div>
+          <h2>Stay with Beads</h2>
+          <p>Choose it when your team works in the terminal, wants to branch and merge task history with Dolt or relies on reusable workflows called formulas.</p>
+        </div>
+        <div>
+          <h2>Try Ntasks</h2>
+          <p>Choose it when you want to review decisions in a browser, share tasks across products or require a test result from a specific service before an agent can mark a task done.</p>
+        </div>
+      </section>
+
+      <section class="guide-section" aria-labelledby="handoff">
+        <h2 id="handoff">The same handoff, step by step</h2>
+        <p>Think of the <a href="/how-it-works/">offline map example</a>. An agent can save directions while the map download waits for your decision. Once both tasks finish, testing can start. Here’s how an agent works through that dependency in each system.</p>
+        <table>
+          <thead>
+            <tr><th scope="col">Action</th><th scope="col">Beads CLI</th><th scope="col">Ntasks MCP tools</th></tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Find ready work</th><td><code>bd ready</code></td><td><code>list_tasks</code> with <code>ready: true</code></td></tr>
+            <tr><th scope="row">Claim a task</th><td><code>bd update … --claim</code></td><td><code>claim_task</code></td></tr>
+            <tr><th scope="row">Read the task</th><td><code>bd show</code></td><td><code>get_task</code></td></tr>
+            <tr><th scope="row">Finish the work</th><td><code>bd close</code></td><td><code>close_task</code></td></tr>
+          </tbody>
+        </table>
+        <p class="guide-note">These are the command and tool names. See the <a href="https://github.com/gastownhall/beads">Beads guide</a> and the <a href="/docs/agents#working-on-a-task">Ntasks agent guide</a> for their inputs.</p>
+      </section>
+
+      <section class="how-row">
+        <h2>What changes for your team?</h2>
+        <div>
+          <h3>Where the work lives</h3>
+          <p>Beads versions its database with Dolt. Ntasks runs on Cloudflare and records each task’s history in its workspace’s SQLite database. The web app, HTTP API and agents all use that same store.</p>
+          <h3>Who owns an unfinished task</h3>
+          <p>Beads supports claims that expire as leases. An Ntasks claim survives a quiet session. The holder can release or close the task, or someone with permission can take over.</p>
+          <h3>Where you make a decision</h3>
+          <p>In Ntasks, open <a href="/docs/web-app#waiting-for-you">Waiting for you</a> to compare the options and see what each answer unlocks. The next agent can read your choice on the linked decision.</p>
+        </div>
+      </section>
+
+      <section class="how-row">
+        <h2>Can I bring my existing tasks?</h2>
+        <div>
+          <p>The migration tool can bring over a supported Beads hub on Dolt. It keeps task IDs, comments and supported links, and rebuilds each task’s history. It’s a one-time move. The two systems don’t sync.</p>
+          <p>Check the export locally first. Multiple Dolt branches, hyphenated prefixes, compacted tasks and workflows such as formulas or molecules can prevent import. If anything fails to map, the importer reports the problems and writes nothing.</p>
+          <a class="text-link" href="https://github.com/notice-cx/Ntasks/blob/main/tools/migrate/README.md#run-a-migration">Check migration requirements <svg class="icon" aria-hidden="true"><use href="#i-out" /></svg></a>
+          <a class="text-link" href="/docs/concepts#ntasks-and-beads">Compare the task models <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+        </div>
+      </section>
+    </main>
+    <!--site-footer-->
+  </body>
+</html>

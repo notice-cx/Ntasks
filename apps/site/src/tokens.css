@@ -68,7 +68,7 @@
   font-size: 0;
   letter-spacing: 0;
 }
-:is(h1, h2, h3) .wordmark {
+:is(h1, h2) .wordmark {
   font-size: 0.85em;
   margin-inline: 0.045em;
 }

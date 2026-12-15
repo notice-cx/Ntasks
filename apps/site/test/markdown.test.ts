@@ -68,12 +68,13 @@ test('an image in raw HTML gets a path the build bundles', () => {
   assert.match(html, /src="\.\/images\/how-ntasks-works\.svg"/);
 });
 
-test('heading wordmarks preserve the anchor, escaped text and ordinary names in paragraphs', () => {
-  const html = render('## Ntasks & Notice\n\nNtasks and NoticeOS');
-  assert.match(html, /id="ntasks--notice"/u);
-  assert.equal(html.match(/class="wordmark"/gu)?.length, 2);
-  assert.match(html, /<span>Ntasks<\/span><\/span> &amp; /u);
-  assert.match(html, /<p>Ntasks and NoticeOS<\/p>/u);
+test('the docs keep product names as plain text in headings and page titles', () => {
+  const env = { relativePath: 'example.md', title: '' };
+  const html = md.render('# Why Ntasks\n\n## Ntasks and Notice', env);
+  assert.equal(env.title, 'Why Ntasks');
+  assert.match(html, /id="why-ntasks"[^>]*>Why Ntasks/u);
+  assert.match(html, /id="ntasks-and-notice"[^>]*>Ntasks and Notice/u);
+  assert.doesNotMatch(html, /class="wordmark"/u);
 });
 
 test('a mermaid block becomes a diagram that carries its source', () => {
