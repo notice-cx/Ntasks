@@ -65,14 +65,14 @@
       <section class="how-row" id="beads" aria-labelledby="beads-title">
         <div>
           <h2 id="beads-title">What comes from Beads</h2>
-          <p>Ntasks grew out of NoticeOS, where we tracked work with <a href="https://github.com/gastownhall/beads">Steve Yegge’s Beads</a>. We built on its idea of giving agents a shared memory for work.</p>
-          <a class="text-link" href="/how-it-works/beads/">Compare Ntasks and Beads <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+          <p>Steve Yegge created <a href="https://github.com/gastownhall/beads">Beads</a> to help his coding agents remember unfinished work across sessions. We used it inside NoticeOS and adapted its ideas to product work.</p>
+          <a class="text-link" href="/how-it-works/beads/">Read the story behind Ntasks <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
         </div>
         <div>
           <h3>The idea we kept</h3>
-          <p>In both systems, tasks form a dependency graph. Each link says what has to finish first. An agent can ask what’s ready and claim a task, like saving directions while the map download waits for your answer.</p>
-          <h3>What we built differently</h3>
-          <p>Beads uses a command line and a versioned Dolt database. Ntasks implements the model independently, with a SQLite database per workspace. You answer decisions in the web app’s <a href="/docs/web-app#waiting-for-you">Waiting for you</a> view. Agents can read your answer through their tools.</p>
+          <p>Link tasks by what needs to finish first. An agent can ask what’s ready and claim a task. That’s why Codex can save directions while the map download waits for your answer.</p>
+          <h3>How we use it for product decisions</h3>
+          <p>You choose the map size in the web app. Agents can read your answer, check that the map works offline and record how often hikers can open it. The next session can see both the decision and its result.</p>
         </div>
       </section>
 

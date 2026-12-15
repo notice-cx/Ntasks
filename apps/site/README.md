@@ -1,7 +1,7 @@
 # The Ntasks website
 
 The site at [ntasks.notice.cx](https://ntasks.notice.cx): the landing page at
-`/`, the walkthrough at `/how-it-works/` with its Beads comparison, the builder guide at `/build/`, the Markdown in [`docs/`](../../docs/) rendered as the docs at
+`/`, the walkthrough at `/how-it-works/` with the story of how Beads influenced Ntasks, the builder guide at `/build/`, the Markdown in [`docs/`](../../docs/) rendered as the docs at
 `/docs/`, and the Shared Work Protocol in [`spec/`](../../spec/) at
 `/spec/`, the last two with search, a sidebar and light and dark themes.
 The landing page and docs share the theme preference, Inter text and a
