@@ -37,8 +37,10 @@ export function createWorker(options: WorkerOptions) {
         if (hook !== undefined) return await githubReceiver(request, env, hook);
         const authenticator = options.authenticator(env);
         const sender = await signedIn(authenticator, request);
-        // A sign-in that fails on a missing table would send the person to sign in again and again.
-        if (sender === 'failed') return (await databaseBehind(env.DB)) ?? authenticator.challenge(request);
+        // A failed check says nothing about the credential. Challenging here can
+        // make a client discard a working token during a storage outage.
+        if (sender === 'failed')
+          return (await databaseBehind(env.DB)) ?? json({ error: 'authentication_unavailable' }, 503);
         if (!sender) return authenticator.challenge(request);
         if (pathname === MCP_PATH) {
           return await serveTaskMcp(
@@ -65,7 +67,7 @@ async function signedIn(authenticator: Authenticator, request: Request): Promise
   try {
     return await authenticator.authenticate(request);
   } catch {
-    // A sign-in that fails is a sign-in refused; the reason stays in the server log.
+    // Exceptions can carry credential or database details.
     console.error('sign-in failed');
     return 'failed';
   }
