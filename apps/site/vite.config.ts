@@ -9,7 +9,7 @@ import {
   CLAUDE_VIEWBOX,
 } from '../../packages/ui/src/components/ui/brand-marks.ts';
 import { docsList } from './lib/landing-docs.ts';
-import { inlineMark, wordmark } from './lib/mark.ts';
+import { withWordmarks, wordmark } from './lib/mark.ts';
 import { DESCRIPTION, DOCS_BASE, PRODUCT_TITLE, SITE_TITLE } from './lib/site.ts';
 import { headHtml, iconHead, socialHead } from './lib/social.ts';
 import { withStatcounter } from './lib/statcounter.ts';
@@ -45,7 +45,6 @@ function landing(): Plugin {
         ? 'Follow a decision through a team of AI agents. See how Ntasks tracks dependencies, carries work across sessions and checks results.'
         : DESCRIPTION;
       const header = read('apps/site/partials/header.html').toString();
-      const mark = inlineMark(read('apps/web/public/brand/notice-icon.svg').toString(), 'mark');
       const page = withStatcounter(html)
         .replace('<!--theme-->', read('apps/site/partials/theme.html').toString())
         .replace(
@@ -55,9 +54,8 @@ function landing(): Plugin {
         .replace('<!--site-footer-->', read('apps/site/partials/footer.html').toString())
         .replaceAll('<!--Ntasks-->', wordmark('Ntasks'))
         .replaceAll('<!--Notice-->', wordmark('Notice'))
-        .replaceAll('<!--mark-->', mark)
         .replace('<!--agent-marks-->', agentMarks)
-        .replace('<!--social-title-->', PRODUCT_TITLE)
+        .replace('<!--social-title-->', withWordmarks(PRODUCT_TITLE))
         .replace(
           '<!--product-head-->',
           headHtml([
