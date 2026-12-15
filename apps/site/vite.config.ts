@@ -44,9 +44,9 @@ const guides = [
   },
   {
     file: 'how-it-works/beads/index.html',
-    title: 'Ntasks vs Beads',
+    title: 'From Beads to Ntasks',
     description:
-      'Compare the same handoff in Beads and Ntasks. See how they store work, handle claims and support a move from a Dolt hub.',
+      'How we adapted Steve Yegge’s ideas from Beads to product decisions, independent checks and measured results.',
   },
   {
     file: 'build/index.html',

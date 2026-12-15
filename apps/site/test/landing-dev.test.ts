@@ -32,7 +32,7 @@ test('the dev server serves the guides and the images on the site and social car
       if (path === '/how-it-works/') assert.match(html, /<title>How Ntasks works<\/title>/u);
       if (path === '/build/') assert.match(html, /<title>Build with Ntasks<\/title>/u);
       if (path === '/how-it-works/beads/') {
-        assert.match(html, /<title>Ntasks vs Beads<\/title>/u);
+        assert.match(html, /<title>From Beads to Ntasks<\/title>/u);
         continue;
       }
       const images = imageUrls(html)

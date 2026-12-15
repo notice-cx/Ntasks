@@ -6,15 +6,11 @@
   margin-bottom: 18px;
   font-weight: 510;
 }
-.guide .text-link + .text-link {
-  margin-left: 20px;
-}
 .guide .how-intro p {
   max-width: 680px;
   margin-top: 22px;
 }
 .guide .how-row h2,
-.guide-section h2,
 .build-demo h2 {
   font-size: clamp(32px, 3.5vw, 46px);
 }
@@ -22,56 +18,65 @@
 .guide .command:first-child {
   margin-top: 0;
 }
-.guide-section,
-.build-demo {
-  padding-bottom: clamp(48px, 6vw, 86px);
+.product-story {
+  padding: clamp(20px, 3vw, 36px);
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-raise);
 }
-.guide-section > p {
-  max-width: 72ch;
+.product-story ol {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
 }
-.comparison,
-.build-demo {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
-  gap: 6%;
+.product-story li {
+  position: relative;
+  padding-left: 30px;
 }
-.comparison {
-  margin-bottom: clamp(52px, 6vw, 86px);
-  padding-block: 38px;
-  border-block: 1px solid var(--border);
+.product-story li:not(:last-child) {
+  padding-bottom: 24px;
 }
-.comparison h2 {
-  font-size: clamp(26px, 2.8vw, 36px);
+.product-story li:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  left: 6px;
+  height: 100%;
+  border-left: 1px solid var(--border-strong);
 }
-.guide table {
-  width: 100%;
-  text-align: left;
-  border-collapse: collapse;
-  table-layout: fixed;
-  margin-top: 30px;
+.product-story li::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 0;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent-text);
+  box-shadow: 0 0 0 4px var(--surface);
 }
-.guide :is(td, th) {
-  border-bottom: 1px solid var(--border);
-  padding: 18px 10px;
-  overflow-wrap: anywhere;
+.product-story li:nth-child(2)::after {
+  background: var(--success);
 }
-.guide th {
-  font-weight: 570;
-  letter-spacing: -0.015em;
+.product-story li:last-child::after {
+  background: var(--goal-missed);
 }
-.guide th:first-child {
-  width: 28%;
-  padding-left: 0;
+.product-story strong {
+  font-weight: 590;
 }
-.guide thead {
-  color: var(--ink-2);
+.product-story p {
+  font-size: 16px;
+  margin-top: 4px;
 }
 .guide .guide-note {
   font-size: 15px;
   margin-top: 20px;
 }
 .build-demo {
+  display: grid;
+  gap: 6%;
+  padding-bottom: clamp(48px, 6vw, 86px);
   align-items: center;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
 }
@@ -116,8 +121,6 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 900px) {
-  .guide-section,
-  .comparison,
   .build-demo {
     grid-template-columns: minmax(0, 1fr);
     max-width: 580px;
@@ -126,20 +129,6 @@
   }
 }
 @media (max-width: 600px) {
-  .guide .text-link + .text-link {
-    display: flex;
-    margin-left: 0;
-  }
-  .guide :is(td, th) {
-    font-size: 14px;
-    padding: 12px 5px;
-  }
-  .guide th:first-child {
-    width: 25%;
-  }
-  .guide th:last-child {
-    width: 43%;
-  }
   .guide .command code {
     font-size: 13px;
   }
