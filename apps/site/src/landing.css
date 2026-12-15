@@ -3,7 +3,9 @@
 *::after {
   box-sizing: border-box;
 }
-
+.brand {
+  font-size: 27px;
+}
 html {
   -webkit-text-size-adjust: 100%;
   scroll-padding-top: 24px;
@@ -226,6 +228,10 @@ summary:focus-visible,
   font-size: 14px;
   font-weight: 500;
 }
+.header-nav [aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 5px;
+}
 .header-nav {
   margin-right: auto;
   margin-left: 22px;
@@ -348,7 +354,7 @@ summary:focus-visible,
   line-height: 1.03;
   letter-spacing: -0.038em;
 }
-.hero h1 span {
+.hero h1 > span {
   color: #b4c9ff;
   display: block;
 }
@@ -997,7 +1003,7 @@ fieldset p,
   line-height: 1.05;
   letter-spacing: -0.043em;
 }
-.section h2 span {
+.section h2 > span:not(.wordmark) {
   display: block;
   color: var(--ink-3);
 }
@@ -1113,36 +1119,97 @@ fieldset p,
   align-items: center;
 }
 .notice-example {
-  padding: clamp(20px, 3vw, 40px);
+  padding: clamp(18px, 3vw, 36px);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+.trail-heading,
+.trail-task,
+.visits-heading,
+.visits-time {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.trail-heading img {
+  width: min(27%, 94px);
+  height: auto;
+  aspect-ratio: 1.4;
+  object-fit: cover;
+  border-radius: 6px;
 }
 .notice-example p {
-  max-width: 56ch;
-  font-size: 16px;
-  margin-top: 12px;
+  margin-top: 4px;
+  font-size: 15px;
+  line-height: 1.45;
 }
-.notice-example p:first-child {
-  margin: 0 0 12px;
+.trail-heading p {
   font-size: 14px;
 }
-.notice-example dl {
-  display: flex;
-  gap: 12%;
-  margin: 20px 0 0;
+.visits {
+  margin-block: 20px;
+  padding-block: 20px;
   border-block: 1px solid var(--border);
-  padding-block: 16px;
 }
-.notice-example dt {
+.visits-heading,
+.visits-time {
+  justify-content: space-between;
+}
+.visits-heading {
+  font-weight: 550;
+}
+.visits-heading strong {
+  font-size: 30px;
+  line-height: 1;
+  letter-spacing: -0.045em;
+}
+.visits-plot,
+.visits-time {
+  margin-left: 3.65em;
+  font-size: clamp(12px, 1.2vw, 14px);
+  font-variant-numeric: tabular-nums;
   color: var(--ink-2);
-  font-size: 14px;
 }
-.notice-example dd {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 560;
-  letter-spacing: -0.035em;
+.visits-plot {
+  position: relative;
+  height: 120px;
+  margin-block: 12px;
+}
+.visits-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.visits-plot defs,
+.visits-plot path[fill="none"] {
+  color: var(--accent-text);
+}
+.visits-plot span,
+.visits-plot b {
+  position: absolute;
+  transform: translateY(-50%);
+  right: calc(100% + 0.65em);
+}
+.visits-plot b {
+  top: 12%;
+  right: 0;
+  background: var(--surface);
+  padding-left: 0.55em;
+  font-weight: 570;
+}
+.trail-task {
+  align-items: flex-start;
+  gap: 10px;
+}
+.trail-task .icon {
+  flex: none;
+  color: var(--success);
+  margin-top: 4px;
+}
+.trail-task strong {
+  font-weight: 600;
 }
 .shortfall {
   color: var(--goal-missed);
@@ -1358,7 +1425,7 @@ body:has(.not-found) .header-nav a {
   .section p {
     max-width: 56ch;
   }
-  .section h2 span {
+  .section h2 > span:not(.wordmark) {
     display: inline;
   }
   .section h2 {
@@ -1380,15 +1447,11 @@ body:has(.not-found) .header-nav a {
   .wrap {
     width: calc(100% - 40px);
   }
-  .brand > span {
+  .brand {
     font-size: 23px;
   }
-  .brand {
-    gap: 7px;
-  }
-  .brand .mark {
-    width: 21px;
-    height: 21px;
+  .header-nav {
+    gap: 14px;
   }
   .header-nav,
   .header-actions {
@@ -1531,6 +1594,12 @@ body:has(.not-found) .header-nav a {
   }
   .footer-nav {
     gap: 10px 16px;
+  }
+}
+@media (max-width: 500px) {
+  .header-actions .header-cta,
+  .header-actions .github {
+    display: none;
   }
 }
 @media (max-width: 370px) {
@@ -1677,7 +1746,7 @@ body:has(.not-found) .header-nav a {
     .header-nav a,
     .header-actions :is(.github, .icon-link),
     .hero,
-    .hero :is(h1 span, .hero-text, .license) {
+    .hero :is(h1 > span, .hero-text, .license) {
       transition: color 0s .52s;
     }
   }
@@ -1763,7 +1832,7 @@ body:has(.not-found) .header-nav a {
   color: white;
   background: #162b48;
 }
-:root:not(.dark) .hero h1 span {
+:root:not(.dark) .hero h1 > span {
   color: #294bc9;
 }
 :root:not(.dark) .hero .secondary {

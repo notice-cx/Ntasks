@@ -6,20 +6,12 @@
     <meta name="robots" content="noindex" />
     <title>Page not found · Ntasks</title>
     <!--icons-->
-    <script>
-      try {
-        const saved = localStorage.getItem('vitepress-theme-appearance');
-        const dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', dark);
-      } catch {
-        document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);
-      }
-    </script>
-    <script type="module" src="./src/landing.ts"></script>
+    <!--theme-->
+    <script type="module" src="./src/appearance.ts"></script>
   </head>
   <body>
     <header class="site-header wrap">
-      <a class="brand" href="/" aria-label="Ntasks home"><!--mark--><span>Ntasks</span></a>
+      <a class="brand" href="/" aria-label="Ntasks home"><!--Ntasks--></a>
       <nav class="header-nav" aria-label="Main">
         <a href="/docs/">Docs</a>
       </nav>

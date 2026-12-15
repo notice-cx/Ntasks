@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="154" viewBox="0 0 520 154">
+  <defs>
+    <path id="ridge" d="M-60 85C20 38 44 88 81 43S168 3 199 37S258 65 295 27S355 28 408 2S488 39 561 12"/>
+    <g id="contours" fill="none" stroke="#899970" stroke-width="1">
+      <use href="#ridge"/>
+      <use href="#ridge" y="9"/>
+      <use href="#ridge" y="18"/>
+      <use href="#ridge" y="27"/>
+    </g>
+    <path id="route" d="M94 113Q101 116 112 101L130 86Q136 82 131 77L118 66Q113 60 119 59L151 56L177 71Q181 73 186 71L214 60L243 78Q251 83 241 90L220 106Q215 114 228 112L270 106L293 93Q300 90 304 93L325 102L351 83L372 79L360 64Q354 57 365 57L390 58L409 36"/>
+  </defs>
+  <rect width="520" height="154" fill="#e9edd8"/>
+  <path fill="#c9dfc0" d="M0 0H234L210 33L184 45L162 31L93 63L98 95L51 108L39 149L0 130ZM282 154L285 116L323 107L335 67L357 16L399 7L443 27L470 25L482 0H520V154Z"/>
+  <path fill="#accfae" d="M0 0H152L117 33L78 46L39 82L0 91ZM333 154L349 104L392 80L410 80L436 46L520 68V154Z"/>
+  <g opacity=".33">
+    <use href="#contours" y="-72"/>
+    <use href="#contours" y="-36"/>
+    <use href="#contours"/>
+    <use href="#contours" y="36"/>
+    <use href="#contours" y="72"/>
+    <use href="#contours" y="108"/>
+    <use href="#contours" y="144"/>
+  </g>
+  <path fill="#94cde5" d="M306-5C271 23 311 36 279 58S292 82 275 108S251 125 244 160H193C196 144 186 138 211 132S249 124 256 105S242 81 263 56S263 17 294-5Z"/>
+  <path fill="none" stroke="#fffdf3" stroke-width="5" d="M-10 128Q52 113 91 115T140 131T166 166M500-8Q483 39 432 83T418 164"/>
+  <path fill="none" stroke="#6c8056" stroke-width="2" stroke-dasharray="4 4" d="M-2 8L38 35L45 59L83 72L94 113M130 86L171 103L158 133L185 142L200 160M325 102L357 133L413 140L429 126L474 119L526 131M390 58L425 62L446 46L453 54L500 52L526 39"/>
+  <use href="#route" stroke="#fff" stroke-width="8" fill="none" stroke-linejoin="round"/>
+  <use href="#route" stroke="#304ad2" stroke-width="4" fill="none" stroke-linejoin="round"/>
+  <circle cx="94" cy="113" r="7" stroke="#304ad2" stroke-width="4" fill="#fff"/>
+  <path fill="#2039b5" stroke="white" stroke-width="2" d="M409 40Q396 26 396 18a13 13 0 1 1 26 0Q422 26 409 40"/>
+  <circle cx="409" cy="18" r="5" fill="#fff"/>
+  <text x="184" y="38" font-family="Arial, sans-serif" font-size="15" font-weight="bold" fill="#405741" stroke="#e9edd8" stroke-width="4" paint-order="stroke" text-anchor="middle">Bluff Trail</text>
+</svg>

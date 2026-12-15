@@ -73,6 +73,7 @@ export function llmsText(index: string): string {
     `> ${DESCRIPTION}`,
     '',
     `- [Website](${SITE_ORIGIN}/)`,
+    `- [How it works](${SITE_ORIGIN}/how-it-works/)`,
     `- [Source code](${REPOSITORY})`,
     `- [Documentation](${SITE_ORIGIN}${DOCS_BASE})`,
     `- [Shared Work Protocol](${SITE_ORIGIN}${SPEC_BASE}): Public specification, MCP profile, HTTP binding and schemas.`,

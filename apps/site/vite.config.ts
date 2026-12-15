@@ -9,13 +9,13 @@ import {
   CLAUDE_VIEWBOX,
 } from '../../packages/ui/src/components/ui/brand-marks.ts';
 import { docsList } from './lib/landing-docs.ts';
-import { inlineMark } from './lib/mark.ts';
+import { inlineMark, wordmark } from './lib/mark.ts';
 import { DESCRIPTION, DOCS_BASE, PRODUCT_TITLE, SITE_TITLE } from './lib/site.ts';
 import { headHtml, iconHead, socialHead } from './lib/social.ts';
 import { withStatcounter } from './lib/statcounter.ts';
 import { landingSchema, llmsText } from './lib/discovery.ts';
 
-// The landing page, index.html, and the site's 404 page, built into dist/.
+// The product pages and the site's 404 page are built into dist/.
 // VitePress then builds the docs into dist/docs/ (.vitepress/config.ts).
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
@@ -38,23 +38,37 @@ const agentMarks = `
 function landing(): Plugin {
   return {
     name: 'ntasks-landing',
-    transformIndexHtml(html, { server }) {
+    transformIndexHtml(html, { server, filename }) {
+      const how = normalizePath(filename).endsWith('/how-it-works/index.html');
+      const title = how ? 'How Ntasks works' : SITE_TITLE;
+      const description = how
+        ? 'Follow a decision through a team of AI agents. See how Ntasks tracks dependencies, carries work across sessions and checks results.'
+        : DESCRIPTION;
+      const header = read('apps/site/partials/header.html').toString();
       const mark = inlineMark(read('apps/web/public/brand/notice-icon.svg').toString(), 'mark');
       const page = withStatcounter(html)
+        .replace('<!--theme-->', read('apps/site/partials/theme.html').toString())
+        .replace(
+          '<!--site-header-->',
+          how ? header.replace('class="how-link"', 'class="how-link" aria-current="page"') : header,
+        )
+        .replace('<!--site-footer-->', read('apps/site/partials/footer.html').toString())
+        .replaceAll('<!--Ntasks-->', wordmark('Ntasks'))
+        .replaceAll('<!--Notice-->', wordmark('Notice'))
         .replaceAll('<!--mark-->', mark)
         .replace('<!--agent-marks-->', agentMarks)
         .replace('<!--social-title-->', PRODUCT_TITLE)
         .replace(
           '<!--product-head-->',
           headHtml([
-            ['title', {}, SITE_TITLE],
-            ['meta', { property: 'og:title', content: SITE_TITLE }],
-            ['meta', { name: 'twitter:title', content: SITE_TITLE }],
-            ['meta', { name: 'description', content: DESCRIPTION }],
-            ['meta', { property: 'og:description', content: DESCRIPTION }],
-            ['meta', { name: 'twitter:description', content: DESCRIPTION }],
+            ['title', {}, title],
+            ['meta', { property: 'og:title', content: title }],
+            ['meta', { name: 'twitter:title', content: title }],
+            ['meta', { name: 'description', content: description }],
+            ['meta', { property: 'og:description', content: description }],
+            ['meta', { name: 'twitter:description', content: description }],
             ...socialHead,
-            landingSchema,
+            ...(how ? [] : [landingSchema]),
           ]),
         )
         .replace('<!--icons-->', headHtml(iconHead))
@@ -77,7 +91,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    rolldownOptions: { input: { index: 'index.html', notFound: '404.html' } },
+    rolldownOptions: { input: { index: 'index.html', howItWorks: 'how-it-works/index.html', notFound: '404.html' } },
   },
   plugins: [landing()],
 });

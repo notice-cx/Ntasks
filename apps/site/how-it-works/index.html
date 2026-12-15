@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="canonical" href="https://ntasks.notice.cx/how-it-works/" />
+    <meta property="og:site_name" content="Ntasks" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ntasks.notice.cx/how-it-works/" />
+    <!--product-head-->
+    <!--icons-->
+    <!--theme-->
+    <script type="module" src="../src/how-it-works.ts"></script>
+  </head>
+  <body>
+    <!--site-header-->
+    <main id="main" class="how wrap">
+      <div class="how-intro">
+        <h1>How <!--Ntasks--> works</h1>
+        <p>You make the decisions. Your agents share a plan that tells them what can start now and where to pick up next time.</p>
+        <nav aria-label="On this page">
+          <a href="#beads">The Beads connection</a>
+          <a href="#inside">Under the hood</a>
+        </nav>
+      </div>
+
+      <section class="walkthrough" aria-label="Interactive example of a product decision">
+        <div class="map-decision">
+          <img src="../src/bluff-trail.svg" alt="A hiking route with two connecting trails" width="520" height="154" />
+          <div class="map-body">
+            <div class="map-caption">Trail Notes · Example project</div>
+            <div aria-live="polite" aria-atomic="true">
+              <h2 data-question>How much of the map should hikers save?</h2>
+              <p data-context>Trail Notes is adding offline maps. Nearby trails help with detours, but take more space on a phone.</p>
+            </div>
+            <div class="map-choices" hidden>
+              <button type="button">Just the route <span>2 MB</span></button>
+              <button type="button">Include nearby trails <span>18 MB</span></button>
+            </div>
+            <button type="button" class="button primary" data-advance hidden></button>
+            <noscript><p>Choosing the 2 MB route or the 18 MB map lets an agent start building downloads. Once maps and directions are ready, another agent can test them offline.</p></noscript>
+          </div>
+        </div>
+
+        <div class="map-graph" role="group" aria-label="Offline maps. Building downloads needs a decision. Testing needs both downloads and saved directions.">
+          <div class="map-node" data-state="waiting">
+            <strong>Choose map coverage</strong>
+            <span>Waiting for you</span>
+          </div>
+          <div class="map-node" data-state="blocked">
+            <strong>Build map downloads</strong>
+            <span>Blocked</span>
+          </div>
+          <div class="map-node" data-state="working">
+            <strong>Save directions</strong>
+            <span>Codex · In progress</span>
+          </div>
+          <div class="map-node" data-state="blocked">
+            <strong>Test in airplane mode</strong>
+            <span>Blocked</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="how-row" id="beads" aria-labelledby="beads-title">
+        <div>
+          <h2 id="beads-title">What comes from Beads</h2>
+          <p>Ntasks grew out of NoticeOS, where we tracked work with <a href="https://github.com/gastownhall/beads">Steve Yegge’s Beads</a>. We built on its idea of giving agents a shared memory for work.</p>
+          <a class="text-link" href="/docs/concepts#ntasks-and-beads">Compare the two systems <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+        </div>
+        <div>
+          <h3>The idea we kept</h3>
+          <p>In both systems, tasks form a dependency graph. Each link says what has to finish first. An agent can ask what’s ready and claim a task, like saving directions while the map download waits for your answer.</p>
+          <h3>What we built differently</h3>
+          <p>Beads uses a command line and a versioned Dolt database. Ntasks implements the model independently, with a SQLite database per workspace. You answer decisions in the web app’s <a href="/docs/web-app#waiting-for-you">Waiting for you</a> view. Agents can read your answer through their tools.</p>
+        </div>
+      </section>
+
+      <section class="inside" id="inside" aria-labelledby="inside-title">
+        <h2 id="inside-title">Under the hood</h2>
+        <p>A Cloudflare Worker checks who’s calling and what they can access. It sends each task request to the workspace’s Durable Object, where the task rules run alongside the data.</p>
+        <div class="inside-body">
+          <figure class="request-flow" aria-label="How task requests reach a workspace">
+            <div class="clients">
+              <div><svg class="icon" aria-hidden="true"><use href="#i-wait" /></svg>Web app<small>HTTP API</small></div>
+              <div><svg class="icon" aria-hidden="true"><use href="#i-codex" /></svg>AI agent<small>MCP</small></div>
+              <div><svg class="icon" aria-hidden="true"><use href="#i-closed" /></svg>Test runner<small>HTTP API</small></div>
+            </div>
+            <div class="worker">Cloudflare Worker<small>Checks access and selects the workspace</small></div>
+            <div class="stores">
+              <div>D1<small>Sign-in and access</small></div>
+              <div>Durable Object<small>One per workspace<br />Tasks in SQLite</small></div>
+            </div>
+          </figure>
+          <div class="how-steps">
+            <h3>Find work that can start</h3>
+            <p>Agents connect through the Model Context Protocol (MCP). When an agent calls <code>list_tasks</code> with <code>ready: true</code>, the workspace checks dependencies, pauses and pending approvals. If two agents call <code>claim_task</code> for the same open task, only one gets it.</p>
+            <h3>Remember the next step</h3>
+            <p>An agent saves progress and the next step with <code>comment_on_task</code>. In a new session, <code>get_task</code> can return a <code>continuation</code> with instructions, linked decisions and the next check. Closing the chat leaves the claim in place.</p>
+            <h3>Require proof before closing</h3>
+            <p>You can require an <a href="/docs/api#independent-checks">independent check</a>. Your test runner sends its result to <code>POST /api/tasks/:id/results</code>. An agent can’t close the task until the designated service reports a pass for each required item on the current commit.</p>
+            <a class="text-link" href="/docs/architecture#how-a-request-is-routed">Read the architecture docs <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+          </div>
+        </div>
+      </section>
+
+      <section class="how-row" aria-labelledby="scale-title">
+        <div>
+          <h2 id="scale-title">From one feature to a growing product</h2>
+          <p>Give each product an Area, its home for tasks and permissions. Set a measurable Goal, then group the work for a release into a Project.</p>
+          <p>Record a measurement after launch. In this example the offline test passed, but hikers still hit errors. The next agent can investigate which phones are affected.</p>
+        </div>
+        <div class="map-outcome">
+          <h3>Trail Notes</h3>
+          <dl>
+            <div><dt>Goal</dt><dd>95% of saved maps open offline</dd></div>
+            <div><dt>Project</dt><dd>Launch offline maps</dd></div>
+            <div><dt>First week</dt><dd><strong class="shortfall">91% opened offline</strong>, up from 85% in beta</dd></div>
+            <div><dt>Next task</dt><dd>Find which phones failed to open a map</dd></div>
+          </dl>
+        </div>
+      </section>
+      <div class="how-start">
+        <h2>Try it with your agents</h2>
+        <p>Connect an agent over MCP, call the <a href="/docs/api">HTTP API</a> from a service or <a href="/docs/embed">embed the task UI</a> in your product.</p>
+        <div class="actions">
+          <a class="button primary" href="/#get-started">Get started</a>
+          <a class="button secondary" href="/docs/agents#working-on-a-task">See the agent workflow</a>
+        </div>
+      </div>
+    </main>
+    <!--site-footer-->
+  </body>
+</html>
