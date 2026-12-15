@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitepress';
 import { docsSidebar, pageSummary } from '../lib/docs-index.ts';
 import { docsMarkdownOptions } from '../lib/markdown.ts';
+import { wordmark } from '../lib/mark.ts';
 import { BRANCH, DESCRIPTION, DOCS_BASE, REPOSITORY, SITE_ORIGIN, SPEC_BASE } from '../lib/site.ts';
 import { iconHead, socialHead } from '../lib/social.ts';
 import { withStatcounter } from '../lib/statcounter.ts';
@@ -29,8 +30,8 @@ export default defineConfig({
   ignoreDeadLinks: 'localhostLinks',
   sitemap: {
     hostname: `${SITE_ORIGIN}${DOCS_BASE}`,
-    // The landing page is outside the docs' base, and has no page of its own here.
-    transformItems: (items) => [{ url: `${SITE_ORIGIN}/` }, ...items],
+    // The product pages sit outside the docs' base.
+    transformItems: (items) => [{ url: `${SITE_ORIGIN}/` }, { url: `${SITE_ORIGIN}/how-it-works/` }, ...items],
   },
   buildEnd(site) {
     // The sitemap includes the landing page, which sits outside the docs directory.
@@ -93,11 +94,13 @@ export default defineConfig({
   },
   markdown: docsMarkdownOptions,
   themeConfig: {
-    // The theme draws the mark before the title. The title links to the
+    siteTitle: wordmark('Ntasks'),
+    // The title links to the
     // landing page, which is outside the docs' base; `target` keeps the docs'
     // router from treating it as a docs page.
     logoLink: { link: '/', target: '_self' },
     nav: [
+      { text: 'How it works', link: `${SITE_ORIGIN}/how-it-works/`, target: '_self', noIcon: true },
       { text: 'Docs', link: '/', activeMatch: '^/' },
       { text: 'Spec', link: `${SITE_ORIGIN}${SPEC_BASE}`, target: '_self', noIcon: true },
     ],

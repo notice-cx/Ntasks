@@ -1,0 +1,11 @@
+    <script>
+      // The theme, before the first paint: the choice saved by this page's or
+      // the docs' switch, or the system's preference.
+      try {
+        const saved = localStorage.getItem('vitepress-theme-appearance');
+        const dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
+      } catch {
+        document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);
+      }
+    </script>

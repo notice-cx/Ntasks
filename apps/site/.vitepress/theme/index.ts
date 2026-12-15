@@ -23,7 +23,8 @@ export default {
       DefaultTheme.Layout,
       { class: { 'docs-site': site.value.base === DOCS_BASE } },
       {
-        'nav-bar-title-before': () => h('span', { class: 'nt-mark-slot', innerHTML: mark }),
+        'nav-bar-title-before': () =>
+          site.value.base === DOCS_BASE ? null : h('span', { class: 'nt-mark-slot', innerHTML: mark }),
         'doc-before': () =>
           typeof section === 'string'
             ? h('nav', { class: 'docs-path', 'aria-label': 'Breadcrumb' }, [

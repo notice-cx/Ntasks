@@ -15,7 +15,7 @@ function imageUrls(html: string): string[] {
   return urls.filter((url) => url !== '');
 }
 
-test('the landing dev server serves the images for the homepage and social cards', async () => {
+test('the dev server serves both product pages and their images and social cards', async () => {
   const server = await createServer({
     root: site,
     configFile: `${site}vite.config.ts`,
@@ -26,9 +26,10 @@ test('the landing dev server serves the images for the homepage and social cards
     await server.listen();
     const origin = server.resolvedUrls?.local[0];
     assert.ok(origin);
-    for (const path of ['/', '/design/social-card.html']) {
+    for (const path of ['/', '/how-it-works/', '/design/social-card.html']) {
       const page: URL = new URL(path, origin);
       const html = await (await fetch(page)).text();
+      if (path === '/how-it-works/') assert.match(html, /<title>How Ntasks works<\/title>/u);
       const images = imageUrls(html)
         .map((url) => new URL(url, page))
         .filter((url) => url.origin === page.origin);

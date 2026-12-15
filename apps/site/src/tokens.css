@@ -52,6 +52,27 @@
   --shadow-pop: 0 0 0 1px rgb(255 255 255 / 0.06), 0 24px 48px -24px rgb(0 0 0 / 0.6);
 }
 
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  font: 500 1em/1 var(--font-wordmark);
+  letter-spacing: -0.015em;
+}
+.wordmark svg {
+  height: 0.8em;
+  flex: none;
+  margin-right: 0.035em;
+}
+/* The mark replaces the N visually. Keep the full name for selection and speech. */
+.wordmark span::first-letter {
+  font-size: 0;
+  letter-spacing: 0;
+}
+:is(h1, h2, h3) .wordmark {
+  font-size: 0.85em;
+  margin-inline: 0.045em;
+}
+
 /* A picture drawn in each theme shows the one for the page's theme. */
 .dark .only-light,
 :root:not(.dark) .only-dark {
