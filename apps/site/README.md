@@ -1,7 +1,7 @@
 # The Ntasks website
 
 The site at [ntasks.notice.cx](https://ntasks.notice.cx): the landing page at
-`/`, the illustrated walkthrough at `/how-it-works/`, the Markdown in [`docs/`](../../docs/) rendered as the docs at
+`/`, the walkthrough at `/how-it-works/` with its Beads comparison, the builder guide at `/build/`, the Markdown in [`docs/`](../../docs/) rendered as the docs at
 `/docs/`, and the Shared Work Protocol in [`spec/`](../../spec/) at
 `/spec/`, the last two with search, a sidebar and light and dark themes.
 The landing page and docs share the theme preference, Inter text and a
@@ -10,7 +10,7 @@ Stack Sans Notch wordmark. The illustration follows the visitor’s theme.
 | Path | Holds |
 |---|---|
 | `protocol/` | The Shared Work Protocol: VitePress reads `spec/` in place and serves it at `/spec/` with the docs' theme, and copies `spec/schemas/` to `/spec/v0/schemas/`, the address each schema's `$id` names |
-| `index.html`, `how-it-works/`, `404.html`, `partials/`, `src/` | The product and error pages built with Vite, with shared navigation and theme. The homepage’s handoff uses the domain’s `nextCheck` rule with simulated link checker results. The offline map decision on How it works runs in the browser with example data |
+| `index.html`, `how-it-works/`, `build/`, `404.html`, `partials/`, `src/` | The product and error pages built with Vite, with shared navigation and theme. The homepage’s handoff uses the domain’s `nextCheck` rule with simulated link checker results. The offline map decision on How it works runs in the browser with example data |
 | `.vitepress/` | The docs: [VitePress](https://vitepress.dev) reads `docs/` in place, with its default theme in those colours and fonts |
 | `lib/` | The rules both builds share: how the docs' Markdown renders, the sidebar, the link check |
 | `src/tokens.css` | The colours and fonts both builds use, taken from www.notice.cx |

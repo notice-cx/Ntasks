@@ -35,22 +35,40 @@ const agentMarks = `
   <symbol id="i-claude" viewBox="${CLAUDE_VIEWBOX}"><path fill="${CLAUDE_ORANGE}" stroke="none" d="${CLAUDE_PATH}"/></symbol>
   <symbol id="i-codex" viewBox="${BLOSSOM_VIEWBOX}"><path fill="currentColor" stroke="none" d="${BLOSSOM_PATH}"/></symbol>`;
 
+const guides = [
+  {
+    file: 'how-it-works/index.html',
+    title: 'How Ntasks works',
+    description:
+      'Follow a decision through a team of AI agents. See how Ntasks tracks dependencies, carries work across sessions and checks results.',
+  },
+  {
+    file: 'how-it-works/beads/index.html',
+    title: 'Ntasks vs Beads',
+    description:
+      'Compare the same handoff in Beads and Ntasks. See how they store work, handle claims and support a move from a Dolt hub.',
+  },
+  {
+    file: 'build/index.html',
+    title: 'Build with Ntasks',
+    description:
+      'Embed the React task UI, connect an agent over MCP and report independent checks from your test runner.',
+  },
+];
+
 function landing(): Plugin {
   return {
     name: 'ntasks-landing',
     transformIndexHtml(html, { server, filename }) {
-      const how = normalizePath(filename).endsWith('/how-it-works/index.html');
-      const title = how ? 'How Ntasks works' : SITE_TITLE;
-      const description = how
-        ? 'Follow a decision through a team of AI agents. See how Ntasks tracks dependencies, carries work across sessions and checks results.'
-        : DESCRIPTION;
+      const guide = guides.find(({ file }) => normalizePath(filename).endsWith('/' + file));
+      const { title, description } = guide ?? { title: SITE_TITLE, description: DESCRIPTION };
       const header = read('apps/site/partials/header.html').toString();
       const mark = inlineMark(read('apps/web/public/brand/notice-icon.svg').toString(), 'mark');
       const page = withStatcounter(html)
         .replace('<!--theme-->', read('apps/site/partials/theme.html').toString())
         .replace(
           '<!--site-header-->',
-          how ? header.replace('class="how-link"', 'class="how-link" aria-current="page"') : header,
+          guide ? header.replace(`href="/${guide.file.replace('index.html', '')}"`, '$& aria-current="page"') : header,
         )
         .replace('<!--site-footer-->', read('apps/site/partials/footer.html').toString())
         .replaceAll('<!--Ntasks-->', wordmark('Ntasks'))
@@ -68,7 +86,7 @@ function landing(): Plugin {
             ['meta', { property: 'og:description', content: description }],
             ['meta', { name: 'twitter:description', content: description }],
             ...socialHead,
-            ...(how ? [] : [landingSchema]),
+            ...(guide ? [] : [landingSchema]),
           ]),
         )
         .replace('<!--icons-->', headHtml(iconHead))
@@ -76,7 +94,12 @@ function landing(): Plugin {
       // The build bundles each file a relative URL names, such as
       // ../../docs/images/. The dev server serves only this folder at /, so
       // there a URL that leaves it goes through Vite's /@fs/ file route.
-      return server ? page.replaceAll('"../../', `"${FS_PREFIX}${normalizePath(repo).replace(/^\//u, '')}`) : page;
+      return server
+        ? page.replace(
+            /"(?:\.\.\/){2,3}(?=docs\/images\/)/gu,
+            `"${FS_PREFIX}${normalizePath(repo).replace(/^\//u, '')}`,
+          )
+        : page;
     },
     generateBundle() {
       this.emitFile({ type: 'asset', fileName: 'llms.txt', source: llmsText(read('docs/index.md').toString()) });
@@ -91,7 +114,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    rolldownOptions: { input: { index: 'index.html', howItWorks: 'how-it-works/index.html', notFound: '404.html' } },
+    rolldownOptions: { input: ['index.html', ...guides.map(({ file }) => file), '404.html'] },
   },
   plugins: [landing()],
 });

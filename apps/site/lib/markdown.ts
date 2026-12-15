@@ -2,7 +2,6 @@ import { posix } from 'node:path';
 import type { MarkdownOptions, MarkdownRenderer } from 'vitepress';
 import { BRANCH, REPOSITORY, SITE_ORIGIN, SPEC_BASE } from './site.ts';
 import { githubSlug } from './slug.ts';
-import { withWordmarks } from './mark.ts';
 
 // The Markdown in docs/ is written to read well on GitHub. These rules render
 // the same files on the site without changing them.
@@ -97,15 +96,9 @@ export function themeImages(html: string): string {
 export function docsMarkdown(md: MarkdownRenderer, options: DocsMarkdownOptions): void {
   md.core.ruler.push('ntasks-docs', (state) => {
     const page = (state.env as { relativePath?: string }).relativePath ?? '';
-    let heading = false;
     for (const block of state.tokens) {
-      if (block.type === 'heading_open') heading = block.tag === 'h1' || block.tag === 'h2';
-      if (block.type === 'heading_close') heading = false;
       for (const token of [block, ...(block.children ?? [])]) {
-        if (heading && token.type === 'text' && /\b(Ntasks|Notice)\b/u.test(token.content)) {
-          token.type = 'html_inline';
-          token.content = withWordmarks(md.utils.escapeHtml(token.content));
-        } else if (token.type === 'link_open') {
+        if (token.type === 'link_open') {
           const href = token.attrGet('href');
           const leaving = href ? (options.link ?? ((to, from) => docsLink(to, from, options)))(href, page) : undefined;
           if (leaving) token.attrSet('href', leaving);

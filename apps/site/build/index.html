@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="canonical" href="https://ntasks.notice.cx/build/" />
+    <meta property="og:site_name" content="Ntasks" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://ntasks.notice.cx/build/" />
+    <!--product-head-->
+    <!--icons-->
+    <!--theme-->
+    <script type="module" src="/src/appearance.ts"></script>
+    <link rel="stylesheet" href="/src/how-it-works.css" />
+    <link rel="stylesheet" href="/src/guides.css" />
+    <script type="module" src="/src/copy.ts"></script>
+  </head>
+  <body>
+    <!--site-header-->
+    <main id="main" class="how guide wrap">
+      <div class="how-intro">
+        <h1>Build with <!--Ntasks--></h1>
+        <p>Put decisions inside your product. Let agents pick up the work and have your test runner verify what they ship.</p>
+        <nav aria-label="On this page">
+          <a href="#react">Embed the UI</a>
+          <a href="#mcp">Connect an agent</a>
+          <a href="#checks">Report a check</a>
+        </nav>
+      </div>
+      <section class="build-demo" aria-labelledby="demo-title">
+        <div>
+          <h2 id="demo-title">Give people a place to decide</h2>
+          <p>Your team is changing sign-in. An agent needs to know whether to keep passwords. Show the options in your app, then let the agent read the answer from the same task.</p>
+          <a class="text-link" href="/docs/web-app#waiting-for-you">Explore the decision view <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+        </div>
+        <div class="build-picture">
+          <img class="only-dark" src="../../../docs/images/focus-dark.webp" width="1650" height="1140" alt="Waiting for you shows three sign-in options and what each means for the team." />
+          <img class="only-light" src="../../../docs/images/focus-light.webp" width="1650" height="1140" alt="Waiting for you shows three sign-in options and what each means for the team." />
+        </div>
+      </section>
+      <section class="how-row" id="react">
+        <div>
+          <h2>Embed the React app</h2>
+          <p>Use this component in a React 19 development app. Open <code>/tasks</code>, choose <strong>Waiting for you</strong> and answer the sign-in question. Reload to reset the sample tasks.</p>
+          <p>For real work, register a connected app, check the API version and pass the signed-in person’s token through <code>tokenSource</code>. Keep the sample data in development only.</p>
+          <a class="text-link" href="/docs/embed">Connect your workspace <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+        </div>
+        <div>
+          <div class="command">
+            <code>npm install @notice-cx/ntasks-ui react-router-dom@7</code>
+            <button class="copy" type="button" aria-label="Copy install command" data-copy>
+                <svg class="icon when-idle" aria-hidden="true"><use href="#i-copy" /></svg>
+                <svg class="icon when-copied" aria-hidden="true"><use href="#i-done" /></svg>
+              </button>
+          </div>
+          <div class="command snippet">
+            <pre><code>import { NtasksApp } from '@notice-cx/ntasks-ui';
+import { createFixtureTasksApi } from '@notice-cx/ntasks-ui/fixture';
+import '@notice-cx/ntasks-ui/styles.css';
+
+const api = {
+  ...createFixtureTasksApi(),
+  rememberWorkspace: false,
+};
+
+export default function App() {
+  return &lt;NtasksApp api={api} basePath="/tasks" /&gt;;
+}</code></pre>
+            <button class="copy" type="button" aria-label="Copy React example" data-copy>
+                <svg class="icon when-idle" aria-hidden="true"><use href="#i-copy" /></svg>
+                <svg class="icon when-copied" aria-hidden="true"><use href="#i-done" /></svg>
+              </button>
+          </div>
+        </div>
+      </section>
+      <section class="how-row" id="mcp">
+        <div>
+          <h2>Connect an agent</h2>
+          <p>Connect your agent to the MCP endpoint at <code>/api/mcp</code> on your deployment. Sign in and grant access to the product’s Area. Try this prompt with an existing decision in your workspace.</p>
+          <a class="text-link" href="/docs/agents">Set up MCP <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+        </div>
+        <div class="command prompt">
+          <code>Find the sign-in decision in Ntasks. What did we choose? Show me the tasks that are ready, who’s already working on sign-in and which checks still need to pass. Link to the tasks you used.</code>
+          <button class="copy" type="button" aria-label="Copy agent prompt" data-copy>
+                <svg class="icon when-idle" aria-hidden="true"><use href="#i-copy" /></svg>
+                <svg class="icon when-copied" aria-hidden="true"><use href="#i-done" /></svg>
+              </button>
+        </div>
+      </section>
+      <section class="how-row" id="checks">
+        <div>
+          <h2>Let your tests verify the work</h2>
+          <p>As the workspace owner, choose <strong>More → Require independent checks</strong> on the task. Assign the sign-in check to a service and keep its write credential in your trusted runner.</p>
+          <p>The runner reads the task and checks the repository, commit, pull request and required item against the test it ran. It reports each result using its own bearer token. A new commit needs a new result.</p>
+          <a class="text-link" href="/docs/api#independent-checks">See the verification API <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+        </div>
+        <div class="result-example">
+          <h3>Example result from a test runner</h3>
+          <p><code>POST /api/tasks/:id/results</code></p>
+          <div class="command snippet">
+            <pre><code>{
+  "version": 12,
+  "plan": "b2262c82-1170-407b-844c-a3ba022865ed",
+  "number": 1,
+  "commit": "fedcba9876543210fedcba9876543210fedcba98",
+  "result": "failed",
+  "evidence": "The email link opened a blank page."
+}</code></pre>
+          </div>
+          <p class="guide-note">The agent can’t mark this task done with a failing check. Use the task’s current verification version and plan ID. On a <code>409</code>, read it again and verify the target before retrying.</p>
+        </div>
+      </section>
+      <div class="how-start">
+        <h2>Start with your own workspace</h2>
+        <div class="actions">
+          <a class="button primary" href="/#get-started">Set up Ntasks</a>
+          <a class="button secondary" href="/docs/api">Browse the API</a>
+        </div>
+      </div>
+    </main>
+    <!--site-footer-->
+    <p class="sr-only" aria-live="polite" data-copied-status></p>
+  </body>
+</html>

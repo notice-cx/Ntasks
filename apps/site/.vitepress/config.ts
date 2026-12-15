@@ -31,7 +31,12 @@ export default defineConfig({
   sitemap: {
     hostname: `${SITE_ORIGIN}${DOCS_BASE}`,
     // The product pages sit outside the docs' base.
-    transformItems: (items) => [{ url: `${SITE_ORIGIN}/` }, { url: `${SITE_ORIGIN}/how-it-works/` }, ...items],
+    transformItems: (items) => [
+      { url: `${SITE_ORIGIN}/` },
+      { url: `${SITE_ORIGIN}/how-it-works/` },
+      { url: `${SITE_ORIGIN}/build/` },
+      ...items,
+    ],
   },
   buildEnd(site) {
     // The sitemap includes the landing page, which sits outside the docs directory.
