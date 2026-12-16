@@ -1280,6 +1280,11 @@ fieldset p,
 .comparison tbody th {
   font-weight: 560;
 }
+.comparison th .text-link {
+  display: flex;
+  width: fit-content;
+  margin-top: 4px;
+}
 .comparison td {
   color: var(--ink-2);
 }
