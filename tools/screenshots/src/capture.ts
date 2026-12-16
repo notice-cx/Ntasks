@@ -66,9 +66,14 @@ const workspace = {
   ],
 };
 
+// Keep the same question and options in both sizes of the README picture.
+const SIGN_IN_DECISION = {
+  address: '/tasks/focus?task=web-d4x1',
+  ready: '[data-focus-decision] [role="radio"]',
+};
+
 // Desktop app captures allow room for the sidebar, content, and task details.
 const SHOTS: readonly Shot[] = [
-  // Home leads the README and public site on desktop and phone.
   {
     name: 'hero',
     address: '/',
@@ -102,15 +107,8 @@ const SHOTS: readonly Shot[] = [
     scale: 1.5,
     ready: '[data-markdown] pre .hljs-keyword',
   },
-  // A decision with options, so the card shows its keys, Note, Not now and Answer.
-  {
-    name: 'focus',
-    address: '/tasks/focus?task=web-d4x1',
-    width: 1100,
-    height: 760,
-    scale: 1.5,
-    ready: '[data-focus-decision] [role="radio"]',
-  },
+  { name: 'focus', ...SIGN_IN_DECISION, width: 1100, height: 760, scale: 1.5 },
+  { name: 'focus-phone', ...SIGN_IN_DECISION, width: 390, height: 810, scale: 2 },
   // The board: the example data's tasks in progress, then one each built, merged and live.
   { name: 'live', address: '/tasks/activity', width: 1100, height: 520, scale: 1.5, ready: '[data-board-card]' },
   {

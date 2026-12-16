@@ -12,11 +12,12 @@ The script writes a `-light.webp` and a `-dark.webp` to `docs/images/` for each 
 
 | Name | Shows |
 |---|---|
-| `hero` | Home's leading request and Area summaries, framed for display in the README |
+| `hero` | Home's leading request and Area summaries in a frame |
 | `goal` | The sign-in Goal, its latest measurement and the linked Project |
 | `project` | The sign-in Project, its open work and its completed task and phase |
 | `task` | The broken reset-link task, with a formatted description, a checklist and activity |
 | `focus` | Focus on the sign-in question, with three options and links to adjacent requests |
+| `focus-phone` | The same sign-in decision at 390 pixels wide for the README |
 | `live` | The Live board, with work in progress, work waiting to ship and delivered changes |
 | `rules` | The Rules page, with the rule editor and a reviewed rule with its latest report |
 | `phone` | Home's leading request and Areas at 390 pixels wide |
@@ -27,8 +28,8 @@ The script writes a `-light.webp` and a `-dark.webp` to `docs/images/` for each 
 
 The UI package's Vite fixture serves the app with invented tasks. The script
 draws the setup and consent pages from the Worker's HTML renderers. Both use
-fonts from the local fixture server. The phone picture is captured at twice
-its display resolution and the other pictures at 1.5 times their resolution.
+fonts from the local fixture server. Phone pictures are captured at twice
+their display resolution and the other pictures at 1.5 times their resolution.
 
 ## Phone fit
 
