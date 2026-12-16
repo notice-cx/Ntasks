@@ -264,7 +264,8 @@
       </section>
 
       <section class="section wrap comparison" id="compare" aria-labelledby="compare-title">
-        <h2 id="compare-title">How <!--Ntasks--> compares</h2>
+        <h2 id="compare-title">Why choose <!--Ntasks-->?</h2>
+        <p>Stop agents from marking work done before your tests pass. Give the next agent the exact check that’s missing. Then see whether the fix reached users and met your goal.</p>
         <table aria-labelledby="compare-title">
           <thead>
             <tr>
@@ -280,31 +281,39 @@
           </thead>
           <tbody>
             <tr>
-              <th scope="row">Best for</th>
-              <td>Verifying product work across agent sessions</td>
-              <td>Managing agent roles, runs and budgets</td>
-              <td>Giving coding agents project memory</td>
+              <th scope="row">Prove each required test passed</th>
+              <td><svg class="icon" aria-hidden="true"><use href="#i-done" /></svg>Verified per item and commit</td>
+              <td>Reviewer sign-off</td>
+              <td>GitHub workflow status</td>
             </tr>
             <tr>
-              <th scope="row">Starting work</th>
-              <td>Agents claim ready tasks over MCP</td>
-              <td>Assign a task or schedule a run</td>
-              <td><code>bd ready</code> lists unblocked issues</td>
+              <th scope="row">Find what the last agent missed</th>
+              <td><svg class="icon" aria-hidden="true"><use href="#i-done" /></svg>Names the next check</td>
+              <td>Read issue comments</td>
+              <td>Read task notes</td>
             </tr>
             <tr>
-              <th scope="row">Finishing work</th>
-              <td>Require test results for the recorded commit</td>
-              <td>Require review, then approval</td>
-              <td>Close issues with <code>bd close</code></td>
+              <th scope="row">Catch repeat failures</th>
+              <td><svg class="icon" aria-hidden="true"><use href="#i-done" /></svg>Flags a check that fails on two commits</td>
+              <td>Compare run logs</td>
+              <td>Compare issue history</td>
             </tr>
             <tr>
-              <th scope="row">Setup</th>
-              <td>Your Cloudflare account</td>
-              <td>Local machine or server</td>
-              <td>CLI and a Dolt database</td>
+              <th scope="row">See what’s waiting to ship</th>
+              <td><svg class="icon" aria-hidden="true"><use href="#i-done" /></svg>Tracks built, merged and live separately</td>
+              <td>Check linked pull requests and deploys</td>
+              <td>Set up workflow gates</td>
+            </tr>
+            <tr>
+              <th scope="row">See if the fix helped users</th>
+              <td><svg class="icon" aria-hidden="true"><use href="#i-done" /></svg>Compares results to your target</td>
+              <td>Set the goal’s status</td>
+              <td>Record results in notes</td>
             </tr>
           </tbody>
         </table>
+        <p class="comparison-note">Connect your <a href="/build/#checks">test service</a> for independent checks and <a href="/docs/github">GitHub</a> for delivery updates.</p>
+        <a class="text-link" href="#see-it-work">Try closing a task with a missing test <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
       </section>
 
       <section class="section wrap setup" id="get-started" aria-labelledby="setup-title">

@@ -47,11 +47,11 @@
 .review-paths .evidence li:last-child {
   border-bottom: 1px solid var(--border);
 }
+.review-paths .evidence li:last-child :is(.icon, strong) {
+  color: var(--goal-missed);
+}
 .review-paths .evidence li:has([href="#i-closed"]) :is(.icon, strong) {
   color: var(--success);
-}
-.review-paths .evidence li:has([href="#i-in-progress"]) :is(.icon, strong) {
-  color: var(--accent-text);
 }
 .guide .how-row > div > :first-child,
 .guide .command:first-child {
