@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <strong>Steer your AI agents from one web app. Require proof before they mark work done.</strong>
+  <strong>One task list for people and AI agents, across tools and sessions.</strong>
 </p>
 
 <p align="center">
@@ -12,37 +12,22 @@
 </p>
 
 <p align="center">
-  <a href="https://ntasks.notice.cx/#decision-example">Try&nbsp;a&nbsp;decision</a> ·
   <a href="#get-started">Get&nbsp;started</a> ·
   <a href="#connect-an-agent">Connect&nbsp;an&nbsp;agent</a> ·
   <a href="docs/why-ntasks.md">Why&nbsp;Ntasks</a> ·
   <a href="#learn-more">Docs</a>
 </p>
 
-Ntasks is an open-source task tracker for people and AI agents. Claude Code,
-Codex, Gemini CLI and other MCP clients pick up your decisions, instructions
-and test results with each task, even in a fresh session.
+Ntasks is an open-source task tracker your agents update as they work.
+Claude Code, Codex, Gemini CLI and other MCP clients can claim ready work,
+record progress and pick up where another agent left off.
 
-## One decision guides two agents
+In the web app, you can compare options and unblock several tasks with one
+answer. Ntasks can keep a task open until your tests pass, then show what
+shipped and whether it met your goal.
 
-**How should testers sign in?** Codex needs your answer for the form.
-Claude Code needs it for the guide.
-
-[Waiting for you](docs/web-app.md#waiting-for-you) shows one question at
-a time. Compare options, see what your agent recommends and check which
-tasks your answer unblocks. Choose **Email link only** and both agents
-see that choice when they pick up their tasks.
-
-<p align="center">
-  <a href="https://ntasks.notice.cx/#decision-example">
-    <picture>
-      <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/focus-phone-dark.webp">
-      <source media="(max-width: 540px)" srcset="docs/images/focus-phone-light.webp">
-      <source media="(prefers-color-scheme: dark)" srcset="docs/images/focus-dark.webp">
-      <img src="docs/images/focus-light.webp" width="960" alt="Try a decision in the demo. The web app shows three sign-in options and recommends email links because there’s one path to test.">
-    </picture>
-  </a>
-</p>
+[Try an agent handoff](https://ntasks.notice.cx/#see-it-work) ·
+[Try a decision](https://ntasks.notice.cx/#decision-example)
 
 ## Pick up where the last agent stopped
 
@@ -68,6 +53,27 @@ You choose where to [require independent checks](docs/api.md#independent-checks)
 Your CI or test service runs them and sends the results. For routine work,
 an agent can finish with its own report, credited to that agent.
 
+## One decision guides two agents
+
+**How should testers sign in?** Codex needs your answer for the form.
+Claude Code needs it for the guide.
+
+[Waiting for you](docs/web-app.md#waiting-for-you) shows one question at
+a time. Compare options, see what your agent recommends and check which
+tasks your answer unblocks. Choose **Email link only** and both agents
+see that choice when they pick up their tasks.
+
+<p align="center">
+  <a href="https://ntasks.notice.cx/#decision-example">
+    <picture>
+      <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/focus-phone-dark.webp">
+      <source media="(max-width: 540px)" srcset="docs/images/focus-phone-light.webp">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/focus-dark.webp">
+      <img src="docs/images/focus-light.webp" width="960" alt="Try a decision in the demo. The web app shows three sign-in options and recommends email links because there’s one path to test.">
+    </picture>
+  </a>
+</p>
+
 ## Run more agents without coordinating every handoff
 
 - **Prevent duplicate work.** When two agents try to claim the same ready
@@ -78,9 +84,9 @@ an agent can finish with its own report, credited to that agent.
   still enforce their own permissions.
 - **Catch patterns across attempts.** When the same check fails on two
   commits, Ntasks shows the revisions and suggests a regression test.
-- **Keep approvals in your hands.** An agent can
-  [request approval](docs/concepts.md#decisions-approvals-and-steps-to-do).
-  Only a person can grant it.
+- **Delegate work that needs approval.** An agent can
+  [request approval](docs/concepts.md#decisions-approvals-and-steps-to-do)
+  for a specific action. The task waits for a person to approve it.
 - **See what shipped.** [GitHub](docs/github.md) can report merges and
   deployments separately from task completion. [Live](docs/images/live-dark.webp)
   shows what’s still waiting to ship.
