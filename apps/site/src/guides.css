@@ -11,8 +11,47 @@
   margin-top: 22px;
 }
 .guide .how-row h2,
-.build-demo h2 {
+.build-demo h2,
+.review-example h2 {
   font-size: clamp(32px, 3.5vw, 46px);
+}
+.review-example {
+  padding-bottom: clamp(44px, 6vw, 80px);
+  text-align: center;
+}
+.review-example > p {
+  margin-inline: auto;
+  max-width: 660px;
+}
+.review-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(16px, 2vw, 28px);
+  margin-block: 28px;
+  text-align: left;
+}
+.review-paths > div {
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 4;
+  row-gap: 14px;
+  padding: clamp(18px, 2.6vw, 34px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+.review-paths p {
+  font-size: 16px;
+  margin-top: 0;
+}
+.review-paths .evidence li:last-child {
+  border-bottom: 1px solid var(--border);
+}
+.review-paths .evidence li:has([href="#i-closed"]) :is(.icon, strong) {
+  color: var(--success);
+}
+.review-paths .evidence li:has([href="#i-in-progress"]) :is(.icon, strong) {
+  color: var(--accent-text);
 }
 .guide .how-row > div > :first-child,
 .guide .command:first-child {
@@ -121,6 +160,11 @@
   overflow-wrap: anywhere;
 }
 @media (max-width: 900px) {
+  .review-paths {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 580px;
+    margin-inline: auto;
+  }
   .build-demo {
     grid-template-columns: minmax(0, 1fr);
     max-width: 580px;

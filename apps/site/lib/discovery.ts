@@ -75,6 +75,7 @@ export function llmsText(index: string): string {
     `- [Website](${SITE_ORIGIN}/)`,
     `- [How it works](${SITE_ORIGIN}/how-it-works/)`,
     `- [Build with Ntasks](${SITE_ORIGIN}/build/)`,
+    `- [Ntasks vs Paperclip](${SITE_ORIGIN}/ntasks-vs-paperclip/)`,
     `- [Source code](${REPOSITORY})`,
     `- [Documentation](${SITE_ORIGIN}${DOCS_BASE})`,
     `- [Shared Work Protocol](${SITE_ORIGIN}${SPEC_BASE}): Public specification, MCP profile, HTTP binding and schemas.`,
