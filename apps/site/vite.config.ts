@@ -52,7 +52,7 @@ const guides = [
     file: 'ntasks-vs-paperclip/index.html',
     title: 'Ntasks vs Paperclip',
     description:
-      'Compare how Ntasks and Paperclip handle agent handoffs, independent tests, review, spending limits and setup using the same coding task.',
+      'See how Ntasks catches a test that reviewers can miss, tells the next agent what to check and compares the result with your product goal.',
   },
   {
     file: 'build/index.html',

@@ -35,7 +35,7 @@
         <div>
           <h2>How we adapted it to product work</h2>
           <p>We used Beads to track work across the websites and apps we managed in NoticeOS. We wanted the next agent to know why we chose a change and whether it helped the people using the product.</p>
-          <p>In Ntasks, a person can make the decision, a test can verify the change and an agent can compare the result with the product goal.</p>
+          <p>In Beads, we could record a target in <a href="https://github.com/gastownhall/beads/blob/main/docs/architecture/index.md">issue notes</a>. In Ntasks, you can <a href="/docs/web-app#follow-a-goal-to-its-tasks">see the target, measured result and supporting work</a> together. Even when all the coding tasks are done, you know if the product still needs work.</p>
         </div>
         <div class="product-story">
           <h3>Trail Notes · Offline maps</h3>
@@ -53,6 +53,16 @@
               <p>In the first week, <strong class="shortfall">91% of saved maps opened offline</strong>, up from 85% in beta. The goal was 95%. The next agent investigates which phones had trouble.</p>
             </li>
           </ol>
+        </div>
+      </section>
+
+      <section class="how-row">
+        <h2>What a passing build can miss</h2>
+        <div>
+          <p>Beads can use a <a href="https://github.com/gastownhall/beads/blob/main/docs/workflows/gates.md">gate</a> to wait for a GitHub Actions run to pass or a pull request to merge. If the workflow tested directions but skipped the map, the run could still pass.</p>
+          <p>In Ntasks, require a <a href="/docs/api#independent-checks">separate result for each item</a> from your test service. Until it reports a pass for the map on the recorded commit, the agent can’t mark the task done.</p>
+          <p>The next agent sees the missing check immediately. If the same test fails on two commits in the task’s recent history, <a href="/docs/agents#working-on-a-task">Ntasks points out both revisions</a>. You can skip searching the issue history for a pattern.</p>
+          <a class="text-link" href="/#see-it-work">Try a handoff with a missing check <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
         </div>
       </section>
 

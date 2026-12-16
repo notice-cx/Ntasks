@@ -20,15 +20,15 @@
       <div class="how-intro">
         <a class="guide-back" href="/#compare">← Comparison table</a>
         <h1><!--Ntasks--> vs Paperclip</h1>
-        <p>Choose Ntasks to carry decisions and verified results from one agent session to the next. Choose Paperclip to run a team of agents on a schedule and set spending limits.</p>
+        <p>Paperclip can require a reviewer to sign off. With Ntasks, you can block an agent from marking a task done until your test service verifies each fix on the recorded commit.</p>
       </div>
 
       <section class="review-example" aria-labelledby="review-title">
-        <h2 id="review-title">Can the agent mark this done?</h2>
-        <p>Claude Code fixes three footer links. Help and Pricing pass their tests. Nobody has tried Account while signed in.</p>
+        <h2 id="review-title">One test is missing. Who catches it?</h2>
+        <p>Claude Code fixes three footer links. Help and Pricing pass their tests. Nobody has tried Account while signed in. What if the reviewer misses it too?</p>
         <div class="review-paths">
           <div>
-            <h3>Ntasks waits for the missing test</h3>
+            <h3>Ntasks keeps the task open</h3>
             <p>As the workspace owner, you <a href="/docs/api#independent-checks">require a result for each link</a> from your test service on the recorded commit.</p>
             <div class="evidence">
               <ul aria-label="Example link checks">
@@ -37,46 +37,48 @@
                 <li><svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>Account <strong>Test needed</strong></li>
               </ul>
             </div>
-            <p>If Codex takes over, it can see the two passes. It still needs a passing result for Account to mark the task done. Record a new commit and all three checks need fresh results.</p>
+            <p>The agent can’t mark the task done until your service confirms that Account works. If the agent records a new commit, all three checks need fresh results.</p>
           </div>
           <div>
-            <h3>Paperclip routes the fix for review</h3>
-            <p>You set a <a href="https://docs.paperclip.ing/guides/power/execution-policy/">review and approval policy</a> on the issue. When the agent tries to finish, Paperclip sends the fix to the reviewer.</p>
+            <h3>Paperclip can close the issue</h3>
+            <p>You set a <a href="https://docs.paperclip.ing/guides/power/execution-policy/">review and approval policy</a>. Paperclip enforces both steps. In this example, the reviewer and approver accept the fix.</p>
             <div class="evidence">
               <ul aria-label="Example review stages">
-                <li><svg class="icon" aria-hidden="true"><use href="#i-closed" /></svg>Coding agent <strong>Submitted</strong></li>
-                <li><svg class="icon" aria-hidden="true"><use href="#i-in-progress" /></svg>Reviewer <strong>In progress</strong></li>
-                <li><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg>Approver <strong>Waiting</strong></li>
+                <li><svg class="icon" aria-hidden="true"><use href="#i-closed" /></svg>Reviewer <strong>Approved</strong></li>
+                <li><svg class="icon" aria-hidden="true"><use href="#i-closed" /></svg>Approver <strong>Signed off</strong></li>
+                <li><svg class="icon" aria-hidden="true"><use href="#i-open" /></svg>Account <strong>Untested</strong></li>
               </ul>
             </div>
-            <p>The reviewer can send the fix back for the signed-in test. Once the reviewer is satisfied, Paperclip sends the issue to the approver for final sign-off.</p>
+            <p>The reviewer could ask for the missing test. If nobody does, the issue can close with both approvals and no result for Account.</p>
           </div>
         </div>
-        <p class="guide-note">You choose which tasks need these checks. In Ntasks, a person can also <a href="/docs/api#done-on-a-persons-call">accept the task directly</a>. Ntasks records any checks they waive separately from passes.</p>
+        <p class="guide-note">This example compares task completion. Paperclip also supports <a href="https://docs.paperclip.ing/connectors/understanding-github-review-bots/">required GitHub checks for merging code</a>. A person can <a href="/docs/api#done-on-a-persons-call">accept a task directly</a> in Ntasks, which records any waived items separately.</p>
         <a class="text-link" href="/#see-it-work">Try closing the task in the demo <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
       </section>
 
       <section class="how-row">
-        <h2>Who starts the next run?</h2>
+        <h2>Give the next agent a head start</h2>
         <div>
-          <p><strong>Ntasks.</strong> You start the agent yourself or use your existing automation. The agent connects over MCP, <a href="/docs/agents#working-on-a-task">claims a ready task</a> and sees the current instructions, linked decisions and outstanding checks.</p>
-          <p><strong>Paperclip.</strong> You give each agent a role and <a href="https://docs.paperclip.ing/guides/welcome/key-concepts/">connect it to a runtime</a> such as Claude Code or Codex. An assignment or a <a href="https://docs.paperclip.ing/guides/projects-workflow/routines/">scheduled routine</a> can start a run. You can set a <a href="https://docs.paperclip.ing/guides/day-to-day/costs/">budget</a> that pauses work when spending reaches the limit.</p>
+          <p>When Codex picks up the task over MCP, <strong>Ntasks tells it which test to run next</strong>. Codex sees that Help and Pricing passed, along with your instruction to test Account while signed in.</p>
+          <p>If that same check fails on two commits in the task’s recent history, Ntasks <a href="/docs/agents#working-on-a-task">shows the agent both revisions</a> and suggests a regression test. You can skip piecing that history together from <a href="https://docs.paperclip.ing/guides/day-to-day/issues/">issue comments</a> and <a href="https://docs.paperclip.ing/guides/getting-started/watching-agents-work/">run logs</a> in Paperclip.</p>
         </div>
       </section>
 
       <section class="how-row">
-        <h2>Where do you step in?</h2>
+        <h2>Know if the fix helped users</h2>
         <div>
-          <p><strong>Ntasks.</strong> In <a href="/docs/web-app#waiting-for-you">Waiting for you</a>, you see the decision and which tasks your answer unblocks. After release, you can compare a <a href="/docs/web-app#follow-a-goal-to-its-tasks">measured result with your goal</a> and open the work behind it.</p>
-          <p><strong>Paperclip.</strong> The <a href="https://docs.paperclip.ing/guides/day-to-day/decisions/">Decisions queue</a> brings approvals, agent questions, failed runs and budget alerts together. You can also trace an issue through its project to the <a href="https://docs.paperclip.ing/guides/projects-workflow/goals/">goal it supports</a>.</p>
+          <p>Paperclip’s experimental <a href="https://docs.paperclip.ing/experimental/external-objects/">External Objects</a> feature shows a linked pull request’s status. With <a href="/docs/github">GitHub deployment updates</a>, Ntasks shows which fixes have merged but are still waiting to go live.</p>
+          <p>Suppose you want fewer than 10 requests a week for help finding Account. After release, requests drop from 25 to <strong class="shortfall">14 a week</strong>. The fix helped, but you missed the target.</p>
+          <p>In Paperclip, a person or agent sets the <a href="https://docs.paperclip.ing/guides/projects-workflow/goals/">goal status</a>. In Ntasks, your agent records the measurement and its source. <strong>Ntasks compares it with the target</strong> and keeps the <a href="/docs/web-app#follow-a-goal-to-its-tasks">result beside the work</a>, even when every task is done.</p>
         </div>
       </section>
 
       <section class="how-row">
-        <h2>What do you install?</h2>
+        <h2>Which fits your workflow?</h2>
         <div>
-          <p><strong>Ntasks.</strong> <a href="/docs/deploy">Deploy to your Cloudflare account</a> and connect your agents. People use the web app. You can also <a href="/build/#react">embed the same interface</a> in a React app.</p>
-          <p><strong>Paperclip.</strong> <a href="https://docs.paperclip.ing/guides/getting-started/installation/">Run it locally or on a server</a>. The default local installation starts a Node.js server with embedded PostgreSQL.</p>
+          <p><strong>Choose Ntasks</strong> if you already run agents and want proof of what they shipped. Keep your existing tools, connect them over MCP and make product decisions in the <a href="/docs/web-app#waiting-for-you">web app</a> or <a href="/build/#react">your own React app</a>.</p>
+          <p><strong>Choose Paperclip</strong> if you need to <a href="https://docs.paperclip.ing/guides/welcome/key-concepts/">run a team of agents</a> with assigned roles, <a href="https://docs.paperclip.ing/guides/projects-workflow/routines/">schedules</a> and <a href="https://docs.paperclip.ing/guides/day-to-day/costs/">spending limits</a>. Its <a href="https://docs.paperclip.ing/guides/day-to-day/decisions/">Decisions queue</a> includes approvals, failed runs and budget alerts.</p>
+          <a class="text-link" href="/#get-started">Get started with Ntasks <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
           <p class="guide-note">Compared on <time datetime="2026-12-16">December 16, 2026</time> using the linked documentation for both projects.</p>
         </div>
       </section>
