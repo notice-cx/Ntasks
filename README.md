@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <strong>Give your AI agents a shared task list with proof of what passed.</strong>
+  <strong>Steer your AI agents from one web app. Require proof before they mark work done.</strong>
 </p>
 
 <p align="center">
@@ -12,26 +12,44 @@
 </p>
 
 <p align="center">
+  <a href="https://ntasks.notice.cx/#decision-example">Try&nbsp;a&nbsp;decision</a> ·
   <a href="#get-started">Get&nbsp;started</a> ·
   <a href="#connect-an-agent">Connect&nbsp;an&nbsp;agent</a> ·
   <a href="docs/why-ntasks.md">Why&nbsp;Ntasks</a> ·
   <a href="#learn-more">Docs</a>
 </p>
 
-**Claude Code fixed three links. Its session ended after testing two.**
-When Codex picks up the task, how does it know which link still needs a test?
-And what stops it from marking all three done?
+Ntasks is an open-source task tracker for people and AI agents. Claude Code,
+Codex, Gemini CLI and other MCP clients pick up your decisions, instructions
+and test results with each task, even in a fresh session.
 
-Ntasks is an open-source task tracker for people and AI agents. It gives
-Claude Code, Codex, Gemini CLI and other MCP clients a shared record of
-**who owns the work, which instructions apply and what actually passed**.
+## One decision guides two agents
+
+**How should testers sign in?** Codex needs your answer for the form.
+Claude Code needs it for the guide.
+
+[Waiting for you](docs/web-app.md#waiting-for-you) shows one question at
+a time. Compare options, see what your agent recommends and check which
+tasks your answer unblocks. Choose **Email link only** and both agents
+see that choice when they pick up their tasks.
+
+<p align="center">
+  <a href="https://ntasks.notice.cx/#decision-example">
+    <picture>
+      <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/focus-phone-dark.webp">
+      <source media="(max-width: 540px)" srcset="docs/images/focus-phone-light.webp">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/focus-dark.webp">
+      <img src="docs/images/focus-light.webp" width="960" alt="Try a decision in the demo. The web app shows three sign-in options and recommends email links because there’s one path to test.">
+    </picture>
+  </a>
+</p>
 
 ## Pick up where the last agent stopped
 
+**Claude Code fixed three links. Its session ended after testing two.**
 Your link checker confirmed that Help and Pricing open the right pages.
-Account still needs a signed-in test. Codex sees the same two results you
-see, the commit they cover and the next step, even if the last comment
-just says “pausing here.”
+When Codex picks up the task, it sees both results, the commit they cover
+and the next step. Account still needs a signed-in test.
 
 <p align="center">
   <a href="docs/images/agent-handoff-1080.webp">
@@ -60,9 +78,9 @@ an agent can finish with its own report, credited to that agent.
   still enforce their own permissions.
 - **Catch patterns across attempts.** When the same check fails on two
   commits, Ntasks shows the revisions and suggests a regression test.
-- **Bring people in when a decision matters.** [Waiting for you](docs/images/focus-dark.webp)
-  shows the options and what your answer unblocks. An agent can request
-  approval. Only a person can grant it.
+- **Keep approvals in your hands.** An agent can
+  [request approval](docs/concepts.md#decisions-approvals-and-steps-to-do).
+  Only a person can grant it.
 - **See what shipped.** [GitHub](docs/github.md) can report merges and
   deployments separately from task completion. [Live](docs/images/live-dark.webp)
   shows what’s still waiting to ship.
