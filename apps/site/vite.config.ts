@@ -49,6 +49,12 @@ const guides = [
       'How we adapted Steve Yegge’s ideas from Beads to product decisions, independent checks and measured results.',
   },
   {
+    file: 'ntasks-vs-paperclip/index.html',
+    title: 'Ntasks vs Paperclip',
+    description:
+      'Compare how Ntasks and Paperclip handle agent handoffs, independent tests, review, spending limits and setup using the same coding task.',
+  },
+  {
     file: 'build/index.html',
     title: 'Build with Ntasks',
     description:

@@ -85,6 +85,20 @@ the task in Ntasks and ships the change. Notice adds the result to that task.
 
 Visits rose but missed the goal. The next agent can see what’s already been tried.
 
+## From Beads to Ntasks
+
+Steve Yegge built [Beads](https://github.com/gastownhall/beads) to help his
+coding agents remember unfinished work across sessions. We used Beads inside
+NoticeOS. Each task had an ID and links to the work it depended on, so a
+new agent could see what was ready to start.
+
+We adapted that idea to product work in Ntasks. You can connect a decision
+to the checks that verified the change and measure what happened after
+release. In the trail guide example, the next agent can see why you moved
+the map and how far visits fell short of your goal.
+
+[Read the full story of how Beads shaped Ntasks](https://ntasks.notice.cx/how-it-works/beads/).
+
 ## Get started
 
 Ntasks runs on your own Cloudflare account, within

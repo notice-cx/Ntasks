@@ -263,6 +263,50 @@
         </div>
       </section>
 
+      <section class="section wrap comparison" id="compare" aria-labelledby="compare-title">
+        <h2 id="compare-title">How <!--Ntasks--> compares</h2>
+        <table aria-labelledby="compare-title">
+          <thead>
+            <tr>
+              <td></td>
+              <th scope="col">Ntasks</th>
+              <th scope="col">
+                <a href="/ntasks-vs-paperclip/" aria-label="Ntasks vs Paperclip">Paperclip <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+              </th>
+              <th scope="col">
+                <a href="/how-it-works/#beads" aria-label="What Ntasks learned from Beads">Beads <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Best for</th>
+              <td>Verifying product work across agent sessions</td>
+              <td>Managing agent roles, runs and budgets</td>
+              <td>Giving coding agents project memory</td>
+            </tr>
+            <tr>
+              <th scope="row">Starting work</th>
+              <td>Agents claim ready tasks over MCP</td>
+              <td>Assign a task or schedule a run</td>
+              <td><code>bd ready</code> lists unblocked issues</td>
+            </tr>
+            <tr>
+              <th scope="row">Finishing work</th>
+              <td>Require test results for the recorded commit</td>
+              <td>Require review, then approval</td>
+              <td>Close issues with <code>bd close</code></td>
+            </tr>
+            <tr>
+              <th scope="row">Setup</th>
+              <td>Your Cloudflare account</td>
+              <td>Local machine or server</td>
+              <td>CLI and a Dolt database</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
       <section class="section wrap setup" id="get-started" aria-labelledby="setup-title">
         <div>
           <h2 id="setup-title">Self-host <!--Ntasks--> <span>on Cloudflare.</span></h2>

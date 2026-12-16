@@ -1214,6 +1214,89 @@ fieldset p,
 .shortfall {
   color: var(--goal-missed);
 }
+.comparison table {
+  width: 100%;
+  margin-top: clamp(28px, 4vw, 50px);
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  line-height: 1.45;
+  letter-spacing: -0.015em;
+}
+.comparison th,
+.comparison td {
+  padding: 20px clamp(16px, 2vw, 30px);
+  vertical-align: top;
+}
+.comparison tr > :first-child {
+  width: 18%;
+  padding-left: 0;
+}
+.comparison tr > :nth-child(2) {
+  background: var(--surface);
+  color: var(--ink);
+}
+.comparison thead th {
+  font-size: 20px;
+  font-weight: 600;
+}
+.comparison a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+.comparison a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.comparison tbody tr {
+  border-top: 1px solid var(--border);
+}
+.comparison tbody th {
+  font-weight: 560;
+}
+.comparison td {
+  color: var(--ink-2);
+}
+.comparison code {
+  display: inline-block;
+  max-width: 100%;
+}
+@media (max-width: 780px) {
+  .comparison :is(table, thead, tbody) {
+    display: block;
+  }
+  .comparison tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .comparison thead td:first-child {
+    position: absolute;
+    width: 0;
+    padding: 0;
+  }
+  .comparison tbody th:first-child {
+    grid-column: 1 / -1;
+    width: auto;
+    padding: 16px 0 4px;
+  }
+  .comparison thead th,
+  .comparison td {
+    padding: 12px clamp(6px, 1.8vw, 14px);
+    font-size: clamp(13px, 3.6vw, 16px);
+    overflow-wrap: anywhere;
+  }
+  .comparison a {
+    gap: 3px;
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .comparison a .icon {
+    width: 1em;
+    height: 1em;
+  }
+}
 .setup .primary {
   margin: 26px 20px 0 0;
 }

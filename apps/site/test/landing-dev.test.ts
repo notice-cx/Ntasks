@@ -26,11 +26,22 @@ test('the dev server serves the guides and the images on the site and social car
     await server.listen();
     const origin = server.resolvedUrls?.local[0];
     assert.ok(origin);
-    for (const path of ['/', '/how-it-works/', '/how-it-works/beads/', '/build/', '/design/social-card.html']) {
+    for (const path of [
+      '/',
+      '/how-it-works/',
+      '/how-it-works/beads/',
+      '/ntasks-vs-paperclip/',
+      '/build/',
+      '/design/social-card.html',
+    ]) {
       const page: URL = new URL(path, origin);
       const html = await (await fetch(page)).text();
       if (path === '/how-it-works/') assert.match(html, /<title>How Ntasks works<\/title>/u);
       if (path === '/build/') assert.match(html, /<title>Build with Ntasks<\/title>/u);
+      if (path === '/ntasks-vs-paperclip/') {
+        assert.match(html, /<title>Ntasks vs Paperclip<\/title>/u);
+        continue;
+      }
       if (path === '/how-it-works/beads/') {
         assert.match(html, /<title>From Beads to Ntasks<\/title>/u);
         continue;
