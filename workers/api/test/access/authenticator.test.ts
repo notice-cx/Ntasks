@@ -98,7 +98,7 @@ describe('the authenticator the API layer calls', () => {
     const challenge = authenticator.challenge(request);
     expect(challenge.status).toBe(401);
     expect(challenge.headers.get('www-authenticate')).toBe(
-      `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp", scope="tasks:read tasks:write"`,
+      `Bearer resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/api/mcp", scope="tasks:read tasks:write offline_access"`,
     );
   });
 

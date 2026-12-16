@@ -30,7 +30,7 @@ describe('OAuth discovery for MCP clients', () => {
     expect(await response.json()).toEqual({
       resource: MCP_RESOURCE,
       authorization_servers: [`${ORIGIN}/api/auth`],
-      scopes_supported: ['tasks:read', 'tasks:write'],
+      scopes_supported: ['tasks:read', 'tasks:write', 'offline_access'],
       bearer_methods_supported: ['header'],
       resource_name: 'Ntasks',
     });
@@ -137,17 +137,38 @@ describe('an agent connecting over OAuth', () => {
     });
   });
 
-  it('refreshes its token, and the new token works', async () => {
+  it('renews after expiry with just the scopes in the MCP challenge', async () => {
+    const response = await call('/api/mcp', { method: 'POST', body: '{}' });
+    expect(response.status).toBe(401);
+    const scope = response.headers.get('www-authenticate')?.match(/scope="([^"]+)"/u)?.[1];
+    if (!scope) throw new Error('The MCP challenge must tell the client which scopes to request');
+
     const project = await createProject('Refreshed');
+    await createProject('Not shared');
     const browser = new Browser();
     await browser.signInAsOwner();
-    const { client, tokens } = await connectAgent(browser, [project]);
+    const { client, tokens } = await connectAgent(browser, [project], scope);
+    expect(tokens.refresh_token).toBeTruthy();
+    await env.DB.prepare('UPDATE auth_oauth_access_token SET expires_at = ? WHERE client_id = ?')
+      .bind('2000-01-01T00:00:00.000Z', client.clientId)
+      .run();
+    expect((await meWithToken(tokens.access_token)).status).toBe(401);
 
     const refreshed = await client.refresh(tokens.refresh_token ?? '');
     expect(refreshed.status).toBe(200);
-    const next = await refreshed.json<{ access_token: string }>();
+    const next = await refreshed.json<{ access_token: string; refresh_token: string }>();
     expect(next.access_token).not.toBe(tokens.access_token);
-    expect((await meWithToken(next.access_token)).status).toBe(200);
+    expect(next.refresh_token).toBeTruthy();
+    const me = await meWithToken(next.access_token);
+    expect(me.status).toBe(200);
+    expect(await me.json()).toMatchObject({
+      projects: [{ workspaceId: TEST_WORKSPACE.id, projectId: project, access: 'write' }],
+    });
+
+    const revoked = await browser.fetch(`/api/access/agents/${client.clientId}/revoke`, { method: 'POST' });
+    expect(revoked.status).toBe(200);
+    expect((await meWithToken(next.access_token)).status).toBe(401);
+    expect((await client.refresh(next.refresh_token)).status).toBe(400);
   });
 
   it('gets access_denied when the owner denies it, and no grant is recorded', async () => {
@@ -260,18 +281,6 @@ describe('revoking an agent', () => {
       }).toString(),
     });
     expect(response.status).toBe(200);
-    expect((await meWithToken(tokens.access_token)).status).toBe(401);
-  });
-
-  it('refuses an expired token', async () => {
-    const project = await createProject('Expired');
-    const browser = new Browser();
-    await browser.signInAsOwner();
-    const { client, tokens } = await connectAgent(browser, [project]);
-    await env.DB.prepare('UPDATE auth_oauth_access_token SET expires_at = ? WHERE client_id = ?')
-      .bind('2000-01-01T00:00:00.000Z', client.clientId)
-      .run();
-
     expect((await meWithToken(tokens.access_token)).status).toBe(401);
   });
 

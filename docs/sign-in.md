@@ -223,9 +223,10 @@ Ntasks asks GitHub only for the account's profile and email address.
 MCP clients follow these steps on their own; the person sees steps 5 and 6.
 
 1. The agent calls the MCP endpoint, `/api/mcp`, with no token. The answer is
-   `401` with a `WWW-Authenticate` header naming the resource metadata.
+   `401` with a `WWW-Authenticate` header naming the resource metadata and
+   listing the scopes `tasks:read tasks:write offline_access`.
 2. It reads `/.well-known/oauth-protected-resource/api/mcp`, which names the
-   authorization server, `<origin>/api/auth`.
+   authorization server, `<origin>/api/auth`, and lists the same scopes.
 3. It reads `/.well-known/oauth-authorization-server/api/auth`, which lists
    the endpoints below.
 4. It registers itself at `POST /api/auth/oauth2/register` (dynamic client
@@ -241,11 +242,13 @@ MCP clients follow these steps on their own; the person sees steps 5 and 6.
    workspaces at most. A person in more than 10 ticks which ones to list
    under Workspaces and presses Show Areas; one approval grants Areas
    in up to 10 workspaces.
-7. The agent exchanges the code for an access token and a refresh token at
-   `POST /api/auth/oauth2/token`.
+7. The agent exchanges the code at `POST /api/auth/oauth2/token` for an
+   access token and, if it requested `offline_access`, a refresh token.
+   That scope grants no additional task permissions.
 8. It calls the MCP endpoint with `Authorization: Bearer <access token>`.
-   When the access token expires, after one hour, it uses the refresh token,
-   which lasts 30 days.
+   The access token expires after one hour. A refresh token lasts 30 days
+   and lets the agent renew access without opening the browser. Without
+   one, the agent has to send the person through authorization again.
 
 Access tokens are opaque random values, stored only as their SHA-256 hash.
 The Worker is both the authorization server and the only resource server,
