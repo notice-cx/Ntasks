@@ -54,6 +54,8 @@ export const AGENT_SCOPES: Readonly<Record<string, AreaAccess>> = Object.freeze(
 export const APP_SCOPES: readonly string[] = Object.freeze([...Object.keys(AGENT_SCOPES), SCOPES.decide]);
 /** Asked for by clients that want a refresh token. It allows nothing by itself. */
 export const OFFLINE_ACCESS = 'offline_access';
+/** MCP clients can request exactly the scopes in the challenge, falling back to the resource metadata. */
+export const AGENT_OAUTH_SCOPES = Object.freeze([...Object.keys(AGENT_SCOPES), OFFLINE_ACCESS]);
 
 /**
  * A connected app's OAuth client carries `ntasks-app:<workspace id>` as its
@@ -119,7 +121,7 @@ export function protectedResourceMetadata(origin: string): Record<string, unknow
   return {
     resource: mcpResource(origin),
     authorization_servers: [issuer(origin)],
-    scopes_supported: Object.keys(AGENT_SCOPES),
+    scopes_supported: AGENT_OAUTH_SCOPES,
     bearer_methods_supported: ['header'],
     resource_name: RESOURCE_NAME,
   };
@@ -150,7 +152,7 @@ export function bearerChallenge(
   origin: string,
   failure?: { readonly error: 'invalid_token' | 'insufficient_scope'; readonly scopes?: readonly string[] },
 ): Response {
-  const scope = (failure?.scopes ?? Object.keys(AGENT_SCOPES)).join(' ');
+  const scope = (failure?.scopes ?? AGENT_OAUTH_SCOPES).join(' ');
   const parts = [
     ...(failure ? [`error=${quoted(failure.error)}`] : []),
     `resource_metadata=${quoted(origin + PROTECTED_RESOURCE_METADATA_PATH)}`,

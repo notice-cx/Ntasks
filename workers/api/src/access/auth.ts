@@ -18,8 +18,8 @@ import { displayName, personActor, uniquePersonName } from './principal.ts';
 import {
   AGENT_ACCESS_PAGE,
   AGENT_ACCESS_TOKEN_SECONDS,
+  AGENT_OAUTH_SCOPES,
   AGENT_REFRESH_TOKEN_SECONDS,
-  AGENT_SCOPES,
   APP_SCOPES,
   AUTH_BASE_PATH,
   OFFLINE_ACCESS,
@@ -63,14 +63,13 @@ interface AuthOptions {
  */
 export function createAuth(db: D1Database, config: SignInConfig, options: AuthOptions = {}) {
   const resource = mcpResource(config.origin);
-  const agentScopes = [...Object.keys(AGENT_SCOPES), OFFLINE_ACCESS];
   // Every scope a token may carry. A client that registers itself gets the
   // agent scopes alone, so only a connected app, which an owner or the
   // workspace's own service registers, can be granted tasks:decide.
   const scopes = [...APP_SCOPES, OFFLINE_ACCESS];
   const app = options.appRegistration;
   // A service's app may hold only the scopes its registration asked for.
-  const registrationScopes = app ? [...app.scopes] : agentScopes;
+  const registrationScopes = [...(app?.scopes ?? AGENT_OAUTH_SCOPES)];
   // The GitHub account this request's sign-in admitted, from the profile
   // GitHub just returned. Its invitations are accepted once its session is
   // made, when its user exists. An instance serves one request, so this holds
