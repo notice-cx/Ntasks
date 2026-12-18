@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.1](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.7.0...ntasks-v0.7.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* **api:** advertise token renewal to MCP clients ([#325](https://github.com/notice-cx/Ntasks/issues/325)) ([e9b9229](https://github.com/notice-cx/Ntasks/commit/e9b9229909bddfb6b5c62b632836f8be1b82863d))
+* **api:** report unavailable sign-in checks without challenging valid credentials ([#319](https://github.com/notice-cx/Ntasks/issues/319)) ([8a9f3a1](https://github.com/notice-cx/Ntasks/commit/8a9f3a1d466f84230f93d7488e3975f1e1e858cc))
+
 ## [0.7.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.6.0...ntasks-v0.7.0) (2026-12-14)
 
 
