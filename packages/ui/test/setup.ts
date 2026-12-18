@@ -10,15 +10,18 @@ configure({ asyncUtilTimeout: 5000 });
 /** Longer than the toaster's own exit timer. */
 const TOAST_EXIT_MS = 300;
 
-// jsdom has no layout: Radix measures its anchor with ResizeObserver, and the
-// toaster asks matchMedia for the system theme.
+// jsdom has no layout: Radix measures its anchor with ResizeObserver.
 class NoResize {
   observe(): void {}
   unobserve(): void {}
   disconnect(): void {}
 }
 globalThis.ResizeObserver ??= NoResize as unknown as typeof ResizeObserver;
-window.matchMedia ??= ((query: string) => ({
+// Every test starts with no media query matching, and a test changes one
+// answer by spreading this plain object. jsdom's own matchMedia is replaced,
+// not kept: it answers from a window size no test chose, and its
+// MediaQueryList keeps addEventListener on its prototype, which a spread drops.
+window.matchMedia = ((query: string) => ({
   matches: false,
   media: query,
   onchange: null,
