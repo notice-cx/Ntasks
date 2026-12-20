@@ -128,6 +128,17 @@ the map and how far visits fell short of your goal.
 Ntasks runs on your own Cloudflare account, within
 [the free plan](docs/architecture.md#the-free-plan-budget).
 
+To have your AI agent install it, paste this prompt into Claude Code, Codex
+or Gemini CLI. The agent follows
+[Install with an agent](docs/install-with-an-agent.md) and asks you to sign
+in to Cloudflare and GitHub when a step needs you.
+
+```text
+Install Ntasks for me by following https://ntasks.notice.cx/docs/install-with-an-agent
+```
+
+To install it yourself:
+
 1. **Deploy.** Run this command on a machine with Node.js 22 or later.
 
    ```sh

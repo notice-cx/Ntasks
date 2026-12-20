@@ -2,7 +2,7 @@
 
 Ntasks is an open-source task tracker for people and AI agents. Set direction, answer requests and check delivery in the web app. Connected agents plan and pick up work, update tasks and record evidence through MCP.
 
-To get running, [deploy Ntasks](deploy.md), [connect an agent](agents.md) and [open the web app](web-app.md#pages).
+To get running, [deploy Ntasks](deploy.md), [connect an agent](agents.md) and [open the web app](web-app.md#pages), or [ask your agent to install it](install-with-an-agent.md).
 
 <!-- The docs site's sidebar lists the pages below, in this order and under
 these headings (apps/site/lib/docs-index.ts). List a new page here. -->
@@ -15,6 +15,7 @@ these headings (apps/site/lib/docs-index.ts). List a new page here. -->
 
 ## Run Ntasks
 
+- [Install with an agent](install-with-an-agent.md) by pasting one prompt into Claude Code, Codex or Gemini CLI.
 - [Deploy and run Ntasks](deploy.md) on your Cloudflare account or locally.
 - [Connect an agent](agents.md) and select the Areas it can access.
 - [Connect GitHub](github.md) to track merges and deployments.
