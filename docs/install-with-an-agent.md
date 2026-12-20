@@ -74,7 +74,7 @@ The health check answers `{"ok":true}`. In a new session, the agent's `list_work
 
 ## Run it on this machine
 
-A local run needs git, Node.js at the version in [`.node-version`](../.node-version) and pnpm at the version in `package.json`'s `packageManager` field. [CONTRIBUTING.md](../CONTRIBUTING.md#set-up) shows how to install them.
+A local run needs git, Node.js 24.21.0 or later (the version in [`.node-version`](../.node-version), which `package.json`'s `engines` field names too) and pnpm at the version in `package.json`'s `packageManager` field. [CONTRIBUTING.md](../CONTRIBUTING.md#set-up) shows how to install them. Ask the person before you install one or change a global setting such as `corepack enable`.
 
 ```sh
 git clone https://github.com/notice-cx/Ntasks.git
@@ -83,7 +83,7 @@ pnpm install
 pnpm --filter @ntasks/api exec wrangler d1 migrations apply DB --local
 ```
 
-Make the local `AUTH_SECRET` in `.dev.vars`, which git ignores:
+Make the local `AUTH_SECRET` in `.dev.vars` at the repository root, beside `wrangler.jsonc`. Git ignores the file, and `.dev.vars.example` lists the names it holds.
 
 ```sh
 printf 'AUTH_SECRET=%s\n' "$(openssl rand -base64 32)" > .dev.vars
@@ -95,4 +95,11 @@ Start Ntasks and keep it running:
 pnpm dev
 ```
 
-`http://localhost:8787/healthz` answers `{"ok":true}` when the local database is ready. Give the person the `AUTH_SECRET` from `.dev.vars`, ask them to [set up sign-in](#set-up-sign-in) at `http://localhost:8787/sign-in`, then [connect the agent](#connect-the-agent) with `--url http://localhost:8787`.
+It serves Ntasks at `http://localhost:8787`. When port 8787 is taken, build the web app and start the Worker on another port instead:
+
+```sh
+pnpm --filter "@ntasks/web..." run build
+pnpm --filter @ntasks/api run dev --port 8797
+```
+
+`/healthz` answers `{"ok":true}` when the local database is ready. Sign-in is bound to the address the setup runs at, and `localhost` and `127.0.0.1` count as different addresses, so use `http://localhost:<port>` for every step. Give the person the `AUTH_SECRET` from `.dev.vars`, ask them to [set up sign-in](#set-up-sign-in) at `http://localhost:<port>/sign-in`, then [connect the agent](#connect-the-agent) with `--url http://localhost:<port>`.
