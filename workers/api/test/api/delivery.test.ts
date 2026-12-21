@@ -108,6 +108,38 @@ describe('a closed task’s delivery', () => {
     expect(changes.flatMap((change) => change.fields.delivery?.new.stage ?? [])).toEqual(['live', 'merged', 'built']);
   });
 
+  it('completes a merge reported without its merge commit once a later merge names one', async () => {
+    const project = await deployingProject();
+    const id = await closedWith(project, { commit: 'c0ffee1234', pr: 'https://github.com/example/app/pull/21' });
+    // An agent reports the merge by its pull request alone, before GitHub's own word.
+    time.advance(5);
+    const reported = await write(target, 'report_delivery', {
+      repository: 'example/app',
+      stage: 'merged',
+      pull_requests: [21],
+    });
+    expect(reported).toEqual({ moved: [{ id, stage: 'merged' }] });
+    const reportedAt = time.now();
+    expect(await deliveryOf(project, id)).toMatchObject({ stage: 'merged', mergeCommit: null, mergedAt: reportedAt });
+
+    time.advance(5);
+    const merge = 'abad1dea0123456789abcdef0123456789abcdef';
+    const merged = { repository: 'example/app', stage: 'merged', pullRequests: ['21'], commits: [merge] };
+    expect(await signal(target, merged)).toEqual({ status: 200, body: { moved: [{ id, stage: 'merged' }] } });
+    // It keeps the earlier of the two merge times.
+    expect(await deliveryOf(project, id)).toMatchObject({
+      stage: 'merged',
+      mergeCommit: merge,
+      repository: 'example/app',
+      mergedAt: reportedAt,
+    });
+    expect(await signal(target, merged)).toEqual({ status: 200, body: { moved: [] } });
+
+    // The deploy of the merge commit now names the task.
+    const live = await signal(target, { repository: 'example/app', stage: 'live', commits: [merge] });
+    expect(live.body).toEqual({ moved: [{ id, stage: 'live' }] });
+  });
+
   it('matches a commit the task closed with when the signal names a longer one', async () => {
     const project = await deployingProject();
     const id = await closedWith(project, { commit: '0badc0de' });

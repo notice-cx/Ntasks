@@ -69,8 +69,8 @@ export interface StandInCheckRun {
   readonly conclusion: 'success' | 'failure' | 'skipped' | null;
   readonly startedAt: string;
   readonly completedAt: string | null;
-  /** The branch of its check suite; main when a test names none. */
-  readonly branch?: string;
+  /** The branch of its check suite; main when a test names none, and null for one GitHub deleted since, as GitHub then names none. */
+  readonly branch?: string | null;
 }
 
 let appKeys: Promise<CryptoKeyPair> | undefined;
@@ -430,9 +430,9 @@ export function standInForGitHub(): GitHubCalls {
             data: { repository: { defaultBranchRef: { name: 'main' }, object: { checkSuites: null } } },
             errors: [{ type: 'MAX_NODE_LIMIT_EXCEEDED', message: 'This query requests too many nodes.' }],
           });
-        const suites = new Map<string, StandInCheckRun[]>();
+        const suites = new Map<string | null, StandInCheckRun[]>();
         for (const run of calls.checkRuns.get(variables.commit) ?? []) {
-          const branch = run.branch ?? 'main';
+          const branch = run.branch === undefined ? 'main' : run.branch;
           suites.set(branch, [...(suites.get(branch) ?? []), run]);
         }
         return Response.json({
@@ -458,7 +458,7 @@ export function standInForGitHub(): GitHubCalls {
                   : {}),
                 checkSuites: {
                   nodes: [...suites].map(([branch, runs]) => ({
-                    branch: { name: branch },
+                    branch: branch === null ? null : { name: branch },
                     checkRuns: {
                       nodes: runs.map((run) => ({
                         databaseId: run.id ?? null,

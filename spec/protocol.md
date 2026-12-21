@@ -900,6 +900,10 @@ commit matches one it names, in the projects the sender may change:
 - a task MUST only move forward, so a repeated signal moves nothing;
 - a `merged` signal that names exactly one commit records it as the merge
   commit, which a later `live` signal matches;
+- a `merged` signal that names a merge commit for a task already at
+  `merged` without one SHOULD record it, with the earlier of the two merge
+  times, so that a `live` signal for that commit then matches the task; the
+  task stays at `merged`;
 - a `live` signal moves a task of a project that does not deploy to
   `merged`;
 - a server MAY let an owner say that a repository's merges go live, for a

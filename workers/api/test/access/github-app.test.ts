@@ -840,6 +840,28 @@ describe('the app’s deliveries', () => {
       expect((await taskOf(projectId, later)).delivery?.stage).toBe('built');
     });
 
+    it('moves to merged at a close weeks after its push, and stays at built once the store no longer keeps the push', async () => {
+      const owner = await connected();
+      const mine = newInstallation();
+      await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID));
+      const projectId = await deployingProject(owner);
+      const [recent, old] = [newCommit(), newCommit()];
+      await deliver('push', pushOf(mine, recent));
+      await deliver('push', pushOf(mine, old));
+      const day = 86_400_000;
+      await runInDurableObject(store(), (_: TaskStore, state) => {
+        const pushedAt = (commit: string, at: string) =>
+          state.storage.sql.exec('UPDATE pushed_commits SET pushed_at = ? WHERE commit_sha = ?', at, commit);
+        pushedAt(recent, ago(10 * day));
+        pushedAt(old, ago(29 * day));
+      });
+
+      const id = await closedWithCommit(owner, projectId, recent);
+      expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'merged', mergeCommit: recent });
+      const late = await closedWithCommit(owner, projectId, old);
+      expect((await taskOf(projectId, late)).delivery).toMatchObject({ stage: 'built', mergeCommit: null });
+    });
+
     it('moves to live at its close in a repository whose merges go live', async () => {
       const owner = await connected();
       const mine = newInstallation();
@@ -1376,6 +1398,70 @@ describe('merged work a deploy shipped that no delivery named', () => {
     expect((await taskOf(projectId, queued)).delivery).toMatchObject({ stage: 'live', liveAt: completedAt });
     expect((await taskOf(projectId, previewed)).delivery?.stage).toBe('merged');
     expect(github.checkReads).toEqual(expect.arrayContaining([landed, branched]));
+  });
+
+  it('counts a merge queue deploy once GitHub deleted its branch, for a task closed after it, and not one before the merge', async () => {
+    const owner = await connected();
+    const mine = newInstallation();
+    await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID));
+    await runDurableObjectAlarm(store());
+    const projectId = await deployingProject(owner);
+    const [landed, previewed] = [newCommit(), newCommit()];
+    const mergeTime = ago(600_000);
+    for (const [number, commit] of [
+      [91, landed],
+      [92, previewed],
+    ] as const) {
+      github.pulls.set(`${REPOSITORY}#${number}`, {
+        merged: true,
+        mergeCommit: commit,
+        base: 'main',
+        mergedAt: mergeTime,
+      });
+    }
+    // GitHub names no branch for a suite once it deletes the queue's branch, after the commit lands.
+    const deploy = { name: 'Workers Builds: site', conclusion: 'success' as const, branch: null };
+    const completedAt = ago(540_000);
+    github.checkRuns.set(landed, [{ ...deploy, startedAt: ago(590_000), completedAt }]);
+    github.checkRuns.set(previewed, [{ ...deploy, startedAt: ago(660_000), completedAt: ago(630_000) }]);
+    const shipped = await closedWithPullRequest(owner, projectId, 91);
+    const early = await closedWithPullRequest(owner, projectId, 92);
+
+    expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect((await taskOf(projectId, shipped)).delivery).toMatchObject({ stage: 'live', liveAt: completedAt });
+    expect((await taskOf(projectId, early)).delivery?.stage).toBe('merged');
+  });
+
+  it('moves to live a task an agent reported merged by its pull request before GitHub’s word', async () => {
+    const owner = await connected();
+    const mine = newInstallation();
+    await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID));
+    await runDurableObjectAlarm(store());
+    const projectId = await deployingProject(owner);
+    const merge = newCommit();
+    const mergeTime = ago(120_000);
+    const completedAt = ago(60_000);
+    github.pulls.set(`${REPOSITORY}#93`, { merged: true, mergeCommit: merge, base: 'main', mergedAt: mergeTime });
+    github.checkRuns.set(merge, [
+      { name: 'Workers Builds: site', conclusion: 'success', startedAt: ago(100_000), completedAt, branch: null },
+    ]);
+    const id = await closedWithPullRequest(owner, projectId, 93);
+    // Sent before the check the close set off asks GitHub, it names no merge commit.
+    const reported = await inWorkspace(owner, 'POST', '/api/delivery', {
+      repository: REPOSITORY,
+      stage: 'merged',
+      pullRequests: [93],
+    });
+    expect(reported.body).toMatchObject({ moved: [{ id, stage: 'merged' }] });
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'merged', mergeCommit: null });
+
+    expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({
+      stage: 'live',
+      mergeCommit: merge,
+      mergedAt: mergeTime,
+      liveAt: completedAt,
+    });
   });
 
   it('keeps requests for a merged task’s deploy when open pull requests could take them all', async () => {

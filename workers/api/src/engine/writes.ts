@@ -142,8 +142,13 @@ interface GateWrite {
  * after another write took its id or changed a task it also changes. */
 const ATTEMPTS = 5;
 
-/** How long the store keeps a push's commits, for a task closed with one of them after the push. */
-export const PUSH_KEPT_MS = 86_400_000;
+/**
+ * How long the store keeps a push's commits, for a task closed with one of
+ * them after the push: 28 days, since a task often closes days after its
+ * commit landed, once its checks are done. The comment in store migration
+ * 0013, which no edit may change, says a day; this constant is the length.
+ */
+export const PUSH_KEPT_MS = 28 * 86_400_000;
 
 /** The push that brought a commit onto a repository's default branch: the repository, the push's newest commit and its time. */
 interface PushedCommit {
@@ -1594,15 +1599,26 @@ export class Writes {
           : signal.stage === 'live' && row.deploys !== 1 && !turnsOn
             ? 'merged'
             : signal.stage;
-        if (STAGE_ORDER[stage] <= STAGE_ORDER[current.stage]) continue;
-        const next: TaskDelivery = {
-          ...current,
-          stage,
-          mergeCommit: current.mergeCommit ?? mergeCommit,
-          repository: recorded,
-          mergedAt: stage === 'merged' || signal.stage === 'merged' ? reached : current.mergedAt,
-          liveAt: stage === 'live' ? reached : null,
-        };
+        // A merge reported before GitHub's own word, such as by an agent naming only its pull request, records no
+        // merge commit for a deploy to name: a later merge that names one completes it, with the earlier time.
+        const completes =
+          stage === 'merged' && current.stage === 'merged' && current.mergeCommit === null && mergeCommit !== null;
+        if (STAGE_ORDER[stage] <= STAGE_ORDER[current.stage] && !completes) continue;
+        const next: TaskDelivery = completes
+          ? {
+              ...current,
+              mergeCommit,
+              repository: recorded,
+              mergedAt: current.mergedAt !== null && current.mergedAt < reached ? current.mergedAt : reached,
+            }
+          : {
+              ...current,
+              stage,
+              mergeCommit: current.mergeCommit ?? mergeCommit,
+              repository: recorded,
+              mergedAt: stage === 'merged' || signal.stage === 'merged' ? reached : current.mergedAt,
+              liveAt: stage === 'live' ? reached : null,
+            };
         statements.push(...this.#delivered(row, next, actor, at));
         moves.push({ taskId: row.id, areaId: row.area_id, stage });
       }
