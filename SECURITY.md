@@ -39,4 +39,15 @@ root, which git ignores.
 
 ## Supported versions
 
-Ntasks has no release yet. Security fixes land on `main`.
+Security fixes cover `main` and the latest release of each npm package,
+`ntasks` and `@notice-cx/ntasks-ui`, which the
+[releases page](https://github.com/notice-cx/Ntasks/releases) lists. A fix
+lands on `main` first and ships as a new release; earlier releases get no
+separate fix.
+
+To get a fix, update each deployment with `npx ntasks@latest deploy`. Pass
+the `--name` the deployment was made with when it is not `ntasks`, and check
+the release the command prints when it finishes.
+[Update](docs/deploy.md#update) lists what to update first, such as
+scheduled backup jobs. A site that embeds `@notice-cx/ntasks-ui` updates that
+package to its latest release.
