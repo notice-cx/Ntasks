@@ -102,7 +102,10 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     changeRule: writes(engine.changeRule),
     reviewRule: writes(engine.reviewRule),
     listAreas,
-    home: (areaIds) => cached(JSON.stringify(['home', areaIds]), () => engine.home(areaIds)),
+    // Each reader's Home leaves out the requests they set aside, so each reader has an answer of their own.
+    home: (areaIds, reader) =>
+      cached(JSON.stringify(['home', areaIds, reader ?? null]), () => engine.home(areaIds, reader)),
+    setReviewTime: writes(engine.setReviewTime),
     areaOverview: (areaId, query) =>
       cached(JSON.stringify(['area-overview', areaId, query]), () => engine.areaOverview(areaId, query)),
     setGoalPlacement: writes(engine.setGoalPlacement),

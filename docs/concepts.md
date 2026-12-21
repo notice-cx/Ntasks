@@ -547,12 +547,13 @@ keeps their own times, which their connected apps see too.
 The request comes back at that time, by the person's own clock, or sooner
 when:
 
-- its due date comes first;
+- its due date comes first, or its due date changes;
 - its proposal changes, so there is something new to read;
 - its priority rises.
 
-**Review now** in the Later list brings it back early. An answered request
-never comes back. A backup of the store leaves the times out.
+A request that comes back early stays back until the person sets it aside
+again. **Review now** in the Later list brings it back early. An answered
+request never comes back. A backup of the store leaves the times out.
 
 ## History and comments
 

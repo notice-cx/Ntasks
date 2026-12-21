@@ -222,8 +222,9 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
    * holder's reply; it stops nothing. Refused when the hold the page showed has ended. */
   pause?(id: string, project: string, shown: ShownHold, withdraw?: boolean): Promise<void>;
   /** Hide a request from the signed-in person's own Waiting for you until `at`, or with null show it again. The
-   * task and everyone else's view of it stay as they are. */
-  reviewLater?(id: string, project: string, at: string | null): Promise<void>;
+   * task and everyone else's view of it stay as they are. Answers until when it is hidden: `at`, its due time when
+   * that comes first, or null when it is back. */
+  reviewLater?(id: string, project: string, at: string | null): Promise<string | null>;
   /** Approve the action an approval names. */
   resolveGate(id: string, project: string, reason?: string, options?: WriteOptions & AnswerOptions): Promise<void>;
   declineGate?(id: string, project: string, options?: WriteOptions & AnswerOptions): Promise<void>;
@@ -1298,7 +1299,14 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       await act(id, project, 'pause', { ...heldAs(shown), ...(withdraw ? { withdraw: true } : {}) });
     },
     async reviewLater(id, project, at) {
-      await act(id, project, 'review-later', { at });
+      const response = await write(
+        'POST',
+        taskPath(id, 'review-later'),
+        { at, ...(await bodyScope(project)) },
+        `Task ${id}`,
+      );
+      const { reviewLater } = (await response.json()) as { reviewLater?: unknown };
+      return typeof reviewLater === 'string' ? reviewLater : null;
     },
     async resolveGate(id, project, reason, sending = {}) {
       const path = `/api/gates/${encodeURIComponent(id)}/resolve`;

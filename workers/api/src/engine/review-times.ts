@@ -4,8 +4,12 @@
  * tasks, never in them, so setting one changes no task, its version or its
  * history, and nobody else sees it.
  */
-import { TaskRefused, type AreaId, type ReviewTime, type ReviewTimeEngine } from '@ntasks/domain';
+import { TaskRefused, type AreaId, type Retry, type ReviewTime, type ReviewTimeEngine } from '@ntasks/domain';
 import type { Database } from './database.ts';
+import * as check from './validate.ts';
+
+/** How long a retry key answers, as for every other write. */
+const RECEIPT_MS = 7 * 86_400_000;
 
 interface Row {
   task_id: string;
@@ -48,25 +52,70 @@ export class ReviewTimes implements ReviewTimeEngine {
     taskId: string,
     person: string,
     time: Omit<ReviewTime, 'taskId' | 'setAt'> | null,
-  ): Promise<void> {
+    retryInput?: Retry,
+  ): Promise<{ readonly replayed: boolean }> {
+    const retry = check.retry(retryInput);
+    const now = this.#now();
+    const cutoff = new Date(Date.parse(now) - RECEIPT_MS).toISOString();
+    if (retry !== undefined && (await this.#replays(retry, cutoff))) return { replayed: true };
     const found = await this.#db
       .prepare('SELECT 1 AS found FROM tasks WHERE id = ?1 AND area_id = ?2')
       .bind(taskId, areaId)
       .first<{ found: number }>();
     if (found === null) throw new TaskRefused('not_found', `no task ${taskId} in project ${areaId}`);
-    if (time === null) {
-      await this.#db.prepare('DELETE FROM review_times WHERE person = ?1 AND task_id = ?2').bind(person, taskId).run();
-      return;
+    const change =
+      time === null
+        ? this.#db.prepare('DELETE FROM review_times WHERE person = ?1 AND task_id = ?2').bind(person, taskId)
+        : this.#db
+            .prepare(
+              `INSERT INTO review_times (person, task_id, at, proposal_version, priority, set_at)
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+               ON CONFLICT (person, task_id) DO UPDATE SET
+                 at = excluded.at, proposal_version = excluded.proposal_version,
+                 priority = excluded.priority, set_at = excluded.set_at`,
+            )
+            .bind(person, taskId, time.at, time.proposalVersion, time.priority, now);
+    try {
+      await this.#db.batch([
+        // Times already past hold nothing back, so each write clears the person's own.
+        this.#db.prepare('DELETE FROM review_times WHERE person = ?1 AND at <= ?2').bind(person, now),
+        change,
+        ...(retry === undefined
+          ? []
+          : [
+              this.#db
+                .prepare('DELETE FROM write_receipts WHERE principal = ?1 AND created_at < ?2')
+                .bind(retry.principal, cutoff),
+              this.#db
+                .prepare(
+                  `INSERT INTO write_receipts (principal, operation, idempotency_key, area_id, request_hash, result, created_at)
+                   VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)`,
+                )
+                .bind(retry.principal, retry.operation, retry.key, areaId, retry.requestHash, '{}', now),
+            ]),
+      ]);
+    } catch (error) {
+      // The same request sent twice at once: the one that landed first answers both.
+      if (retry !== undefined && String(error).includes('UNIQUE constraint failed: write_receipts')) {
+        if (await this.#replays(retry, cutoff)) return { replayed: true };
+      }
+      throw error;
     }
-    await this.#db
+    return { replayed: false };
+  }
+
+  /** Whether this key already answered the same request; the same key with another request is refused. */
+  async #replays(retry: Retry, cutoff: string): Promise<boolean> {
+    const row = await this.#db
       .prepare(
-        `INSERT INTO review_times (person, task_id, at, proposal_version, priority, set_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT (person, task_id) DO UPDATE SET
-           at = excluded.at, proposal_version = excluded.proposal_version,
-           priority = excluded.priority, set_at = excluded.set_at`,
+        `SELECT request_hash FROM write_receipts
+         WHERE principal = ?1 AND operation = ?2 AND idempotency_key = ?3 AND created_at >= ?4`,
       )
-      .bind(person, taskId, time.at, time.proposalVersion, time.priority, this.#now())
-      .run();
+      .bind(retry.principal, retry.operation, retry.key, cutoff)
+      .first<{ request_hash: string }>();
+    if (row === null) return false;
+    if (row.request_hash !== retry.requestHash)
+      throw new TaskRefused('retry_conflict', 'This idempotency key was already used for a different request.');
+    return true;
   }
 }

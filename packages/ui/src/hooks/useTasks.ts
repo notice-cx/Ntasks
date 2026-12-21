@@ -471,7 +471,8 @@ export function usePauseTask() {
   });
 }
 
-/** Sets a request aside in the person's own Waiting for you until `at`, or with null brings it back now. */
+/** Sets a request aside in the person's own Waiting for you until `at`, or with null brings it back now. Answers
+ * until when the server set it aside: null when it is back. */
 export function useReviewLater() {
   const api = useTasksApi();
   const refresh = useTaskRefresh();

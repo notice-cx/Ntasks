@@ -1,14 +1,16 @@
 /**
  * Review later (docs/concepts.md#review-later): a person sets a request aside
  * until a time of their choosing. Only their own reads change: the board and
- * the home page name the request's time in `reviewLater` until it comes
- * back, and the web app keeps it in their Later list meanwhile. The task, its
- * version and history, and everyone else's reads stay as they were.
+ * the task page name the request's time in `reviewLater` until it comes back,
+ * the home page leaves it out meanwhile, and the web app keeps it in their
+ * Later list. The task, its version and history, and everyone else's reads
+ * stay as they were.
  */
-import { reviewLaterUntil, waitsOnPerson, type AreaId, type ReviewTime, type Task } from '@ntasks/domain';
+import { reviewLaterUntil, waitsOnPerson, type ReviewTime, type Task } from '@ntasks/domain';
 import type { Principal } from './auth.ts';
 import { areaOf, taskOf, type Reader } from './lookup.ts';
 import { Refused } from './refused.ts';
+import { fromEngine, retryOf, type RetryRequest } from './task-writes.ts';
 import { proposalVersionOf } from './views.ts';
 
 /** The furthest ahead a request can be set aside, in days. */
@@ -39,34 +41,6 @@ export async function reviewLaterOf(
   return laterFrom(times, asks, now);
 }
 
-/** As reviewLaterOf, for the requests the home page lists, which name their Area by key. */
-export async function reviewLaterOfAsks(
-  reader: Reader,
-  asks: readonly { readonly taskId: string; readonly areaKey: string }[],
-  areaIdOf: ReadonlyMap<string, AreaId>,
-  now: string,
-): Promise<Record<string, string>> {
-  const person = reviewerOf(reader.principal);
-  if (person === null || asks.length === 0) return {};
-  const times = await reader.engine.reviewTimes(
-    person,
-    asks.map((ask) => ask.taskId),
-  );
-  if (times.length === 0) return {};
-  const set = new Set(times.map((time) => time.taskId));
-  const tasks = await Promise.all(
-    asks.flatMap((ask) => {
-      const areaId = areaIdOf.get(ask.areaKey);
-      return set.has(ask.taskId) && areaId !== undefined ? [reader.engine.getTask(areaId, ask.taskId)] : [];
-    }),
-  );
-  return laterFrom(
-    times,
-    tasks.filter((task): task is Task => task !== null && waitsOnPerson(task)),
-    now,
-  );
-}
-
 async function laterFrom(
   times: readonly ReviewTime[],
   asks: readonly Task[],
@@ -88,7 +62,9 @@ async function laterFrom(
  * off. Refused for a sender who is not a person, for a task that waits on
  * nobody, and for a time that is not after now or is more than
  * REVIEW_LATER_DAYS ahead. Answers until when the request now stays out of
- * the sender's list: the time, or its due time when that comes first.
+ * the sender's list: the time, or its due time when that comes first. A
+ * retry with the same key answers with the request as it stands now and
+ * changes nothing.
  */
 export async function setReviewLater(
   reader: Reader,
@@ -96,15 +72,25 @@ export async function setReviewLater(
   taskId: string,
   at: string | null,
   now: string,
-): Promise<{ readonly task: Task; readonly reviewLater: string | null }> {
+  retryRequest?: RetryRequest,
+): Promise<{ readonly task: Task; readonly reviewLater: string | null; readonly replayed: boolean }> {
   const person = reviewerOf(reader.principal);
   if (person === null)
     throw new Refused('forbidden', 'Only a person can set a request aside for later, for themselves.');
   const area = await areaOf(reader, areaId, 'id', 'read', true);
   const task = await taskOf(reader, area, taskId);
+  const retry = await retryOf(reader.principal, retryRequest);
+  const set = async (time: Omit<ReviewTime, 'taskId' | 'setAt'> | null) => {
+    try {
+      return await reader.engine.setReviewTime(area.id, task.id, person, time, retry);
+    } catch (error) {
+      throw fromEngine(error, { keyed: retry !== undefined });
+    }
+  };
   if (at === null) {
-    await reader.engine.setReviewTime(area.id, task.id, person, null);
-    return { task, reviewLater: null };
+    const { replayed } = await set(null);
+    const later = replayed ? await reviewLaterOf(reader, [task], now) : {};
+    return { task, reviewLater: later[task.id] ?? null, replayed };
   }
   if (!waitsOnPerson(task))
     throw new Refused('state', `${task.id} waits on nobody, so there is no request to review later.`, undefined, 'at');
@@ -121,6 +107,7 @@ export async function setReviewLater(
     proposalVersion: await proposalVersionOf(task),
     priority: task.priority,
   };
-  await reader.engine.setReviewTime(area.id, task.id, person, time);
-  return { task, reviewLater: reviewLaterUntil(time, task, time.proposalVersion, now) };
+  const { replayed } = await set(time);
+  if (replayed) return { task, reviewLater: (await reviewLaterOf(reader, [task], now))[task.id] ?? null, replayed };
+  return { task, reviewLater: reviewLaterUntil(time, task, time.proposalVersion, now), replayed };
 }

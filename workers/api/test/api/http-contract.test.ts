@@ -1193,7 +1193,7 @@ async function drive(): Promise<readonly Sample[]> {
   });
   expect((await as('GET /api/tasks/:id', `${task(reviewed)}?area=${projectId}`)).reviewLater).toBe(tomorrow);
   const laterHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
-  expect(laterHome.asks.find(({ taskId }) => taskId === reviewed)?.reviewLater).toBe(tomorrow);
+  expect(laterHome.asks.some(({ taskId }) => taskId === reviewed)).toBe(false);
   await as('POST /api/tasks/:id/review-later', reviewLater, inProject({ at: null }));
   // The last open task of an epic moves to a project that does not define its field, so the epic closes.
   const archive = (

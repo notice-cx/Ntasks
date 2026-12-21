@@ -262,6 +262,10 @@ export function FocusRoute() {
           if (direct) void navigate(leave, { replace: true, state: backState });
           else setSkipped((ids) => new Set([...ids, current.id]));
         }}
+        onLater={() => {
+          // In the queue the next read moves it to Later, so it is not counted among the skipped.
+          if (direct) void navigate(leave, { replace: true, state: backState });
+        }}
         onSent={() => remember(null)}
         onConfirmed={() => remember(current)}
       />
@@ -339,6 +343,7 @@ function FocusDecision({
   writable,
   nowMs,
   onSkip,
+  onLater,
   onSent,
   onConfirmed,
 }: {
@@ -350,6 +355,8 @@ function FocusDecision({
   writable: boolean;
   nowMs: number;
   onSkip: () => void;
+  /** After the person set it aside for later. */
+  onLater: () => void;
   onSent: () => void;
   onConfirmed: () => void;
 }) {
@@ -455,7 +462,7 @@ function FocusDecision({
   // Later sets it aside in your own list until a time; Not now only passes over it in this sitting.
   const notNow = (
     <>
-      <ReviewLaterMenu task={task} onSet={onSkip} />
+      <ReviewLaterMenu task={task} onSet={onLater} />
       <Button type="button" variant="ghost" onClick={onSkip} aria-keyshortcuts="ArrowRight" data-focus-skip="">
         Not now <Kbd>→</Kbd>
       </Button>

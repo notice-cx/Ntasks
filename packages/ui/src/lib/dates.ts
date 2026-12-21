@@ -26,29 +26,48 @@ export function dayIn(ms: number, zone: string): string {
   return daysOf(zone).dayIn(ms);
 }
 
-/** The instant `day` starts in `zone`: its midnight, or where a clock change skips midnight, its first instant. */
-export function dayStart(day: string, zone: string): number {
-  return daysOf(zone).dayStart(day);
-}
+const DAY_MS = 86_400_000;
 
-const HOUR_MS = 3_600_000;
+/** Each zone's full wall clock, built once. */
+const wallClocks = new Map<string, Intl.DateTimeFormat>();
 
-/** The hour the clocks of `zone` show at instant `ms`, 0 to 23. */
-function hourIn(ms: number, zone: string): number {
-  return Number(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23', hour: '2-digit' }).format(ms));
+/** How far the clocks of `zone` run ahead of UTC at instant `ms`, in milliseconds; negative west of UTC. */
+function offsetAt(ms: number, zone: string): number {
+  let clock = wallClocks.get(zone);
+  if (clock === undefined) {
+    clock = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    wallClocks.set(zone, clock);
+  }
+  const part = Object.fromEntries(clock.formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
+  const wall = Date.UTC(part.year!, part.month! - 1, part.day!, part.hour!, part.minute!, part.second!);
+  return wall - Math.floor(ms / 1000) * 1000;
 }
 
 /**
- * The instant the clocks of `zone` show `minutes` past midnight on `day`.
- * On a day the clocks change, a time they skip comes an hour early.
+ * The instant the clocks of `zone` show `minutes` past midnight on `day`. On
+ * a day the clocks change, a time they show twice is its first showing, and a
+ * time they skip is read by the clock before the change, so it falls that
+ * much after it: 2:30 on the night New York's clocks skip to 3:00 is 3:30.
  */
 export function zonedTime(day: string, minutes: number, zone: string): number {
-  const hour = Math.floor(minutes / 60);
-  let at = dayStart(day, zone) + hour * HOUR_MS;
-  // Hours elapsed since midnight differ from the hour shown by the hour the clocks moved that day.
-  const shown = dayIn(at, zone) === day ? hourIn(at, zone) : hour;
-  if (shown !== hour) at += (hour - shown) * HOUR_MS;
-  return at + (minutes % 60) * 60_000;
+  const [year, month, date] = day.split('-').map(Number);
+  const wall = Date.UTC(year!, month! - 1, date!, 0, minutes);
+  // No zone changes its clocks twice within two days, so the offsets a day either side are the only candidates.
+  const before = offsetAt(wall - DAY_MS, zone);
+  const fits = [before, offsetAt(wall + DAY_MS, zone)]
+    .map((offset) => ({ offset, at: wall - offset }))
+    .filter(({ offset, at }) => offsetAt(at, zone) === offset)
+    .map(({ at }) => at);
+  return fits.length > 0 ? Math.min(...fits) : wall - before;
 }
 
 /** The time the clocks of `zone` show at instant `ms`, as `9:00 AM`. */

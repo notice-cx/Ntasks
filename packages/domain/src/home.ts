@@ -20,9 +20,6 @@ export interface HomeAsk {
   readonly impact: DecisionImpactPage['tasks'];
   readonly createdAt: string;
   readonly project: { readonly id: ProjectId; readonly title: string } | null;
-  /** Until when the reader set it aside for later (review-later.ts); null when it is in their list now. A server
-   * from before review later sends none. */
-  readonly reviewLater?: string | null;
 }
 
 export interface HomeTask {
@@ -81,6 +78,6 @@ export interface HomePage {
 
 /** The engine returns scoped data; HTTP supplies icon URLs and permissions. */
 export interface HomeRead extends Omit<HomePage, 'canDecide' | 'canManageAreas' | 'areas' | 'asks'> {
-  readonly asks: readonly Omit<HomeAsk, 'canDecide' | 'reviewLater'>[];
+  readonly asks: readonly Omit<HomeAsk, 'canDecide'>[];
   readonly areas: readonly Omit<HomeArea, 'iconUrl' | 'darkIconUrl'>[];
 }

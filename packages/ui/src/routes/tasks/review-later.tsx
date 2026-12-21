@@ -44,8 +44,13 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
     set.mutate(
       { ...scope, at },
       {
-        onSuccess: () => {
-          toast.success(`${task.id} comes back to your list ${backLabel(at, Date.now(), zone)}`, {
+        onSuccess: (until) => {
+          // The server answers its own time: the due time when that comes first, or none when it is already due.
+          if (until === null) {
+            toast(`${task.id} is already due, so it stays in your list`);
+            return;
+          }
+          toast.success(`${task.id} comes back to your list ${backLabel(until, Date.now(), zone)}`, {
             action: {
               label: 'Undo',
               onClick: () =>
@@ -78,7 +83,9 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
             className="flex flex-col gap-1"
             noValidate
             onSubmit={(event) => {
+              // The menu renders in a portal, so React would still pass this submit to an answer form around Focus.
               event.preventDefault();
+              event.stopPropagation();
               const at = typedTime(typed, zone);
               const ms = at === null ? Number.NaN : Date.parse(at);
               const now = Date.now();

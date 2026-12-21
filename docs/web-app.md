@@ -34,7 +34,7 @@ Open **Review decision** or **Review request** to see one request at a time. Rea
 | **Steps only you can do** | Tick each step as you complete it. Leave a note if the agent requests a value, or use **Stuck here** to explain the problem. The agent checks the result after the last step. |
 | **Task to finish** | Open the task, check its **Done when** items and choose **Mark done**. To return it to the agents’ queue with a reply, use **More → Reply to agent**. |
 
-To come back to a request at another time, choose **Later** beside **Not now** and pick this evening, tomorrow morning, next week or a time of your own. Only your list changes: the request waits under **Later**, after **Waiting for you**, until that time, or until its due date, a change to what it asks or a higher priority brings it back sooner. Choose **Review now** there to bring it back early. [Review later](concepts.md#review-later)
+To come back to a request at another time, choose **Later** beside **Not now** and pick this evening, tomorrow morning, next week or a time of your own. Only your list changes: the request waits under **Later**, after **Waiting for you**, until that time, or until its due date, a change to what it asks or to its due date, or a higher priority brings it back sooner. Choose **Review now** there to bring it back early. [Review later](concepts.md#review-later)
 
 A declined action requires a new approval. Reopen an answered request to see the record. An answer relayed from chat shows your words and offers **Dispute**. A completed decision review shows who checked the answer, why and any follow-up work.
 

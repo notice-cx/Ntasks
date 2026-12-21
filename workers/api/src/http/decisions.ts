@@ -198,16 +198,16 @@ export async function reviewLaterRoute(
   request: Request,
   taskId: string,
 ): Promise<Response> {
-  const { body } = await writeOf(request, url, 'review-later', { task: taskId });
+  const { body, retry } = await writeOf(request, url, 'review-later', { task: taskId });
   only(body, ['projectId', 'at']);
   const projectId = projectArg(body, 'projectId', 'http');
   if (!('at' in body)) refuse('invalid arguments: at (an ISO time after now, or null)');
   const at = body.at === null ? null : instantArg(body, 'at');
   if (at === undefined) refuse('invalid arguments: at (an ISO time after now, or null)');
   const now = context.now();
-  const set = await setReviewLater(context, projectId, taskId, at, now);
+  const set = await setReviewLater(context, projectId, taskId, at, now, retry(body));
   const [task] = await webTasks([await seen(context, set.task)], now);
-  return json({ task, reviewLater: set.reviewLater });
+  return writtenJson({ task, reviewLater: set.reviewLater }, set.replayed);
 }
 
 /** POST /api/tasks/:id/dispute: a person withdrawing an approval or an acceptance an agent recorded for them. */

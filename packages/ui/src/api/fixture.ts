@@ -452,17 +452,41 @@ export function createFixtureTasksApi({
   /** Every change, in order, as the change feed lists it. */
   const changes: TaskChange[] = [];
 
-  /** The signed-in person's times to review requests again, by task id; the server keeps one set for each person. */
-  const reviewTimes = new Map<string, { at: string; proposalVersion: string; priority: number }>();
+  /** The signed-in person's times to review requests again, by workspace and then task id, as each workspace's
+   * store keeps one set for each person. */
+  const reviewTimes = new Map<string, Map<string, { at: string; proposalVersion: string; priority: number }>>();
+
+  function reviewTimesHere(): Map<string, { at: string; proposalVersion: string; priority: number }> {
+    const key = space?.workspaceId ?? '';
+    const found = reviewTimes.get(key);
+    if (found !== undefined) return found;
+    const fresh = new Map<string, { at: string; proposalVersion: string; priority: number }>();
+    reviewTimes.set(key, fresh);
+    return fresh;
+  }
+
+  /** What the person was asked, so an edit to it brings a request back early, as the server's proposal version
+   * does: the fixture's own proposalVersion stays as seeded when a task is edited. */
+  function proposalOf(task: FixtureTask): string {
+    return JSON.stringify([
+      task.proposalVersion ?? null,
+      task.issueType,
+      task.title,
+      task.description,
+      task.acceptance ?? null,
+      task.choices ?? null,
+      task.steps ?? null,
+    ]);
+  }
 
   /** Until when a request stays in the person's Later list, as the server reads it; null once it is back. */
   function laterUntil(task: FixtureTask): string | null {
-    const time = reviewTimes.get(task.id);
+    const time = reviewTimesHere().get(task.id);
     if (time === undefined || inboxAsk(withLinks(task)) === null) return null;
     return reviewLaterUntil(
       time,
       { priority: task.priority, dueAt: task.dueAt ?? null },
-      task.proposalVersion ?? '',
+      proposalOf(task),
       new Date(now()).toISOString(),
     );
   }
@@ -904,7 +928,8 @@ export function createFixtureTasksApi({
     const asks = state.tasks.flatMap((task): HomeAsk[] => {
       const area = areaByKey.get(task.project);
       const kind = inboxAsk(withLinks(task));
-      if (!area || !kind) return [];
+      // A request the person set aside is left out before the top three are picked, as the server does.
+      if (!area || !kind || laterUntil(task) !== null) return [];
       const pullRequest = gatedPullRequest(task);
       const otherBlocker =
         task.issueType === 'gate'
@@ -956,7 +981,6 @@ export function createFixtureTasksApi({
           createdAt: task.createdAt ?? task.updatedAt ?? new Date(now()).toISOString(),
           project: homeProjectFor(task, state.home?.planning?.[task.project]?.project),
           canDecide: true,
-          reviewLater: laterUntil(task),
         },
       ];
     });
@@ -1869,8 +1893,8 @@ export function createFixtureTasksApi({
       reach();
       const task = find(id, key);
       if (at === null) {
-        reviewTimes.delete(task.id);
-        return;
+        reviewTimesHere().delete(task.id);
+        return null;
       }
       if (inboxAsk(withLinks(task)) === null)
         throw new ApiError(
@@ -1882,11 +1906,12 @@ export function createFixtureTasksApi({
       const ms = Date.parse(at);
       if (!(ms > now()) || ms - now() > 366 * DAY)
         throw new ApiError('at must be a time after now and at most 366 days ahead', 400, 'invalid_request', 'at');
-      reviewTimes.set(task.id, {
+      reviewTimesHere().set(task.id, {
         at: new Date(ms).toISOString(),
-        proposalVersion: task.proposalVersion ?? '',
+        proposalVersion: proposalOf(task),
         priority: task.priority,
       });
+      return laterUntil(task);
     },
     async resolveGate(id, key, reason, options) {
       reach();

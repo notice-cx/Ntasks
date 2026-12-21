@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { needsSignIn } from '../api/client';
 import { useTasksApi } from '../api/context';
@@ -20,28 +29,32 @@ interface BoardsRead {
 const BoardsContext = createContext<BoardsRead | null>(null);
 
 /**
- * A count that moves on each time a decision set aside for later comes back,
- * so the board is combined again then rather than at its next read. With a
- * fixed time, as for screenshots, nothing comes back on its own.
+ * Combines the board again when the soonest request set aside for later, as
+ * of the board's last combine, comes back, rather than at its next read. A
+ * time that passed since that combine comes back at once. With a fixed time,
+ * as for screenshots, nothing comes back on its own.
  */
-function useLaterReturns(boards: readonly UseQueryResult<LiveTasksPayload, Error>[], fixed: number | undefined) {
-  const [returns, setReturns] = useState(0);
+function useLaterReturns(
+  boards: readonly UseQueryResult<LiveTasksPayload, Error>[],
+  fixed: number | undefined,
+  combinedAt: number,
+  comeBack: Dispatch<SetStateAction<number>>,
+) {
   const times = boards.flatMap((board) => Object.values(board.data?.reviewLater ?? {})).join(' ');
   useEffect(() => {
     if (fixed !== undefined || times === '') return;
-    const now = Date.now();
     const soonest = Math.min(
       ...times
         .split(' ')
         .map((time) => Date.parse(time))
-        .filter((at) => at > now),
+        .filter((at) => at > combinedAt),
     );
     if (!Number.isFinite(soonest)) return;
     // A timer waits at most 2^31 - 1 ms; one set further ahead fires early and is set again.
-    const timer = setTimeout(() => setReturns((count) => count + 1), Math.min(soonest - now + 50, 2 ** 31 - 1));
+    const wait = Math.min(Math.max(0, soonest - Date.now() + 50), 2 ** 31 - 1);
+    const timer = setTimeout(() => comeBack((count) => count + 1), wait);
     return () => clearTimeout(timer);
-  }, [times, fixed, returns]);
-  return returns;
+  }, [times, fixed, combinedAt, comeBack]);
 }
 
 /**
@@ -113,8 +126,8 @@ export function useBoard(filters: BoardFilters) {
   const filterKey = JSON.stringify(filters);
   const narrowedVersion = `${narrowed.status}:${narrowed.fetchStatus}:${narrowed.dataUpdatedAt}:${narrowed.errorUpdatedAt}`;
   const fixed = useTasksApi().sampleNow;
-  const returns = useLaterReturns(shared.boards, fixed);
-  return useMemo(() => {
+  const [returns, setReturns] = useState(0);
+  const combined = useMemo(() => {
     const now = fixed ?? Date.now();
     const { catalog, active, keys, boards } = shared;
     const reads = new Map<string, AreaRead>(
@@ -154,7 +167,7 @@ export function useBoard(filters: BoardFilters) {
     // the page asks for sign-in instead of naming the projects it could not read.
     const signedOut = boards.find((board) => needsSignIn(board.error))?.error ?? null;
     const fieldIndex = fieldProject === null ? -1 : keys.indexOf(fieldProject);
-    return {
+    const board = {
       ...read,
       catalog,
       /** The projects that take new tasks, which the board shows. */
@@ -183,9 +196,12 @@ export function useBoard(filters: BoardFilters) {
         ]);
       },
     };
+    return { board, now };
     // `narrowedVersion` and `search.version` stand for those reads, as `shared` does for the others, and
     // `returns` for the time a decision set aside comes back.
   }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering, fixed, returns]);
+  useLaterReturns(shared.boards, fixed, combined.now, setReturns);
+  return combined.board;
 }
 
 export type Board = ReturnType<typeof useBoard>;

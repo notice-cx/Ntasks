@@ -1832,9 +1832,9 @@ its recorded recommendation and a preview of the tasks its answer would
 release. An approval includes `pullRequest` when approval enables auto-merge.
 A request for approval or steps can also include `otherBlocker`, one other
 open task that holds up the same work in that Area. Its absence does
-not establish that the work is ready. `reviewLater` is the time a request
-the caller set aside comes back to their list, and null for the others
-([Review later](#review-later)).
+not establish that the work is ready. A request the caller set aside for
+later is left out until it comes back, before the three are picked and
+`moreAsks` is counted ([Review later](#review-later)).
 
 An Area summary can carry a Goal and its latest measurement, a Project and
 its task and phase counts, or work in progress outside a Project. Each
@@ -2178,7 +2178,8 @@ A person sets a request aside in their own list until a time with
 ([Review later](concepts.md#review-later)). It changes no task, its version
 or its history, and no other person's reads. Only a person may send it, with
 `tasks:decide`, in the web app or through a connected app; any other sender
-gets `403`.
+gets `403`. It takes the optional `Idempotency-Key` header, as the other
+writes do.
 
 | Body field | What it holds |
 |---|---|
@@ -2187,15 +2188,17 @@ gets `403`.
 
 It answers `{ task, reviewLater }`: the task as it stands, and until when it
 stays out of the person's list, which is the due date when that comes first,
-or null. A task that waits on nobody is refused with `409` and `field: "at"`,
-and a time that is not after now or is further ahead with `400`.
+or null when it is back. Setting a time on a task that waits on nobody is
+refused with `409` and `field: "at"`, and a time that is not after now or is
+further ahead with `400`. `at: null` is always accepted.
 
 The reads then name the person's times. `GET /api/tasks` answers
 `reviewLater`, the requests on the board that are set aside, by task id, each
 with the time it comes back. `GET /api/tasks/:id` answers `reviewLater`, that
-time or null, and `GET /api/home` names it on each ask. A request comes back
-early when its proposal version changes or its priority rises, and drops out
-of `reviewLater` once it is answered.
+time or null, and `GET /api/home` leaves those requests out. A request comes
+back early when its proposal version or its due date changes or its priority
+rises, and stays back until the person sets it aside again. It drops out of
+`reviewLater` once it is answered.
 
 ### Errors
 

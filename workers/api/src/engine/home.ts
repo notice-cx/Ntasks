@@ -48,6 +48,17 @@ interface AskRow {
   readonly project: string | null;
 }
 
+/**
+ * A request the reader (?3, null for none) set aside that has not come back:
+ * its time and any due date are still ahead (?2 is now). The store deletes a
+ * review time once its request changes in a way that brings it back
+ * (migration 0024_review_times), so a row that stands is still in force.
+ */
+const NOT_SET_ASIDE = `NOT EXISTS (
+  SELECT 1 FROM review_times r
+  WHERE r.person = ?3 AND r.task_id = t.id AND r.at > ?2 AND (t.due_at IS NULL OR t.due_at > ?2)
+)`;
+
 function askSql(readyHuman: string) {
   // Task IDs lie between their Area's prefix plus '-' and that prefix plus '.'.
   return `WITH RECURSIVE scope AS MATERIALIZED (
@@ -60,7 +71,7 @@ function askSql(readyHuman: string) {
         SELECT json_group_array(id) FROM (
           SELECT t.id FROM tasks t INDEXED BY tasks_pending_gates_by_area
           WHERE t.area_id = scope.id AND t.type = 'gate' AND t.status IN ${PENDING_GATE_STATUSES}
-            AND coalesce(t.await_type, 'human') = 'human'
+            AND coalesce(t.await_type, 'human') = 'human' AND ${NOT_SET_ASIDE}
             AND NOT EXISTS (
               SELECT 1 FROM task_edges edge CROSS JOIN tasks blocker ON blocker.id = edge.depends_on_id
               WHERE edge.task_id = t.id AND edge.type = 'blocks'
@@ -78,7 +89,7 @@ function askSql(readyHuman: string) {
         FROM scope CROSS JOIN task_labels label INDEXED BY task_labels_by_label
         CROSS JOIN tasks t ON t.id = label.task_id
         WHERE label.label = 'human' AND label.task_id > scope.low AND label.task_id < scope.high
-          AND t.area_id = scope.id AND t.type <> 'epic' AND t.choice IS NULL AND ${readyHuman}
+          AND t.area_id = scope.id AND t.type <> 'epic' AND t.choice IS NULL AND ${readyHuman} AND ${NOT_SET_ASIDE}
         UNION ALL
         SELECT t.id, t.priority, t.created_at FROM gates CROSS JOIN tasks t ON t.id = gates.id
       )
@@ -323,6 +334,7 @@ export async function readHome(
   db: Database,
   goals: Goals,
   areaIds: readonly AreaId[],
+  reader: string | null,
   now: string,
   readyHuman: string,
   decisionImpact: (areaId: AreaId, taskId: string) => Promise<DecisionImpactPage | null>,
@@ -331,7 +343,7 @@ export async function readHome(
   if (areaIds.length === 0) return { asks: [], areas: [], outcomes: [], moreAsks: false, hasTasks: false };
   const scope = JSON.stringify(areaIds);
   const [askRows, areaRows, eventRows] = await Promise.all([
-    db.prepare(askSql(readyHuman)).bind(scope, now).all<AskRow>(),
+    db.prepare(askSql(readyHuman)).bind(scope, now, reader).all<AskRow>(),
     db.prepare(AREAS).bind(scope).all<AreaRow>(),
     db.prepare(EVENTS).bind(scope).all<OutcomeRow>(),
   ]);

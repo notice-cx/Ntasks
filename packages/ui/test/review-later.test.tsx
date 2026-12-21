@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFixtureTasksApi } from '@/api/fixture';
+import { fixtureSeed } from '@/api/fixture-data';
 import { zonedTime } from '@/lib/dates';
 import { backLabel, laterChoices, typedTime } from '@/lib/review-later';
 import { renderApp } from './render';
@@ -85,6 +86,18 @@ describe('review later', () => {
     task.dueAt = new Date(Date.now() + 3_600_000).toISOString();
     expect((await api.board('web')).reviewLater?.['web-d4x1']).toBe(task.dueAt);
   });
+
+  it('answers until when, leaves it off Home meanwhile, and brings it back once its wording is edited', async () => {
+    const api = createFixtureTasksApi({ seed: { ...fixtureSeed(Date.now()), home: {} } });
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    expect((await api.home!())!.asks.map((ask) => ask.taskId)).toContain('web-d4x1');
+    expect(await api.reviewLater!('web-d4x1', 'web', tomorrow)).toBe(tomorrow);
+    expect((await api.home!())!.asks.map((ask) => ask.taskId)).not.toContain('web-d4x1');
+    await api.updateTask('web-d4x1', 'web', { title: 'Pick the onboarding headline again' });
+    expect((await api.board('web')).reviewLater).not.toHaveProperty('web-d4x1');
+    expect((await api.home!())!.asks.map((ask) => ask.taskId)).toContain('web-d4x1');
+    expect(await api.reviewLater!('web-d4x1', 'web', null)).toBeNull();
+  });
 });
 
 describe('review later times', () => {
@@ -98,6 +111,16 @@ describe('review later times', () => {
     );
     expect(typedTime('2026-12-21T09:30', 'America/Los_Angeles')).toBe('2026-12-21T17:30:00.000Z');
     expect(typedTime('tomorrow', 'America/Los_Angeles')).toBeNull();
+    // Late on the day the clocks moved, which is already the next day in UTC.
+    expect(typedTime('2027-03-14T23:30', 'America/New_York')).toBe('2027-03-15T03:30:00.000Z');
+    // A time the clocks skip, read by the clock before the change, and one they show twice, at its first showing.
+    expect(typedTime('2026-03-08T02:30', 'America/New_York')).toBe('2026-03-08T07:30:00.000Z');
+    expect(typedTime('2026-11-01T01:30', 'America/New_York')).toBe('2026-11-01T05:30:00.000Z');
+    // Lord Howe Island moves its clocks by half an hour: 10:30 ahead of UTC once they move back on 2027-04-04.
+    expect(new Date(zonedTime('2027-04-04', 9 * 60, 'Australia/Lord_Howe')).toISOString()).toBe(
+      '2027-04-03T22:30:00.000Z',
+    );
+    expect(typedTime('2027-04-04T01:45', 'Australia/Lord_Howe')).toBe('2027-04-03T14:45:00.000Z');
   });
 
   it('offers this evening, tomorrow morning and next week', () => {

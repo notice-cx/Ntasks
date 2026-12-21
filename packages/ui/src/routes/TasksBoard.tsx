@@ -615,7 +615,8 @@ function Groups({
       (name) => name !== 'project' && (name === 'label' ? filters.label !== '' : filters[name] !== 'all'),
     );
 
-  if (marks.length === 0 && grouped.next.length === 0) {
+  // Outside Waiting for you, a Later list is the view's one group rather than something under an empty one.
+  if (marks.length === 0 && grouped.next.length === 0 && (view === 'waiting' || laterGroup === null)) {
     if (board.searching) return <EmptyState icon={<Search />} title="Searching…" />;
     if (searched && board.searchFailure !== null) return null;
     const area = board.catalog.data?.find(({ key, areaId }) => key === filters.project || areaId === filters.project);

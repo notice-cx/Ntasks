@@ -1158,11 +1158,12 @@ export class Reads {
     return readAreaOverview(this.#db, goals, (area, epics) => this.#progressUnder(area, epics), areaId, query);
   }
 
-  home(goals: Goals, areaIds: readonly AreaId[]): Promise<HomeRead> {
+  home(goals: Goals, areaIds: readonly AreaId[], reader: string | null): Promise<HomeRead> {
     return readHome(
       this.#db,
       goals,
       areaIds,
+      reader,
       this.#now(),
       readyIf(undefined, true),
       (areaId, taskId) => this.decisionImpact(areaId, taskId, { limit: 3, answered: false }),
@@ -1544,9 +1545,17 @@ export class Reads {
   }
 
   async nextDeferralAfter(time: string): Promise<string | null> {
-    // The partial index tasks_by_defer_until answers this from one entry.
+    // The partial index tasks_by_defer_until answers the first from one entry. A request set aside comes back
+    // at its time, or at its due date when that comes first.
     const row = await this.#db
-      .prepare('SELECT min(defer_until) AS next FROM tasks WHERE defer_until > ?1')
+      .prepare(
+        `SELECT min(next) AS next FROM (
+           SELECT min(defer_until) AS next FROM tasks WHERE defer_until > ?1
+           UNION ALL SELECT min(at) FROM review_times WHERE at > ?1
+           UNION ALL SELECT min(t.due_at) FROM review_times r JOIN tasks t ON t.id = r.task_id
+             WHERE t.due_at > ?1 AND t.due_at < r.at
+         )`,
+      )
       .bind(instant(time, 'time'))
       .first<{ next: string | null }>();
     return row?.next ?? null;

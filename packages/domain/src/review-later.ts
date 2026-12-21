@@ -6,6 +6,7 @@
  * proposal changes or its priority rises, and it never comes back once the
  * request is answered.
  */
+import type { Retry } from './engine.ts';
 import type { AreaId } from './task.ts';
 
 /** A person's time to review one request again, with the request as they set it aside. */
@@ -40,11 +41,14 @@ export function reviewLaterUntil(
 export interface ReviewTimeEngine {
   /** The person's review times on these tasks; a task with none has no entry. */
   reviewTimes(person: string, taskIds: readonly string[]): Promise<readonly ReviewTime[]>;
-  /** Sets the person's review time on a task in the Area, replacing any; null takes it off. */
+  /** Sets the person's review time on a task in the Area, replacing any; null takes it off. A retry with the
+   * same key and request changes nothing and answers `replayed: true`; the same key with another request is
+   * refused with `retry_conflict`. */
   setReviewTime(
     areaId: AreaId,
     taskId: string,
     person: string,
     time: Omit<ReviewTime, 'taskId' | 'setAt'> | null,
-  ): Promise<void>;
+    retry?: Retry,
+  ): Promise<{ readonly replayed: boolean }>;
 }
