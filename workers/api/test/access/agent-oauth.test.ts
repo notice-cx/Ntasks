@@ -254,6 +254,20 @@ describe('an agent connecting over OAuth', () => {
     expect(await response.text()).toContain('This link has expired');
   });
 
+  it('refuses a token request sent as JSON, so only a form needs its fields rewritten', async () => {
+    const response = await call('/api/auth/oauth2/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        grant_type: 'authorization_code',
+        client_id: 'example-client',
+        code: 'example-code',
+        redirect_uri: 'http://127.0.0.1:8976/callback',
+      }),
+    });
+    expect(response.status).toBe(415);
+  });
+
   it('may not manage access: that is the owner’s own act', async () => {
     const project = await createProject('Managed');
     const browser = new Browser();
@@ -306,6 +320,59 @@ describe('an agent staying connected through renewals', () => {
       expect(await listedAreas(next.access_token)).toEqual([project]);
       current = { access: next.access_token, refresh: next.refresh_token ?? '' };
     }
+  });
+
+  it('keeps renewing after a renewal that names only the task scopes', async () => {
+    const project = await createProject('Renewed for its task scopes');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project], 'tasks:read tasks:write offline_access');
+
+    const named = await client.token({
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh_token ?? '',
+      scope: 'tasks:read tasks:write',
+    });
+    expect(named.status).toBe(200);
+    const second = await named.json<{ refresh_token?: string; scope: string }>();
+    expect(second.scope.split(' ').sort()).toEqual(['offline_access', 'tasks:read', 'tasks:write']);
+    expect(second.refresh_token).toBeTruthy();
+
+    const unnamed = await client.token({ grant_type: 'refresh_token', refresh_token: second.refresh_token ?? '' });
+    expect(unnamed.status).toBe(200);
+    const third = await unnamed.json<{ refresh_token?: string }>();
+    expect(third.refresh_token).toBeTruthy();
+
+    const again = await client.refresh(third.refresh_token ?? '');
+    expect(again.status).toBe(200);
+    const fourth = await again.json<{ access_token: string; refresh_token?: string }>();
+    expect(fourth.refresh_token).toBeTruthy();
+    expect(await listedAreas(fourth.access_token)).toEqual([project]);
+  });
+
+  it('gives a renewal for fewer task scopes an access token with only those, and still renews', async () => {
+    const project = await createProject('Renewed to read');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project], 'tasks:read tasks:write offline_access');
+    const access = (level: string) => ({
+      projects: [{ workspaceId: TEST_WORKSPACE.id, projectId: project, access: level }],
+    });
+    expect(await (await meWithToken(tokens.access_token)).json()).toMatchObject(access('write'));
+
+    const narrowed = await client.token({
+      grant_type: 'refresh_token',
+      refresh_token: tokens.refresh_token ?? '',
+      scope: 'tasks:read',
+    });
+    expect(narrowed.status).toBe(200);
+    const reading = await narrowed.json<{ access_token: string; refresh_token?: string; scope: string }>();
+    expect(reading.scope.split(' ').sort()).toEqual(['offline_access', 'tasks:read']);
+    expect(await (await meWithToken(reading.access_token)).json()).toMatchObject(access('read'));
+
+    const renewed = await client.token({ grant_type: 'refresh_token', refresh_token: reading.refresh_token ?? '' });
+    expect(renewed.status).toBe(200);
+    expect((await renewed.json<{ refresh_token?: string }>()).refresh_token).toBeTruthy();
   });
 
   it('lets a client registered before renewal was advertised ask for it when it signs in again', async () => {

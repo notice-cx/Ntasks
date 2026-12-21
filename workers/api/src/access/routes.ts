@@ -403,25 +403,26 @@ async function libraryAuthorization(
   return new Request(target, request);
 }
 
-/** A token request's body with a home-network redirect address in its library form, as the code was issued for it. */
+/**
+ * A token request's form as the library takes it; the library refuses any
+ * other body. A home-network redirect address takes its library form, as the
+ * code was issued for it. A renewal that names its scopes also asks for
+ * OFFLINE_ACCESS, which allows nothing by itself: the library gives the new
+ * refresh token only the scopes a renewal names, so a renewal for fewer
+ * scopes would otherwise return a refresh token that cannot renew. Such a
+ * renewal with a refresh token that lacks OFFLINE_ACCESS is refused
+ * invalid_scope, as any request for a scope the refresh token lacks is.
+ */
 function libraryTokenBody(text: string, headers: Headers, origin: string): string {
-  const type = headers.get('content-type')?.split(';')[0]?.trim();
-  if (type === 'application/x-www-form-urlencoded') {
-    const form = new URLSearchParams(text);
-    const address = form.get('redirect_uri');
-    if (address === null || !isHomeNetworkHttp(address)) return text;
-    form.set('redirect_uri', libraryAddress(origin, address));
-    return form.toString();
+  if (headers.get('content-type')?.split(';')[0]?.trim() !== 'application/x-www-form-urlencoded') return text;
+  const form = new URLSearchParams(text);
+  const address = form.get('redirect_uri');
+  if (address !== null && isHomeNetworkHttp(address)) form.set('redirect_uri', libraryAddress(origin, address));
+  const scope = form.get('scope');
+  if (form.get('grant_type') === 'refresh_token' && scope && !scope.split(' ').includes(OFFLINE_ACCESS)) {
+    form.set('scope', `${scope} ${OFFLINE_ACCESS}`);
   }
-  if (type !== 'application/json') return text;
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    return text;
-  }
-  if (!isRecord(body) || typeof body.redirect_uri !== 'string' || !isHomeNetworkHttp(body.redirect_uri)) return text;
-  return JSON.stringify({ ...body, redirect_uri: libraryAddress(origin, body.redirect_uri) });
+  return form.toString();
 }
 
 /** Whether an agent's registration body names APP_RETURN_PATH as a redirect address: only Ntasks gives the library that page. */

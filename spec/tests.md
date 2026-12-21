@@ -145,6 +145,7 @@ protocol appears in neither table.
 | AUTH-3 | `workers/api/test/api/http-decisions.test.ts` › "records an answer with the version its page showed, and refuses one whose proposal changed since, writing nothing" |
 | AUTH-4 | `workers/api/test/api/owner-answers.test.ts` › "records the option the agent names and the quote as given, whatever the quote says" |
 | AUTH-4 | `workers/api/test/api/http-decisions.test.ts` › "records a reply as given, never reading it as a pick of an option" |
+| AUTH-4 | `workers/api/test/api/owner-answers.test.ts` › "refuses an answer that names no decision on a production approval, leaving it and its waiting task as they were" |
 | AUTH-5 | `workers/api/test/api/owner-answers.test.ts` › "reopens a relayed approval on the owner’s dispute, withdraws it, tells the waiting task, and refuses the old relay" |
 | AUTH-5 | `workers/api/test/api/owner-answers.test.ts` › "refuses a dispute of a person’s direct approval, even after an agent relays that the owner did the action" |
 | AUTH-6 | `workers/api/test/api/owner-answers.test.ts` › "declines one approval as wont-do, tells the task waiting on it, and keeps its other approval blocking" |

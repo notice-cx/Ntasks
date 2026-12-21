@@ -249,6 +249,9 @@ MCP clients follow these steps on their own; the person sees steps 5 and 6.
    The access token expires after one hour. A refresh token lasts 30 days
    and lets the agent renew access without opening the browser. Without
    one, the agent has to send the person through authorization again.
+   A renewal whose `scope` names fewer scopes gets an access token with
+   only those, plus `offline_access`, and a refresh token that renews
+   again.
 
 Access tokens are opaque random values, stored only as their SHA-256 hash.
 The Worker is both the authorization server and the only resource server,
