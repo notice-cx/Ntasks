@@ -22,7 +22,7 @@ import { markdownPlainText } from '../lib/markdown-preview';
 import { usePageTitle } from '../lib/page-title';
 import { areaFilter, setAreaFilter, usePaths } from '../lib/paths';
 import { actorLabel, stageLabel } from '../lib/task-model';
-import { holdsTasks, isRecorded, openChange, type RecordedDay } from '../lib/burndown';
+import { holdsTasks, isRecorded, openChange, taskWord, type RecordedDay } from '../lib/burndown';
 import { calendarDay, dayIn, dayLabel, useTimeZone } from '../lib/dates';
 import { cn } from '../lib/utils';
 import { daySummary, firstShipped, mergedBy, winsByDay } from '../lib/wins';
@@ -239,7 +239,9 @@ function OpenTasks({ burndown }: { burndown: ReturnType<typeof useBurndown> }) {
       <p className="m-0 mb-3 flex flex-wrap gap-x-2 text-label text-ink" data-burndown-summary="">
         {today && isRecorded(today) && holdsTasks(days) ? (
           <>
-            <span className="font-medium nums">{formatInt(today.open)} open tasks</span>
+            <span className="font-medium nums">
+              {formatInt(today.open)} open {taskWord(today.open)}
+            </span>
             {change !== null ? (
               <span className="text-ink-2">
                 {change.change === 0

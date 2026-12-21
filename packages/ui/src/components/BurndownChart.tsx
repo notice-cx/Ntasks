@@ -33,6 +33,7 @@ interface BarKind {
   readonly count: (day: RecordedDay) => number;
 }
 
+// The chart draws SPLIT only when every recorded day carries the same-day counts (splitsSameDay).
 const flow = (day: RecordedDay) => dayFlow(day)!;
 /**
  * The bars of a day whose same-day work is counted: above the middle line the
