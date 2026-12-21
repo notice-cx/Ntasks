@@ -265,6 +265,8 @@ export interface BoardTask extends LiveTask {
   actors?: readonly TaskActor[];
   /** What answering this task lets proceed: the open tasks it alone holds back. */
   proceeds?: readonly { id: string; title: string; priority: number }[];
+  /** On a request in Waiting for you that is part of a task on the same board (`partOf`), that task: the row shows it. */
+  partOfTask?: BoardTask;
 }
 
 function touchedAt(task: Pick<LiveTask, 'updatedAt'>): number {

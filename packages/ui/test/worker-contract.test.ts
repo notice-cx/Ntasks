@@ -2,6 +2,7 @@ import type { AreaId, JsonObject, Task } from '@ntasks/domain';
 import { describe, expect, it } from 'vitest';
 import type { LiveTask, LiveTasksPayload, TaskChoices } from '@/api/types';
 import { NO_FILTERS, readBoard } from '@/lib/board-read';
+import { statusMarkFor } from '@/lib/symbols';
 import { claimedModel, closeAttribution, deliveryWait, inboxAsk } from '@/lib/task-model';
 // The Worker's own code for a task as the web app reads it, so this test
 // fails when the two drift apart.
@@ -44,6 +45,8 @@ function task(fields: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
     labels: [],
     dependencies: [],
     dependents: [],
+    partOf: null,
+    requests: [],
     reliesOnDropped: [],
     externalLinks: [],
     fields: {},
@@ -131,6 +134,39 @@ describe("the Worker's task answers", () => {
     expect(read.rows.map((row) => row.id).sort()).toEqual(['web-c1', 'web-w1']);
     expect(read.totals.blocked).toBe(1);
     expect(claimedModel(read.rows.find((row) => row.id === 'web-c1')!)).toBe('example-model');
+  });
+
+  it('draw an approval that is part of a task as one row in Waiting for you', () => {
+    const title = 'Publish the demo';
+    const tasks = [
+      task({ id: 'web-g2', title, type: 'gate', awaitType: 'human', partOf: 'web-w2' }),
+      task({
+        id: 'web-w2',
+        title,
+        ready: false,
+        dependencies: [{ taskId: 'web-g2', type: 'blocks', title, status: 'open' }],
+        requests: [{ taskId: 'web-g2', kind: 'approval', title, status: 'open' }],
+      }),
+    ];
+    const payload: LiveTasksPayload = {
+      project: 'web',
+      prefix: 'web',
+      repo: '',
+      readAt: NOW,
+      tasks: overTheWire(tasks),
+      epics: [],
+      actors: [],
+    };
+    const read = readBoard(
+      [{ areaId: 'p-web', key: 'web', name: 'Example web app', prefix: 'web' }],
+      new Map([['web', { data: payload, error: null, fetchedAt: Date.parse(NOW) }]]),
+      NO_FILTERS,
+    );
+    expect(read.inbox.map((row) => [row.id, row.partOfTask?.id])).toEqual([['web-g2', 'web-w2']]);
+    expect(read.rows).toEqual([]);
+    const work = payload.tasks.find((row) => row.id === 'web-w2')!;
+    expect(work.requests).toEqual([{ id: 'web-g2', kind: 'approval', title, status: 'open' }]);
+    expect(statusMarkFor(work)).toBe('waiting');
   });
 
   it('say who closed a task when the Worker sends it, and what the close was', () => {

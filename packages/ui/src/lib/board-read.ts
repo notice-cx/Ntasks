@@ -100,7 +100,7 @@ export interface BoardArea {
   /** When this browser received the read, by its own clock. */
   fetchedAt: number | null;
   tasks: BoardTask[];
-  /** The decisions waiting on a person, most urgent first. */
+  /** The decisions waiting on a person, most urgent first. A request that is part of a task carries it as `partOfTask`. */
   waiting: BoardTask[];
   /** Tasks that would wait on a person but a pending approval holds: the approval is asked instead. */
   held: Set<string>;
@@ -162,9 +162,16 @@ function readProject(project: TaskArea, read: AreaRead | undefined): BoardArea {
     payload.tasks.filter((task) => task.awaitType === null || task.awaitType === 'human'),
     payload.actors,
   );
+  const byId = new Map(tasks.map((task) => [task.id, task]));
   const asks = tasks.filter((task) => inboxAsk(task) !== null);
   const held = heldByApprovals(asks);
-  const waiting = asks.filter((task) => !held.has(task.id)).sort(inboxOrder);
+  const waiting = asks
+    .filter((task) => !held.has(task.id))
+    .map((task) => {
+      const whole = task.partOf ? byId.get(task.partOf) : undefined;
+      return whole ? { ...task, partOfTask: whole } : task;
+    })
+    .sort(inboxOrder);
   return {
     ...base,
     ok: true,
@@ -266,12 +273,17 @@ export function readBoard(
     priorityCounts.set(band, (priorityCounts.get(band) ?? 0) + 1);
   }
 
+  // A request that is part of a task is that task's row, so either one holding the filters keeps it.
   const inbox = projects
     .flatMap((project) => project.waiting)
-    .filter(matches)
+    .filter((task) => matches(task) || (task.partOfTask !== undefined && matches(task.partOfTask)))
     .sort(inboxOrder);
-  // A decision is answered in the Waiting for you group, so no other group lists it again.
-  const waitingIds = new Set(projects.flatMap((project) => project.waiting.map((task) => task.id)));
+  // A decision is answered in the Waiting for you group, so no other group lists it, or the task it is part of, again.
+  const waitingIds = new Set(
+    projects.flatMap((project) =>
+      project.waiting.flatMap((task) => (task.partOfTask ? [task.id, task.partOfTask.id] : [task.id])),
+    ),
+  );
   const work = allTasks.filter(isWork);
   const live = work.filter((task) => task.status !== 'closed' && task.status !== PARKED);
   const missing = projects.filter((project) => !project.ok);

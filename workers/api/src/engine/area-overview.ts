@@ -16,6 +16,7 @@ import {
 } from '@ntasks/domain';
 import type { Database } from './database.ts';
 import type { Goals } from './goals.ts';
+import { standsAlone } from './part-of.ts';
 
 type RootRow = Omit<AreaRoot, 'project'> & { readonly project: number; description: string; phases: string };
 type ScopedProgress = (areaId: AreaId, epics: readonly string[]) => Promise<ReadonlyMap<string, ProjectProgress>>;
@@ -41,8 +42,10 @@ const ROOTS_WITH_GOAL = `FROM goal_placements placement INDEXED BY goal_placemen
   CROSS JOIN tasks t ON t.id = placement.root_task_id`;
 
 const LOOSE_ROOTS = `FROM tasks t INDEXED BY tasks_roots_by_area`;
+// A gate that is part of a task shows with that task, never as a root of its own.
 const LOOSE_WHERE = `t.area_id = ?1 AND t.parent_id IS NULL
-  AND NOT EXISTS (SELECT 1 FROM goal_placements placement WHERE placement.root_task_id = t.id)`;
+  AND NOT EXISTS (SELECT 1 FROM goal_placements placement WHERE placement.root_task_id = t.id)
+  AND ${standsAlone('t')}`;
 
 type RootPosition = { readonly bucket: 'projects' | 'work' | 'active' | 'history' | 'legacy'; readonly id: string };
 

@@ -247,6 +247,17 @@ Each result names its Area with the published fields `project` (key),
 `projectId` and `projectName`. A scoped list returns the Area key as
 `project` at the top level.
 
+An approval or a request to do steps that is part of a task
+([Part of its task](concepts.md#part-of-its-task)) is not a result of its
+own: `list_tasks` lists the task, whose `requests` holds each such request
+not closed as `{ id, kind, title, status }`, with `kind` `approval` or
+`steps`. `list_tasks` with `type` including `gate` lists the requests too,
+each with `partOf`, the id of the task it is part of. `get_task` returns
+`requests` on the task and `partOf` on the request, and `GET /api/tasks` and
+`GET /api/tasks/:id` return both fields on every task, `requests` empty and
+`partOf` null when they name nothing. The Area overview leaves such requests
+out of its standalone work.
+
 `notes` and `design` are Markdown, at most 8,192 characters each, and
 `estimate_minutes` is a whole number of minutes from 0 to 525,600 (a year).
 `get_task` returns them as `notes`, `design` and `estimateMinutes`, and
@@ -1114,6 +1125,11 @@ it closes again, and only that close counts; a task created and closed on a
 day and reopened is no longer counted as closed that day. A task moved to
 another Area keeps the times it was created and closed, so it counts in the
 Area it is in now on every day, and never in the Area it left.
+
+An approval or a request to do steps that is part of a task
+([Part of its task](concepts.md#part-of-its-task)) is left out, so the pair
+counts once, as the task. Today's links decide which requests are part of a
+task, on every day of the chart.
 
 Each day also counts the tasks created and closed that same day, which were
 never open at a day's end. A day's open count is the day before's, plus the

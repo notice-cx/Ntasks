@@ -78,14 +78,34 @@ describe('answering a decision', () => {
     const queue = await screen.findByRole('region', { name: 'Waiting for you' });
     const row = queue.querySelector('[data-task-row="web-g7p2"]') as HTMLElement;
     fireEvent.click(await enabledButton('Approve', row));
-    // The row leaves the list at once.
-    await waitFor(() =>
-      expect(within(queue).queryByText('Approve sending the new sign-in page to every visitor')).toBeNull(),
-    );
+    // The row, which shows the task the approval is part of, leaves the list at once.
+    await waitFor(() => expect(within(queue).queryByText('Send the new sign-in page to every visitor')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitOutUndo();
     expect(task(api, 'web-g7p2')?.status).toBe('open');
-    expect(await within(queue).findByText('Approve sending the new sign-in page to every visitor')).toBeTruthy();
+    expect(await within(queue).findByText('Send the new sign-in page to every visitor')).toBeTruthy();
+  });
+
+  it('approves an approval on the page of the task it is part of', async () => {
+    const api = createFixtureTasksApi();
+    renderApp('/tasks/web-k3m9.3', api);
+    const request = await screen.findByRole('region', { name: 'Waiting for your approval' });
+    fireEvent.click(await enabledButton('Approve', request));
+    // The approval leaves the task's page at once and is sent once the Undo window ends.
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Waiting for your approval' })).toBeNull());
+    await waitOutUndo();
+    await waitFor(() => expect(task(api, 'web-g7p2')?.status).toBe('closed'));
+    expect(task(api, 'web-k3m9.3')?.status).toBe('open');
+  });
+
+  it('declines an approval on the page of the task it is part of', async () => {
+    const declined = createFixtureTasksApi();
+    renderApp('/tasks/web-k3m9.3', declined);
+    const asked = await screen.findByRole('region', { name: 'Waiting for your approval' });
+    fireEvent.click(within(asked).getByRole('button', { name: 'Decline' }));
+    await waitOutUndo();
+    await waitFor(() => expect(task(declined, 'web-g7p2')?.status).toBe('closed'));
+    expect(task(declined, 'web-g7p2')?.answer?.option).toBe('decline');
   });
 
   it('answers a question from its row in Waiting for you', async () => {
