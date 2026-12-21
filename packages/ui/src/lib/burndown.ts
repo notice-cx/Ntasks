@@ -14,11 +14,20 @@ export function isRecorded(day: BurndownDay): day is RecordedDay {
   return day.open !== null && day.created !== null && day.done !== null && day.closedNotDone !== null;
 }
 
-/** The smallest of 1, 2, 3, 4, 5, 6 and 8 times a whole power of ten that is at least `value`, and at least 1. */
-export function niceCeil(value: number): number {
+/** The steps of a scale's top, each times a whole power of ten. */
+const STEPS = [1, 2, 3, 4, 5, 6, 8];
+/** Finer steps, for the bars, so their busiest day fills more of their height. */
+export const FINE_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
+
+/**
+ * The smallest of `steps` times a whole power of ten that is at least
+ * `value`, and at least 1. A step that would make a fraction, such as 1.5, is
+ * skipped, so the scale stays in whole numbers.
+ */
+export function niceCeil(value: number, steps: readonly number[] = STEPS): number {
   let power = 1;
   for (;;) {
-    for (const step of [1, 2, 3, 4, 5, 6, 8]) if (step * power >= value) return step * power;
+    for (const step of steps) if (Number.isInteger(step * power) && step * power >= value) return step * power;
     power *= 10;
   }
 }
@@ -66,6 +75,32 @@ export function dayFlow(day: RecordedDay): DayFlow | null {
     olderDone: day.done - doneSameDay,
     olderNotDone: day.closedNotDone - (closedSameDay - doneSameDay),
   };
+}
+
+/**
+ * The heights in px of one half of a day's stacked bar: each count drawn on
+ * a scale where `max` fills `room`, but never shorter than `least`, so a part
+ * of one task still shows beside a part of a hundred. A count of none draws
+ * nothing. When the parts, `gap` apart, would outgrow `room`, the tallest
+ * gives up the difference.
+ */
+export function stackHeights(
+  counts: readonly number[],
+  { max, room, least, gap }: { max: number; room: number; least: number; gap: number },
+): number[] {
+  const heights = counts.map((count) => (count > 0 ? Math.max(least, Math.round((count / max) * room)) : 0));
+  const shown = heights.filter((height) => height > 0).length;
+  const over = heights.reduce((sum, height) => sum + height, 0) + Math.max(0, shown - 1) * gap - room;
+  if (over > 0) {
+    const tallest = heights.indexOf(Math.max(...heights));
+    heights[tallest] = Math.max(least, heights[tallest]! - over);
+  }
+  return heights;
+}
+
+/** How the open count changed over a recorded day: its tasks created and not closed, less its older tasks closed. */
+export function dayChange(day: RecordedDay): number {
+  return day.created - day.done - day.closedNotDone;
 }
 
 /** Whether every recorded day carries the same-day counts, so the chart can split them out. */

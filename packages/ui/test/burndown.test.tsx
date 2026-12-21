@@ -5,13 +5,16 @@ import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed } from '@/api/fixture-data';
 import type { BurndownDay, BurndownPage } from '@/api/types';
 import {
+  dayChange,
   dayCounts,
   dayFlow,
   dayParts,
+  FINE_STEPS,
   isRecorded,
   niceCeil,
   openChange,
   splitsSameDay,
+  stackHeights,
   taskWord,
   weekTicks,
 } from '@/lib/burndown';
@@ -25,7 +28,13 @@ const day = (date: string, open: number | null, created = 0, done = 0, closedNot
 
 describe('the scale and words of the burn-down', () => {
   it('rounds a scale up to a whole 1, 2, 3, 4, 5, 6 or 8 times a power of ten', () => {
-    expect([0, 1, 7, 9, 13, 26, 52, 312, 1_450].map(niceCeil)).toEqual([1, 1, 8, 10, 20, 30, 60, 400, 2_000]);
+    expect([0, 1, 7, 9, 13, 26, 52, 312, 1_450].map((value) => niceCeil(value))).toEqual([
+      1, 1, 8, 10, 20, 30, 60, 400, 2_000,
+    ]);
+    // The bars' finer steps stay whole: 1.5 and 2.5 count from 15 and 25.
+    expect([1.2, 2.2, 12, 22, 120, 1_450].map((value) => niceCeil(value, FINE_STEPS))).toEqual([
+      2, 3, 15, 25, 150, 1_500,
+    ]);
   });
 
   it('names each week back from the last day, and the change since the first recorded day', () => {
@@ -67,6 +76,19 @@ describe('the scale and words of the burn-down', () => {
     expect(dayFlow({ day: 'a', open: 1, created: 1, done: 0, closedNotDone: 0 })).toBeNull();
     expect(splitsSameDay([day('a', null), { ...day('b', 1), closedSameDay: 0, doneSameDay: 0 }])).toBe(true);
     expect(splitsSameDay([day('a', 1)])).toBe(false);
+    // The open count moves by the new tasks left open, less the older ones closed.
+    expect(dayChange(busy)).toBe(6 - 8 - 2);
+    expect(dayChange({ day: 'a', open: 1_204, created: 1, done: 0, closedNotDone: 2 })).toBe(-1);
+  });
+
+  it('draws every part of a stack that holds a task, however small beside the rest', () => {
+    const scale = { max: 100, room: 64, least: 4, gap: 1 };
+    // On scale: 50 of 100 fills half of 64 px.
+    expect(stackHeights([50, 0], scale)).toEqual([32, 0]);
+    // One task beside a hundred still shows, and the tallest gives up the room it needs.
+    expect(stackHeights([100, 1], scale)).toEqual([59, 4]);
+    expect(stackHeights([1, 1], scale)).toEqual([4, 4]);
+    expect(stackHeights([0, 0], scale)).toEqual([0, 0]);
   });
 });
 
@@ -119,17 +141,59 @@ describe('work trends in Recent activity', () => {
     expect(page.days.some((entry) => isRecorded(entry) && dayFlow(entry)!.sameDay > 0)).toBe(true);
     expect([...section.querySelectorAll('[aria-label="Key"] li')].map((item) => item.textContent)).toEqual([
       'Open',
+      'New',
+      'Same day',
+      'Older done',
+      'Closed, not done',
+    ]);
+    // The table keeps each kind's whole words for a screen reader.
+    expect(
+      within(within(section).getByRole('table'))
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent),
+    ).toEqual([
+      'Day',
+      'Open',
       'New, not closed that day',
       'Created and closed the same day',
       'Older tasks done',
       'Older tasks closed, not done',
     ]);
+    // Every part of a bar that holds a task is drawn at least 4 px tall, and a stack never outgrows its 64 px half.
+    const parts = [...section.querySelectorAll<HTMLElement>('[data-burndown-part]')];
+    expect(parts.length).toBeGreaterThan(0);
+    expect(parts.every((part) => Number.parseFloat(part.style.height) >= 4)).toBe(true);
+    for (const column of section.querySelectorAll('[data-burndown-day]')) {
+      const up = [...column.querySelectorAll<HTMLElement>('[style*="bottom"]')];
+      const reach = Math.max(
+        0,
+        ...up.map((part) => Number.parseFloat(part.style.bottom) + Number.parseFloat(part.style.height)),
+      );
+      expect(reach).toBeLessThanOrEqual(65 + 64);
+    }
+    // Under the dates, today's counts as chips: its open count, then each kind of bar that holds a task.
+    const card = section.querySelector(`[data-burndown-card="${today.day}"]`)!;
+    const todayFlow = dayFlow(today)!;
+    const held = (
+      [
+        ['New', todayFlow.newOpen],
+        ['Same day', todayFlow.sameDay],
+        ['Older done', todayFlow.olderDone],
+        ['Closed, not done', todayFlow.olderNotDone],
+      ] as const
+    ).filter(([, count]) => count > 0);
+    expect([...card.querySelectorAll('[data-stat]')].map((chip) => chip.textContent)).toEqual([
+      expect.stringMatching(new RegExp(`^${today.open}open`)),
+      ...held.map(([label, count]) => `${count}${label.toLowerCase()}`),
+    ]);
 
     const plot = within(section).getByRole('group', { name: 'Open tasks' });
     const said = (index: number) => {
       const entry = page.days[index]!;
-      return `${dayLabel(entry.day)}: ${isRecorded(entry) ? dayParts(entry, index === 55).join(', ') : 'Not recorded'}`;
+      const name = index === 55 ? 'Today' : dayLabel(entry.day);
+      return `${name}: ${isRecorded(entry) ? dayParts(entry, index === 55).join(', ') : 'Not recorded'}`;
     };
+    expect(readout(section)).toBe(said(55));
     fireEvent.keyDown(plot, { key: 'ArrowLeft' });
     expect(readout(section)).toBe(said(54));
     fireEvent.keyDown(plot, { key: 'Home' });
@@ -138,16 +202,23 @@ describe('work trends in Recent activity', () => {
     expect(readout(section)).toBe(said(0));
     fireEvent.keyDown(plot, { key: 'End' });
     expect(readout(section)).toBe(said(55));
+    fireEvent.keyDown(plot, { key: 'ArrowLeft' });
     fireEvent.blur(plot);
-    const todayWords = dayParts(today, true).slice(1).join(', ') || 'nothing created or closed';
-    expect(readout(section)).toBe(`Today: ${todayWords}`);
+    expect(readout(section)).toBe(said(55));
 
     // A pointer finds the day under it: the plot is 560 px wide, so each day is 10 px.
     plot.getBoundingClientRect = () => DOMRect.fromRect({ x: 100, y: 0, width: 560, height: 200 });
-    fireEvent.pointerMove(plot, { clientX: 100 + 10 * 20 + 4 });
+    fireEvent.pointerMove(plot, { clientX: 100 + 10 * 20 + 4, pointerType: 'mouse' });
     expect(readout(section)).toBe(said(20));
-    fireEvent.pointerLeave(plot);
-    expect(readout(section)).toContain('Today: ');
+    expect(section.querySelector('[data-burndown-card]')?.getAttribute('data-burndown-card')).toBe(page.days[20]!.day);
+    fireEvent.pointerLeave(plot, { pointerType: 'mouse' });
+    expect(readout(section)).toBe(said(55));
+    // A tapped day stays once the finger lifts, until focus leaves the chart.
+    fireEvent.pointerDown(plot, { clientX: 100 + 10 * 30 + 4, pointerType: 'touch' });
+    fireEvent.pointerLeave(plot, { pointerType: 'touch' });
+    expect(readout(section)).toBe(said(30));
+    fireEvent.blur(plot);
+    expect(readout(section)).toBe(said(55));
   });
 
   it('draws created and closed as before for a server that sends no same-day counts', async () => {
@@ -174,7 +245,7 @@ describe('work trends in Recent activity', () => {
     const page = await fixture.burndown({ timeZone: 'UTC' });
     const today = page.days.at(-1)!;
     expect(readout(section)).toBe(
-      `Today: ${today.created} created, ${today.done} done${today.closedNotDone! > 0 ? `, ${today.closedNotDone} closed, not done` : ''}`,
+      `Today: ${today.open} open, ${today.created} created, ${today.done} done${today.closedNotDone! > 0 ? `, ${today.closedNotDone} closed, not done` : ''}`,
     );
     expect(tableRows(section).at(-1)).toEqual([
       dayLabel(today.day),
@@ -236,7 +307,8 @@ describe('work trends in Recent activity', () => {
     expect(within(place).getByRole('status').textContent).toBe('Loading…');
     expect(place.querySelector('[data-burndown-plot]')).toBeNull();
     // Each day's line waits for the tasks it counts, and shows the wins meanwhile.
-    expect(document.querySelector('[data-wins-day-summary]')?.textContent).not.toMatch(/tasks? done/);
+    expect(document.querySelector('[data-wins-day-summary]')).not.toBeNull();
+    expect(document.querySelector('[data-wins-day-summary] [data-stat="done"]')).toBeNull();
 
     refuse(new Error('The task store did not answer.'));
     const failed = await within(place).findByRole('alert');
