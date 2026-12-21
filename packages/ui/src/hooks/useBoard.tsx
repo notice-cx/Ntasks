@@ -140,11 +140,12 @@ export function useBoard(filters: BoardFilters) {
     let read = readBoard(active, reads, boardFilters, search.found, now);
     if (filtering && fieldProject !== null) {
       const whole = read;
-      const included = new Set(narrowed.data?.tasks.map((task) => task.id));
+      const data = narrowed.data && withRequests(narrowed.data, reads.get(fieldProject)?.data);
+      const included = new Set(data?.tasks.map((task) => task.id));
       read = readBoard(
         active,
         new Map(reads).set(fieldProject, {
-          data: narrowed.data,
+          data,
           error: narrowed.error ?? null,
           fetchedAt: narrowed.dataUpdatedAt || null,
         }),
@@ -208,6 +209,26 @@ export function useBoard(filters: BoardFilters) {
     setReturns,
   );
   return combined.board;
+}
+
+/**
+ * The read a filter by custom field narrowed, with the request each task it
+ * keeps has and the task each request it keeps is part of, from the whole
+ * project's read. A request and its task are one row, which either one holding
+ * the filters keeps, and a request seldom holds its task's field values.
+ */
+function withRequests(narrowed: LiveTasksPayload, whole: LiveTasksPayload | undefined): LiveTasksPayload {
+  if (!whole) return narrowed;
+  const kept = new Set(narrowed.tasks.map((task) => task.id));
+  const tasksOfKept = new Set(narrowed.tasks.flatMap((task) => (task.partOf ? [task.partOf] : [])));
+  const pairs = whole.tasks.filter(
+    (task) => !kept.has(task.id) && (kept.has(task.partOf ?? '') || tasksOfKept.has(task.id)),
+  );
+  if (pairs.length === 0) return narrowed;
+  const actors = new Map(
+    [...(whole.actors ?? []), ...(narrowed.actors ?? [])].map((actor) => [actor.principalId, actor]),
+  );
+  return { ...narrowed, tasks: [...narrowed.tasks, ...pairs], actors: [...actors.values()] };
 }
 
 export type Board = ReturnType<typeof useBoard>;

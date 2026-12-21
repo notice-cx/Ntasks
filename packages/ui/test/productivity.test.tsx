@@ -7,7 +7,7 @@ import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed } from '@/api/fixture-data';
 import type { Win, WinsPage } from '@/api/types';
 import { dayLabel, weekdayDay } from '@/lib/dates';
-import { daySummary, firstShipped, mergedBy, winsByDay } from '@/lib/wins';
+import { dayStats, firstShipped, mergedBy, winsByDay, type DayStat } from '@/lib/wins';
 import { renderApp } from './render';
 import { sourceFiles, withoutComments } from './shipped-copy';
 
@@ -19,7 +19,7 @@ describe('the words and days of the wins', () => {
     expect(weekdayDay('2026-11-10')).toBe('Tue 10');
   });
 
-  it("sums up a day's tasks and wins in one line, each part left out at none", () => {
+  it("sums up a day's tasks and wins in chips, each left out at none", () => {
     const shipped = (stage: 'merged' | 'live', pullRequest: string | null): Win => ({
       kind: 'shipped',
       at: '2026-11-10T12:00:00.000Z',
@@ -47,6 +47,7 @@ describe('the words and days of the wins', () => {
       title: 'An epic',
       done: 2,
     };
+    const project: Win = { ...finished, id: 'p-4', projectAreaKey: 'p' };
     const pr = (n: number) => `https://github.com/example/web/pull/${n}`;
     const wins = [shipped('live', pr(1)), shipped('live', pr(2)), shipped('live', pr(3)), shipped('merged', pr(4))];
     // 36 created, 30 of them closed that day (12 as done); 20 done and 20 closed some other way in all.
@@ -59,23 +60,40 @@ describe('the words and days of the wins', () => {
       closedSameDay: 30,
       doneSameDay: 12,
     };
-    expect(daySummary(wins, day, false)).toBe(
-      '20 tasks done (12 of them created that day) · 6 new tasks not closed that day · 4 pull requests merged (3 live)',
-    );
-    expect(daySummary(wins, day, true)).toBe(
-      '20 tasks done (12 of them created today) · 6 new tasks still open · 4 pull requests merged (3 live)',
-    );
+    /** Each chip as it shows, and its whole meaning. */
+    const chips = (stats: DayStat[]) =>
+      stats.map(
+        (stat) =>
+          `${stat.kind}: ${stat.count} ${stat.label}${stat.part ? ` [${stat.part.count} ${stat.part.label}]` : ''} = ${stat.words}`,
+      );
+    expect(chips(dayStats(wins, day, false))).toEqual([
+      'done: 20 done [12 same day] = 20 tasks done, 12 of them created that day',
+      'open: 6 left open = 6 new tasks not closed that day',
+      'pullRequests: 4 pull requests [3 live] = 4 pull requests merged, 3 of them live',
+    ]);
+    expect(chips(dayStats(wins, day, true)).slice(0, 2)).toEqual([
+      'done: 20 done [12 same day] = 20 tasks done, 12 of them created today',
+      'open: 6 still open = 6 new tasks still open',
+    ]);
     const one = { day: '2026-11-10', open: 3, created: 1, done: 1, closedNotDone: 0, closedSameDay: 0, doneSameDay: 0 };
-    expect(daySummary([shipped('merged', null), decided, finished], one, false)).toBe(
-      '1 task done · 1 new task not closed that day · 1 commit merged without a pull request · 1 decision answered · 1 Project or epic finished',
-    );
+    expect(chips(dayStats([shipped('merged', null), decided, finished], one, false))).toEqual([
+      'done: 1 done = 1 task done',
+      'open: 1 left open = 1 new task not closed that day',
+      'commits: 1 commit = 1 commit merged without a pull request',
+      'decided: 1 decision = 1 decision answered',
+      'finished: 1 epic finished = 1 Project or epic finished',
+    ]);
     // Without the day's tasks, as while they load, or from a server that sends no same-day counts.
-    expect(daySummary([shipped('merged', pr(5)), finished, finished], undefined, false)).toBe(
-      '1 pull request merged · 2 Projects and epics finished',
-    );
+    expect(chips(dayStats([shipped('live', null), finished, finished], undefined, false))).toEqual([
+      'commits: 1 commit [1 live] = 1 commit merged without a pull request, 1 of them live',
+      'finished: 2 epics finished = 2 Projects and epics finished',
+    ]);
+    expect(dayStats([project], undefined, false)[0]?.label).toBe('Project finished');
+    expect(dayStats([project, project], undefined, false)[0]?.label).toBe('Projects finished');
+    expect(dayStats([project, finished], undefined, false)[0]?.label).toBe('finished');
     const older = { day: '2026-11-10', open: 3, created: 5, done: 2, closedNotDone: 0 };
-    expect(daySummary([], older, false)).toBe('2 tasks done');
-    expect(daySummary([], { ...one, created: 0, done: 0 }, false)).toBe('');
+    expect(chips(dayStats([], older, false))).toEqual(['done: 2 done = 2 tasks done']);
+    expect(dayStats([], { ...one, created: 0, done: 0 }, false)).toEqual([]);
     expect(mergedBy([...wins, shipped('merged', null), decided])).toEqual({ pullRequests: 4, commits: 1 });
   });
 
@@ -265,9 +283,18 @@ describe('recent activity', () => {
     // The day's line counts its tasks from the open tasks chart's day, and its wins from the feed.
     const tasks = (await api.burndown({ timeZone: 'UTC' })).days.find((entry) => entry.day === today)!;
     expect(tasks.done).toBeGreaterThan(10);
-    expect(group.querySelector('[data-wins-day-summary]')?.textContent).toBe(
-      `${tasks.done} tasks done · 10 Projects and epics finished`,
-    );
+    const summary = within(group).getByRole('list', { name: 'Summary' });
+    expect(
+      within(summary)
+        .getAllByRole('button')
+        .map((chip) => chip.getAttribute('aria-label')),
+    ).toEqual([`${tasks.done} tasks done`, '10 Projects and epics finished']);
+    // A chip's tooltip says its whole meaning on a press, as on a touch screen, and the name already says it.
+    const chip = within(summary).getByRole('button', { name: '10 Projects and epics finished' });
+    expect(chip.textContent).toBe('10finished');
+    fireEvent.click(chip);
+    expect((await screen.findByRole('tooltip')).textContent).toBe('10 Projects and epics finished');
+    expect(chip.getAttribute('aria-describedby')).toBeNull();
     fireEvent.click(within(group).getByRole('button', { name: 'Show 2 more' }));
     expect(finished()).toBe(10);
     const planned = within(group).getByRole('link', { name: 'Released workflow' });

@@ -16,11 +16,20 @@ function isMouse(event: PointerEvent): boolean {
  * a keyboard and a touch screen all reach it. It hides when the mouse leaves,
  * focus moves on, Escape is pressed or a press lands elsewhere. The control
  * keeps its own accessible name, and the tooltip describes it while it
- * shows. Radix's popover places it, inside the nearest `ThemeScope`, and it
- * never takes focus. The child must be one focusable element, such as a
- * button.
+ * shows, unless `repeatsName` says the name already holds the tooltip's
+ * words, which a screen reader would otherwise read twice. Radix's popover
+ * places it, inside the nearest `ThemeScope`, and it never takes focus. The
+ * child must be one focusable element, such as a button.
  */
-export function Tooltip({ content, children }: { content: ReactNode; children: ReactElement }) {
+export function Tooltip({
+  content,
+  repeatsName = false,
+  children,
+}: {
+  content: ReactNode;
+  repeatsName?: boolean;
+  children: ReactElement;
+}) {
   const [open, setOpen] = useState(false);
   const rest = useRef<number | undefined>(undefined);
   const anchor = useRef<HTMLElement>(null);
@@ -36,7 +45,7 @@ export function Tooltip({ content, children }: { content: ReactNode; children: R
     <>
       <Slot
         ref={anchor}
-        aria-describedby={open ? id : undefined}
+        aria-describedby={open && !repeatsName ? id : undefined}
         onPointerEnter={(event) => {
           if (!isMouse(event)) return;
           window.clearTimeout(rest.current);

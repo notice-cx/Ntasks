@@ -232,8 +232,8 @@ the control has a label (`IconButton`). The icons the app uses: `search`,
 `star`, `inbox`, `circle-alert`, `bot`, `chevrons-up-down`, `panel-left`, `folder`,
 `folder-input`, `users`,
 `building-2`, `arrow-up-down`, `arrow-up-narrow-wide`,
-`arrow-down-wide-narrow`, `chart-no-axes-column` and
-`git-commit-horizontal`.
+`arrow-down-wide-narrow`, `chart-no-axes-column`,
+`git-commit-horizontal`, `globe`, `arrow-down` and `arrow-up`.
 
 ## Symbols
 
@@ -413,7 +413,8 @@ focus moves on, Escape is pressed or a press lands elsewhere, and it never
 takes focus. While it shows, it describes the control (`aria-describedby`);
 the control keeps its own name. The priority tag uses it. A control whose
 tooltip only repeats its name, such as an `IconButton`, keeps the browser's
-own (`title`).
+own (`title`). A stat chip, whose name is the whole meaning its tooltip
+shows, passes `repeatsName`, so a screen reader reads it once.
 
 ### Kbd (`kbd.tsx`)
 
@@ -562,6 +563,13 @@ group that folds starts with a chevron and is a button with `aria-expanded`.
   Waiting soft.
 - `Progress`: an epic's or checklist's share done, a 14 px ring filling in
   Accent, then `1/4`.
+- `StatChip` (`stat-chip.tsx`): a count at a glance, 28 px, round, on
+  Surface with a Border ring: a 14 px symbol, the number in Text and one or
+  two words in Text 2, and optionally a smaller figure in a 20 px pill of its
+  own on Background at its end, such as how many of the changes are live.
+  Given its whole meaning, it is a button whose accessible name and tooltip
+  say it; without, it is drawn beside words that say the same for a screen
+  reader.
 - `ProgressBar`: an epic's tasks as one bar, 80 px by 6 px, a part per mark,
   each as wide as its share: Done in green, In progress in Accent, Waiting for
   you in amber, Blocked in red, Open in Border strong and Parked hatched, 1 px
@@ -971,11 +979,17 @@ sets `?area=` for the whole page. `/tasks/productivity` redirects here and
 preserves the selection.
 
 **Open tasks** comes first and is always shown: its heading, Last 8 weeks,
-the open count now and its change since the first recorded day, then the
-chart. The [burn-down data](api.md#burn-down) supplies both panels of
-`BurndownChart.tsx`. Each has its own scale. Point at a day or use ← and →
-to see its numbers; with no day pointed at, the line above the chart says
-Today and today's counts.
+the open count now and its change since the first recorded day, a key that
+names the line and each bar's mark in a word or two, such as Same day and
+Older done, and Taller than shown while a bar is cut, then the chart. The [burn-down data](api.md#burn-down) supplies
+both panels of `BurndownChart.tsx`. Each has its own scale. Under the dates,
+a readout shows one day's counts as stat chips: a caret under its bar, the
+day (Today for today), its open count with an arrow and how far it moved
+that day, then a chip for each kind of bar that holds a task, with the bar's
+mark. It shows today until a mouse points at a day, a finger taps one or ← and
+→ step to one, and slides with the day while staying inside the chart. A
+tapped day stays after the finger lifts, until focus leaves the chart. A
+screen reader hears the same counts in words.
 
 The totals under Last 7 days cover today and the six days before it in the
 person's time zone ([Dates](#dates)). Pull requests merged counts a pull
@@ -991,7 +1005,7 @@ outcomes.
 | Panel | Draws |
 |---|---|
 | Open, 112 px | The open count at each day's end as a 2 px line in Text, over a wash of it at 8%, on hairline gridlines at 0, half and the top of a whole-number scale; a dot at today |
-| Created and closed, 73 px | Rising from a middle line in Border strong, each day's new tasks not closed that day as a bar in Text 3, then, 2 px above, the tasks created and closed that day as a hollow bar outlined in Text 3. Below the line, the older tasks closed as done in green (Done), then those closed any other way in Text 3 at 60%, 2 px apart. Both halves share one scale, and the solid bars add up to the day's change in the open line. A server that sends no same-day counts draws created above the line and done and other closes below, with the key's words to match |
+| Created and closed, 129 px | Rising from a middle line in Border strong, each day's new tasks not closed that day as a bar in Text 3, then, 1 px above, the tasks created and closed that day as a hollow bar outlined in Text 3. Below the line, the older tasks closed as done in green (Done), then those closed any other way in Text 3 at 60%, 1 px apart. Each side ends at its own tallest bar, rounded up to a whole 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten. When that would leave a typical day, the median of the days with a bar on that side, under half the side, the side ends at its 90th percentile, rounded up the same way; a taller bar then fills the side, its tallest part crossed by a slanted 2 px gap 7 px from its end, the key adds Taller than shown, and the readout keeps the day's true counts. Both sides draw the same pixels per task, so the solid bars add up to the day's change in the open line: the middle line divides the 128 px between the sides as their tops do, and a side's top is at least a third of the other's, so it keeps a quarter of the height. A part that holds any task is at least 4 px tall, so one task shows beside a hundred; when that would outgrow the side, the tallest part gives up the difference. A server that sends no same-day counts draws created above the line and done and other closes below, with the key's words to match |
 
 The dates under the panels are today and each day a week before it, every
 other one on a phone. A day that ended before anything was recorded is a band
@@ -1008,14 +1022,17 @@ independently.
 
 Agent results link to the task and show available proof. They leave the
 weekly totals unchanged.
-Each day with activity appears newest first. Under its heading, a line in
-Text 2 sums the day up, each part left out at none: the tasks done and how
-many of them were created that day, the new tasks not closed that day, the
-pull requests merged and how many of them are live, commits merged without
-a pull request, decisions answered, and Projects and epics finished.
-Today's line says created today and still open. The tasks come from the
-open tasks chart's day, so the line shows only the wins until the chart's
-read answers. A day shows eight rows, then Show more.
+Each day with activity appears newest first. Under its heading, a row of
+stat chips sums the day up, each left out at none: done after the Done mark,
+with how many were created that day after the chart's hollow mark; left
+open (still open today) after the Open mark; pull requests after
+`git-merge` and commits merged without one after `git-commit-horizontal`,
+each with how many are live after a globe in green; decisions after
+`split`; and Projects or epics finished after `layers`. Each chip's name and
+tooltip say its whole meaning, such as 61 tasks done, 25 of them created
+today. The tasks come from the open tasks chart's day, so the row shows only
+the wins until the chart's read answers. A day shows eight rows, then Show
+more.
 A change links to the task and shows Merged or Live with its pull request
 or short commit id when recorded. Decisions show the chosen option and
 who chose it. A finished Project opens its overview.

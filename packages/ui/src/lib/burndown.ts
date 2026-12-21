@@ -14,11 +14,20 @@ export function isRecorded(day: BurndownDay): day is RecordedDay {
   return day.open !== null && day.created !== null && day.done !== null && day.closedNotDone !== null;
 }
 
-/** The smallest of 1, 2, 3, 4, 5, 6 and 8 times a whole power of ten that is at least `value`, and at least 1. */
-export function niceCeil(value: number): number {
+/** The steps of a scale's top, each times a whole power of ten. */
+const STEPS = [1, 2, 3, 4, 5, 6, 8];
+/** Finer steps, for the bars, so their busiest day fills more of their height. */
+export const FINE_STEPS = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8];
+
+/**
+ * The smallest of `steps` times a whole power of ten that is at least
+ * `value`, and at least 1. A step that would make a fraction, such as 1.5, is
+ * skipped, so the scale stays in whole numbers.
+ */
+export function niceCeil(value: number, steps: readonly number[] = STEPS): number {
   let power = 1;
   for (;;) {
-    for (const step of [1, 2, 3, 4, 5, 6, 8]) if (step * power >= value) return step * power;
+    for (const step of steps) if (Number.isInteger(step * power) && step * power >= value) return step * power;
     power *= 10;
   }
 }
@@ -66,6 +75,73 @@ export function dayFlow(day: RecordedDay): DayFlow | null {
     olderDone: day.done - doneSameDay,
     olderNotDone: day.closedNotDone - (closedSameDay - doneSameDay),
   };
+}
+
+/** The value `share` of the way through `sorted`, from 0 to 1, between its two nearest values. */
+function quantile(sorted: readonly number[], share: number): number {
+  const at = share * (sorted.length - 1);
+  const below = Math.floor(at);
+  const above = Math.min(below + 1, sorted.length - 1);
+  return sorted[below]! + (sorted[above]! - sorted[below]!) * (at - below);
+}
+
+/**
+ * The top of one side of the bars, in tasks, from each day's total on that
+ * side: the tallest, rounded up to one of FINE_STEPS. When that would leave a
+ * typical day, the median of the days with a bar on this side, under half
+ * the side, it is the 90th percentile rounded up instead, and the few taller
+ * bars are cut at the edge.
+ */
+function sideTop(totals: readonly number[]): number {
+  const full = niceCeil(Math.max(0, ...totals), FINE_STEPS);
+  const some = totals.filter((total) => total > 0).sort((a, b) => a - b);
+  if (some.length === 0 || 2 * quantile(some, 0.5) >= full) return full;
+  return Math.min(full, niceCeil(quantile(some, 0.9), FINE_STEPS));
+}
+
+/**
+ * The tops of the bars' two sides, in tasks: above the middle line from each
+ * day's `up` total, below it from its `down` total, each fitted to its own
+ * bars (sideTop). Both sides draw the same pixels per task, so a day's
+ * created and closed still compare at a glance, and each side's share of the
+ * panel follows its top. A side's top is never below a third of the other's,
+ * so its share stays at least a quarter and its tick words clear the middle
+ * line's.
+ */
+export function barScale(up: readonly number[], down: readonly number[]): { up: number; down: number } {
+  const tops = { up: sideTop(up), down: sideTop(down) };
+  const least = Math.max(tops.up, tops.down) / 3;
+  return {
+    up: niceCeil(Math.max(tops.up, least), FINE_STEPS),
+    down: niceCeil(Math.max(tops.down, least), FINE_STEPS),
+  };
+}
+
+/**
+ * The heights in px of one side of a day's stacked bar: each count drawn on
+ * a scale where `max` fills `room`, but never shorter than `least`, so a part
+ * of one task still shows beside a part of a hundred. A count of none draws
+ * nothing. When the parts, `gap` apart, would outgrow `room`, the tallest
+ * gives up the difference. `cut` is that part's index when the counts
+ * outgrow `max` itself, so the bar is drawn shorter than it is; otherwise
+ * null.
+ */
+export function stackHeights(
+  counts: readonly number[],
+  { max, room, least, gap }: { max: number; room: number; least: number; gap: number },
+): { heights: number[]; cut: number | null } {
+  const heights = counts.map((count) => (count > 0 ? Math.max(least, Math.round((count / max) * room)) : 0));
+  const shown = heights.filter((height) => height > 0).length;
+  const over = heights.reduce((sum, height) => sum + height, 0) + Math.max(0, shown - 1) * gap - room;
+  const tallest = heights.indexOf(Math.max(...heights));
+  if (over > 0) heights[tallest] = Math.max(least, heights[tallest]! - over);
+  const outgrows = counts.reduce((sum, count) => sum + count, 0) > max;
+  return { heights, cut: outgrows ? tallest : null };
+}
+
+/** How the open count changed over a recorded day: its tasks created and not closed, less its older tasks closed. */
+export function dayChange(day: RecordedDay): number {
+  return day.created - day.done - day.closedNotDone;
 }
 
 /** Whether every recorded day carries the same-day counts, so the chart can split them out. */

@@ -21,7 +21,9 @@ import {
   Ellipsis,
   Folder,
   GitBranch,
+  GitMerge,
   GitPullRequest,
+  Globe,
   Hand,
   History,
   House,
@@ -52,6 +54,7 @@ import { SOURCE_URL } from '../lib/page-state';
 import type { TaskChoiceKey, TaskChoices } from '../api/types';
 import { Avatar, AvatarGroup, type AvatarSize } from '../components/ui/avatar';
 import { Badge, Count, Progress } from '../components/ui/badge';
+import { StatChip } from '../components/ui/stat-chip';
 import { Button, IconButton } from '../components/ui/button';
 import { CopyButton } from '../components/ui/copy-button';
 import { Segmented, Tabs, type ChoiceOption } from '../components/ui/choice';
@@ -470,6 +473,22 @@ export default function DesignRoute() {
                   <Count value={4} tone="wait" />
                   <Count value={13} />
                   <Progress done={1} total={4} />
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <StatChip
+                    icon={<StatusMark status="done" size={14} label={null} />}
+                    count={61}
+                    label="done"
+                    part={{ count: 25, label: 'same day' }}
+                    words="61 tasks done, 25 of them created today"
+                  />
+                  <StatChip
+                    icon={<GitMerge size={14} className="text-ink-3" />}
+                    count={9}
+                    label="pull requests"
+                    part={{ count: 7, label: 'live', icon: <Globe size={12} />, className: 'text-done' }}
+                    words="9 pull requests merged, 7 of them live"
+                  />
                 </div>
               </Panel>
               <Panel title="Empty">

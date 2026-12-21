@@ -1,34 +1,43 @@
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { BurndownDay, BurndownPage } from '../api/types';
 import {
+  barScale,
+  dayChange,
   dayFlow,
   dayParts,
   holdsTasks,
   isRecorded,
   niceCeil,
   splitsSameDay,
+  stackHeights,
   weekTicks,
   type RecordedDay,
 } from '../lib/burndown';
 import { calendarDay, dayLabel } from '../lib/dates';
 import { formatInt } from '../lib/format';
 import { cn } from '../lib/utils';
+import { StatChip } from './ui/stat-chip';
 
 /** The open tasks panel's height, in px. */
 const LINE_HEIGHT = 112;
-/** Each half of the created and closed panel, in px: created above its middle line, closed below. */
-const FLOW_HALF = 36;
+/** The created and closed panel's height, in px, apart from its middle line: created above it, closed below. */
+const FLOW_ROOM = 128;
+/** The shortest a part of a bar that holds any task is drawn, in px, and the space between two parts. */
+const LEAST_PART = 4;
+const PART_GAP = 1;
 /** The space between the two panels, in px: room for the tick words that sit centred on each panel's edge. */
 const PANEL_GAP = 20;
 /** The fewest days a not-recorded stretch spans before it carries its words; a shorter one says them on hover. */
 const GAP_LABEL_DAYS = 8;
 
-/** One kind of bar: its words in the key and the table, and how it is drawn. */
+/** One kind of bar: its short words in the key and the readout, its whole words in the table, and how it is drawn. */
 interface BarKind {
   readonly label: string;
+  readonly words: string;
   /** The bar's classes. */
   readonly bar: string;
-  /** The key's mark, when it differs from a square of the bar. */
+  /** The key's and the readout's mark, when it differs from a square of the bar. */
   readonly mark?: string;
   readonly count: (day: RecordedDay) => number;
 }
@@ -43,36 +52,69 @@ const flow = (day: RecordedDay) => dayFlow(day)!;
  */
 const SPLIT: { readonly up: readonly BarKind[]; readonly down: readonly BarKind[] } = {
   up: [
-    { label: 'New, not closed that day', bar: 'bg-ink-3', count: (day) => flow(day).newOpen },
+    { label: 'New', words: 'New, not closed that day', bar: 'bg-ink-3', count: (day) => flow(day).newOpen },
     {
-      label: 'Created and closed the same day',
+      label: 'Same day',
+      words: 'Created and closed the same day',
       bar: 'border border-ink-3',
       mark: 'size-2.25 rounded-xs border border-ink-3',
       count: (day) => flow(day).sameDay,
     },
   ],
   down: [
-    { label: 'Older tasks done', bar: 'bg-done', count: (day) => flow(day).olderDone },
-    { label: 'Older tasks closed, not done', bar: 'bg-ink-3/60', count: (day) => flow(day).olderNotDone },
+    { label: 'Older done', words: 'Older tasks done', bar: 'bg-done', count: (day) => flow(day).olderDone },
+    {
+      label: 'Closed, not done',
+      words: 'Older tasks closed, not done',
+      bar: 'bg-ink-3/60',
+      count: (day) => flow(day).olderNotDone,
+    },
   ],
 };
 /** The bars of a server that sends no same-day counts: created above, closed below. */
 const WHOLE: typeof SPLIT = {
-  up: [{ label: 'Created', bar: 'bg-ink-3', count: (day) => day.created }],
+  up: [{ label: 'Created', words: 'Created', bar: 'bg-ink-3', count: (day) => day.created }],
   down: [
-    { label: 'Done', bar: 'bg-done', count: (day) => day.done },
-    { label: 'Closed, not done', bar: 'bg-ink-3/60', count: (day) => day.closedNotDone },
+    { label: 'Done', words: 'Done', bar: 'bg-done', count: (day) => day.done },
+    { label: 'Closed, not done', words: 'Closed, not done', bar: 'bg-ink-3/60', count: (day) => day.closedNotDone },
   ],
 };
+/** The key's mark for the open line. */
+const OPEN_MARK = 'h-0.5 w-3 rounded-full bg-ink';
+/** A kind's mark in the key and the readout. */
+const markOf = (kind: BarKind) => kind.mark ?? cn('size-2.25 rounded-xs', kind.bar);
+/**
+ * The break across a bar cut at its side's edge: a slanted 2 px gap 7 px in
+ * from the end the bar grows toward, rising to the right on both sides. The
+ * key's mark has it across its middle. Where a browser has no masks the bar
+ * is drawn whole.
+ */
+const BREAK = {
+  up: 'linear-gradient(160deg, #000 7px, transparent 7px 9px, #000 9px)',
+  down: 'linear-gradient(-20deg, #000 7px, transparent 7px 9px, #000 9px)',
+  key: 'linear-gradient(160deg, #000 calc(50% - 1px), transparent calc(50% - 1px) calc(50% + 1px), #000 calc(50% + 1px))',
+} as const;
+/** The words in the key for a bar cut at its side's edge. */
+const CUT_LABEL = 'Taller than shown';
+
+/** One side of the bars: its kinds, the count its edge stands for, and its height in px. */
+interface Side {
+  readonly kinds: readonly BarKind[];
+  readonly top: number;
+  readonly room: number;
+}
 
 /**
  * The open tasks of the last eight weeks: a line of the tasks open at each
  * day's end, over each day's tasks that moved it (above a middle line, the new
  * tasks not closed that day; below it, the older tasks closed, done in green)
  * and, hollow above the new ones, the tasks created and closed the same day,
- * which never were open at a day's end. Pointing at a day, or moving through
- * the days with the arrow keys, shows its counts. A day nothing was recorded
- * by is a band in Surface that says Not recorded; it is never drawn as zero.
+ * which never were open at a day's end. Each side of the bars fits its own
+ * days (barScale), and a bar taller than its side is cut at the edge with a
+ * break that the key explains. Under the dates, a readout points at
+ * one day and shows its counts as chips: today, or the day pointed at,
+ * tapped, or stepped to with the arrow keys. A day nothing was recorded by is
+ * a band in Surface that says Not recorded; it is never drawn as zero.
  * `titleId` names the heading the chart sits under.
  */
 export function BurndownChart({
@@ -103,13 +145,22 @@ export function BurndownChart({
   const recorded = days.filter(isRecorded);
   const openMax = 2 * niceCeil(Math.max(...recorded.map((day) => day.open)) / 2);
   const total = (kinds: readonly BarKind[], day: RecordedDay) => kinds.reduce((sum, kind) => sum + kind.count(day), 0);
-  const flowMax = niceCeil(Math.max(...recorded.map((day) => Math.max(total(bars.up, day), total(bars.down, day)))));
-  const today = days.at(-1)!;
+  const scale = barScale(
+    recorded.map((day) => total(bars.up, day)),
+    recorded.map((day) => total(bars.down, day)),
+  );
+  const upRoom = Math.round((FLOW_ROOM * scale.up) / (scale.up + scale.down));
+  const sides = {
+    up: { kinds: bars.up, top: scale.up, room: upRoom },
+    down: { kinds: bars.down, top: scale.down, room: FLOW_ROOM - upRoom },
+  } satisfies Record<string, Side>;
+  const cuts = recorded.some((day) => total(bars.up, day) > scale.up || total(bars.down, day) > scale.down);
+  // The middle line's centre, as a share of the panel's height, for the tick words beside it.
+  const middle = ((upRoom + 0.5) / (FLOW_ROOM + 1)) * 100;
   const x = (index: number) => `${((index + 0.5) / n) * 100}%`;
   const y = (open: number) => (1 - open / openMax) * 100;
   const points = days.flatMap((day, index) => (isRecorded(day) ? [`${index + 0.5},${y(day.open)}`] : []));
-  const shown = pointed === null ? null : days[pointed]!;
-  const flowHeight = (count: number) => (count === 0 ? 0 : Math.max(2, Math.round((count / flowMax) * FLOW_HALF)));
+  const at = pointed ?? n - 1;
 
   function pointAt(event: PointerEvent<HTMLDivElement>) {
     const box = event.currentTarget.getBoundingClientRect();
@@ -130,15 +181,8 @@ export function BurndownChart({
   }
 
   return (
-    <div className="flex flex-col gap-2" data-burndown="">
-      <Legend bars={bars} />
-      <p className="nums min-h-4 text-meta text-ink-3" aria-live="polite" data-burndown-readout="">
-        {shown === null
-          ? isRecorded(today)
-            ? `Today: ${dayParts(today, true).slice(1).join(', ') || 'nothing created or closed'}`
-            : null
-          : `${dayLabel(shown.day)}: ${isRecorded(shown) ? dayParts(shown, pointed === n - 1).join(', ') : 'Not recorded'}`}
-      </p>
+    <div className="flex flex-col gap-3" data-burndown="">
+      <Legend bars={bars} cuts={cuts} />
       <div className="flex">
         <div aria-hidden className="nums relative w-10 shrink-0 text-meta text-ink-3 max-sm:w-8">
           <div className="relative" style={{ height: LINE_HEIGHT }}>
@@ -146,10 +190,10 @@ export function BurndownChart({
             <Tick at={50}>{formatInt(openMax / 2)}</Tick>
             <Tick at={100}>0</Tick>
           </div>
-          <div className="relative" style={{ marginTop: PANEL_GAP, height: 2 * FLOW_HALF + 1 }}>
-            <Tick at={0}>{`+${formatInt(flowMax)}`}</Tick>
-            <Tick at={50}>0</Tick>
-            <Tick at={100}>{`−${formatInt(flowMax)}`}</Tick>
+          <div className="relative" style={{ marginTop: PANEL_GAP, height: FLOW_ROOM + 1 }} data-burndown-scale="">
+            <Tick at={0}>{`+${formatInt(scale.up)}`}</Tick>
+            <Tick at={middle}>0</Tick>
+            <Tick at={100}>{`−${formatInt(scale.down)}`}</Tick>
           </div>
         </div>
         <div
@@ -159,7 +203,10 @@ export function BurndownChart({
           className="relative min-w-0 flex-1 touch-pan-y rounded-xs outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           onPointerMove={pointAt}
           onPointerDown={pointAt}
-          onPointerLeave={() => setPointed(null)}
+          // A finger leaves when it lifts: the day it tapped stays until a tap elsewhere takes focus away.
+          onPointerLeave={(event) => {
+            if (event.pointerType === 'mouse') setPointed(null);
+          }}
           onKeyDown={step}
           onBlur={() => setPointed(null)}
           data-burndown-plot=""
@@ -168,7 +215,7 @@ export function BurndownChart({
           <div
             aria-hidden
             className="pointer-events-none absolute inset-x-0 top-0"
-            style={{ height: LINE_HEIGHT + PANEL_GAP + 2 * FLOW_HALF + 1 }}
+            style={{ height: LINE_HEIGHT + PANEL_GAP + FLOW_ROOM + 1 }}
           >
             {first > 0 ? (
               <div
@@ -210,19 +257,19 @@ export function BurndownChart({
                 vectorEffect="non-scaling-stroke"
               />
             </svg>
-            {isRecorded(days[pointed ?? n - 1]!) ? (
+            {isRecorded(days[at]!) ? (
               <span
                 className="absolute size-2 -translate-1/2 rounded-full bg-ink ring-2 ring-background"
-                style={{ left: x(pointed ?? n - 1), top: `${y(days[pointed ?? n - 1]!.open!)}%` }}
+                style={{ left: x(at), top: `${y(days[at]!.open!)}%` }}
                 data-burndown-dot=""
               />
             ) : null}
           </div>
-          <div aria-hidden className="relative flex" style={{ marginTop: PANEL_GAP, height: 2 * FLOW_HALF + 1 }}>
-            <div className="absolute inset-x-0 h-px bg-border-strong" style={{ top: FLOW_HALF }} />
+          <div aria-hidden className="relative flex" style={{ marginTop: PANEL_GAP, height: FLOW_ROOM + 1 }}>
+            <div className="absolute inset-x-0 h-px bg-border-strong" style={{ top: upRoom }} />
             {days.map((day) => (
               <div key={day.day} className="relative flex-1" data-burndown-day={day.day}>
-                {isRecorded(day) ? <Flow day={day} bars={bars} height={flowHeight} /> : null}
+                {isRecorded(day) ? <Flow day={day} sides={sides} /> : null}
               </div>
             ))}
           </div>
@@ -241,6 +288,7 @@ export function BurndownChart({
               </span>
             ))}
           </div>
+          <Readout days={days} at={at} bars={bars} x={x} />
         </div>
       </div>
       <BurndownTable days={days} bars={bars} />
@@ -257,58 +305,140 @@ function Tick({ at, children }: { at: number; children: string }) {
   );
 }
 
-/** One day's bars: each kind above the middle line stacked up from it, each kind below stacked down, 2 px apart. */
-function Flow({ day, bars, height }: { day: RecordedDay; bars: typeof SPLIT; height: (count: number) => number }) {
+/**
+ * One day's bars: each kind above the middle line stacked up from it, each
+ * kind below stacked down, PART_GAP apart. A side whose tasks outgrow its top
+ * fills it, and its tallest part carries the break.
+ */
+function Flow({ day, sides }: { day: RecordedDay; sides: { up: Side; down: Side } }) {
   const bar = 'absolute inset-x-[20%] max-sm:inset-x-[10%]';
-  const stack = (kinds: readonly BarKind[]) => {
+  const stack = ({ kinds, top, room }: Side) => {
+    const { heights, cut } = stackHeights(
+      kinds.map((kind) => kind.count(day)),
+      { max: top, room, least: LEAST_PART, gap: PART_GAP },
+    );
     let offset = 0;
-    return kinds.flatMap((kind) => {
-      const size = height(kind.count(day));
+    return kinds.flatMap((kind, index) => {
+      const size = heights[index]!;
       if (size === 0) return [];
       const at = offset;
-      offset += size + 2;
-      return [{ kind, size, at }];
+      offset += size + PART_GAP;
+      return [{ kind, size, at, cut: index === cut }];
     });
   };
-  const up = stack(bars.up);
-  const down = stack(bars.down);
+  const up = stack(sides.up);
+  const down = stack(sides.down);
+  // The up side's parts stand on the middle line, with the line and the down side's room under them.
+  const ground = sides.down.room + 1;
   return (
     <>
-      {up.map(({ kind, size, at }, index) => (
+      {up.map(({ kind, size, at, cut }, index) => (
         <span
           key={kind.label}
           className={cn(bar, kind.bar, index === up.length - 1 && 'rounded-t-[2px]')}
-          style={{ bottom: FLOW_HALF + 1 + at, height: size }}
+          style={{ bottom: ground + at, height: size, maskImage: cut ? BREAK.up : undefined }}
+          data-burndown-part={kind.label}
+          data-burndown-cut={cut ? '' : undefined}
         />
       ))}
-      {down.map(({ kind, size, at }, index) => (
+      {down.map(({ kind, size, at, cut }, index) => (
         <span
           key={kind.label}
           className={cn(bar, kind.bar, index === down.length - 1 && 'rounded-b-[2px]')}
-          style={{ top: FLOW_HALF + 1 + at, height: size }}
+          style={{ top: sides.up.room + 1 + at, height: size, maskImage: cut ? BREAK.down : undefined }}
+          data-burndown-part={kind.label}
+          data-burndown-cut={cut ? '' : undefined}
         />
       ))}
     </>
   );
 }
 
-/** The key: the open line and each kind of bar. */
-function Legend({ bars }: { bars: typeof SPLIT }) {
+/**
+ * The counts of the day at `at`, under the dates: a caret under its bar, then
+ * the day, its open count with how it moved, and a chip for each kind of bar
+ * that holds a task, each with the bar's mark. The row slides with the day and
+ * stays inside the chart: at the first day its left edge is the chart's, at
+ * the last its right edge. A screen reader hears the same counts in words.
+ */
+function Readout({
+  days,
+  at,
+  bars,
+  x,
+}: {
+  days: readonly BurndownDay[];
+  at: number;
+  bars: typeof SPLIT;
+  x: (index: number) => string;
+}) {
+  const day = days[at]!;
+  const today = at === days.length - 1;
+  const name = today ? 'Today' : dayLabel(day.day);
+  const share = (at / Math.max(1, days.length - 1)) * 100;
+  const change = isRecorded(day) ? dayChange(day) : 0;
+  const Arrow = change < 0 ? ArrowDown : ArrowUp;
+  return (
+    <>
+      <p className="sr-only" aria-live="polite" data-burndown-readout="">
+        {`${name}: ${isRecorded(day) ? dayParts(day, today).join(', ') : 'Not recorded'}`}
+      </p>
+      <div aria-hidden className="relative mt-1 pt-2.5" data-burndown-card={day.day}>
+        <span
+          className="absolute top-0 size-0 -translate-x-1/2 border-x-[5px] border-b-[6px] border-x-transparent border-b-border-strong"
+          style={{ left: x(at) }}
+        />
+        <div
+          className="relative flex w-fit max-w-full flex-wrap items-center gap-1.5"
+          style={{ left: `${share}%`, translate: `-${share}% 0` }}
+        >
+          <span className="pe-0.5 text-label font-medium whitespace-nowrap text-ink">{name}</span>
+          {isRecorded(day) ? (
+            <>
+              <StatChip
+                icon={<span className={cn('block', OPEN_MARK)} />}
+                count={day.open}
+                label="open"
+                part={change === 0 ? null : { count: Math.abs(change), label: '', icon: <Arrow size={12} /> }}
+                kind="open"
+              />
+              {[...bars.up, ...bars.down].map((kind) =>
+                kind.count(day) > 0 ? (
+                  <StatChip
+                    key={kind.label}
+                    icon={<span className={cn('block shrink-0', markOf(kind))} />}
+                    count={kind.count(day)}
+                    label={kind.label.toLowerCase()}
+                    kind={kind.label}
+                  />
+                ) : null,
+              )}
+            </>
+          ) : (
+            <span className="text-meta text-ink-3">Not recorded</span>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The key: the open line and each kind of bar, in a short word or two, and the break when a bar is cut. */
+function Legend({ bars, cuts }: { bars: typeof SPLIT; cuts: boolean }) {
   const items = [
-    { label: 'Open', mark: 'h-0.5 w-3 rounded-full bg-ink' },
-    ...[...bars.up, ...bars.down].map((kind) => ({
-      label: kind.label,
-      mark: kind.mark ?? cn('size-2.25 rounded-xs', kind.bar),
-    })),
+    { label: 'Open', mark: OPEN_MARK },
+    ...[...bars.up, ...bars.down].map((kind) => ({ label: kind.label, mark: markOf(kind) })),
+    ...(cuts ? [{ label: CUT_LABEL, mark: 'size-2.25 rounded-xs bg-ink-3', mask: BREAK.key }] : []),
   ];
   return (
-    <ul
-      className="m-0 flex list-none flex-wrap items-center gap-x-3.5 gap-y-1 p-0 text-meta text-ink-2"
-      aria-label="Key"
-    >
+    <ul className="m-0 flex list-none flex-wrap items-center gap-x-3 gap-y-1 p-0 text-meta text-ink-2" aria-label="Key">
       {items.map((item) => (
-        <li key={item.label} className="inline-flex items-center gap-1.5">
-          <span aria-hidden className={cn('shrink-0', item.mark)} />
+        <li key={item.label} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+          <span
+            aria-hidden
+            className={cn('shrink-0', item.mark)}
+            style={'mask' in item ? { maskImage: item.mask } : undefined}
+          />
           {item.label}
         </li>
       ))}
@@ -333,7 +463,7 @@ function BurndownTable({ days, bars }: { days: readonly BurndownDay[]; bars: typ
             <th scope="col">Open</th>
             {kinds.map((kind) => (
               <th key={kind.label} scope="col">
-                {kind.label}
+                {kind.words}
               </th>
             ))}
           </tr>
