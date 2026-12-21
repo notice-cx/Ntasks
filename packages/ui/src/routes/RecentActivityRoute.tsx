@@ -1,10 +1,10 @@
 import { actorIdentity } from '@ntasks/domain';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ArrowRight, ChartNoAxesColumn, ChevronDown, ChevronRight, GitMerge, Globe, Split } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
-import type { AgentResult, DecidedWin, FinishedWin, ShippedWin, Win, WinsPage } from '../api/types';
+import type { AgentResult, BurndownPage, DecidedWin, FinishedWin, ShippedWin, Win, WinsPage } from '../api/types';
 import { BurndownChart } from '../components/BurndownChart';
 import { DeliveryEvidence } from '../components/DeliveryEvidence';
 import { PageSkeleton, ReadFailed } from '../components/surface';
@@ -22,16 +22,17 @@ import { markdownPlainText } from '../lib/markdown-preview';
 import { usePageTitle } from '../lib/page-title';
 import { areaFilter, setAreaFilter, usePaths } from '../lib/paths';
 import { actorLabel, stageLabel } from '../lib/task-model';
-import { holdsTasks, isRecorded, openChange } from '../lib/burndown';
-import { calendarDay, dayLabel, useTimeZone } from '../lib/dates';
-import { countsOf, firstShipped, winsByDay, winsDayRule } from '../lib/wins';
+import { holdsTasks, isRecorded, openChange, type RecordedDay } from '../lib/burndown';
+import { calendarDay, dayIn, dayLabel, useTimeZone } from '../lib/dates';
+import { cn } from '../lib/utils';
+import { daySummary, firstShipped, mergedBy, winsByDay } from '../lib/wins';
 
 /** The wins a day shows before Show more. */
 const DAY_SHOWN = 8;
 const ACTIVITY_LINK =
   'inline-flex min-h-10 items-center gap-2 rounded-sm text-label font-medium text-accent-text no-underline hover:underline focus-visible:outline-2 focus-visible:outline-accent';
 
-/** Activity history and throughput share the same Area filter, but read independently. */
+/** The open tasks chart, the totals and the activity by day share the Area filter, but read independently. */
 export default function RecentActivityRoute() {
   const [params, setParams] = useSearchParams();
   const project = areaFilter(params) ?? undefined;
@@ -114,13 +115,16 @@ function RecentActivity({
     refetchOnWindowFocus: false,
   });
 
+  const burndown = useBurndown(project);
   const pages = wins.data?.pages;
   const latest = pages?.[0];
   const mergeRecordsFrom = pages === undefined ? null : firstShipped(pages);
+  const merged = latest === undefined ? null : mergedBy(latest.wins);
 
   return (
     <div className="mx-auto w-full max-w-[960px] min-w-0 px-4 pt-5 pb-6 sm:px-6 sm:pt-6">
-      {latest === undefined || pages === undefined ? (
+      <OpenTasks burndown={burndown} />
+      {latest === undefined || pages === undefined || merged === null ? (
         wins.isError ? (
           <ReadFailed
             title="Couldn't load recent activity"
@@ -135,15 +139,23 @@ function RecentActivity({
         <div data-wins-page="">
           <h2 className="m-0 mb-3 text-task-title text-ink">Last 7 days</h2>
           <dl className="m-0 mb-3 flex flex-wrap gap-x-6 gap-y-1 sm:gap-x-8" data-wins-summary="">
-            <Total count={latest.totals.shipped} label="Changes" />
-            <Total count={latest.totals.approved} label="Approvals" />
+            <Total count={merged.pullRequests} label="Pull requests merged" />
+            {merged.commits > 0 ? <Total count={merged.commits} label="Commits merged without a pull request" /> : null}
+            <Total count={latest.totals.approved} label="Approvals given and steps done" />
             <Total count={latest.totals.decided} label="Decisions answered" />
             {latest.totals.finished > 0 ? (
               <Total count={latest.totals.finished} label="Projects and epics finished" />
             ) : null}
           </dl>
           {pages.map((page, index) => (
-            <WinsFeed key={page.from} page={page} nowMs={now} first={index === 0} areaNames={areaNames} />
+            <WinsFeed
+              key={page.from}
+              page={page}
+              nowMs={now}
+              first={index === 0}
+              areaNames={areaNames}
+              tasks={burndown.data}
+            />
           ))}
           <div className="flex flex-wrap items-center gap-2 pt-2">
             {wins.hasNextPage ? (
@@ -171,13 +183,12 @@ function RecentActivity({
           {mergeRecordsFrom !== null || (!latest.shippedBefore && latest.totals.shipped === 0) ? (
             <p className="m-0 mt-1 text-meta text-ink-3" data-wins-note="">
               {mergeRecordsFrom !== null
-                ? `Delivery results recorded since ${calendarDay(mergeRecordsFrom, now, zone)}.`
-                : 'No delivery results recorded.'}
+                ? `Merges recorded since ${calendarDay(mergeRecordsFrom, now, zone)}.`
+                : 'No merges recorded.'}
             </p>
           ) : null}
         </div>
       )}
-      <Workload project={project} />
       {closedTasks !== null || ruleActivity !== null ? (
         <div className="flex flex-wrap gap-x-5 pt-1 max-sm:flex-col">
           {closedTasks !== null ? (
@@ -196,51 +207,53 @@ function RecentActivity({
   );
 }
 
-function Workload({ project }: { project: string | undefined }) {
+/** The open tasks chart's days for the Area, or every Area; the chart and each day's line read the same answer. */
+function useBurndown(project: string | undefined) {
   const api = useTasksApi();
-  const now = useNow();
   const zone = useTimeZone();
-  const burndown = useQuery({
+  return useQuery({
     queryKey: ['tasks', { burndown: project ?? null, zone }],
     queryFn: ({ signal }) => api.burndown({ project, timeZone: zone }, signal),
     staleTime: 15_000,
     refetchOnWindowFocus: false,
   });
+}
+
+/** The open tasks of the last eight weeks, first on the page: the count now, its change, and the chart. */
+function OpenTasks({ burndown }: { burndown: ReturnType<typeof useBurndown> }) {
+  const now = useNow();
+  const zone = useTimeZone();
+  const titleId = useId();
   const days = burndown.data?.days ?? [];
   const today = days.at(-1);
   const change = openChange(days);
   const compare = change === null ? null : calendarDay(change.since, now, zone);
   return (
-    <details className="group mt-5 min-w-0 border-y border-border" data-burndown-section="">
-      <summary className="grid min-h-12 min-w-0 cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-2 gap-y-1 rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
-        <span className="text-heading text-ink">Workload</span>
-        <span className="text-right text-meta text-ink-3">Last 8 weeks</span>
-        <span className="grid gap-0.5 text-label text-ink" data-burndown-summary="">
-          {today && isRecorded(today) && holdsTasks(days) ? (
-            <>
-              <span className="font-medium nums">{formatInt(today.open)} open tasks</span>
-              {change !== null ? (
-                <span className="text-meta text-ink-2">
-                  {change.change === 0
-                    ? `Same as on ${compare}`
-                    : `${formatInt(Math.abs(change.change))} ${change.change < 0 ? 'fewer' : 'more'} than on ${compare}`}
-                </span>
-              ) : null}
-            </>
-          ) : days.length > 0 ? (
-            <span className="text-meta text-ink-2">
-              {holdsTasks(days) ? 'Current count unavailable' : 'No tasks in this period'}
-            </span>
-          ) : null}
-        </span>
-        <span className="flex items-center gap-1 self-center justify-self-end text-label text-accent-text">
-          <span className="group-open:hidden">View chart</span>
-          <span className="hidden group-open:inline">Hide chart</span>
-          <ChevronDown className="group-open:rotate-180" size={14} aria-hidden />
-        </span>
-      </summary>
+    <section aria-labelledby={titleId} className="mb-6 min-w-0 border-b border-border pb-5" data-burndown-section="">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-x-3">
+        <h2 id={titleId} className="m-0 text-task-title text-ink">
+          Open tasks
+        </h2>
+        <span className="text-meta text-ink-3">Last 8 weeks</span>
+      </div>
+      <p className="m-0 mb-3 flex flex-wrap gap-x-2 text-label text-ink" data-burndown-summary="">
+        {today && isRecorded(today) && holdsTasks(days) ? (
+          <>
+            <span className="font-medium nums">{formatInt(today.open)} open tasks</span>
+            {change !== null ? (
+              <span className="text-ink-2">
+                {change.change === 0
+                  ? `Same as on ${compare}`
+                  : `${formatInt(Math.abs(change.change))} ${change.change < 0 ? 'fewer' : 'more'} than on ${compare}`}
+              </span>
+            ) : null}
+          </>
+        ) : days.length > 0 && holdsTasks(days) ? (
+          <span className="text-meta text-ink-2">Current count unavailable</span>
+        ) : null}
+      </p>
       {burndown.data !== undefined ? (
-        <BurndownChart page={burndown.data} nowMs={now} zone={zone} />
+        <BurndownChart page={burndown.data} nowMs={now} zone={zone} titleId={titleId} />
       ) : burndown.isError ? (
         <ReadFailed
           title="Couldn't load the open tasks"
@@ -251,7 +264,7 @@ function Workload({ project }: { project: string | undefined }) {
       ) : (
         <PageSkeleton shape="list" />
       )}
-    </details>
+    </section>
   );
 }
 
@@ -270,15 +283,26 @@ function WinsFeed({
   nowMs,
   first,
   areaNames,
+  tasks,
 }: {
   page: WinsPage;
   nowMs: number;
   first: boolean;
   areaNames: ReadonlyMap<string, string>;
+  /** The open tasks chart's days, when read: each day's line counts its tasks from them. */
+  tasks: BurndownPage | undefined;
 }) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   // The server cut these days in the zone it names; an older server names none and cut them in UTC.
-  const days = winsByDay([...page.wins, ...(page.results ?? [])], page.timeZone ?? 'UTC');
+  const zone = page.timeZone ?? 'UTC';
+  const days = winsByDay([...page.wins, ...(page.results ?? [])], zone);
+  // Only days cut at the same midnights count the same tasks.
+  const tasksOn = new Map<string, RecordedDay>(
+    tasks !== undefined && tasks.timeZone === zone
+      ? tasks.days.flatMap((day) => (isRecorded(day) ? [[day.day, day] as const] : []))
+      : [],
+  );
+  const today = dayIn(nowMs, zone);
   if (days.length === 0) {
     if (first)
       return <EmptyState icon={<ChartNoAxesColumn />} title="No recent outcomes or agent results" className="py-12" />;
@@ -293,14 +317,25 @@ function WinsFeed({
       {days.map(({ day, wins }) => {
         const shown = open.has(day) ? wins : wins.slice(0, DAY_SHOWN);
         const more = wins.length - shown.length;
-        const counts = winsDayRule(countsOf(wins.filter((row) => row.kind !== 'result')));
+        const summary = daySummary(
+          wins.filter((row) => row.kind !== 'result'),
+          tasksOn.get(day),
+          day === today,
+        );
         return (
           <section key={day} aria-label={dayLabel(day)} data-wins-group={day}>
             <GroupHeader
               label={dayLabel(day)}
-              className="mt-1 bg-transparent px-0 font-medium text-ink-2 max-sm:px-0"
-              end={<span className="text-meta font-normal text-ink-3 max-sm:hidden">{counts}</span>}
+              className={cn(
+                'mt-1 bg-transparent px-0 font-medium text-ink-2 max-sm:px-0',
+                summary !== '' && 'border-b-0 max-sm:h-9',
+              )}
             />
+            {summary !== '' ? (
+              <p className="nums m-0 border-b border-border pb-2 text-meta text-ink-2" data-wins-day-summary="">
+                {summary}
+              </p>
+            ) : null}
             {shown.map((win) =>
               win.kind === 'result' ? (
                 <AgentResultRow key={`result ${win.id}`} result={win} nowMs={nowMs} />

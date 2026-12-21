@@ -7,7 +7,7 @@ import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed } from '@/api/fixture-data';
 import type { Win, WinsPage } from '@/api/types';
 import { dayLabel, weekdayDay } from '@/lib/dates';
-import { firstShipped, winsByDay, winsDayRule } from '@/lib/wins';
+import { daySummary, firstShipped, mergedBy, winsByDay } from '@/lib/wins';
 import { renderApp } from './render';
 import { sourceFiles, withoutComments } from './shipped-copy';
 
@@ -17,8 +17,66 @@ describe('the words and days of the wins', () => {
   it('names days in words', () => {
     expect(dayLabel('2026-11-10')).toBe('Tue, Nov 10');
     expect(weekdayDay('2026-11-10')).toBe('Tue 10');
-    expect(winsDayRule({ shipped: 42, decided: 10, finished: 1 })).toBe('42 changes, 10 decided, 1 finished');
-    expect(winsDayRule({ shipped: 0, decided: 0, finished: 2 })).toBe('2 finished');
+  });
+
+  it("sums up a day's tasks and wins in one line, each part left out at none", () => {
+    const shipped = (stage: 'merged' | 'live', pullRequest: string | null): Win => ({
+      kind: 'shipped',
+      at: '2026-11-10T12:00:00.000Z',
+      projectId: 'p',
+      stage,
+      pullRequest,
+      commit: pullRequest === null ? '9f8e7d6' : null,
+      tasks: [{ id: 'p-1', title: 'A change' }],
+    });
+    const decided: Win = {
+      kind: 'decided',
+      at: '2026-11-10T12:00:00.000Z',
+      projectId: 'p',
+      id: 'p-2',
+      title: 'A choice',
+      option: 'a',
+      label: 'A',
+      by: 'person:sam',
+    };
+    const finished: Win = {
+      kind: 'finished',
+      at: '2026-11-10T12:00:00.000Z',
+      projectId: 'p',
+      id: 'p-3',
+      title: 'An epic',
+      done: 2,
+    };
+    const pr = (n: number) => `https://github.com/example/web/pull/${n}`;
+    const wins = [shipped('live', pr(1)), shipped('live', pr(2)), shipped('live', pr(3)), shipped('merged', pr(4))];
+    // 36 created, 30 of them closed that day (12 as done); 20 done and 20 closed some other way in all.
+    const day = {
+      day: '2026-11-10',
+      open: 312,
+      created: 36,
+      done: 20,
+      closedNotDone: 20,
+      closedSameDay: 30,
+      doneSameDay: 12,
+    };
+    expect(daySummary(wins, day, false)).toBe(
+      '20 tasks done (12 of them created that day) · 6 new tasks not closed that day · 4 pull requests merged (3 live)',
+    );
+    expect(daySummary(wins, day, true)).toBe(
+      '20 tasks done (12 of them created today) · 6 new tasks still open · 4 pull requests merged (3 live)',
+    );
+    const one = { day: '2026-11-10', open: 3, created: 1, done: 1, closedNotDone: 0, closedSameDay: 0, doneSameDay: 0 };
+    expect(daySummary([shipped('merged', null), decided, finished], one, false)).toBe(
+      '1 task done · 1 new task not closed that day · 1 commit merged without a pull request · 1 decision answered · 1 Project or epic finished',
+    );
+    // Without the day's tasks, as while they load, or from a server that sends no same-day counts.
+    expect(daySummary([shipped('merged', pr(5)), finished, finished], undefined, false)).toBe(
+      '1 pull request merged · 2 Projects and epics finished',
+    );
+    const older = { day: '2026-11-10', open: 3, created: 5, done: 2, closedNotDone: 0 };
+    expect(daySummary([], older, false)).toBe('2 tasks done');
+    expect(daySummary([], { ...one, created: 0, done: 0 }, false)).toBe('');
+    expect(mergedBy([...wins, shipped('merged', null), decided])).toEqual({ pullRequests: 4, commits: 1 });
   });
 
   it("groups wins by their day in the viewer's time zone, newest first", () => {
@@ -105,22 +163,23 @@ describe('recent activity', () => {
     const totals = within(summary)
       .getAllByRole('term')
       .map((term) => [term.textContent, within(term.parentElement!).getByRole('definition').textContent]);
+    // One change merged with a pull request, the other with only a commit.
     expect(totals).toEqual([
-      ['Changes', '2'],
-      ['Approvals', '1'],
+      ['Pull requests merged', '1'],
+      ['Commits merged without a pull request', '1'],
+      ['Approvals given and steps done', '1'],
       ['Decisions answered', '1'],
     ]);
     expect(document.title).toBe('Recent activity — Ntasks');
     // The fixture's merges are its first, so the page says from when they are recorded.
-    expect(document.querySelector('[data-wins-note]')?.textContent).toMatch(
-      /^Delivery results recorded since \w{3} \d+\./,
-    );
+    expect(document.querySelector('[data-wins-note]')?.textContent).toMatch(/^Merges recorded since \w{3} \d+\./);
 
     await screen.findByText('Choose the sign-in methods the page offers', { exact: true });
-    const workload = (await screen.findByText('Workload')).closest('details')!;
-    expect(workload.open).toBe(false);
+    // The open tasks come first, shown without a click.
+    const openTasks = await screen.findByRole('region', { name: 'Open tasks' });
+    expect(openTasks.closest('details')).toBeNull();
     const feed = document.querySelector('[data-wins-page]')!;
-    expect(feed.compareDocumentPosition(workload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(feed.compareDocumentPosition(openTasks) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     const kinds = [...document.querySelectorAll('[data-wins-row]')].map((row) => row.getAttribute('data-wins-row'));
     expect(kinds).toEqual(['decided', 'result', 'shipped', 'shipped']);
     const result = document.querySelector('[data-wins-row="result"]') as HTMLElement;
@@ -203,7 +262,12 @@ describe('recent activity', () => {
     const group = await screen.findByRole('region', { name: dayLabel(today) });
     const finished = () => group.querySelectorAll('[data-wins-row="finished"]').length;
     expect(finished()).toBe(8);
-    expect(group.textContent).toContain('10 finished');
+    // The day's line counts its tasks from the open tasks chart's day, and its wins from the feed.
+    const tasks = (await api.burndown({ timeZone: 'UTC' })).days.find((entry) => entry.day === today)!;
+    expect(tasks.done).toBeGreaterThan(10);
+    expect(group.querySelector('[data-wins-day-summary]')?.textContent).toBe(
+      `${tasks.done} tasks done · 10 Projects and epics finished`,
+    );
     fireEvent.click(within(group).getByRole('button', { name: 'Show 2 more' }));
     expect(finished()).toBe(10);
     const planned = within(group).getByRole('link', { name: 'Released workflow' });

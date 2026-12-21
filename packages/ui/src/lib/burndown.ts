@@ -1,7 +1,8 @@
 /**
- * What the Recent activity page's burn-down draws from the days the server
- * counts (docs/api.md, "Burn-down"): each panel's scale, the days the axis
- * names, and the words for a day and for the change in open tasks.
+ * What the Recent activity page's open tasks chart draws from the days the
+ * server counts (docs/api.md, "Burn-down"): each panel's scale, the days the
+ * axis names, how a day's tasks split into new, same-day and older work, and
+ * the words for a day and for the change in open tasks.
  */
 import type { BurndownDay } from '../api/types';
 import { formatInt } from './format';
@@ -42,14 +43,61 @@ export function openChange(days: readonly BurndownDay[]): { since: string; chang
   return { since: first.day, change: last.open - first.open };
 }
 
-/** A recorded day's counts in words, a close not done left out at none: `312 open, 14 created, 20 done`. */
-export function dayCounts(day: RecordedDay): string {
-  return [
-    `${formatInt(day.open)} open`,
-    `${formatInt(day.created)} created`,
-    `${formatInt(day.done)} done`,
-    day.closedNotDone > 0 ? `${formatInt(day.closedNotDone)} closed, not done` : null,
-  ]
-    .filter((part) => part !== null)
-    .join(', ');
+/**
+ * A recorded day's tasks split by whether they moved the open count: those
+ * created and not closed by the day's end, those created and closed that day,
+ * which never were open at a day's end, and the older ones closed. The solid
+ * parts add up to the day's change in open tasks: `newOpen` less `olderDone`
+ * and `olderNotDone`. Null when the server sent no same-day counts.
+ */
+export interface DayFlow {
+  readonly newOpen: number;
+  readonly sameDay: number;
+  readonly olderDone: number;
+  readonly olderNotDone: number;
+}
+
+export function dayFlow(day: RecordedDay): DayFlow | null {
+  const { closedSameDay, doneSameDay } = day;
+  if (typeof closedSameDay !== 'number' || typeof doneSameDay !== 'number') return null;
+  return {
+    newOpen: day.created - closedSameDay,
+    sameDay: closedSameDay,
+    olderDone: day.done - doneSameDay,
+    olderNotDone: day.closedNotDone - (closedSameDay - doneSameDay),
+  };
+}
+
+/** Whether every recorded day carries the same-day counts, so the chart can split them out. */
+export function splitsSameDay(days: readonly BurndownDay[]): boolean {
+  return days.every((day) => !isRecorded(day) || dayFlow(day) !== null);
+}
+
+/**
+ * A recorded day's counts in words, the open count first, a part that is
+ * none left out after it: `312 open, 6 new not closed that day, 30 created
+ * and closed the same day, 20 older tasks done`. Today's say `still open`
+ * and `today`. A day without same-day counts says what was created and
+ * closed: `312 open, 14 created, 20 done`.
+ */
+export function dayParts(day: RecordedDay, today = false): string[] {
+  const flow = dayFlow(day);
+  const parts =
+    flow === null
+      ? [
+          `${formatInt(day.created)} created`,
+          `${formatInt(day.done)} done`,
+          day.closedNotDone > 0 ? `${formatInt(day.closedNotDone)} closed, not done` : null,
+        ]
+      : [
+          flow.newOpen > 0 ? `${formatInt(flow.newOpen)} new ${today ? 'still open' : 'not closed that day'}` : null,
+          flow.sameDay > 0 ? `${formatInt(flow.sameDay)} created and closed ${today ? 'today' : 'the same day'}` : null,
+          flow.olderDone > 0 ? `${formatInt(flow.olderDone)} older tasks done` : null,
+          flow.olderNotDone > 0 ? `${formatInt(flow.olderNotDone)} older tasks closed, not done` : null,
+        ];
+  return [`${formatInt(day.open)} open`, ...parts.filter((part) => part !== null)];
+}
+
+export function dayCounts(day: RecordedDay, today = false): string {
+  return dayParts(day, today).join(', ');
 }

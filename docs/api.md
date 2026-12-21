@@ -1110,7 +1110,16 @@ covers one project, or every project the sender reaches.
 
 A task is open from when it was created until it closes. A task records only
 its latest close, so a task reopened counts as open from its creation until
-it closes again, and only that close counts. A day that ends before the
+it closes again, and only that close counts; a task created and closed on a
+day and reopened is no longer counted as closed that day. A task moved to
+another Area keeps the times it was created and closed, so it counts in the
+Area it is in now on every day, and never in the Area it left.
+
+Each day also counts the tasks created and closed that same day, which were
+never open at a day's end. A day's open count is the day before's, plus the
+tasks created that day and not closed by its end (`created` less
+`closedSameDay`), less the tasks closed that day that were created earlier
+(`done` and `closedNotDone` less `closedSameDay`). A day that ends before the
 projects' first record holds null in every count, never zero: the first
 record is the earliest of the projects' creation, a task's creation, or any
 close before the eight weeks. Each day runs from midnight to midnight in
@@ -1122,7 +1131,7 @@ close before the eight weeks. Each day runs from midnight to midnight in
 | `timeZone` | The time zone the days are cut in |
 | `projects` | How many projects were read |
 | `recordedFrom` | The first day with a record, or null when no day has one |
-| `days` | Each of the 56 days, oldest first: `day`, `open` (at the day's end; for today, now), `created`, `done` and `closedNotDone` (won't do, duplicate, can't reproduce, already handled or no longer needed), each null on a day not recorded |
+| `days` | Each of the 56 days, oldest first: `day`, `open` (at the day's end; for today, now), `created`, `done`, `closedNotDone` (won't do, duplicate, can't reproduce, already handled or no longer needed), `closedSameDay` (of `created`, the tasks closed by the day's end in any way) and `doneSameDay` (of `done`, the tasks created that day), each null on a day not recorded |
 
 ## Delivery
 

@@ -964,25 +964,34 @@ epics match this search with Clear search.
 
 ### Recent activity
 
-Recent activity at `/tasks/activity/recent` combines seven days of outcomes
-from `GET /api/tasks/wins` ([Wins](api.md#wins)), the eight-week open
-tasks chart and the dated records behind the counts. The Area menu sets
-`?area=` for the whole page. `/tasks/productivity` redirects here and
+Recent activity at `/tasks/activity/recent` combines the eight-week open
+tasks chart, seven days of outcomes from `GET /api/tasks/wins`
+([Wins](api.md#wins)) and the dated records behind the counts. The Area menu
+sets `?area=` for the whole page. `/tasks/productivity` redirects here and
 preserves the selection.
 
-The totals cover today and the six days before it in the person's time zone
-([Dates](#dates)). Changes count a pull request once even when it closed
-several tasks. Approvals and decisions have their own counts. A count of
-finished Projects and epics appears when there are any. Dated outcomes
-follow, with a link to earlier weeks. When no merges are known before
-the week, the earliest recorded merge date appears beneath the outcomes.
+**Open tasks** comes first and is always shown: its heading, Last 8 weeks,
+the open count now and its change since the first recorded day, then the
+chart. The [burn-down data](api.md#burn-down) supplies both panels of
+`BurndownChart.tsx`. Each has its own scale. Point at a day or use ← and →
+to see its numbers; with no day pointed at, the line above the chart says
+Today and today's counts.
 
-Below the feed, **Workload** shows the open count and its change. Expand it to see the last eight weeks for the selected Area. The [burn-down data](api.md#burn-down) supplies both panels of `BurndownChart.tsx`. Each has its own scale. Point at a day or use ← and → to see its numbers.
+The totals under Last 7 days cover today and the six days before it in the
+person's time zone ([Dates](#dates)). Pull requests merged counts a pull
+request once even when it closed several tasks; Commits merged without a
+pull request counts the other changes, and appears only when there are any.
+Approvals given and steps done counts approvals and requests to do steps
+closed as done. Decisions answered follows, and a count of finished
+Projects and epics appears when there are any. Dated outcomes follow, with
+a link to earlier weeks. When no merges are known before the week, Merges
+recorded since and the earliest recorded merge date appear beneath the
+outcomes.
 
 | Panel | Draws |
 |---|---|
 | Open, 112 px | The open count at each day's end as a 2 px line in Text, over a wash of it at 8%, on hairline gridlines at 0, half and the top of a whole-number scale; a dot at today |
-| Created and closed, 73 px | Each day's tasks created as a bar in Text 3 rising from a middle line in Border strong, and below it the tasks closed as done in green (Done), then the tasks closed any other way in Text 3 at 60%, 2 px apart. Both halves share one scale, so a day's inflow and outflow compare by length |
+| Created and closed, 73 px | Rising from a middle line in Border strong, each day's new tasks not closed that day as a bar in Text 3, then, 2 px above, the tasks created and closed that day as a hollow bar outlined in Text 3. Below the line, the older tasks closed as done in green (Done), then those closed any other way in Text 3 at 60%, 2 px apart. Both halves share one scale, and the solid bars add up to the day's change in the open line. A server that sends no same-day counts draws created above the line and done and other closes below, with the key's words to match |
 
 The dates under the panels are today and each day a week before it, every
 other one on a phone. A day that ended before anything was recorded is a band
@@ -999,8 +1008,14 @@ independently.
 
 Agent results link to the task and show available proof. They leave the
 weekly totals unchanged.
-Each day with activity appears newest first. On wide screens the heading
-also shows counts by kind. A day shows eight rows, then Show more.
+Each day with activity appears newest first. Under its heading, a line in
+Text 2 sums the day up, each part left out at none: the tasks done and how
+many of them were created that day, the new tasks not closed that day, the
+pull requests merged and how many of them are live, commits merged without
+a pull request, decisions answered, and Projects and epics finished.
+Today's line says created today and still open. The tasks come from the
+open tasks chart's day, so the line shows only the wins until the chart's
+read answers. A day shows eight rows, then Show more.
 A change links to the task and shows Merged or Live with its pull request
 or short commit id when recorded. Decisions show the chosen option and
 who chose it. A finished Project opens its overview.

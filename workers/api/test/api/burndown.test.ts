@@ -56,11 +56,49 @@ describe('the days a burn-down covers', () => {
 });
 
 describe('how a day is counted', () => {
-  it('counts a task created and closed on the same day as created and done, and never open', () => {
+  it('counts a task created and closed on the same day as created and done that day, and never open', () => {
     const { byDay } = count([item('2026-11-09T09:00:00.000Z', '2026-11-09T17:00:00.000Z')]);
-    expect(byDay.get('2026-11-08')).toEqual({ day: '2026-11-08', open: 0, created: 0, done: 0, closedNotDone: 0 });
-    expect(byDay.get('2026-11-09')).toEqual({ day: '2026-11-09', open: 0, created: 1, done: 1, closedNotDone: 0 });
-    expect(byDay.get('2026-11-10')).toEqual({ day: '2026-11-10', open: 0, created: 0, done: 0, closedNotDone: 0 });
+    const none = { open: 0, created: 0, done: 0, closedNotDone: 0, closedSameDay: 0, doneSameDay: 0 };
+    expect(byDay.get('2026-11-08')).toEqual({ day: '2026-11-08', ...none });
+    expect(byDay.get('2026-11-09')).toEqual({
+      day: '2026-11-09',
+      ...none,
+      created: 1,
+      done: 1,
+      closedSameDay: 1,
+      doneSameDay: 1,
+    });
+    expect(byDay.get('2026-11-10')).toEqual({ day: '2026-11-10', ...none });
+  });
+
+  it('tells work created and closed the same day from work that stays open and from older work closed', () => {
+    const { byDay, days } = count([
+      // 9 Nov: logged and closed as it starts, twice; one closed as won't do.
+      item('2026-11-09T09:00:00.000Z', '2026-11-09T10:00:00.000Z', 'done'),
+      item('2026-11-09T11:00:00.000Z', '2026-11-09T11:30:00.000Z', 'wont-do'),
+      // 9 Nov: created and closed the next day, so open at the end of the 9th.
+      item('2026-11-09T22:00:00.000Z', '2026-11-10T01:00:00.000Z', 'done'),
+      // 9 Nov: created and still open.
+      item('2026-11-09T12:00:00.000Z'),
+      // Older work, closed on the 9th.
+      item('2026-10-01T10:00:00.000Z', '2026-11-09T15:00:00.000Z', 'done'),
+      item('2026-10-02T10:00:00.000Z', '2026-11-09T16:00:00.000Z', 'duplicate'),
+    ]);
+    expect(byDay.get('2026-11-09')).toMatchObject({
+      created: 4,
+      done: 2,
+      closedNotDone: 2,
+      closedSameDay: 2,
+      doneSameDay: 1,
+    });
+    expect(byDay.get('2026-11-10')).toMatchObject({ created: 0, done: 1, closedSameDay: 0, doneSameDay: 0 });
+    // The tasks created and not closed that day, less the older ones closed, are the day's change in open tasks.
+    for (const [i, day] of days.entries()) {
+      if (i === 0) continue;
+      const stayed = day.created! - day.closedSameDay!;
+      const older = day.done! + day.closedNotDone! - day.closedSameDay!;
+      expect(day.open, day.day).toBe(days[i - 1]!.open! + stayed - older);
+    }
   });
 
   it('keeps a task open from the day it was created until the day it closes, and tells done from other closes', () => {
@@ -110,6 +148,8 @@ describe('how a day is counted', () => {
       created: null,
       done: null,
       closedNotDone: null,
+      closedSameDay: null,
+      doneSameDay: null,
     });
     expect(fresh.byDay.get('2026-10-20')).toMatchObject({ open: 0, created: 0 });
     expect(fresh.byDay.get('2026-10-21')).toMatchObject({ open: 1, created: 1 });
@@ -131,6 +171,8 @@ describe('how a day is counted', () => {
       created: 0,
       done: 0,
       closedNotDone: 0,
+      closedSameDay: 0,
+      doneSameDay: 0,
     });
     const none = count([], { created: [] });
     expect(none.recordedFrom).toBeNull();
@@ -201,8 +243,17 @@ describe('GET /api/tasks/burndown', () => {
     });
     expect(body.days).toHaveLength(56);
     expect(byDay.get('2026-11-02')).toMatchObject({ open: null, created: null });
-    expect(byDay.get('2026-11-03')).toEqual({ day: '2026-11-03', open: 1, created: 2, done: 1, closedNotDone: 0 });
-    expect(byDay.get('2026-11-04')).toEqual({ day: '2026-11-04', open: 1, created: 0, done: 0, closedNotDone: 0 });
+    const none = { created: 0, done: 0, closedNotDone: 0, closedSameDay: 0, doneSameDay: 0 };
+    expect(byDay.get('2026-11-03')).toEqual({
+      day: '2026-11-03',
+      ...none,
+      open: 1,
+      created: 2,
+      done: 1,
+      closedSameDay: 1,
+      doneSameDay: 1,
+    });
+    expect(byDay.get('2026-11-04')).toEqual({ day: '2026-11-04', ...none, open: 1 });
     expect(byDay.get('2026-11-07')).toMatchObject({ open: 1, done: 0 });
 
     await engine.writeTask(
@@ -221,7 +272,45 @@ describe('GET /api/tasks/burndown', () => {
     const { body, byDay } = await burndownOf(target, `?project=${empty.id}`);
     expect(body.recordedFrom).toBe('2026-11-07');
     expect(byDay.get('2026-11-06')).toMatchObject({ open: null });
-    expect(byDay.get('2026-11-07')).toEqual({ day: '2026-11-07', open: 0, created: 0, done: 0, closedNotDone: 0 });
+    expect(byDay.get('2026-11-07')).toEqual({
+      day: '2026-11-07',
+      open: 0,
+      created: 0,
+      done: 0,
+      closedNotDone: 0,
+      closedSameDay: 0,
+      doneSameDay: 0,
+    });
+  });
+
+  it('counts a task closed and reopened on the day it was created as open, and a moved task in its new Area', async () => {
+    const from = await newProject(engine);
+    const to = await newProject(engine);
+    const created = (await engine.createTask(from.id, { title: 'Draft the notes' }, OWNER)).task;
+    const closed = await engine.writeTask(
+      from.id,
+      created.id,
+      { expectedVersion: 1, close: { reason: 'Done.', resolution: 'done' } },
+      AGENT,
+    );
+    const reopened = await engine.writeTask(
+      from.id,
+      created.id,
+      { expectedVersion: closed.task.version, reopen: true },
+      AGENT,
+    );
+    const before = await burndownOf(target, `?project=${from.id}`);
+    expect(before.byDay.get('2026-11-07')).toMatchObject({ open: 1, created: 1, done: 0, closedSameDay: 0 });
+
+    await engine.moveTasks(
+      to.id,
+      [{ taskId: created.id, expectedVersion: reopened.task.version, parentId: null }],
+      OWNER,
+    );
+    const left = await burndownOf(target, `?project=${from.id}`);
+    const arrived = await burndownOf(target, `?project=${to.id}`);
+    expect(left.byDay.get('2026-11-07')).toMatchObject({ open: 0, created: 0 });
+    expect(arrived.byDay.get('2026-11-07')).toMatchObject({ open: 1, created: 1, closedSameDay: 0 });
   });
 
   it('cuts the days in the time zone it names', async () => {
