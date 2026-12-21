@@ -1,6 +1,16 @@
-import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { needsSignIn } from '../api/client';
+import { useTasksApi } from '../api/context';
 import type { LiveTasksPayload, TaskArea } from '../api/types';
 import { fieldsArea, readBoard, type BoardFilters, type AreaRead } from '../lib/board-read';
 import { useChangeFeed, type RecentChange } from './useChangeFeed';
@@ -17,6 +27,35 @@ interface BoardsRead {
 }
 
 const BoardsContext = createContext<BoardsRead | null>(null);
+
+/**
+ * Combines the board again when the soonest request set aside for later, as
+ * of the board's last combine, comes back, rather than at its next read. A
+ * time that passed since that combine comes back at once. With a fixed time,
+ * as for screenshots, nothing comes back on its own.
+ */
+function useLaterReturns(
+  reads: readonly (LiveTasksPayload | undefined)[],
+  fixed: number | undefined,
+  combinedAt: number,
+  comeBack: Dispatch<SetStateAction<number>>,
+) {
+  const times = reads.flatMap((read) => Object.values(read?.reviewLater ?? {})).join(' ');
+  useEffect(() => {
+    if (fixed !== undefined || times === '') return;
+    const soonest = Math.min(
+      ...times
+        .split(' ')
+        .map((time) => Date.parse(time))
+        .filter((at) => at > combinedAt),
+    );
+    if (!Number.isFinite(soonest)) return;
+    // A timer waits at most 2^31 - 1 ms; one set further ahead fires early and is set again.
+    const wait = Math.min(Math.max(0, soonest - Date.now() + 50), 2 ** 31 - 1);
+    const timer = setTimeout(() => comeBack((count) => count + 1), wait);
+    return () => clearTimeout(timer);
+  }, [times, fixed, combinedAt, comeBack]);
+}
 
 /**
  * Shares board reads across the routes that use them and keeps them current
@@ -86,7 +125,10 @@ export function useBoard(filters: BoardFilters) {
   // A page passes a new filters object on every draw; the same filters are the same read.
   const filterKey = JSON.stringify(filters);
   const narrowedVersion = `${narrowed.status}:${narrowed.fetchStatus}:${narrowed.dataUpdatedAt}:${narrowed.errorUpdatedAt}`;
-  return useMemo(() => {
+  const fixed = useTasksApi().sampleNow;
+  const [returns, setReturns] = useState(0);
+  const combined = useMemo(() => {
+    const now = fixed ?? Date.now();
     const { catalog, active, keys, boards } = shared;
     const reads = new Map<string, AreaRead>(
       keys.map((key, index) => {
@@ -95,7 +137,7 @@ export function useBoard(filters: BoardFilters) {
       }),
     );
     const boardFilters = JSON.parse(filterKey) as BoardFilters;
-    let read = readBoard(active, reads, boardFilters, search.found);
+    let read = readBoard(active, reads, boardFilters, search.found, now);
     if (filtering && fieldProject !== null) {
       const whole = read;
       const data = narrowed.data && withRequests(narrowed.data, reads.get(fieldProject)?.data);
@@ -111,6 +153,7 @@ export function useBoard(filters: BoardFilters) {
         // A text match can come from a description. Keep those matches
         // without bringing rows excluded by the field query back in.
         search.found.filter((hit) => included.has(hit.id)),
+        now,
       );
       // The Filter menu's counts are the whole project's, as no other filter narrows them either.
       read = {
@@ -125,7 +168,7 @@ export function useBoard(filters: BoardFilters) {
     // the page asks for sign-in instead of naming the projects it could not read.
     const signedOut = boards.find((board) => needsSignIn(board.error))?.error ?? null;
     const fieldIndex = fieldProject === null ? -1 : keys.indexOf(fieldProject);
-    return {
+    const board = {
       ...read,
       catalog,
       /** The projects that take new tasks, which the board shows. */
@@ -154,15 +197,26 @@ export function useBoard(filters: BoardFilters) {
         ]);
       },
     };
-    // `narrowedVersion` and `search.version` stand for those reads, as `shared` does for the others.
-  }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering]);
+    return { board, now };
+    // `narrowedVersion` and `search.version` stand for those reads, as `shared` does for the others, and
+    // `returns` for the time a decision set aside comes back.
+  }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering, fixed, returns]);
+  // A board filtered by custom field shows that read's requests, so its times count too.
+  useLaterReturns(
+    [...shared.boards.map((board) => board.data), ...(filtering ? [narrowed.data] : [])],
+    fixed,
+    combined.now,
+    setReturns,
+  );
+  return combined.board;
 }
 
 /**
  * The read a filter by custom field narrowed, with the request each task it
- * keeps has and the task each request it keeps is part of, from the whole
- * project's read. A request and its task are one row, which either one holding
- * the filters keeps, and a request seldom holds its task's field values.
+ * keeps has and the task each request it keeps is part of, and their Later
+ * times, from the whole project's read. A request and its task are one row,
+ * which either one holding the filters keeps, and a request seldom holds its
+ * task's field values.
  */
 function withRequests(narrowed: LiveTasksPayload, whole: LiveTasksPayload | undefined): LiveTasksPayload {
   if (!whole) return narrowed;
@@ -175,7 +229,14 @@ function withRequests(narrowed: LiveTasksPayload, whole: LiveTasksPayload | unde
   const actors = new Map(
     [...(whole.actors ?? []), ...(narrowed.actors ?? [])].map((actor) => [actor.principalId, actor]),
   );
-  return { ...narrowed, tasks: [...narrowed.tasks, ...pairs], actors: [...actors.values()] };
+  const added = new Set(pairs.map((task) => task.id));
+  const later = Object.entries(whole.reviewLater ?? {}).filter(([id]) => added.has(id));
+  return {
+    ...narrowed,
+    tasks: [...narrowed.tasks, ...pairs],
+    actors: [...actors.values()],
+    ...(later.length === 0 ? {} : { reviewLater: { ...narrowed.reviewLater, ...Object.fromEntries(later) } }),
+  };
 }
 
 export type Board = ReturnType<typeof useBoard>;

@@ -31,6 +31,7 @@ import {
   DECISION_IMPACT_PAGE_SIZE,
   isActivityList,
   readDecisionImpact,
+  withApprovalPullRequests,
   withExternalLinks,
 } from '../service.ts';
 import { fieldFiltersOf } from '../task-writes.ts';
@@ -47,6 +48,7 @@ import {
 } from '../views.ts';
 import { AREAS_PATH, areaView, legacyProjectView } from '../area-view.ts';
 import { invalidRequest, json, notFound, queryOf, wholeOf } from './respond.ts';
+import { reviewLaterOf } from '../review-later.ts';
 import { DECISION_OPERATIONS, EDITABLE_FIELDS, WRITE_OPERATIONS } from './writes.ts';
 
 export interface ReadContext {
@@ -198,7 +200,9 @@ async function labelRoute(context: ReadContext, query: Readonly<Record<string, s
  * in `activities`, as a read with `status` naming in_progress does.
  * `externalLinks=none` leaves every task's external links unread and empty,
  * which keeps a board of tasks carrying many long links small enough for the
- * store to keep in memory; the task page reads them. With `label` it is the
+ * store to keep in memory; the task page reads them. An open approval keeps
+ * its pull-request links, read after the board, since its pull request is
+ * part of what it asks and of the proposal version an answer names. With `label` it is the
  * label read above instead.
  */
 export async function boardRoute(context: ReadContext, url: URL): Promise<Response> {
@@ -283,7 +287,8 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
     active ? engine.listEpics(area.id) : null,
     linksSeenBy(context),
   ]);
-  const grouped = byActivity(found.tasks, activities, found.readAt);
+  const shown = query.externalLinks === undefined ? found.tasks : await withApprovalPullRequests(engine, found.tasks);
+  const grouped = byActivity(shown, activities, found.readAt);
   const counted = activities !== undefined || (query.status?.split(',').includes('in_progress') ?? false);
   return json({
     project: area.key,
@@ -293,6 +298,8 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
     closedSince: found.closedSince,
     ...(counted ? { activities: grouped.activities } : {}),
     tasks: await webTasks(grouped.tasks.map(links.task), found.readAt),
+    // The sender's own requests set aside for later, by task id: until when each stays out of their list.
+    reviewLater: await reviewLaterOf(context, grouped.tasks, found.readAt),
     epics: epics?.map(epicView) ?? null,
     actors: [],
     lastSeq,
@@ -405,13 +412,18 @@ async function taskDetail(context: ReadContext, area: Area, taskId: string): Pro
   ]);
   const { task, planning, hasClosedChildren } = detail ?? notFound(`no task ${taskId} in project ${area.id}`);
   const readAt = now();
-  const [[view], proposalVersion] = await Promise.all([webTasks([links.task(task)], readAt), proposalVersionOf(task)]);
+  const [[view], proposalVersion, later] = await Promise.all([
+    webTasks([links.task(task)], readAt),
+    proposalVersionOf(task),
+    reviewLaterOf(context, [task], readAt),
+  ]);
   return json({
     project: area.key,
     prefix: area.prefix,
     repo: '',
     readAt,
     task: view,
+    reviewLater: later[task.id] ?? null,
     ...(await continuation(context, task, detail?.signals)),
     ...(context.principal.kind === 'person' && context.principal.scopes.includes(SCOPES.manage)
       ? { verificationVersion: task.version }
@@ -513,13 +525,14 @@ export type TaskPart =
   | 'dispute'
   | 'accept'
   | 'release'
-  | 'pause';
+  | 'pause'
+  | 'review-later';
 
 /** The task id in /api/tasks/:id and the part of the task a path under it
  * names, or null for another path. */
 export function taskPath(pathname: string): { readonly taskId: string; readonly part: TaskPart | null } | null {
   const match =
-    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|verification|results|comments|close|respond|choose|dismiss|dispute|accept|release|pause|decision-impact))?$/u.exec(
+    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|verification|results|comments|close|respond|choose|dismiss|dispute|accept|release|pause|review-later|decision-impact))?$/u.exec(
       pathname,
     );
   if (!match || !isTaskId(match[1])) return null;

@@ -31,6 +31,7 @@ import {
   PROVED_TYPES,
   releaseComment,
   returnsToAgentsAfterGate,
+  reviewLaterUntil,
   TASK_LIMITS,
   RULE_CATALOG,
   type AreaId,
@@ -138,6 +139,7 @@ const FIXTURE_OPERATIONS: readonly string[] = Object.freeze([
   'accept',
   'release',
   'pause',
+  'reviewLater',
 ]);
 const ID_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -478,6 +480,82 @@ export function createFixtureTasksApi({
   /** Every change, in order, as the change feed lists it. */
   const changes: TaskChange[] = [];
 
+  /** A person's time to review a request again, with the request as they set it aside. */
+  interface FixtureReviewTime {
+    at: string;
+    proposalVersion: string;
+    priority: number;
+    /** The request's status, due date and whether it waits on a person, which the server's triggers watch. */
+    standing: string;
+  }
+
+  /** The signed-in person's times to review requests again, by workspace and then task id, as each workspace's
+   * store keeps one set for each person. */
+  const reviewTimes = new Map<string, Map<string, FixtureReviewTime>>();
+
+  function reviewTimesHere(): Map<string, FixtureReviewTime> {
+    const key = space?.workspaceId ?? '';
+    const found = reviewTimes.get(key);
+    if (found !== undefined) return found;
+    const fresh = new Map<string, FixtureReviewTime>();
+    reviewTimes.set(key, fresh);
+    return fresh;
+  }
+
+  /** What the person was asked, so an edit to it brings a request back early, as the server's proposal version
+   * does: the fixture's own proposalVersion stays as seeded when a task is edited. A tick on a step is no edit. */
+  function proposalOf(task: FixtureTask): string {
+    return JSON.stringify([
+      task.proposalVersion ?? null,
+      task.issueType,
+      task.title,
+      task.description,
+      task.acceptance ?? null,
+      task.choices ?? null,
+      task.steps?.map((step) => [step.text, step.command ?? null]) ?? null,
+    ]);
+  }
+
+  function standingOf(task: FixtureTask): string {
+    return JSON.stringify([task.status, task.dueAt ?? null, task.labels.includes('human')]);
+  }
+
+  /** As the server's triggers do on each write: a request whose proposal, status or due date changed, whose
+   * priority rose or that was handed back loses its time, so undoing the change does not set it aside again. Only
+   * the selected workspace's, whose task this is. */
+  function returnChanged(task: FixtureTask): void {
+    const times = reviewTimesHere();
+    const time = times.get(task.id);
+    if (time === undefined) return;
+    if (
+      time.proposalVersion !== proposalOf(task) ||
+      time.standing !== standingOf(task) ||
+      task.priority < time.priority
+    )
+      times.delete(task.id);
+  }
+
+  /** Until when a request stays in the person's Later list, as the server reads it; null once it is back. */
+  function laterUntil(task: FixtureTask): string | null {
+    const time = reviewTimesHere().get(task.id);
+    if (time === undefined || inboxAsk(withLinks(task)) === null || time.standing !== standingOf(task)) return null;
+    return reviewLaterUntil(
+      time,
+      { priority: task.priority, dueAt: task.dueAt ?? null },
+      proposalOf(task),
+      new Date(now()).toISOString(),
+    );
+  }
+
+  function laterOf(tasks: readonly FixtureTask[]): Record<string, string> {
+    return Object.fromEntries(
+      tasks.flatMap((task) => {
+        const until = laterUntil(task);
+        return until === null ? [] : [[task.id, until]];
+      }),
+    );
+  }
+
   function logChange(task: FixtureTask, kind = 'updated', fields: Record<string, unknown> = {}): void {
     const projectId = state.projects.find((row) => row.logicalKey === task.project)?.projectId ?? task.project;
     const at = new Date(now()).toISOString();
@@ -499,6 +577,7 @@ export function createFixtureTasksApi({
     task.updatedAt = at;
     // A change to the task, which a comment is not, comes after every drop it relied on, as the Worker counts them.
     if (kind !== 'commented') task.reliesOnDropped = [];
+    returnChanged(task);
     if (task.assignee === FIXTURE_ACTOR) task.lastActivityAt = at;
     logChange(task, kind, fields);
     return at;
@@ -605,6 +684,8 @@ export function createFixtureTasksApi({
     const at = touch(task, 'closed', { status: 'closed' });
     endWork(task, true);
     task.status = 'closed';
+    // touch ran before the status changed, so the close is what drops a review time here.
+    returnChanged(task);
     leaveNext(task);
     task.closedAt = at;
     task.closeReason = reason;
@@ -650,6 +731,7 @@ export function createFixtureTasksApi({
         waiting.assignee = null;
         waiting.status = 'open';
         handBack(waiting);
+        returnChanged(waiting);
       }
     }
   }
@@ -920,7 +1002,8 @@ export function createFixtureTasksApi({
     const asks = state.tasks.flatMap((task): HomeAsk[] => {
       const area = areaByKey.get(task.project);
       const kind = inboxAsk(withLinks(task));
-      if (!area || !kind) return [];
+      // A request the person set aside is left out before the top three are picked, as the server does.
+      if (!area || !kind || laterUntil(task) !== null) return [];
       const pullRequest = gatedPullRequest(task);
       const otherBlocker =
         task.issueType === 'gate'
@@ -1338,11 +1421,11 @@ export function createFixtureTasksApi({
       const { prefix, logicalKey } = project(key);
       for (const name of Object.keys(fields)) fieldOf(key, name, 'field.');
       const since = now() - CLOSED_DAYS * DAY;
-      const tasks = state.tasks
+      const read = state.tasks
         .filter((task) => task.project === key)
         .filter((task) => task.status !== 'closed' || Date.parse(task.closedAt ?? '') >= since)
-        .filter((task) => holds(task, fields))
-        .map(withLinks);
+        .filter((task) => holds(task, fields));
+      const tasks = read.map(withLinks);
       return copy({
         project: logicalKey,
         prefix,
@@ -1353,6 +1436,8 @@ export function createFixtureTasksApi({
         tasks,
         epics: epics(key),
         actors: FIXTURE_ACTORS,
+        // As the Worker's board, only for the tasks the read holds.
+        reviewLater: laterOf(read),
       });
     },
     async delivery(key) {
@@ -1532,6 +1617,7 @@ export function createFixtureTasksApi({
         })),
         actors: FIXTURE_ACTORS,
         proposalVersion: task.proposalVersion ?? null,
+        reviewLater: laterUntil(task),
         parent: parentContext(task),
       });
     },
@@ -1902,6 +1988,32 @@ export function createFixtureTasksApi({
         assignment: task.assignment ?? null,
         reply: null,
       };
+    },
+    async reviewLater(id, key, at, options) {
+      reach();
+      const task = find(id, key);
+      if (at === null) {
+        reviewTimesHere().delete(task.id);
+        return null;
+      }
+      if (inboxAsk(withLinks(task)) === null)
+        throw new ApiError(
+          `${task.id} waits on nobody, so there is no request to review later.`,
+          409,
+          'task_refused',
+          'at',
+        );
+      const ms = Date.parse(at);
+      if (!(ms > now()) || ms - now() > 366 * DAY)
+        throw new ApiError('at must be a time after now and at most 366 days ahead', 400, 'invalid_request', 'at');
+      sameProposal(task, options?.proposalVersion ?? null);
+      reviewTimesHere().set(task.id, {
+        at: new Date(ms).toISOString(),
+        proposalVersion: proposalOf(task),
+        priority: task.priority,
+        standing: standingOf(task),
+      });
+      return laterUntil(task);
     },
     async resolveGate(id, key, reason, options) {
       reach();

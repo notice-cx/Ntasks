@@ -62,7 +62,8 @@ export function AreaPlanning({
   const changes = read.data?.pages[0]?.changes ?? [];
   const featured = groups.length === 1 ? groups[0] : undefined;
   const hasWaiting = waiting.length > 0;
-  const excluded = new Set(area.waiting.map(({ id }) => id));
+  // A request set aside for later is still a request, so it does not show among the work either.
+  const excluded = new Set([...area.waiting, ...area.later].map(({ id }) => id));
   const jump = hasWaiting ? (
     <a className="planning-waiting-jump" href={'#' + waitingTarget}>
       <StatusMark status="waiting" label={null} /> Waiting for you

@@ -24,6 +24,7 @@ import {
   TaskRefused,
   waitsOnPerson,
   type AreaId,
+  type ExternalLinkKind,
   type MaintenanceInbox,
   type AreaOverviewQuery,
   type GoalCriterion,
@@ -1132,15 +1133,16 @@ export class Reads {
     };
   }
 
-  async listExternalLinks(taskIds: readonly string[]): Promise<TaskExternalLinks[]> {
+  async listExternalLinks(taskIds: readonly string[], kind?: ExternalLinkKind): Promise<TaskExternalLinks[]> {
     if (taskIds.length === 0) return [];
     const { results } = await this.#db
       .prepare(
         `SELECT x.task_id, json_group_array(json_object('url', x.url, 'title', x.title, 'kind', x.kind)) AS links
          FROM ${among('?1')} CROSS JOIN task_external_links x ON x.task_id = wanted.id
+         WHERE ?2 IS NULL OR x.kind = ?2
          GROUP BY x.task_id ORDER BY x.task_id`,
       )
-      .bind(JSON.stringify(taskIds))
+      .bind(JSON.stringify(taskIds), kind ?? null)
       .all<{ task_id: string; links: string }>();
     return results.map((row) => ({ taskId: row.task_id, externalLinks: externalLinks(row.links) }));
   }
@@ -1179,11 +1181,12 @@ export class Reads {
     return readAreaOverview(this.#db, goals, (area, epics) => this.#progressUnder(area, epics), areaId, query);
   }
 
-  home(goals: Goals, areaIds: readonly AreaId[]): Promise<HomeRead> {
+  home(goals: Goals, areaIds: readonly AreaId[], reader: string | null): Promise<HomeRead> {
     return readHome(
       this.#db,
       goals,
       areaIds,
+      reader,
       this.#now(),
       readyIf(undefined, true),
       (areaId, taskId) => this.decisionImpact(areaId, taskId, { limit: 3, answered: false }),
@@ -1567,9 +1570,18 @@ export class Reads {
   }
 
   async nextDeferralAfter(time: string): Promise<string | null> {
-    // The partial index tasks_by_defer_until answers this from one entry.
+    // The partial index tasks_by_defer_until answers the first from one entry, and review_times_by_at the second.
+    // A request set aside comes back at its time, or at its due date when that comes first; the third reads only
+    // the times still ahead, since a save clears the past ones.
     const row = await this.#db
-      .prepare('SELECT min(defer_until) AS next FROM tasks WHERE defer_until > ?1')
+      .prepare(
+        `SELECT min(next) AS next FROM (
+           SELECT min(defer_until) AS next FROM tasks WHERE defer_until > ?1
+           UNION ALL SELECT min(at) FROM review_times WHERE at > ?1
+           UNION ALL SELECT min(t.due_at) FROM review_times r JOIN tasks t ON t.id = r.task_id
+             WHERE r.at > ?1 AND t.due_at > ?1 AND t.due_at < r.at
+         )`,
+      )
       .bind(instant(time, 'time'))
       .first<{ next: string | null }>();
     return row?.next ?? null;

@@ -35,6 +35,7 @@ import { cardOptions, DecisionAnswer } from './tasks/decision-card';
 import { DecisionImpact } from './tasks/decision-impact';
 import { StepList } from './tasks/step-list';
 import { MarkdownText } from './tasks/task-markdown';
+import { ReviewLaterMenu } from './tasks/review-later';
 import { useHomeName, usePageTitle } from '../lib/page-title';
 
 const UNAVAILABLE = 'This sign-in cannot answer it.';
@@ -57,13 +58,23 @@ function returnPath(state: unknown, board: string): string {
  * Focus, `<base>/focus`: the tasks waiting for you one at a time, in the inbox's
  * list's order. A pick, an approval or an answer goes through the same answer
  * as the board's, with the same Undo; Not now passes over a decision without
- * answering it. `?area=` narrows to one Area and `?task=` opens the request it names.
+ * answering it, and Later sets it aside in your own list until a time you pick. `?area=` narrows to one Area and
+ * `?task=` opens the request it names.
  */
 export function FocusRoute() {
   const now = useNow();
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  // A set-aside resolves after its press, by when the person may have moved to another request or page: the
+  // location shown now, or null once Focus is gone.
+  const shownAt = useRef<string | null>(location.key);
+  useEffect(() => {
+    shownAt.current = location.key;
+    return () => {
+      shownAt.current = null;
+    };
+  }, [location.key]);
   const paths = usePaths();
   const homeName = useHomeName();
   const scope = areaFilter(params);
@@ -260,6 +271,11 @@ export function FocusRoute() {
           if (direct) void navigate(leave, { replace: true, state: backState });
           else setSkipped((ids) => new Set([...ids, current.id]));
         }}
+        onLater={() => {
+          // In the queue the next read moves it to Later, so it is not counted among the skipped.
+          // Only from the request it was set aside on, still shown.
+          if (direct && shownAt.current === location.key) void navigate(leave, { replace: true, state: backState });
+        }}
         onSent={() => remember(null)}
         onConfirmed={() => remember(current)}
       />
@@ -337,6 +353,7 @@ function FocusDecision({
   writable,
   nowMs,
   onSkip,
+  onLater,
   onSent,
   onConfirmed,
 }: {
@@ -348,6 +365,8 @@ function FocusDecision({
   writable: boolean;
   nowMs: number;
   onSkip: () => void;
+  /** After the person set it aside for later. */
+  onLater: () => void;
   onSent: () => void;
   onConfirmed: () => void;
 }) {
@@ -450,10 +469,14 @@ function FocusDecision({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Later sets it aside in your own list until a time; Not now only passes over it in this sitting.
   const notNow = (
-    <Button type="button" variant="ghost" onClick={onSkip} aria-keyshortcuts="ArrowRight" data-focus-skip="">
-      Not now <Kbd>→</Kbd>
-    </Button>
+    <>
+      <ReviewLaterMenu task={task} onSet={onLater} />
+      <Button type="button" variant="ghost" onClick={onSkip} aria-keyshortcuts="ArrowRight" data-focus-skip="">
+        Not now <Kbd>→</Kbd>
+      </Button>
+    </>
   );
 
   return (

@@ -42,18 +42,22 @@ export function WorkspaceGate() {
   const id = workspace?.workspaceId ?? null;
   /** The workspace every API call and every cached read is in. */
   const [ready, setReady] = useState<string | null>(null);
+  const openNow = useRef<string | null>(null);
 
   // Before a page draws in another workspace, an answer still in its Undo
-  // window goes in the workspace it was given in, the last workspace's reads
-  // are dropped, and every call from then on names this one.
+  // window goes in the workspace it was given in, the toasts raised there
+  // close, since an action such as Undo would be sent in this one, the last
+  // workspace's reads are dropped, and every call from then on names this one.
   useLayoutEffect(() => {
     if (id === null || id === ready) return;
     if (ready !== null) {
       answers.flush(true);
+      toast.dismiss();
       void client.cancelQueries({ predicate: inWorkspace });
       client.removeQueries({ predicate: inWorkspace });
     }
     api.selectWorkspace(id);
+    openNow.current = id;
     if (remember) storeWorkspace(id);
     setReady(id);
   }, [id, ready, api, answers, client, remember]);
@@ -68,7 +72,7 @@ export function WorkspaceGate() {
     (account.data.session === undefined || account.data.session === 'browser');
   const paths = usePaths();
   const open = useMemo<OpenWorkspace | null>(
-    () => (workspace && list.data ? { workspace, workspaces: list.data, switchTo } : null),
+    () => (workspace && list.data ? { workspace, workspaces: list.data, switchTo, openNow } : null),
     [workspace, list.data, switchTo],
   );
   // The creation belongs to the gate, not to its form, so a form opened again while one is on its way shows

@@ -42,6 +42,9 @@ export interface OpenWorkspace {
   workspaces: readonly Workspace[];
   /** Opens another workspace: the pages read everything again in it. */
   switchTo: (workspaceId: string) => void;
+  /** The workspace every call is made in from now on, read when it is needed: a write that ends after a switch,
+   * on a page that has gone, sees that another workspace is open. */
+  readonly openNow: { readonly current: string | null };
 }
 
 export const WorkspaceContext = createContext<OpenWorkspace | null>(null);

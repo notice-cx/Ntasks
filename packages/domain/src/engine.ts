@@ -1,3 +1,4 @@
+import type { ReviewTimeEngine } from './review-later.ts';
 import type { RuleEngine } from './rules.ts';
 /**
  * The task engine's contract: the one interface through which the API, the
@@ -724,7 +725,7 @@ export interface CommentResult {
   readonly replayed: boolean;
 }
 
-export interface TaskEngine extends RuleEngine {
+export interface TaskEngine extends RuleEngine, ReviewTimeEngine {
   maintenanceInbox(
     area: AreaId | readonly AreaId[],
     options: { after: number; limit: number; afterApproval?: string; includeDiscoveryReview?: boolean },
@@ -737,8 +738,9 @@ export interface TaskEngine extends RuleEngine {
   ): Promise<MaintenanceReceipt>;
   listAreas(): Promise<readonly Area[]>;
   areaOverview(areaId: AreaId, query: AreaOverviewQuery): Promise<AreaOverview>;
-  /** A compact workspace read for the enabled Areas the caller may read. */
-  home(areaIds: readonly AreaId[]): Promise<HomeRead>;
+  /** A compact workspace read for the enabled Areas the caller may read. With `reader`, a person's id, the
+   * requests that person set aside for later are left out before the requests are counted. */
+  home(areaIds: readonly AreaId[], reader?: string | null): Promise<HomeRead>;
   goalPlacement(areaId: AreaId, taskId: string): Promise<GoalId | null>;
   setGoalPlacement(
     areaId: AreaId,
@@ -823,9 +825,10 @@ export interface TaskEngine extends RuleEngine {
    * of any age, by id. Its cost follows the tasks carrying the label, not the
    * Area's size. */
   listLabelled(areaId: AreaId, query: LabelQuery): Promise<LabelPage>;
-  /** The external links of these tasks, reading theirs and no other task's.
-   * A task with none, or that does not exist, is left out. */
-  listExternalLinks(taskIds: readonly string[]): Promise<readonly TaskExternalLinks[]>;
+  /** The external links of these tasks, reading theirs and no other task's;
+   * with `kind`, only their links of that kind. A task with none, or that
+   * does not exist, is left out. */
+  listExternalLinks(taskIds: readonly string[], kind?: ExternalLinkKind): Promise<readonly TaskExternalLinks[]>;
   /** The Area's custom fields, retired ones included, in the order they were defined. */
   listFields(areaId: AreaId): Promise<readonly CustomField[]>;
   /** What agent statistics count, for the tasks of these Areas that are in
@@ -858,9 +861,10 @@ export interface TaskEngine extends RuleEngine {
    * one statement through the assignee index: its cost follows the tasks held. */
   listHeld(assignee: string): Promise<readonly HeldTask[]>;
   /** The earliest time after `time` at which any task stops being deferred,
-   * or null when none will. Ready work can change then without any write,
-   * since a deferred parent holds its children back even once it is closed,
-   * so a cached read of it stays true until that time. */
+   * or a request set aside for later comes back, or null when none will.
+   * Ready work and Home can change then without any write, since a deferred
+   * parent holds its children back even once it is closed, so a cached read
+   * of them stays true until that time. */
   nextDeferralAfter(time: string): Promise<string | null>;
   listComments(areaId: AreaId, taskId: string): Promise<readonly TaskComment[]>;
   /** The task's full record and the authoritative planning links carried by its root. */

@@ -26,6 +26,50 @@ export function dayIn(ms: number, zone: string): string {
   return daysOf(zone).dayIn(ms);
 }
 
+const DAY_MS = 86_400_000;
+
+/** Each zone's full wall clock, built once. */
+const wallClocks = new Map<string, Intl.DateTimeFormat>();
+
+/** How far the clocks of `zone` run ahead of UTC at instant `ms`, in milliseconds; negative west of UTC. */
+function offsetAt(ms: number, zone: string): number {
+  let clock = wallClocks.get(zone);
+  if (clock === undefined) {
+    clock = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    wallClocks.set(zone, clock);
+  }
+  const part = Object.fromEntries(clock.formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
+  const wall = Date.UTC(part.year!, part.month! - 1, part.day!, part.hour!, part.minute!, part.second!);
+  return wall - Math.floor(ms / 1000) * 1000;
+}
+
+/**
+ * The instant the clocks of `zone` show `minutes` past midnight on `day`. On
+ * a day the clocks change, a time they show twice is its first showing, and a
+ * time they skip is read by the clock before the change, so it falls that
+ * much after it: 2:30 on the night New York's clocks skip to 3:00 is 3:30.
+ */
+export function zonedTime(day: string, minutes: number, zone: string): number {
+  const [year, month, date] = day.split('-').map(Number);
+  const wall = Date.UTC(year!, month! - 1, date!, 0, minutes);
+  // No zone changes its clocks twice within two days, so the offsets a day either side are the only candidates.
+  const before = offsetAt(wall - DAY_MS, zone);
+  const fits = [before, offsetAt(wall + DAY_MS, zone)]
+    .map((offset) => ({ offset, at: wall - offset }))
+    .filter(({ offset, at }) => offsetAt(at, zone) === offset)
+    .map(({ at }) => at);
+  return fits.length > 0 ? Math.min(...fits) : wall - before;
+}
+
 /** The browser's time zone, such as America/Los_Angeles; UTC when it names none. */
 export function browserTimeZone(): string {
   try {
@@ -72,6 +116,13 @@ const SHORT_YEAR = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 const LONG = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const LONG_YEAR = new Intl.DateTimeFormat('en-US', {
+  weekday: 'short',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  timeZone: 'UTC',
+});
 const WEEKDAY = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
 
 /** A day's own midnight as an instant, for its words; NaN when it is no day. */
@@ -88,22 +139,32 @@ export function calendarDay(day: string, nowMs: number, zone: string): string {
 /** Each zone's clock time, built once. */
 const clocks = new Map<string, Intl.DateTimeFormat>();
 
-/** An instant as `Nov 13, 9:00 AM` in `zone`, with the year when it is not this year's there. */
-export function calendarTime(at: string, nowMs: number, zone: string): string {
-  const ms = Date.parse(at);
-  if (Number.isNaN(ms)) return at;
+/** The time the clocks of `zone` show at instant `ms`, as `9:00 AM`. */
+export function clockTime(ms: number, zone: string): string {
   let clock = clocks.get(zone);
   if (clock === undefined) {
     clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
     clocks.set(zone, clock);
   }
-  return `${calendarDay(dayIn(ms, zone), nowMs, zone)}, ${clock.format(ms)}`;
+  return clock.format(ms);
 }
 
-/** A day as `Tue, Nov 10`. */
-export function dayLabel(day: string): string {
+/** An instant as `Nov 13, 9:00 AM` in `zone`, with the year when it is not this year's there. */
+export function calendarTime(at: string, nowMs: number, zone: string): string {
+  const ms = Date.parse(at);
+  if (Number.isNaN(ms)) return at;
+  return `${calendarDay(dayIn(ms, zone), nowMs, zone)}, ${clockTime(ms, zone)}`;
+}
+
+/** A day as `Tue, Nov 10`, or with `withYear` `Tue, Nov 10, 2026`. */
+export function dayLabel(day: string, withYear = false): string {
   const at = midnightOf(day);
-  return Number.isNaN(at) ? day : LONG.format(at);
+  return Number.isNaN(at) ? day : (withYear ? LONG_YEAR : LONG).format(at);
+}
+
+/** A day's weekday, 0 for Sunday to 6 for Saturday. */
+export function weekdayOf(day: string): number {
+  return new Date(midnightOf(day)).getUTCDay();
 }
 
 /** A day as its weekday and date, `Tue 10`. */

@@ -53,10 +53,23 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     }
   }
 
+  /** Reads when the answers read from now on expire. When that read fails, the cache forgets them all, so it
+   * keeps none past a time it could not read and the next call reads that time again. */
+  function arm(): Promise<string | null> {
+    const armed = engine.nextDeferralAfter(now());
+    until = armed;
+    armed.catch(() => {
+      if (until === armed) forget();
+    });
+    return armed;
+  }
+
   async function cached<T>(key: string, read: () => Promise<T>): Promise<T> {
-    until ??= engine.nextDeferralAfter(now());
-    const expires = await until;
+    const expires = await (until ?? arm());
     if (expires !== null && now() >= expires) forget();
+    // An answer read now holds until the next deferral after now. A forget, here or by a write meanwhile, left
+    // none armed, and the next call would arm one from its own later time, past a deferral that falls between.
+    if (until === null) void arm();
     // A write meanwhile starts a new generation; this answer then belongs to none.
     const current = generation;
     const found = current.answers.get(key);
@@ -102,7 +115,10 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     changeRule: writes(engine.changeRule),
     reviewRule: writes(engine.reviewRule),
     listAreas,
-    home: (areaIds) => cached(JSON.stringify(['home', areaIds]), () => engine.home(areaIds)),
+    // Each reader's Home leaves out the requests they set aside, so each reader has an answer of their own.
+    home: (areaIds, reader) =>
+      cached(JSON.stringify(['home', areaIds, reader ?? null]), () => engine.home(areaIds, reader)),
+    setReviewTime: writes(engine.setReviewTime),
     areaOverview: (areaId, query) =>
       cached(JSON.stringify(['area-overview', areaId, query]), () => engine.areaOverview(areaId, query)),
     setGoalPlacement: writes(engine.setGoalPlacement),
@@ -137,8 +153,8 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     createBoundedProject: writes(engine.createBoundedProject),
     listLabelled: (areaId, query) =>
       cached(JSON.stringify(['labelled', areaId, query]), () => engine.listLabelled(areaId, query)),
-    listExternalLinks: (taskIds) =>
-      cached(JSON.stringify(['external-links', taskIds]), () => engine.listExternalLinks(taskIds)),
+    listExternalLinks: (taskIds, kind) =>
+      cached(JSON.stringify(['external-links', taskIds, kind ?? null]), () => engine.listExternalLinks(taskIds, kind)),
     listFields: (areaId) => cached(JSON.stringify(['fields', areaId]), () => engine.listFields(areaId)),
     listWork: (areaIds, closedSince) =>
       cached(JSON.stringify(['work', areaIds, closedSince]), () => engine.listWork(areaIds, closedSince)),

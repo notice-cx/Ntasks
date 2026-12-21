@@ -42,6 +42,7 @@ import {
   disputeRoute,
   performedRoute,
   pauseRoute,
+  reviewLaterRoute,
   releaseRoute,
   resolveRoute,
   respondRoute,
@@ -266,6 +267,11 @@ function routesOf(pathname: string): Routes | null {
       return { POST: (context, url, request) => releaseRoute(context, url, request, taskId), scope: SCOPES.decide };
     case 'pause':
       return { POST: (context, url, request) => pauseRoute(context, url, request, taskId), scope: SCOPES.decide };
+    case 'review-later':
+      return {
+        POST: (context, url, request) => reviewLaterRoute(context, url, request, taskId),
+        scope: SCOPES.decide,
+      };
     default:
       return {
         GET: (context, url) => taskRoute(context, url, taskId),

@@ -221,6 +221,10 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** Ask a task's holder to pause, or with `withdraw` withdraw that request. Ntasks records the request and the
    * holder's reply; it stops nothing. Refused when the hold the page showed has ended. */
   pause?(id: string, project: string, shown: ShownHold, withdraw?: boolean): Promise<void>;
+  /** Hide a request from the signed-in person's own Waiting for you until `at`, or with null show it again. The
+   * task and everyone else's view of it stay as they are. Answers until when it is hidden: `at`, its due time when
+   * that comes first, or null when it is back. Refused once the proposal changed from the one the page showed. */
+  reviewLater?(id: string, project: string, at: string | null, options?: AnswerOptions): Promise<string | null>;
   /** Approve the action an approval names. */
   resolveGate(id: string, project: string, reason?: string, options?: WriteOptions & AnswerOptions): Promise<void>;
   declineGate?(id: string, project: string, options?: WriteOptions & AnswerOptions): Promise<void>;
@@ -285,7 +289,11 @@ type WorkspaceCalls = Omit<
   AreaCalls &
   PlanningCalls &
   WorkspaceOptionalReads &
-  RuleWrites & { declineGate: NonNullable<TasksApi['declineGate']>; pause: NonNullable<TasksApi['pause']> };
+  RuleWrites & {
+    declineGate: NonNullable<TasksApi['declineGate']>;
+    pause: NonNullable<TasksApi['pause']>;
+    reviewLater: NonNullable<TasksApi['reviewLater']>;
+  };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -819,6 +827,7 @@ export function createHttpTasksApi(
     markLive: (id) => scope().markLive(id),
     release: (id, project, shown) => scope().release(id, project, shown),
     pause: (id, project, shown, withdraw) => scope().pause(id, project, shown, withdraw),
+    reviewLater: (id, project, at, options) => scope().reviewLater(id, project, at, options),
     resolveGate: (id, project, reason, options) => scope().resolveGate(id, project, reason, options),
     declineGate: (id, project, options) => scope().declineGate(id, project, options),
     reportPerformed: (id, project, note, options) => scope().reportPerformed(id, project, note, options),
@@ -1288,6 +1297,16 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     },
     async pause(id, project, shown, withdraw = false) {
       await act(id, project, 'pause', { ...heldAs(shown), ...(withdraw ? { withdraw: true } : {}) });
+    },
+    async reviewLater(id, project, at, shown = {}) {
+      const response = await write(
+        'POST',
+        taskPath(id, 'review-later'),
+        { at, ...shownIn(shown), ...(await bodyScope(project)) },
+        `Task ${id}`,
+      );
+      const { reviewLater } = (await response.json()) as { reviewLater?: unknown };
+      return typeof reviewLater === 'string' ? reviewLater : null;
     },
     async resolveGate(id, project, reason, sending = {}) {
       const path = `/api/gates/${encodeURIComponent(id)}/resolve`;

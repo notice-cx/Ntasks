@@ -57,6 +57,7 @@ import { PRIORITY_LABELS, STATUS_MARK_LABELS, type StatusMark as StatusMarkKey }
 import { actorKey, byDefaultOrder } from '@ntasks/domain';
 import { actorLabel, PRIORITY_BANDS, TASK_STATUSES, type BoardTask } from '../lib/task-model';
 import { WaitingGroup } from './tasks/ask-queue';
+import { LaterGroup } from './tasks/review-later';
 import { queueReturnIds } from './tasks/request-summary';
 import { EpicsSummary, EpicsView } from './tasks/epics-view';
 import { isInNext } from './tasks/next';
@@ -599,13 +600,23 @@ function Groups({
     return { ...contextOf(task), age, ...(since === null ? {} : { ageTitle: `Created ${age} ago` }) };
   };
   const marks = VIEW_GROUPS[view].filter((mark) => groups[mark].length > 0);
+  // The requests set aside for later follow the ones waiting for you, in each view that lists those.
+  const laterGroup =
+    VIEW_GROUPS[view].includes('waiting') && board.later.length > 0 ? (
+      <LaterGroup
+        tasks={board.later}
+        laterUntil={board.laterUntil}
+        areaNameOf={(task) => projects.get(task.project)?.name ?? task.project}
+      />
+    ) : null;
   const filtered =
     narrowedByFields ||
     FILTER_NAMES.some(
       (name) => name !== 'project' && (name === 'label' ? filters.label !== '' : filters[name] !== 'all'),
     );
 
-  if (marks.length === 0 && grouped.next.length === 0) {
+  // Outside Waiting for you, a Later list is the view's one group rather than something under an empty one.
+  if (marks.length === 0 && grouped.next.length === 0 && (view === 'waiting' || laterGroup === null)) {
     if (board.searching) return <EmptyState icon={<Search />} title="Searching…" />;
     if (searched && board.searchFailure !== null) return null;
     const area = board.catalog.data?.find(({ key, areaId }) => key === filters.project || areaId === filters.project);
@@ -619,6 +630,7 @@ function Groups({
     return (
       <div ref={groupsRef} tabIndex={view === 'waiting' ? -1 : undefined}>
         <EmptyState icon={searched || filtered ? <Search /> : <Inbox />} title={title} />
+        {laterGroup}
       </div>
     );
   }
@@ -655,6 +667,7 @@ function Groups({
   };
   return (
     <div ref={groupsRef} tabIndex={view === 'waiting' ? -1 : undefined} className="pb-6" data-task-groups="">
+      {marks.includes('waiting') ? null : laterGroup}
       {showNext && !marks.includes('waiting') ? nextGroup() : null}
       {marks.map((mark) => {
         const rows = groups[mark];
@@ -678,6 +691,7 @@ function Groups({
                 writable={actionable}
                 more={more(mark, rows.length, waitingLimit, drawnRows)}
               />
+              {laterGroup}
               {showNext ? nextGroup() : null}
             </Fragment>
           );

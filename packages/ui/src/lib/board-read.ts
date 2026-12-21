@@ -100,8 +100,13 @@ export interface BoardArea {
   /** When this browser received the read, by its own clock. */
   fetchedAt: number | null;
   tasks: BoardTask[];
-  /** The decisions waiting on a person, most urgent first. A request that is part of a task carries it as `partOfTask`. */
+  /** The decisions waiting on a person, most urgent first, without the ones they set aside for later. A request
+   * that is part of a task carries it as `partOfTask`. */
   waiting: BoardTask[];
+  /** The decisions the person set aside, soonest back first. Everyone else still sees them waiting. */
+  later: BoardTask[];
+  /** When each decision in `later` comes back, by task id. */
+  laterUntil: ReadonlyMap<string, string>;
   /** Tasks that would wait on a person but a pending approval holds: the approval is asked instead. */
   held: Set<string>;
   epicNames: Map<string, string>;
@@ -126,7 +131,7 @@ function workStatus(task: BoardTask, statuses: ReadonlyMap<string, string>): str
  * even with an earlier read still in hand: its rows would be counted as
  * current when nothing says they still are.
  */
-function readProject(project: TaskArea, read: AreaRead | undefined): BoardArea {
+function readProject(project: TaskArea, read: AreaRead | undefined, now: number): BoardArea {
   const base = {
     key: project.key,
     name: project.name,
@@ -150,6 +155,8 @@ function readProject(project: TaskArea, read: AreaRead | undefined): BoardArea {
       fetchedAt: null,
       tasks: [],
       waiting: [],
+      later: [],
+      laterUntil: new Map(),
       held: new Set(),
       epicNames: new Map(),
       epicProgress: new Map(),
@@ -165,13 +172,18 @@ function readProject(project: TaskArea, read: AreaRead | undefined): BoardArea {
   const byId = new Map(tasks.map((task) => [task.id, task]));
   const asks = tasks.filter((task) => inboxAsk(task) !== null);
   const held = heldByApprovals(asks);
-  const waiting = asks
+  // A time the server named that has passed since the read brings the decision back without another read.
+  const laterUntil = new Map(Object.entries(payload.reviewLater ?? {}).filter(([, until]) => Date.parse(until) > now));
+  const open = asks
     .filter((task) => !held.has(task.id))
     .map((task) => {
       const whole = task.partOf ? byId.get(task.partOf) : undefined;
       return whole ? { ...task, partOfTask: whole } : task;
-    })
-    .sort(inboxOrder);
+    });
+  const waiting = open.filter((task) => !laterUntil.has(task.id)).sort(inboxOrder);
+  const later = open
+    .filter((task) => laterUntil.has(task.id))
+    .sort((a, b) => Date.parse(laterUntil.get(a.id)!) - Date.parse(laterUntil.get(b.id)!));
   return {
     ...base,
     ok: true,
@@ -180,6 +192,8 @@ function readProject(project: TaskArea, read: AreaRead | undefined): BoardArea {
     fetchedAt: read?.fetchedAt ?? null,
     tasks,
     waiting,
+    later,
+    laterUntil,
     held,
     epicNames: new Map([
       ...(payload.epics ?? []).map((epic) => [epic.id, epic.title] as const),
@@ -233,15 +247,16 @@ export function keptByFilters(
  * what the server's search of every project found for `filters.q`: each such
  * task holds the search, and one no board in view holds (closed before the
  * board's week, or in a project whose board has not arrived) is a row too,
- * though no count includes it.
+ * though no count includes it. `now` decides which decisions set aside for later are back.
  */
 export function readBoard(
   catalog: readonly TaskArea[],
   reads: ReadonlyMap<string, AreaRead>,
   filters: BoardFilters,
   found: readonly FoundTask[] = [],
+  now: number = Date.now(),
 ) {
-  const available = catalog.map((project) => readProject(project, reads.get(project.key)));
+  const available = catalog.map((project) => readProject(project, reads.get(project.key), now));
   const projects = available.filter((project) => filters.project === 'all' || project.key === filters.project);
   const allTasks = projects.flatMap((project) => project.tasks);
   const onBoards = new Set(allTasks.map((task) => task.id));
@@ -278,10 +293,18 @@ export function readBoard(
     .flatMap((project) => project.waiting)
     .filter((task) => matches(task) || (task.partOfTask !== undefined && matches(task.partOfTask)))
     .sort(inboxOrder);
-  // A decision is answered in the Waiting for you group, so no other group lists it, or the task it is part of, again.
+  const laterUntil = new Map(projects.flatMap((project) => [...project.laterUntil]));
+  const later = projects
+    .flatMap((project) => project.later)
+    .filter((task) => matches(task) || (task.partOfTask !== undefined && matches(task.partOfTask)))
+    .sort((a, b) => Date.parse(laterUntil.get(a.id)!) - Date.parse(laterUntil.get(b.id)!));
+  // A decision is answered in the Waiting for you group, or waits in Later, so no other group lists it, or the task
+  // it is part of, again.
   const waitingIds = new Set(
     projects.flatMap((project) =>
-      project.waiting.flatMap((task) => (task.partOfTask ? [task.id, task.partOfTask.id] : [task.id])),
+      [...project.waiting, ...project.later].flatMap((task) =>
+        task.partOfTask ? [task.id, task.partOfTask.id] : [task.id],
+      ),
     ),
   );
   const work = allTasks.filter(isWork);
@@ -294,6 +317,10 @@ export function readBoard(
     projects,
     allTasks,
     inbox,
+    /** The decisions the person set aside for later that the filters keep, soonest back first. */
+    later,
+    /** When each decision set aside comes back, by task id. */
+    laterUntil,
     /** Every task the filters keep, epics included, except the decisions in `inbox`. An approval on a board is
      * only ever a decision; one the search found beyond the boards is a row. */
     rows: [...allTasks, ...beyond]

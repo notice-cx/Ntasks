@@ -1,0 +1,8 @@
+{
+  "added": "`POST /api/tasks/:id/review-later`, with `at` and an optional `proposalVersion`, `reviewLater` in `GET /api/tasks` and `GET /api/tasks/:id`, a person's requests set aside left out of `GET /api/home`, and `reviewLater` among a person's `operations` in `GET /api/tasks/capabilities`",
+  "routes": {
+    "POST /api/tasks/:id/review-later": { "task": "@task", "reviewLater": "null|string" },
+    "GET /api/tasks": { "reviewLater": "map" },
+    "GET /api/tasks/:id": { "reviewLater": "null|string" }
+  }
+}

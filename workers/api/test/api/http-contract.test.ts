@@ -1182,6 +1182,27 @@ async function drive(): Promise<readonly Sample[]> {
   });
   await as('POST /api/tasks/:id/pause', task(freed, '/pause'), inProject({ withdraw: true }));
   await as('POST /api/tasks/:id/release', task(freed, '/release'), inProject({ assignment: asked.task.assignment }));
+  // The owner sets a request aside until tomorrow, finds its time in each of their reads, then brings it back.
+  const reviewed = (
+    await tool(owner, 'create_task', {
+      project: projectId,
+      title: 'Approve the autumn budget',
+      labels: ['human'],
+      priority: 0,
+    })
+  ).id as string;
+  const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+  const reviewLater = task(reviewed, '/review-later');
+  expect(await as('POST /api/tasks/:id/review-later', reviewLater, inProject({ at: tomorrow }))).toMatchObject({
+    reviewLater: tomorrow,
+  });
+  expect((await as('GET /api/tasks', `/api/tasks?project=${projectId}`)).reviewLater).toEqual({
+    [reviewed]: tomorrow,
+  });
+  expect((await as('GET /api/tasks/:id', `${task(reviewed)}?area=${projectId}`)).reviewLater).toBe(tomorrow);
+  const laterHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;
+  expect(laterHome.asks.some(({ taskId }) => taskId === reviewed)).toBe(false);
+  await as('POST /api/tasks/:id/review-later', reviewLater, inProject({ at: null }));
   // The last open task of an epic moves to a project that does not define its field, so the epic closes.
   const archive = (
     (await as('POST /api/tasks/projects', '/api/tasks/projects', {

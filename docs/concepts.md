@@ -578,6 +578,28 @@ The person can dispute a relayed approval: the approval opens again, and the
 tasks waiting on it are told to stop until a new approval. A relayed
 acceptance of a task as done can be disputed the same way.
 
+### Review later
+
+A person can set a request aside until a time they choose, such as this
+evening or next week. Until then it leaves their own Waiting for you list,
+Focus and Home, and waits in their **Later** list. Nothing else changes:
+the task keeps its priority, due date, dependencies and history, nobody
+answers or approves it, and everyone else still sees it waiting. Each person
+keeps their own times, which their connected apps see too.
+
+The request comes back at that time, by the person's own clock, or sooner
+when:
+
+- its due date comes first, or its due date changes;
+- its proposal changes, so there is something new to read;
+- its priority rises.
+
+A request that comes back early stays back until the person sets it aside
+again. **Review now** in the Later list brings it back early. An answered
+request never comes back. A request that is [part of a task](#part-of-its-task)
+waits in the Later list as that task, which no other group lists meanwhile;
+the time belongs to the request. A backup of the store leaves the times out.
+
 ## History and comments
 
 Every change to a task is recorded with who made it and when: a person under

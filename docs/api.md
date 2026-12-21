@@ -1737,8 +1737,8 @@ misspelt filter fails instead of being ignored.
 | `GET /api/tasks/projects/:projectId/icon` | Optionally `scheme` and `v`, as `icon` and `darkIcon` give them | Legacy route with the same response and cache rules as `GET /api/areas/:areaId/icon`. |
 | `GET /api/areas` | none | `{ areas }` lists the Areas the sender can reach. Each has `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `iconUrl` and `darkIconUrl`. |
 | `GET /api/areas/:areaId/icon` | Optionally `scheme` (`light` by default or `dark`) and `v`, as `iconUrl` and `darkIconUrl` give them | The icon bytes with the detected image type. A current versioned icon URL can be cached privately for a year. Other values of `v` use `no-cache`. Returns `404` when the Area has no icon for that scheme. |
-| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. `areaSearch: true` enables an Area filter on search. `acceptanceChecks: true` advertises [criterion evidence](#proof-of-work-done). `projectTaskVisibility: true` enables the Project child filter `includeClosed`. For a scoped writer, `writableAreas` lists the Area keys where the caller can write. What the web app may offer: for a sender who holds `tasks:write` and may change an Area, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept`, `release` and `pause`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
-| `GET /api/tasks` | `area`, optionally `status` (comma-separated), `closedDays`, `field.<key>` and `externalLinks=none` | A board: the Area's tasks in those statuses and those closed in the last 7 days, the open epics with how many of their children are closed, `closedSince`, and `lastSeq`, the latest change the board reflects. `closedDays` (1 to 56) reaches further back and is taken only with `status=closed`. Each `field.<key>` parameter, such as `field.severity=high`, keeps only the tasks holding that value of the custom field, as `fields` in `list_tasks` does; a number field reads the parameter as a number, and a yes-no field reads `true` or `false`. `externalLinks=none` leaves the tasks' external links unread: each task's `externalLinks` is empty, and `GET /api/tasks/:id` reads them; the web app's board sends it, with `stage` and `activity` too. Each task carries `proposalVersion` while it waits on a person, and null otherwise. |
+| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. `areaSearch: true` enables an Area filter on search. `acceptanceChecks: true` advertises [criterion evidence](#proof-of-work-done). `projectTaskVisibility: true` enables the Project child filter `includeClosed`. For a scoped writer, `writableAreas` lists the Area keys where the caller can write. What the web app may offer: for a sender who holds `tasks:write` and may change an Area, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept`, `release`, `pause` and `reviewLater`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
+| `GET /api/tasks` | `area`, optionally `status` (comma-separated), `closedDays`, `field.<key>` and `externalLinks=none` | A board: the Area's tasks in those statuses and those closed in the last 7 days, the open epics with how many of their children are closed, `closedSince`, and `lastSeq`, the latest change the board reflects. `closedDays` (1 to 56) reaches further back and is taken only with `status=closed`. Each `field.<key>` parameter, such as `field.severity=high`, keeps only the tasks holding that value of the custom field, as `fields` in `list_tasks` does; a number field reads the parameter as a number, and a yes-no field reads `true` or `false`. `externalLinks=none` leaves the tasks' external links unread: each task's `externalLinks` is empty, apart from an open approval's pull-request links, which its `proposalVersion` is made of, and `GET /api/tasks/:id` reads them; the web app's board sends it, with `stage` and `activity` too. Each task carries `proposalVersion` while it waits on a person, and null otherwise. |
 | `GET /api/tasks` with `label` | `area` and `label` (one label), optionally `limit` (1 to 200, default 100) and `after` | Every task in the Area carrying the label, in every status and closed at any time, ordered by id, with `label` and `next`. `next` is the last task's id when more remain, and null on the last page; ask again with `after` set to it. `status`, `closedDays`, `field.<key>` and `externalLinks` are refused with `label`, and `limit` and `after` without it. |
 | `GET /api/tasks` with `stage` | `area` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the Area's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
 | `GET /api/tasks` with `activity` | `area` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the Area's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
@@ -1884,7 +1884,9 @@ its recorded recommendation and a preview of the tasks its answer would
 release. An approval includes `pullRequest` when approval enables auto-merge.
 A request for approval or steps can also include `otherBlocker`, one other
 open task that holds up the same work in that Area. Its absence does
-not establish that the work is ready.
+not establish that the work is ready. A request the caller set aside for
+later is left out until it comes back, before the three are picked and
+`moreAsks` is counted ([Review later](#review-later)).
 
 An Area summary can carry a Goal and its latest measurement, a Project and
 its task and phase counts, or work in progress outside a Project. Each
@@ -2220,6 +2222,41 @@ is `409` with
 `task_refused` and a `detail` sentence, such as
 `web-a1 offers (a), (b) and (c), not (e).` or
 `web-a1 waits on approval web-b2. Approve it first.`
+
+### Review later
+
+A person sets a request aside in their own list until a time with
+`POST /api/tasks/:id/review-later`
+([Review later](concepts.md#review-later)). It changes no task, its version
+or its history, and no other person's reads. Only a person may send it, in
+the web app or through a connected app, with `tasks:write` and
+`tasks:decide` in an Area they may change, as for the other decisions; any
+other sender gets `403`. It takes the optional `Idempotency-Key` header, as
+the other writes do; a retry answers before any of the checks below, even
+once the request is answered. A retry answers `reviewLater` as it stands
+now, so after a restore, which leaves review times out, it answers `null`:
+set the time again with a new key.
+
+| Body field | What it holds |
+|---|---|
+| `areaId` | The task's Area |
+| `at` | When the request comes back, an ISO 8601 time after now and at most 366 days ahead, or `null` to bring it back now |
+| `proposalVersion` | Optional: the proposal version the person's page showed. Setting a time is refused with `409` and `field: "proposalVersion"` once the proposal has changed from it |
+
+It answers `{ task, reviewLater }`: the task as it stands, and until when it
+stays out of the person's list, which is the due date when that comes first,
+or null when it is back. Setting a time on a task that waits on nobody is
+refused with `409` and `field: "at"`, and a time that is not after now or is
+further ahead with `400`. `at: null` is always accepted.
+
+The reads then name the person's times. `GET /api/tasks` answers
+`reviewLater`, the requests on the board that are set aside, by task id, each
+with the time it comes back. `GET /api/tasks/:id` answers `reviewLater`, that
+time or null, and `GET /api/home` leaves those requests out. A request comes
+back early when its proposal version or its due date changes, its priority
+rises or it is handed back to its agent, and stays back until the person
+sets it aside again. Ticking one of a request's steps leaves it set aside. It
+drops out of `reviewLater` once it is answered.
 
 ### Errors
 
@@ -2561,11 +2598,12 @@ query:
 - `list_tasks` and `GET /api/tasks/search` read the external links of the
   tasks on the page they return, in one statement after the board, and no
   other task's;
-- a board read with `externalLinks=none` reads no external links, so its
-  answer's size does not grow with them: a project of 200 tasks with 32
-  links of 2,048 characters each answers a board that the store keeps in
-  memory, where the same board with its links passes 8 MB and is read
-  afresh each time;
+- a board read with `externalLinks=none` reads no external links on the
+  board, and then the pull-request links of its open approvals alone, in one
+  statement; so its answer's size does not grow with any other link: a project of 200 tasks that are not approvals, with 32
+  links of 2,048 characters each, answers a board that the store keeps in
+  memory, where the same board with its links passes 8 MB and is read afresh
+  each time;
 - a label read reads about fifteen rows for each task carrying the label in
   that project, however many tasks the project has;
 - a task's custom field values are part of its row, so they cost no row of

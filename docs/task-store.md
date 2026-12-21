@@ -56,6 +56,7 @@ or prefix, since no query reads across stores.
 | `repositories` | Each repository whose changes moved a task, as owner/name in lowercase, and whether a merge there is the change going live (`merges_live`), which an owner sets in Settings |
 | `write_receipts` | Retry records: a write's idempotency key, its request and its answer |
 | `pushed_commits` | Each commit a push brought onto a repository's default branch in the last 28 days, with the repository, the push's newest commit and its time, so a task closed with that commit after the push moves to merged at its close. Older rows are removed as each push is recorded, and a backup leaves them out |
+| `review_times` | Each person's time to review a request again ([Review later](concepts.md#review-later)): the person's id, the task, the time, and the request's proposal version and priority when they set it aside. The triggers `review_times_return` and `review_times_return_on_handback` delete a time once a change to the request's proposal, status or due date, a higher priority, or its `human` label taken off brings it back. A backup leaves them out |
 | `store_loads`, `store_load_pages` | A load into the empty store that waits to be committed, and its pages of rows. They hold nothing once a load ends, and a backup leaves them out. |
 
 The `parent_id` column holds a task's parent. Sign-in, workspaces

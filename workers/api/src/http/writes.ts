@@ -134,6 +134,7 @@ export const DECISION_OPERATIONS: readonly string[] = Object.freeze([
   'accept',
   'release',
   'pause',
+  'reviewLater',
 ]);
 
 /** A bounded JSON object, with no key twice. */

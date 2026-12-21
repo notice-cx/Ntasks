@@ -26,6 +26,7 @@ import pendingGates from './migrations/0020_pending_gates.sql';
 import rules from './migrations/0022_rules.sql';
 import taskAreaPrefix from './migrations/0023_task_area_prefix.sql';
 import approvalConflicts from './migrations/0021_approval_conflicts.sql';
+import reviewTimes from './migrations/0024_review_times.sql';
 
 export const MIGRATIONS: readonly { readonly name: string; readonly sql: string }[] = Object.freeze([
   { name: '0001_task_store', sql: taskStore },
@@ -51,6 +52,7 @@ export const MIGRATIONS: readonly { readonly name: string; readonly sql: string 
   { name: '0021_approval_conflicts', sql: approvalConflicts },
   { name: '0022_rules', sql: rules },
   { name: '0023_task_area_prefix', sql: taskAreaPrefix },
+  { name: '0024_review_times', sql: reviewTimes },
 ]);
 
 /** Applies every migration the storage lacks, oldest first. */
