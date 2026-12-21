@@ -57,6 +57,22 @@ describe('review later', () => {
     expect(screen.queryByRole('region', { name: 'Later' })).toBeNull();
   });
 
+  it('shows a request that is part of a task as that task in Later, and no other group lists the task', async () => {
+    const api = createFixtureTasksApi();
+    await api.reviewLater!('web-g7p2', 'web', new Date(Date.now() + 2 * 3_600_000).toISOString());
+    renderApp('/tasks', api);
+    const later = await screen.findByRole('region', { name: 'Later' });
+    fireEvent.click(within(later).getByRole('button', { name: /Later/ }));
+    const row = later.querySelector('[data-later-row="web-g7p2"]') as HTMLElement;
+    const link = within(row).getByRole('link', { name: 'Send the new sign-in page to every visitor' });
+    expect(link.getAttribute('href')).toMatch(/web-k3m9\.3$/u);
+    expect(
+      within(row).getByRole('button', { name: 'Review now: Send the new sign-in page to every visitor' }),
+    ).toBeTruthy();
+    expect(document.querySelector('[data-task-row="web-k3m9.3"]')).toBeNull();
+    expect(inbox()).not.toContain('web-g7p2');
+  });
+
   it('comes back on its own when its time passes, without another read', async () => {
     const api = createFixtureTasksApi();
     await api.reviewLater!('web-d4x1', 'web', new Date(Date.now() + 5 * 60_000).toISOString());

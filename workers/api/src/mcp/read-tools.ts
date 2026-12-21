@@ -157,7 +157,8 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       'List tasks, most urgent first: every open one and those closed in the last 7 days, in one Area or, ' +
       'with no area, across accessible Areas. Each result then identifies its Area with the legacy project fields. ' +
       'Each is a summary, leaving out fields with no value; get_task reads one in full. Filters narrow it live, so search here ' +
-      'rather than keeping a copy. Answers a page at a time: pass nextOffset as offset for the next. ' +
+      'rather than keeping a copy. An approval or request to do steps that is part of a task is listed in that ' +
+      "task's requests, not as its own result. Answers a page at a time: pass nextOffset as offset for the next. " +
       'sort reads them in another order.',
     inputSchema: schema({
       project: {
@@ -227,7 +228,12 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         items: { type: 'string' },
         description: 'Only tasks carrying every one of these labels.',
       },
-      type: { type: 'array', items: { type: 'string' }, description: 'Only these types, such as decision or gate.' },
+      type: {
+        type: 'array',
+        items: { type: 'string' },
+        description:
+          'Only these types, such as decision or gate. With gate, it lists approvals that are part of a task too.',
+      },
       created_after: { type: 'string', description: 'Only tasks created at or after this: YYYY-MM-DD or an ISO time.' },
       created_before: { type: 'string', description: 'Only tasks created before this.' },
       updated_after: { type: 'string', description: 'Only tasks changed at or after this.' },
@@ -372,8 +378,11 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         );
         return tasks.map((task) => ({ id: task.id, ...where.get(task.areaId), ...summary(task) }));
       };
+      // A gate that is part of a task is listed as that task's request, unless the call asks for gates by type.
+      const gatesAsked = filters.types?.includes('gate') === true;
       // Activity depends on the time of the read, so it narrows the board after it is read, never in the cached read.
-      const kept = (tasks: readonly Task[]) => {
+      const kept = (read: readonly Task[]) => {
+        const tasks = gatesAsked ? read : read.filter((task) => task.partOf === null);
         const grouped = byActivity(
           stalledOnly ? tasks.filter((task) => isStalled(task, readAt)) : tasks,
           activity,

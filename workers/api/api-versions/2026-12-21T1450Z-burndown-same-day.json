@@ -1,0 +1,9 @@
+{
+  "added": "`closedSameDay` and `doneSameDay` on each day of `GET /api/tasks/burndown`: of the day's tasks created, those closed by its end, and of its tasks closed as done, those created that day",
+  "routes": {
+    "GET /api/tasks/burndown": {
+      "days[].closedSameDay": "null|number",
+      "days[].doneSameDay": "null|number"
+    }
+  }
+}

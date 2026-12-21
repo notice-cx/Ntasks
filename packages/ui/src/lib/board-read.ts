@@ -100,7 +100,8 @@ export interface BoardArea {
   /** When this browser received the read, by its own clock. */
   fetchedAt: number | null;
   tasks: BoardTask[];
-  /** The decisions waiting on a person, most urgent first, without the ones they set aside for later. */
+  /** The decisions waiting on a person, most urgent first, without the ones they set aside for later. A request
+   * that is part of a task carries it as `partOfTask`. */
   waiting: BoardTask[];
   /** The decisions the person set aside, soonest back first. Everyone else still sees them waiting. */
   later: BoardTask[];
@@ -168,11 +169,17 @@ function readProject(project: TaskArea, read: AreaRead | undefined, now: number)
     payload.tasks.filter((task) => task.awaitType === null || task.awaitType === 'human'),
     payload.actors,
   );
+  const byId = new Map(tasks.map((task) => [task.id, task]));
   const asks = tasks.filter((task) => inboxAsk(task) !== null);
   const held = heldByApprovals(asks);
   // A time the server named that has passed since the read brings the decision back without another read.
   const laterUntil = new Map(Object.entries(payload.reviewLater ?? {}).filter(([, until]) => Date.parse(until) > now));
-  const open = asks.filter((task) => !held.has(task.id));
+  const open = asks
+    .filter((task) => !held.has(task.id))
+    .map((task) => {
+      const whole = task.partOf ? byId.get(task.partOf) : undefined;
+      return whole ? { ...task, partOfTask: whole } : task;
+    });
   const waiting = open.filter((task) => !laterUntil.has(task.id)).sort(inboxOrder);
   const later = open
     .filter((task) => laterUntil.has(task.id))
@@ -281,18 +288,24 @@ export function readBoard(
     priorityCounts.set(band, (priorityCounts.get(band) ?? 0) + 1);
   }
 
+  // A request that is part of a task is that task's row, so either one holding the filters keeps it.
   const inbox = projects
     .flatMap((project) => project.waiting)
-    .filter(matches)
+    .filter((task) => matches(task) || (task.partOfTask !== undefined && matches(task.partOfTask)))
     .sort(inboxOrder);
   const laterUntil = new Map(projects.flatMap((project) => [...project.laterUntil]));
   const later = projects
     .flatMap((project) => project.later)
-    .filter(matches)
+    .filter((task) => matches(task) || (task.partOfTask !== undefined && matches(task.partOfTask)))
     .sort((a, b) => Date.parse(laterUntil.get(a.id)!) - Date.parse(laterUntil.get(b.id)!));
-  // A decision is answered in the Waiting for you group, or waits in Later, so no other group lists it again.
+  // A decision is answered in the Waiting for you group, or waits in Later, so no other group lists it, or the task
+  // it is part of, again.
   const waitingIds = new Set(
-    projects.flatMap((project) => [...project.waiting, ...project.later].map((task) => task.id)),
+    projects.flatMap((project) =>
+      [...project.waiting, ...project.later].flatMap((task) =>
+        task.partOfTask ? [task.id, task.partOfTask.id] : [task.id],
+      ),
+    ),
   );
   const work = allTasks.filter(isWork);
   const live = work.filter((task) => task.status !== 'closed' && task.status !== PARKED);

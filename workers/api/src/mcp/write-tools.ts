@@ -126,7 +126,7 @@ import { overlapsOf } from '../overlaps.ts';
 import { gatedPullRequest, githubPullOf, pullRequestUrl, shippedArgs, type ProofNames } from '../delivery.ts';
 import { possibleDuplicates } from '../similar.ts';
 import { citationWarnings, TASK_TEXT } from './citations.ts';
-import { COMMENT_WRITING } from './guide.ts';
+import { COMMENT_WRITING, WHO_COMMENTS } from './guide.ts';
 import { projectFor, projectForNew } from './project.ts';
 import { descriptionAdvice, placeAdvice, repeatAdvice, TITLE_MOST, titleAdvice, titleHolds } from './writing.ts';
 import { MANY, PROJECT, schema, TASK, TASKS, type TaskTool, type ToolContext } from './read-tools.ts';
@@ -362,7 +362,7 @@ const CARD = Object.freeze({
 const NOTES = Object.freeze({
   type: 'string',
   maxLength: TASK_LIMITS.notes,
-  description: 'Context and evidence in Markdown. File each new outcome separately and link its task ID.',
+  description: 'Context and evidence in Markdown. File work that needs its own task separately and link its task ID.',
 });
 const DESIGN = Object.freeze({
   type: 'string',
@@ -474,7 +474,7 @@ const NEW_TASK = Object.freeze({
     required: ['title', 'description'],
     additionalProperties: false,
     description:
-      "What a person must approve before it proceeds: title, description and pr, as request_human_approval takes them, or one text whose first line is the approval's title. Opens a gate that holds it out of ready work, as request_human_approval does.",
+      "What a person must approve before it proceeds: title, description and pr, as request_human_approval takes them, or one text whose first line is the approval's title. Opens a gate that holds it out of ready work and is part of it, as request_human_approval does.",
   },
   claim: { type: 'boolean', description: 'true files it claimed by you, in progress, as claim_task would.' },
   done: {
@@ -1375,8 +1375,9 @@ const REQUEST_HUMAN_APPROVAL: TaskTool = Object.freeze({
     'Ask a person to approve an action before a task proceeds. ' +
     'Before requesting approval for a supported action, call check_rules for that action, its Area and GitHub repository when applicable. Follow stricter requirements. ' +
     BEFORE_ASK +
-    'This opens a gate, a separate item ' +
-    'that holds the task out of ready work until the owner approves its scope. Pass title and description; ' +
+    'This opens a gate that holds the task out of ready work until the owner approves its scope. The approval is ' +
+    'part of the task: lists and counts show the one task, with the approval in its requests, and the reply names ' +
+    'the approval by id. An approval several tasks share stays its own item. Pass title and description; ' +
     'reason, one text whose first line becomes the title, still works. The description starts with the ask and where ' +
     'to answer it, such as "You: press Approve on this task to let the agent merge <the pull request\'s link>", in plain ' +
     'words without internal terms. An approval that gates a pull request names it as pr: Approve turns on its ' +
@@ -1446,7 +1447,7 @@ const REQUEST_HUMAN_ACTION: TaskTool = Object.freeze({
   description:
     'Ask a person to do steps that only they can do, such as running a command on their own machine or changing a setting in an admin console, before a task proceeds. ' +
     BEFORE_ASK +
-    'This creates a separate request when the waiting task has its own deliverable. Put only the actions the person needs to take in their steps. Ask for a specific result only when you need it and only they can access it. ' +
+    'This creates a request with its own id when the waiting task has its own deliverable; lists and counts show it as part of that task, in its requests. Put only the actions the person needs to take in their steps. Ask for a specific result only when you need it and only they can access it. ' +
     'The person ticks each step in the web app as they do it, can leave a note on a step or say where they are stuck, ' +
     'and the final tick closes the request and removes it as a blocker. Verify within the approved scope and record the evidence on the waiting task before continuing. ' +
     'Read get_task_template with type human_action to draft the request. ' +
@@ -1528,7 +1529,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'create_task',
     description:
-      'Create one task per distinct outcome, even when several share a pull request. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
+      "Create one task per distinct outcome, even when several share a pull request. A small finding goes in your current change or on its Area's Small fixes list instead, as Findings along the way in get_task_guide says. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. " +
       BEFORE_ASK +
       'claim: true files it claimed by you, and done files finished work closed. ' +
       "The answer's possibleDuplicates names open tasks whose titles share most words with it, and lint the sections it still lacks. " +
@@ -1772,7 +1773,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       `Record progress, evidence or a decision. File new work as tasks before linking their IDs. Add a comment to a task, or the same comment to up to ${MANY} with tasks, such as one check that covers them all. ` +
       "pin: true pins it: a comment pinned on an epic shows on each of the epic's tasks when one is read or claimed, " +
       'so pin there the facts its other tasks need. unpin takes pinned comments of the task off, such as ones this corrects. ' +
-      'With touches, the answer lists in overlaps the other tasks in progress that change the same files.',
+      'With touches, the answer lists in overlaps the other tasks in progress that change the same files. ' +
+      WHO_COMMENTS,
     inputSchema: schema(
       {
         project: PROJECT,
@@ -1911,7 +1913,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'close_task',
     description:
       'Close a task with the reason it is done, citing evidence, and pass commit, pr or link as its proof. ' +
-      'Put required findings under their source before completion. Mark separate standalone discoveries with the independent label. ' +
+      'Name the small findings you fixed in this change in the reason. Put required findings filed as tasks under their source before completion, and mark separate standalone ones with the independent label. ' +
       'For a task with unchecked acceptance criteria, close it on its own and send evidence for each one in checks. ' +
       `tasks closes several with the same evidence, and with_children closes an epic's open tasks first; one call closes at most ${MANY} tasks in all. ` +
       'The answer lists unblocked: tasks these closes made ready, and closedEpics: the epics that closed themselves because their last open task closed. ' +

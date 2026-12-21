@@ -227,6 +227,11 @@ stay standalone with a **discovered from** link and the `independent` label.
 Use **related** for other connections and a blocking link only when one
 task must wait for the other.
 
+Not every finding becomes a task. A small one is fixed in the change that
+found it, and a minor one waits as a line on its Area's Small fixes list, one
+open task with the `small-fixes` label
+([Findings along the way](agents.md#findings-along-the-way)).
+
 An open finding still needs a scope decision when it has a **discovered
 from** link, no parent and no `independent` label. Even one such finding
 keeps the source work from closing as done. If the source is an epic, it
@@ -514,6 +519,33 @@ Some steps only a person can take. Ntasks asks a person in three ways:
   ticked, the task is ready again, and the agent checks the result before it
   continues.
 
+### Part of its task
+
+An approval or a request to do steps is stored as a task of its own, with its
+own id and history, and the task it holds waits on it. When exactly one task
+that is not itself an approval or a request waits on it, and that task is in
+the same Area, the request is **part of** that task. Another approval or
+request that waits on it, such as one asked after it, does not count. Lists
+and counts then show only the task: `list_tasks`, the Area overview, the
+Recent activity chart of open tasks, Project progress and the web app's Tasks
+page. The task's `requests` lists each request that is part of it and is not
+closed, and the request's `partOf` names the task. In the web app the task
+waits in Waiting for you, and its page shows what the request asks with its
+answers, such as Approve and Decline. Every answer still goes to the request,
+so its proposal version, its answer comment on a pull request and the
+auto-merge Approve turns on work as before.
+
+Any other request stays its own item in lists and counts:
+
+- one no task waits on, such as a person's step filed on its own;
+- one several tasks share, such as one approval for several tasks that merge
+  the same pull request;
+- one whose waiting task is in another Area, after a move.
+
+Ntasks reads this from the links alone, so a request becomes part of its task,
+or stops being part of it, as soon as tasks are linked or unlinked.
+`list_tasks` with the type `gate` lists the requests themselves.
+
 ### What a person answers
 
 A task's **proposal** is what a person answers: its title, description,
@@ -564,7 +596,9 @@ when:
 
 A request that comes back early stays back until the person sets it aside
 again. **Review now** in the Later list brings it back early. An answered
-request never comes back. A backup of the store leaves the times out.
+request never comes back. A request that is [part of a task](#part-of-its-task)
+waits in the Later list as that task, which no other group lists meanwhile;
+the time belongs to the request. A backup of the store leaves the times out.
 
 ## History and comments
 

@@ -160,6 +160,11 @@ export function pauseView(task: Task) {
   };
 }
 
+/** The gates that are part of a task, each as its id, its kind (approval or steps), its title and its status. */
+function requestsView(task: Task) {
+  return task.requests.map(({ taskId, kind, title, status }) => ({ id: taskId, kind, title, status }));
+}
+
 /** A task as the web app's pages read it, at `now`, the time of the read. */
 export function webTask(task: Task, now: string) {
   const stalled = isStalled(task, now);
@@ -225,6 +230,10 @@ export function webTask(task: Task, now: string) {
       title: link.title,
       resolution: link.resolution,
     })),
+    /** On a gate that is part of a task, that task's id: the gate shows as part of it. Null otherwise. */
+    partOf: task.partOf,
+    /** The approvals and requests to do steps not closed that are part of this task, which lists show on it. */
+    requests: requestsView(task),
     externalLinks: task.externalLinks.map(({ url, title, kind }) => ({ url, title, kind })),
     fields: task.fields,
     comments: task.commentCount,
@@ -318,6 +327,8 @@ export function mcpTask(task: Task, now: string) {
     dependencies: web.dependencies,
     dependents: web.dependents,
     reliesOnDropped: web.reliesOnDropped,
+    ...(web.partOf === null ? {} : { partOf: web.partOf }),
+    ...(web.requests.length === 0 ? {} : { requests: web.requests }),
     externalLinks: web.externalLinks,
     fields: task.fields,
     commentCount: task.commentCount,
@@ -363,6 +374,9 @@ export function mcpSummary(task: Task, now: string): Record<string, unknown> {
     parent: full.parent,
     ready: full.ready,
     awaitingHuman: full.awaitingHuman,
+    // The approvals and requests to do steps waiting on a person that are part of it: list_tasks shows them here.
+    requests: full.requests ?? null,
+    partOf: full.partOf ?? null,
     reliesOnDropped: full.reliesOnDropped,
     choices: full.choices,
     choice: full.choice,

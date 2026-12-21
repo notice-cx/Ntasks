@@ -146,6 +146,15 @@ export interface TaskAcceptance {
   criteria: { text: string; met: boolean }[];
 }
 
+/** A request to a person that is part of a task: the gate's id, whether it asks for an approval or steps, its title
+ * and its status. */
+export interface TaskRequestSummary {
+  id: string;
+  kind: 'approval' | 'steps';
+  title: string;
+  status: string;
+}
+
 /** One task, as a board row and a task page read it. */
 export interface LiveTask {
   id: string;
@@ -189,6 +198,13 @@ export interface LiveTask {
   dependents?: TaskDependency[];
   /** The tasks it relies on that closed as won't do or no longer needed after it last changed, ordered by id; a server that sends none leaves it out. */
   reliesOnDropped?: DroppedTask[];
+  /** On an approval or a request to do steps that is part of one task, that task's id: the board shows the two as
+   * one item. Null on any other task; a server without the API version in
+   * workers/api/api-versions/2026-12-21T1540Z-requests-part-of-their-task.json leaves it out. */
+  partOf?: string | null;
+  /** The approvals and requests to do steps not closed that are part of this task, ordered by id; a server
+   * without that API version leaves it out. */
+  requests?: TaskRequestSummary[];
   /** Ordered by URL, when the server sends them. */
   externalLinks?: TaskExternalLink[];
   /** The values of its project's custom fields, by field key, when the server sends them. */
@@ -435,6 +451,10 @@ export interface BurndownDay {
   readonly done: number | null;
   /** The tasks closed any other way: won't do, duplicate, can't reproduce, already handled or no longer needed. */
   readonly closedNotDone: number | null;
+  /** Of `created`, the tasks closed by the day's end, in any way. An older server sends neither this nor `doneSameDay`. */
+  readonly closedSameDay?: number | null;
+  /** Of `done`, the tasks created that day. */
+  readonly doneSameDay?: number | null;
 }
 
 /** The last eight weeks of open, created and closed tasks (docs/api.md, "Burn-down"). */

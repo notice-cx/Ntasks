@@ -159,14 +159,40 @@ describe('a task page', () => {
     expect(within(links).queryByRole('link', { name: 'Write the API reference' })).toBeNull();
   });
 
-  it('shows the approval and the agent check before Details and preserves the review return', async () => {
+  it('shows the approval that is part of the task in place, then the agent check, before Details', async () => {
     renderApp('/tasks/web-k3m9.3');
+    const request = await screen.findByRole('region', { name: 'Waiting for your approval' });
+    // What the approval asks, as its own title and description say it, with its answers on the task's page.
+    expect(within(request).getByText('Approve sending the new sign-in page to every visitor')).toBeTruthy();
+    expect(within(request).getByText(/Switch \/sign-in to the new page for every visitor/)).toBeTruthy();
+    expect(within(request).getByRole('link', { name: 'example/web#57' })).toBeTruthy();
+    expect(await enabledButton('Approve', request)).toBeTruthy();
+    expect(within(request).getByRole('button', { name: 'Decline' })).toBeTruthy();
+    expect(within(request).getByRole('button', { name: /Did it myself/ })).toBeTruthy();
+    expect(
+      within(request)
+        .getByRole('link', { name: /Request web-g7p2/ })
+        .getAttribute('href'),
+    ).toBe('/tasks/web-g7p2');
+    expect(screen.getAllByText('Waiting for you').length).toBeGreaterThan(0);
     const blockers = await screen.findByRole('region', { name: 'What holds this up' });
     expect(await within(blockers).findByText('Announce the password error to screen readers')).toBeTruthy();
     expect(within(blockers).getByText('Waiting on Codex')).toBeTruthy();
-    expect(within(blockers).getByRole('link', { name: 'example/web#57' })).toBeTruthy();
+    expect(within(blockers).queryByRole('link', { name: 'Review request' })).toBeNull();
     const detail = screen.getByRole('button', { name: /Details/ });
+    expect(request.compareDocumentPosition(blockers)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(blockers.compareDocumentPosition(detail)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('opens an approval two tasks share from each, and returns to the review link', async () => {
+    const api = createFixtureTasksApi();
+    // A second task waiting on the approval makes it shared, so it is part of neither task and stays its own item.
+    const removal = api.state.tasks.find((entry) => entry.id === 'web-k3m9.4')!;
+    removal.dependencies = [...removal.dependencies, { id: 'web-g7p2', type: 'blocks', title: null, status: null }];
+    renderApp('/tasks/web-k3m9.3', api);
+    const blockers = await screen.findByRole('region', { name: 'What holds this up' });
+    expect(screen.queryByRole('region', { name: 'Waiting for your approval' })).toBeNull();
+    expect(within(blockers).getByRole('link', { name: 'example/web#57' })).toBeTruthy();
     const review = within(blockers).getByRole('link', { name: 'Review request' });
     expect(review.getAttribute('href')).toBe('/tasks/focus?task=web-g7p2');
     fireEvent.click(review);

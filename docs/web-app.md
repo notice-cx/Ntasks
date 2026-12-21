@@ -36,7 +36,7 @@ Open **Review decision** or **Review request** to see one request at a time. Rea
 
 To come back to a request at another time, choose **Later** beside **Not now** and pick this evening, tomorrow morning, next week or a time of your own. Only your list changes: the request waits under **Later**, after **Waiting for you**, until that time, or until its due date, a change to what it asks or to its due date, or a higher priority brings it back sooner. Choose **Review now** there to bring it back early. [Review later](concepts.md#review-later)
 
-A declined action requires a new approval. Reopen an answered request to see the record. An answer relayed from chat shows your words and offers **Dispute**. A completed decision review shows who checked the answer, why and any follow-up work.
+An approval or request to do steps that is part of a task shows as that task: its row names the task, and the task's page shows the request, with its answers, above what else holds the task up ([Part of its task](concepts.md#part-of-its-task)). A declined action requires a new approval. Reopen an answered request to see the record. An answer relayed from chat shows your words and offers **Dispute**. A completed decision review shows who checked the answer, why and any follow-up work.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/focus-dark.webp">
@@ -100,7 +100,9 @@ To interrupt work in progress, open the task and choose **More → Ask to pause*
 
 ## Recent activity
 
-Open **Activity → Recent activity** for deliveries, decisions, finished Projects and epics, and approvals. Filter by Area to narrow the results, or choose **Show the 7 days before** to go back a week. **Workload** charts how many tasks were open, created and closed.
+Open **Activity → Recent activity** to see whether the open tasks are going down, and what got done. **Open tasks**, at the top, charts the tasks open at the end of each day of the last eight weeks. Under the line, each day's bars show what moved it: new tasks not closed that day above the middle, older tasks closed below it. Tasks created and closed the same day, such as work an agent files as it starts, are drawn hollow above the new ones: they were never open at the end of a day, so they leave the line where it was.
+
+Below the chart, **Last 7 days** counts the pull requests merged, any commits merged without a pull request, the approvals given and steps done, the decisions answered, and the Projects and epics finished. Under each day's heading, one line sums the day up, such as 18 tasks done (12 of them created that day) · 6 new tasks not closed that day · 4 pull requests merged (3 live). Filter by Area to narrow the chart and the activity together, or choose **Show the 7 days before** to go back a week.
 
 ## Rules
 

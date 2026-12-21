@@ -1651,7 +1651,7 @@ function notHolding(task: Task, actor: Actor): Refused | null {
     );
   if (task.assignee === null)
     return refused(
-      `refused: nobody holds ${id}, so it has no work in hand to record. Claim it with claim_task, passing these details.`,
+      `refused: nobody holds ${id}, so it has no work in hand to record. Send the comment without for and the work details to add your words to it, or claim it with claim_task first if you are taking on its work.`,
       `Nobody holds ${id}.`,
     );
   if (task.assignee !== actor.name)

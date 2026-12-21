@@ -33,8 +33,10 @@ export function TaskBlockers({
   }, []);
   const board = new Map(siblings.map((row) => [row.id, row]));
   const waits = new Set(waitingOn(task, statuses));
+  // A request that is part of the task shows above as TaskRequests, so it is not listed again here.
+  const parts = new Set((task.requests ?? []).map((request) => request.id));
   const blockers = task.dependencies
-    .filter((edge) => waits.has(edge.id))
+    .filter((edge) => waits.has(edge.id) && !parts.has(edge.id))
     .map((edge) => {
       const related = board.get(edge.id);
       return { edge, related, ask: related && inboxAsk(related) };

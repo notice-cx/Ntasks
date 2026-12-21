@@ -163,6 +163,9 @@ export function LaterGroup({
         <ul className="m-0 list-none p-0">
           {tasks.map((task) => {
             const until = laterUntil.get(task.id);
+            // As in Waiting for you, a request that is part of a task shows as that task; Review now still names the request.
+            const shown = task.partOfTask ?? task;
+            const label = shown === task ? requestQuestion(task) : shown.title;
             return (
               <li
                 key={task.id}
@@ -171,10 +174,10 @@ export function LaterGroup({
               >
                 <div className="min-w-0 flex-1">
                   <Link
-                    to={paths.task(task.id)}
+                    to={paths.task(shown.id)}
                     className="block text-sm font-medium text-ink no-underline underline-offset-3 [overflow-wrap:anywhere] hover:underline"
                   >
-                    {requestQuestion(task)}
+                    {label}
                   </Link>
                   <span className="block truncate text-meta text-ink-3">
                     {until === undefined ? null : <>Back {backLabel(until, nowMs, zone)} · </>}
@@ -187,7 +190,7 @@ export function LaterGroup({
                   variant="ghost"
                   className="max-sm:min-h-11"
                   disabled={set.isPending}
-                  aria-label={`Review now: ${requestQuestion(task)}`}
+                  aria-label={`Review now: ${label}`}
                   onClick={() =>
                     set.mutate(
                       { id: task.id, project: task.project, at: null },

@@ -102,6 +102,7 @@ import { readAreaOverview } from './area-overview.ts';
 import type { Goals } from './goals.ts';
 import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
+import { hasOpenRequest, ownerOf, requestKind, standsAlone } from './part-of.ts';
 
 /** An Area's row with the times its light and dark icons were read, as `AreaRow` holds it. */
 const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at FROM areas p
@@ -318,11 +319,12 @@ const TASK_FACTS = `${LAST_ACTIVITY} AS last_activity_at,
   (SELECT count(*) FROM task_comments m WHERE m.task_id = t.id) AS comment_count,
   (SELECT json_group_array(l.label) FROM task_labels l WHERE l.task_id = t.id) AS labels_json,
   (SELECT json_group_array(json_object('id', e.depends_on_id, 'type', e.type, 'title', o.title, 'status', o.status,
-       'resolution', o.resolution, 'closedAt', o.closed_at))
+       'resolution', o.resolution, 'closedAt', o.closed_at, 'request', ${requestKind('e', 'o', 't')}))
      FROM task_edges e JOIN tasks o ON o.id = e.depends_on_id WHERE e.task_id = t.id) AS dependencies_json,
   (SELECT json_group_array(json_object('id', e.task_id, 'type', e.type, 'title', o.title, 'status', o.status,
        'resolution', o.resolution, 'closedAt', o.closed_at))
-     FROM task_edges e JOIN tasks o ON o.id = e.task_id WHERE e.depends_on_id = t.id) AS dependents_json`;
+     FROM task_edges e JOIN tasks o ON o.id = e.task_id WHERE e.depends_on_id = t.id) AS dependents_json,
+  ${ownerOf('t')} AS part_of`;
 
 const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${TASK_FACTS}`;
 const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS}, ${EXTERNAL_LINKS} AS external_links_json`;
@@ -914,10 +916,11 @@ export class Reads {
 
   /**
    * What a burn-down from ?2 counts: when each task not closed was created,
-   * which the (area_id, status) index holds, so no task row is read; and
-   * when each task closed from ?2 on was created and closed, and how, through
-   * the (area_id, closed_at) one. Beside them, whether any task closed
-   * before ?2, which stops at the first the closed index holds.
+   * through the (area_id, status) index, and when each task closed from ?2
+   * on was created and closed, and how, through the (area_id, closed_at) one.
+   * A gate that is part of a task counts as that task does, so it is left
+   * out. Beside them, whether any task closed before ?2, which stops at the
+   * first the closed index holds.
    */
   async listBurndown(areaIds: readonly AreaId[], from: string): Promise<BurndownRead> {
     if (areaIds.length === 0) return { items: [], closedBefore: false };
@@ -929,11 +932,11 @@ export class Reads {
         .prepare(
           `SELECT t.created_at, NULL AS closed_at, NULL AS resolution
              FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_status
-             ON t.area_id = wanted.value WHERE t.status IN ${NOT_CLOSED}
+             ON t.area_id = wanted.value WHERE t.status IN ${NOT_CLOSED} AND ${standsAlone('t')}
            UNION ALL
            SELECT t.created_at, t.closed_at, t.resolution
              FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_closed
-             ON t.area_id = wanted.value WHERE t.closed_at >= ?2`,
+             ON t.area_id = wanted.value WHERE t.closed_at >= ?2 AND ${standsAlone('t')}`,
         )
         .bind(...args),
       this.#db
@@ -1246,6 +1249,8 @@ export class Reads {
              WHEN type NOT IN (${PROVED_TASK_TYPES}) THEN NULL
              WHEN status = 'closed' THEN CASE WHEN resolution = 'done' THEN 'done' ELSE 'retired' END
              WHEN status = 'deferred' THEN 'parked'
+             -- A request part of the task waits for a person, so the task does too.
+             WHEN ${hasOpenRequest('subtree.id')} THEN 'waiting'
              -- Waiting for you's rule (waitsOnPerson): an unanswered, ready task labelled human.
              -- Only its own blocks links hold it, so a held parent leaves it waiting.
              WHEN status = 'open'

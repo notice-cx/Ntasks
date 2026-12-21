@@ -233,8 +233,9 @@ describe('the Epics tab', () => {
     const views = await screen.findByRole('group', { name: 'View' });
     fireEvent.click(await within(views).findByRole('button', { name: 'Epics' }));
     expect(within(views).getByRole('button', { name: 'Epics' }).getAttribute('aria-pressed')).toBe('true');
-    expect(await epicRows('Waiting for you')).toEqual(['web-e5']);
-    expect(await epicRows('Moving')).toEqual(['web-k3m9']);
+    // web-k3m9.3 waits on the approval that is part of it, so its epic waits for you too.
+    expect(await epicRows('Waiting for you')).toEqual(['web-k3m9', 'web-e5']);
+    expect(screen.queryByRole('region', { name: 'Moving' })).toBeNull();
     expect(await epicRows('Every task done')).toEqual(['web-e7']);
     expect(await epicRows('No tasks')).toEqual(['web-e6']);
     // The Filter menu's filters narrow tasks, so the view leaves it out.
@@ -243,11 +244,12 @@ describe('the Epics tab', () => {
 
   it('shows each epic’s counts, and its sub-epics on request', async () => {
     renderApp('/tasks?project=web&view=epics', createFixtureTasksApi({ seed: epicSeed() }));
-    await epicRows('Moving');
+    await epicRows('Waiting for you');
     const moving = document.querySelector('[data-epic-row="web-k3m9"]') as HTMLElement;
-    // web-k3m9.1 is done of four; web-k3m9.3 and .4 wait on other tasks.
+    // web-k3m9.1 is done of four; web-k3m9.3 waits on your approval, which is part of it, and .4 on another task.
     expect(within(moving).getByLabelText('1 of 4 done')).toBeTruthy();
-    expect(within(moving).getByLabelText('2 blocked')).toBeTruthy();
+    expect(within(moving).getByLabelText('1 waiting for you')).toBeTruthy();
+    expect(within(moving).getByLabelText('1 blocked')).toBeTruthy();
     expect(moving.querySelector('[data-epic-week]')?.textContent).toBe('+1 this week');
 
     const waiting = document.querySelector('[data-epic-row="web-e5"]') as HTMLElement;
@@ -256,7 +258,7 @@ describe('the Epics tab', () => {
     expect(within(waiting).getByLabelText('1 waiting for you')).toBeTruthy();
     expect(document.querySelector('[data-epic-row="web-e5.1"]')).toBeNull();
     fireEvent.click(within(waiting).getByRole('button', { name: 'Show the sub-epics of web-e5' }));
-    expect(await epicRows('Waiting for you')).toEqual(['web-e5', 'web-e5.1']);
+    expect(await epicRows('Waiting for you')).toEqual(['web-k3m9', 'web-e5', 'web-e5.1']);
 
     const loose = await screen.findByRole('region', { name: 'Standalone tasks' });
     expect(loose.textContent).toMatch(/\d+ open/);
@@ -298,15 +300,16 @@ describe('the Epics tab', () => {
   it('says so when no epic matches the search', async () => {
     renderApp('/tasks?project=web&view=epics&q=nothing-like-this', createFixtureTasksApi({ seed: epicSeed() }));
     fireEvent.click(await screen.findByRole('button', { name: 'Clear search' }));
-    expect(await epicRows('Moving')).toEqual(['web-k3m9']);
+    expect(await epicRows('Waiting for you')).toContain('web-k3m9');
   });
 
   it('counts the whole project when the address holds a filter by custom field', async () => {
     renderApp('/tasks?project=web&view=epics&field.area=Email', createFixtureTasksApi({ seed: epicSeed() }));
-    expect(await epicRows('Moving')).toEqual(['web-k3m9']);
+    expect(await epicRows('Waiting for you')).toContain('web-k3m9');
     const moving = document.querySelector('[data-epic-row="web-k3m9"]') as HTMLElement;
     expect(within(moving).getByLabelText('1 of 4 done')).toBeTruthy();
-    expect(within(moving).getByLabelText('2 blocked')).toBeTruthy();
+    expect(within(moving).getByLabelText('1 waiting for you')).toBeTruthy();
+    expect(within(moving).getByLabelText('1 blocked')).toBeTruthy();
   });
 
   it('names the first day of the week as the server names it, whatever the time zone', () => {
@@ -428,7 +431,9 @@ describe('the project overview', () => {
     });
     await screen.findByRole('heading', { level: 1, name: 'Ship the new sign-in page' });
     const children = await screen.findByRole('region', { name: 'Tasks' });
-    expect(within(children).getByRole('img', { name: '7 of 10 done, 1 in progress, 2 blocked' })).toBeTruthy();
+    expect(
+      within(children).getByRole('img', { name: '7 of 10 done, 1 in progress, 1 waiting for you, 1 blocked' }),
+    ).toBeTruthy();
     const openList = within(children).getByRole('list', { name: 'Open tasks' });
     expect(within(openList).getAllByRole('listitem')).toHaveLength(3);
     const closedList = within(children).getByRole('list', { name: 'Closed tasks' });

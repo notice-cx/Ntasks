@@ -145,6 +145,29 @@ function history(nowMs: number, project: string, count: number, oldest: number):
   });
 }
 
+/**
+ * Work logged as it starts, for the burn-down: `count` tasks of `project`
+ * created and closed as done within one to four hours, each closed between 8
+ * and `oldest` days before `nowMs`, as agents file the work they are about to
+ * do. Like `history`, no board lists them.
+ */
+function loggedHistory(nowMs: number, project: string, count: number, oldest: number): FixtureTask[] {
+  const task = taskAt(nowMs);
+  const at = (ago: number) => new Date(nowMs - ago).toISOString();
+  return Array.from({ length: count }, (_, k) => {
+    const closedAgo = 8 * DAY + (((k * 6151 + 7) % 1000) / 1000) * (oldest - 8) * DAY;
+    const lived = (1 + ((k * 13) % 4)) * HOUR;
+    return task(project, `${project}-l${k + 1}`, `Logged task ${k + 1}`, {
+      status: 'closed',
+      createdAt: at(closedAgo + lived),
+      updatedAt: at(closedAgo),
+      closedAt: at(closedAgo),
+      closeReason: 'Finished.',
+      resolution: 'done',
+    });
+  });
+}
+
 export function fixtureSeed(nowMs: number, planning = false): FixtureSeed {
   const at = (ago: number) => new Date(nowMs - ago).toISOString();
   const day = (ahead: number) => new Date(nowMs + ahead * DAY).toISOString().slice(0, 10);
@@ -455,7 +478,12 @@ export function fixtureSeed(nowMs: number, planning = false): FixtureSeed {
     }),
   ];
 
-  tasks.push(...history(nowMs, 'web', 170, 54), ...history(nowMs, 'docs', 40, 21));
+  tasks.push(
+    ...history(nowMs, 'web', 170, 54),
+    ...history(nowMs, 'docs', 40, 21),
+    ...loggedHistory(nowMs, 'web', 140, 54),
+    ...loggedHistory(nowMs, 'docs', 20, 21),
+  );
 
   const comments = new Map<string, TaskComment[]>([
     [

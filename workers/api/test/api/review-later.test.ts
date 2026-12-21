@@ -274,7 +274,7 @@ describe('POST /api/tasks/:id/review-later', () => {
   });
 
   it('sets a pull-request approval aside from the board the web app reads, with the version it names', async () => {
-    const { created } = await engine.createTask(
+    const { task: merge, created } = await engine.createTask(
       project.id,
       {
         title: 'Merge the site',
@@ -294,6 +294,8 @@ describe('POST /api/tasks/:id/review-later', () => {
       externalLinks: { url: string }[];
     }[];
     const shown = rows.find((row) => row.id === gate)!;
+    // The approval is part of the task it holds, and the time still belongs to the approval.
+    expect((shown as { partOf?: string }).partOf).toBe(merge.id);
     // The board keeps the pull request the approval gates and no other link.
     expect(shown.externalLinks.map((link) => link.url)).toEqual(['https://github.com/example/site/pull/4']);
     // The store's read without links, which search and list_tasks page through, still reads none.
