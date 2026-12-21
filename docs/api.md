@@ -898,7 +898,7 @@ and hand-backs of the tasks waiting on an approval.
 | `owner_performed` | On an approval or a request to do steps only: the owner did the action, or the steps, themselves. On an open one it closes it as `done` with the reason `Done by the owner`, tells each task waiting on it that the owner did it and to check the result, and hands back the same waiting tasks as `approved`; on a closed approval it records the report. Either way it records `permission: none`, and the answer reads `option: "done"`: the same answer a person gives with Did it myself in the web app (`POST /api/gates/:id/performed`). A request's steps stay as the person left them: ticks come only from the person. |
 | `completed`, `obsolete`, `superseded`, `duplicate` | Retires the request with evidence: `already-handled`, `no-longer-needed` or `duplicate`. A duplicate approval must ask exactly what the one it names asks, and a duplicate request to do steps must have the same context and steps; the tasks waiting on it wait on that one instead. An approval, a request to do steps and a decision are never retired as `completed`. |
 | `routine` | Takes the `human` label off a task that needs no person, returning it to agents. |
-| `release` | Releases a task whose holder stopped working on it: `holder` names the holder, `assignment` the assignment `get_task` showed (null when it showed none), `inactive: true`, `activity_check` how that was checked, and `progress` what they left. With `assignment`, a task claimed again since, even under the same name, is refused. A task in progress becomes open; a blocked or deferred one keeps its status. |
+| `release` | Releases a task whose holder stopped working on it: `holder` names the holder, `assignment` the assignment `get_task` showed (null when it showed none), `inactive: true`, `activity_check` how that was checked, and `progress` what they left. A release without `assignment` is refused, and so is one whose task was claimed again since, even under the same name. A task in progress becomes open; a blocked or deferred one keeps its status. |
 
 Every call names `proposal_version`: the `proposalVersion` that `get_task`
 returned, the first 32 hexadecimal characters (128 bits) of the SHA-256 of
@@ -2141,7 +2141,8 @@ attributed to the session it names, and its answer says so with
 `outsideHold`. `reconcile_task` action `release` and
 `POST /api/tasks/:id/release` take the `assignment` the reader was shown
 beside `holder`, and refuse a release that names one that has ended, so
-neither frees a later claim. The web app always sends it.
+neither frees a later claim. `reconcile_task` requires it, and the web app
+always sends it.
 
 A person asks a task's holder to pause with `POST /api/tasks/:id/pause`.
 The web app's task reads then answer `pause`, null when there is none, and

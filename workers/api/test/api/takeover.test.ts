@@ -116,6 +116,33 @@ describe('a new assignment under the same name', () => {
     expect(await current(id)).toEqual(held);
   });
 
+  it('frees a stopped holder’s task for another agent only when its release names the current assignment', async () => {
+    const { id, second, held } = await takenOver();
+    const groomer = api({ principal: { ...WRITER, id: 'principal-groomer', name: 'agent-groomer' }, engine });
+    const release = {
+      workspace: WORKSPACE.id,
+      task: id,
+      action: 'release',
+      proposal_version: (await read<{ proposalVersion: string }>(agent, 'get_task', { task: id })).proposalVersion,
+      explanation: 'The second session went quiet.',
+      evidence: 'No activity from session-b for an hour.',
+      holder: WRITER.name,
+      inactive: true,
+      activity_check: 'session-b stopped answering.',
+      progress: 'Plans table shipped.',
+    };
+    // The holder's name alone also matches a newer claim under that name.
+    expect(await refusal(groomer, 'reconcile_task', release)).toMatch(/assignment \(required for action release/u);
+    // Null names a hold with no recorded assignment, which this one is not.
+    expect(await refusal(groomer, 'reconcile_task', { ...release, assignment: null })).toMatch(
+      /The assignment changed/u,
+    );
+    expect(await current(id)).toEqual(held);
+
+    await write(groomer, 'reconcile_task', { ...release, assignment: second });
+    expect(await current(id)).toMatchObject({ status: 'open', assignee: null, assignment: null });
+  });
+
   it('keeps a late report from the earlier session from becoming the new claim’s evidence', async () => {
     const { id, first, second, held } = await takenOver();
     for (const late of [
