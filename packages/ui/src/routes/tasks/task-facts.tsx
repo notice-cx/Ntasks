@@ -23,7 +23,7 @@ import { Badge } from '../../components/ui/badge';
 import { PriorityMark, StatusMark, TypeMark } from '../../components/ui/symbols';
 import { fieldAvailable, useCapabilities, useAreaFields, useUpdateTask } from '../../hooks/useTasks';
 import { fieldEditable, httpUrl, parseFieldInput, toggledOptions } from '../../lib/custom-fields';
-import { calendarDay, dayFrom, useTimeZone } from '../../lib/dates';
+import { calendarDay, calendarTime, dayFrom, useTimeZone } from '../../lib/dates';
 import { ageMs, fieldKeyName, fieldValueText, formatAge, formatMinutes, parseMinutes } from '../../lib/format';
 import {
   isAgentActor,
@@ -460,8 +460,20 @@ export function TaskFacts({
         />
       </div>
       {isInNext(task) ? (
-        <section aria-label="Next" className="mx-2 border-t border-border pt-3">
+        <section
+          aria-label="Next"
+          className="mx-2 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border pt-3 text-meta text-ink-2"
+        >
           <Badge>In Next</Badge>
+          {task.nextPlace?.until ? (
+            <span data-next-until="">
+              until{' '}
+              <time className="nums" dateTime={task.nextPlace.until}>
+                {calendarTime(task.nextPlace.until, nowMs, zone)}
+              </time>
+            </span>
+          ) : null}
+          {task.nextPlace?.source ? <span data-next-source="">set by {task.nextPlace.source}</span> : null}
         </section>
       ) : null}
       {task.createdAt || task.updatedAt || hasWorkDetails ? (

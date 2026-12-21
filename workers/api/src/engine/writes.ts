@@ -11,6 +11,7 @@ import {
   guardRefusalOf,
   KEEP_OPEN,
   NEXT_LABEL,
+  NEXT_METADATA,
   NTASKS_ACTOR,
   PAUSE_METADATA,
   ICON_SCHEMES,
@@ -3003,10 +3004,17 @@ export class Writes {
     const status = (columns.status as string | undefined) ?? current.status;
     if (status === 'in_progress' && current.startedAt === null) change('started_at', 'startedAt', at);
 
+    // Claiming or closing consumes the queue entry in the same write.
+    const leavesNext = write.close !== null || (status === 'in_progress' && current.status !== 'in_progress');
+    // A place in Next ends with the label, so a later add starts with no end and no source.
+    const dropsNext =
+      current.metadata[NEXT_METADATA] !== undefined && (leavesNext || write.removeLabels.includes(NEXT_LABEL));
+
     const revisedChecks = guardVerification(current, write);
-    if (write.metadata !== null || revisedChecks || dropsPause) {
+    if (write.metadata !== null || revisedChecks || dropsPause || dropsNext) {
       const metadata: Record<string, Json> = { ...current.metadata };
       if (dropsPause) delete metadata[PAUSE_METADATA];
+      if (dropsNext) delete metadata[NEXT_METADATA];
       if (revisedChecks) {
         metadata[VERIFICATION] = revisedChecks;
         if (write.reopen) {
@@ -3023,8 +3031,6 @@ export class Writes {
     }
 
     const labels = new Set(current.labels);
-    // Claiming or closing consumes the queue entry in the same write.
-    const leavesNext = write.close !== null || (status === 'in_progress' && current.status !== 'in_progress');
     const addLabels = write.addLabels.filter((label) => !labels.has(label) && !(leavesNext && label === NEXT_LABEL));
     const removeLabels = [...labels].filter(
       (label) => write.removeLabels.includes(label) || (leavesNext && label === NEXT_LABEL),

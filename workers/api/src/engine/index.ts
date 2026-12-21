@@ -21,6 +21,8 @@ export interface StoreEngine extends TaskEngine {
   readonly openGitHubDeploys: Writes['openGitHubDeploys'];
   readonly nextParkReturn: Reads['nextParkReturn'];
   readonly dueParks: Reads['dueParks'];
+  readonly nextNextEnd: Reads['nextNextEnd'];
+  readonly dueNextEnds: Reads['dueNextEnds'];
 }
 
 export function createEngine(db: Database, options: EngineOptions = {}): StoreEngine {
@@ -52,6 +54,8 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
     openGitHubDeploys: (...args) => writes.openGitHubDeploys(...args),
     nextParkReturn: () => reads.nextParkReturn(),
     dueParks: (time, limit) => reads.dueParks(time, limit),
+    nextNextEnd: () => reads.nextNextEnd(),
+    dueNextEnds: (time, limit) => reads.dueNextEnds(time, limit),
     listAreas: () => reads.listAreas(),
     home: (areaIds) => reads.home(goals, areaIds),
     areaOverview: (areaId, query) => reads.areaOverview(goals, areaId, query),

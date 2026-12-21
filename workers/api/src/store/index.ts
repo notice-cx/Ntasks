@@ -16,6 +16,7 @@ import type {
   Task,
   TaskEngine,
 } from '@ntasks/domain';
+import { NEXT_LABEL, nextPlacementOf } from '@ntasks/domain';
 import { DurableObject } from 'cloudflare:workers';
 import { signInSecrets, storedOrigin } from '../access/config.ts';
 import { serveApi } from '../api.ts';
@@ -26,6 +27,7 @@ import { deliverySignal } from '../engine/validate.ts';
 import { createEngine, type StoreEngine } from '../engine/index.ts';
 import { checkGitHubWork, type DeployScan } from '../github-check.ts';
 import { heldBy, runTaskTool, type ToolAnswer } from '../mcp/server.ts';
+import { endNextPlaces } from '../next-ends.ts';
 import { returnParked } from '../parked.ts';
 import { Refused } from '../refused.ts';
 import {
@@ -104,11 +106,12 @@ export class TaskStore extends DurableObject<Env> {
     // Synchronous, so it finishes before the object takes any request.
     migrate(ctx.storage);
     this.#tasks = this.#newEngine();
-    // Parks whose date passed while no alarm was set, such as before this code ran, come back on the next alarm.
-    // A failure is logged rather than thrown, which would reset the object; the next write or alarm sets it.
+    // Parks whose date passed, and places in Next whose end passed, while no alarm was set, such as before this
+    // code ran, are handled on the next alarm. A failure is logged rather than thrown, which would reset the
+    // object; the next write or alarm sets it.
     void ctx.blockConcurrencyWhile(() =>
-      this.#armParkReturn().catch((error: unknown) =>
-        console.error('Setting the alarm for parked tasks failed', error),
+      this.#armTimedWork().catch((error: unknown) =>
+        console.error('Setting the alarm for parked tasks and Next ends failed', error),
       ),
     );
   }
@@ -128,11 +131,13 @@ export class TaskStore extends DurableObject<Env> {
     });
     const engine = cachedReads(store, now);
     // A close as done with a pull request, or with a commit pushed before it: GitHub may have merged or deployed it already.
-    // A task parked until a date comes back on that date.
+    // A task parked until a date comes back on that date, and a place in Next with an end ends then.
     const checked = async <R extends { readonly task: Task }>(result: R): Promise<R> => {
       if (waitsOnGitHub(result.task)) await this.#checkGitHubIn(CHECK_DELAY_MS);
       if (result.task.status === 'deferred' && result.task.deferUntil !== null)
         await this.#alarmBy(Date.parse(result.task.deferUntil));
+      const until = result.task.labels.includes(NEXT_LABEL) ? nextPlacementOf(result.task)?.until : null;
+      if (until) await this.#alarmBy(Date.parse(until));
       return result;
     };
     return Object.freeze({
@@ -141,11 +146,13 @@ export class TaskStore extends DurableObject<Env> {
       openGitHubDeploys: store.openGitHubDeploys,
       nextParkReturn: store.nextParkReturn,
       dueParks: store.dueParks,
+      nextNextEnd: store.nextNextEnd,
+      dueNextEnds: store.dueNextEnds,
       createTask: async (...args: Parameters<TaskEngine['createTask']>) => checked(await engine.createTask(...args)),
-      // An Area turned back on can hold parks whose date passed while it was off.
+      // An Area turned back on can hold parks whose date passed while it was off, and places in Next that ended.
       updateArea: async (...args: Parameters<TaskEngine['updateArea']>) => {
         const area = await engine.updateArea(...args);
-        await this.#armParkReturn();
+        await this.#armTimedWork();
         return area;
       },
       writeTask: async (...args: Parameters<TaskEngine['writeTask']>) => {
@@ -162,7 +169,7 @@ export class TaskStore extends DurableObject<Env> {
           !result.replayed &&
           (write.others ?? []).some((other) => other.set?.status === 'deferred' || other.set?.deferUntil)
         )
-          await this.#armParkReturn();
+          await this.#armTimedWork();
         return result;
       },
     } satisfies StoreEngine);
@@ -179,10 +186,16 @@ export class TaskStore extends DurableObject<Env> {
     if (set === null || set > at) await this.ctx.storage.setAlarm(at);
   }
 
-  /** Sets the alarm for the earliest date a parked task waits for, and no sooner than `notBefore`. */
-  async #armParkReturn(notBefore = 0): Promise<void> {
-    const next = await this.#tasks.nextParkReturn();
-    if (next !== null) await this.#alarmBy(Math.max(Date.parse(next), notBefore));
+  /** Sets the alarm for the earliest date a parked task waits for or a place in Next ends at. Each kind waits
+   * no sooner than its own `notBefore`, so a refused return backs off without holding up a due end, and the
+   * other way round. */
+  async #armTimedWork(notBefore: { readonly parks?: number; readonly ends?: number } = {}): Promise<void> {
+    const kinds: [string | null, number][] = [
+      [await this.#tasks.nextParkReturn(), notBefore.parks ?? 0],
+      [await this.#tasks.nextNextEnd(), notBefore.ends ?? 0],
+    ];
+    const due = kinds.flatMap(([time, after]) => (time === null ? [] : [Math.max(Date.parse(time), after)]));
+    if (due.length > 0) await this.#alarmBy(Math.min(...due));
   }
 
   /** The workspace this store holds, from its name (storeName); null for an object no workspace names. */
@@ -204,23 +217,31 @@ export class TaskStore extends DurableObject<Env> {
 
   /**
    * The alarm, which keeps two clocks. First it returns the parked tasks
-   * whose date has come to open (parked.ts); a refused return waits
+   * whose date has come to open (parked.ts) and takes out of Next the tasks
+   * whose place there ended (next-ends.ts); a refused change waits
    * PARK_RETRY_MS, so one task the engine refuses cannot keep the alarm
    * firing. Then it asks GitHub about waiting work (askGitHub). An alarm set
-   * for a park can ask GitHub sooner than its own schedule would have, which
-   * only asks the same questions earlier.
+   * for timed work can ask GitHub sooner than its own schedule would have,
+   * which only asks the same questions earlier.
    */
   override async alarm(): Promise<void> {
     const workspaceId = this.#workspaceId();
     if (workspaceId === null) return;
-    const parks = await returnParked(this.#tasks, new Date().toISOString()).catch((error: unknown) => {
+    const now = new Date().toISOString();
+    const parks = await returnParked(this.#tasks, now).catch((error: unknown) => {
       console.error('Returning parked tasks failed', error);
       return null;
     });
+    const ends = await endNextPlaces(this.#tasks, now).catch((error: unknown) => {
+      console.error('Ending places in Next failed', error);
+      return null;
+    });
+    const backoff = (run: { readonly refused: readonly string[] } | null) =>
+      run === null || run.refused.length > 0 ? Date.now() + PARK_RETRY_MS : 0;
     try {
       await this.#askGitHub(workspaceId);
     } finally {
-      await this.#armParkReturn(parks === null || parks.refused.length > 0 ? Date.now() + PARK_RETRY_MS : 0);
+      await this.#armTimedWork({ parks: backoff(parks), ends: backoff(ends) });
     }
   }
 
@@ -272,8 +293,8 @@ export class TaskStore extends DurableObject<Env> {
     } finally {
       // Whether it landed or was refused, no answer cached before it may be served.
       this.#tasks = this.#newEngine();
-      // The rows may hold tasks parked until a date.
-      await this.#armParkReturn();
+      // The rows may hold tasks parked until a date, or in Next until a time.
+      await this.#armTimedWork();
     }
   }
 
@@ -306,8 +327,8 @@ export class TaskStore extends DurableObject<Env> {
     } finally {
       // Whether it landed or was refused, no answer cached before it may be served.
       this.#tasks = this.#newEngine();
-      // The rows may hold tasks parked until a date.
-      await this.#armParkReturn();
+      // The rows may hold tasks parked until a date, or in Next until a time.
+      await this.#armTimedWork();
     }
   }
 

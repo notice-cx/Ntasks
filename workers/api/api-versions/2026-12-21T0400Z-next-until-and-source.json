@@ -1,0 +1,12 @@
+{
+  "added": "`until` and `source` on `next` in `PATCH /api/tasks/:id`: a place in Next that ends at a time, after which Ntasks takes the task out of Next, and the plan that set it, whose changes leave another source's place as it is; and `nextPlace` on a task, its place's end, source, setter and time",
+  "shapes": {
+    "task": {
+      "nextPlace": "null|object",
+      "nextPlace.until": "null|string",
+      "nextPlace.source": "null|string",
+      "nextPlace.by": "string",
+      "nextPlace.at": "string"
+    }
+  }
+}

@@ -240,6 +240,20 @@ export interface LiveTask {
   assignment?: number | null;
   /** A person's request that the holder pause, and the holder's reply; null when there is none. */
   pause?: TaskPause | null;
+  /** Its place in Next, when that place has an end or a source; null when it has neither or the task is not in
+   * Next, and absent when the server sends none. */
+  nextPlace?: TaskNextPlace | null;
+}
+
+/** A place in Next that ends at a time or was set by a plan. Ntasks takes the task out of Next when it ends. */
+export interface TaskNextPlace {
+  /** When the place ends, as an ISO time; null when it has no end. */
+  until: string | null;
+  /** The plan that set it, as it named itself; null when it named none. */
+  source: string | null;
+  /** Who set it, and when. */
+  by: string;
+  at: string;
 }
 
 /** A pause request on a held task and the holder's reply. Ntasks records them; it stops no process. */
@@ -645,7 +659,7 @@ export interface TasksMoved {
 
 /** The fields an edit may change. */
 export interface TaskEdit {
-  next?: { queued: boolean; note?: string; reopen?: boolean };
+  next?: { queued: boolean; note?: string; reopen?: boolean; until?: string; source?: string };
   /** Take the task: the sender becomes its assignee and it moves to in progress. */
   claim?: true;
   status?: string;
