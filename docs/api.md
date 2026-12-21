@@ -2205,12 +2205,14 @@ A person sets a request aside in their own list until a time with
 or its history, and no other person's reads. Only a person may send it, with
 `tasks:decide`, in the web app or through a connected app; any other sender
 gets `403`. It takes the optional `Idempotency-Key` header, as the other
-writes do.
+writes do; a retry answers before any of the checks below, even once the
+request is answered.
 
 | Body field | What it holds |
 |---|---|
 | `areaId` | The task's Area |
 | `at` | When the request comes back, an ISO 8601 time after now and at most 366 days ahead, or `null` to bring it back now |
+| `proposalVersion` | Optional: the proposal version the person's page showed. Setting a time is refused with `409` and `field: "proposalVersion"` once the proposal has changed from it |
 
 It answers `{ task, reviewLater }`: the task as it stands, and until when it
 stays out of the person's list, which is the due date when that comes first,
@@ -2222,9 +2224,10 @@ The reads then name the person's times. `GET /api/tasks` answers
 `reviewLater`, the requests on the board that are set aside, by task id, each
 with the time it comes back. `GET /api/tasks/:id` answers `reviewLater`, that
 time or null, and `GET /api/home` leaves those requests out. A request comes
-back early when its proposal version or its due date changes or its priority
-rises, and stays back until the person sets it aside again. It drops out of
-`reviewLater` once it is answered.
+back early when its proposal version or its due date changes, its priority
+rises or it is handed back to its agent, and stays back until the person
+sets it aside again. Ticking one of a request's steps leaves it set aside. It
+drops out of `reviewLater` once it is answered.
 
 ### Errors
 

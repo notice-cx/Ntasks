@@ -41,14 +41,19 @@ export function reviewLaterUntil(
 export interface ReviewTimeEngine {
   /** The person's review times on these tasks; a task with none has no entry. */
   reviewTimes(person: string, taskIds: readonly string[]): Promise<readonly ReviewTime[]>;
-  /** Sets the person's review time on a task in the Area, replacing any; null takes it off. A retry with the
-   * same key and request changes nothing and answers `replayed: true`; the same key with another request is
-   * refused with `retry_conflict`. */
+  /** Sets the person's review time on a task in the Area, replacing any; null takes it off. A time names the
+   * task's version it was read from, and is refused as `version_conflict` once the task has changed since, so it
+   * is never kept for a request other than the one read. A retry with the same key and request changes nothing
+   * and answers `replayed: true`; the same key with another request is refused with `retry_conflict`. */
   setReviewTime(
     areaId: AreaId,
     taskId: string,
     person: string,
-    time: Omit<ReviewTime, 'taskId' | 'setAt'> | null,
+    time: (Omit<ReviewTime, 'taskId' | 'setAt'> & { readonly taskVersion: number }) | null,
     retry?: Retry,
   ): Promise<{ readonly replayed: boolean }>;
+  /** Whether an earlier setReviewTime with this retry identity landed in the last seven days; refused as
+   * `retry_conflict` when the key was used for another request. The API reads it before checking that the request
+   * still waits on someone and the time is still ahead, so a retry answers instead of being refused. */
+  recordedReviewTime(retry: Retry): Promise<boolean>;
 }

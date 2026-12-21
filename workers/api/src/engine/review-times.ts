@@ -4,7 +4,14 @@
  * tasks, never in them, so setting one changes no task, its version or its
  * history, and nobody else sees it.
  */
-import { TaskRefused, type AreaId, type Retry, type ReviewTime, type ReviewTimeEngine } from '@ntasks/domain';
+import {
+  guardRefusalOf,
+  TaskRefused,
+  type AreaId,
+  type Retry,
+  type ReviewTime,
+  type ReviewTimeEngine,
+} from '@ntasks/domain';
 import type { Database } from './database.ts';
 import * as check from './validate.ts';
 
@@ -51,7 +58,7 @@ export class ReviewTimes implements ReviewTimeEngine {
     areaId: AreaId,
     taskId: string,
     person: string,
-    time: Omit<ReviewTime, 'taskId' | 'setAt'> | null,
+    time: (Omit<ReviewTime, 'taskId' | 'setAt'> & { readonly taskVersion: number }) | null,
     retryInput?: Retry,
   ): Promise<{ readonly replayed: boolean }> {
     const retry = check.retry(retryInput);
@@ -77,6 +84,17 @@ export class ReviewTimes implements ReviewTimeEngine {
             .bind(person, taskId, time.at, time.proposalVersion, time.priority, now);
     try {
       await this.#db.batch([
+        // The request read is the one standing: a change since would have deleted the time this saves.
+        ...(time === null
+          ? []
+          : [
+              this.#db
+                .prepare(
+                  `INSERT INTO write_guard (ok, refusal)
+                   VALUES ((SELECT count(*) FROM tasks WHERE id = ?1 AND version = ?2) = 1, 'version_conflict')`,
+                )
+                .bind(taskId, time.taskVersion),
+            ]),
         // Times already past hold nothing back, so each write clears the person's own.
         this.#db.prepare('DELETE FROM review_times WHERE person = ?1 AND at <= ?2').bind(person, now),
         change,
@@ -95,13 +113,22 @@ export class ReviewTimes implements ReviewTimeEngine {
             ]),
       ]);
     } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const refusal = guardRefusalOf(message);
+      if (refusal !== null) throw new TaskRefused(refusal, `${taskId} changed after it was read; read it again.`);
       // The same request sent twice at once: the one that landed first answers both.
-      if (retry !== undefined && String(error).includes('UNIQUE constraint failed: write_receipts')) {
+      if (retry !== undefined && message.includes('UNIQUE constraint failed: write_receipts')) {
         if (await this.#replays(retry, cutoff)) return { replayed: true };
       }
       throw error;
     }
     return { replayed: false };
+  }
+
+  async recordedReviewTime(retryInput: Retry): Promise<boolean> {
+    const retry = check.retry(retryInput);
+    if (retry === undefined) return false;
+    return this.#replays(retry, new Date(Date.parse(this.#now()) - RECEIPT_MS).toISOString());
   }
 
   /** Whether this key already answered the same request; the same key with another request is refused. */

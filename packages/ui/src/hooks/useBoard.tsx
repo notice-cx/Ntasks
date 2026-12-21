@@ -35,12 +35,12 @@ const BoardsContext = createContext<BoardsRead | null>(null);
  * as for screenshots, nothing comes back on its own.
  */
 function useLaterReturns(
-  boards: readonly UseQueryResult<LiveTasksPayload, Error>[],
+  reads: readonly (LiveTasksPayload | undefined)[],
   fixed: number | undefined,
   combinedAt: number,
   comeBack: Dispatch<SetStateAction<number>>,
 ) {
-  const times = boards.flatMap((board) => Object.values(board.data?.reviewLater ?? {})).join(' ');
+  const times = reads.flatMap((read) => Object.values(read?.reviewLater ?? {})).join(' ');
   useEffect(() => {
     if (fixed !== undefined || times === '') return;
     const soonest = Math.min(
@@ -200,7 +200,13 @@ export function useBoard(filters: BoardFilters) {
     // `narrowedVersion` and `search.version` stand for those reads, as `shared` does for the others, and
     // `returns` for the time a decision set aside comes back.
   }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering, fixed, returns]);
-  useLaterReturns(shared.boards, fixed, combined.now, setReturns);
+  // A board filtered by custom field shows that read's requests, so its times count too.
+  useLaterReturns(
+    [...shared.boards.map((board) => board.data), ...(filtering ? [narrowed.data] : [])],
+    fixed,
+    combined.now,
+    setReturns,
+  );
   return combined.board;
 }
 

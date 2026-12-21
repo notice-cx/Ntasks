@@ -190,8 +190,8 @@ export async function pauseRoute(context: WriteContext, url: URL, request: Reque
 }
 
 /** POST /api/tasks/:id/review-later: a person setting a request aside until `at`, an ISO time, for themselves
- * alone, or with `at: null` bringing it back now. The task does not change; the answer is the task and until
- * when the request stays out of the person's list. */
+ * alone, or with `at: null` bringing it back now, with the `proposalVersion` their page showed when it names one.
+ * The task does not change; the answer is the task and until when the request stays out of the person's list. */
 export async function reviewLaterRoute(
   context: WriteContext,
   url: URL,
@@ -199,13 +199,17 @@ export async function reviewLaterRoute(
   taskId: string,
 ): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'review-later', { task: taskId });
-  only(body, ['projectId', 'at']);
+  only(body, ['projectId', 'at', 'proposalVersion']);
   const projectId = projectArg(body, 'projectId', 'http');
   if (!('at' in body)) refuse('invalid arguments: at (an ISO time after now, or null)');
   const at = body.at === null ? null : instantArg(body, 'at');
   if (at === undefined) refuse('invalid arguments: at (an ISO time after now, or null)');
+  const shown = shownOf(body);
   const now = context.now();
-  const set = await setReviewLater(context, projectId, taskId, at, now, retry(body));
+  const set = await setReviewLater(context, projectId, taskId, at, now, {
+    ...(shown === undefined ? {} : { shown }),
+    retry: retry(body),
+  });
   const [task] = await webTasks([await seen(context, set.task)], now);
   return writtenJson({ task, reviewLater: set.reviewLater }, set.replayed);
 }

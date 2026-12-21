@@ -6,7 +6,7 @@
  * Later list. The task, its version and history, and everyone else's reads
  * stay as they were.
  */
-import { reviewLaterUntil, waitsOnPerson, type ReviewTime, type Task } from '@ntasks/domain';
+import { reviewLaterUntil, TaskRefused, waitsOnPerson, type ReviewTime, type Task } from '@ntasks/domain';
 import type { Principal } from './auth.ts';
 import { areaOf, taskOf, type Reader } from './lookup.ts';
 import { Refused } from './refused.ts';
@@ -57,14 +57,18 @@ async function laterFrom(
   return later;
 }
 
+/** How many times a set-aside is read and saved again when the task changed between the two. */
+const ATTEMPTS = 3;
+
 /**
  * Sets the sender's time to review a request again, or with null takes it
  * off. Refused for a sender who is not a person, for a task that waits on
- * nobody, and for a time that is not after now or is more than
- * REVIEW_LATER_DAYS ahead. Answers until when the request now stays out of
- * the sender's list: the time, or its due time when that comes first. A
- * retry with the same key answers with the request as it stands now and
- * changes nothing.
+ * nobody, for a time that is not after now or is more than
+ * REVIEW_LATER_DAYS ahead, and, when `shown` names the proposal version the
+ * person's page showed, once the proposal has changed from it. Answers until
+ * when the request now stays out of the sender's list: the time, or its due
+ * time when that comes first. A retry with the same key answers with the
+ * request as it stands now and changes nothing, before any of these checks.
  */
 export async function setReviewLater(
   reader: Reader,
@@ -72,26 +76,48 @@ export async function setReviewLater(
   taskId: string,
   at: string | null,
   now: string,
-  retryRequest?: RetryRequest,
+  { shown, retry: retryRequest }: { readonly shown?: string; readonly retry?: RetryRequest } = {},
 ): Promise<{ readonly task: Task; readonly reviewLater: string | null; readonly replayed: boolean }> {
   const person = reviewerOf(reader.principal);
   if (person === null)
     throw new Refused('forbidden', 'Only a person can set a request aside for later, for themselves.');
   const area = await areaOf(reader, areaId, 'id', 'read', true);
-  const task = await taskOf(reader, area, taskId);
   const retry = await retryOf(reader.principal, retryRequest);
-  const set = async (time: Omit<ReviewTime, 'taskId' | 'setAt'> | null) => {
-    try {
-      return await reader.engine.setReviewTime(area.id, task.id, person, time, retry);
-    } catch (error) {
-      throw fromEngine(error, { keyed: retry !== undefined });
-    }
+  const keyed = { keyed: retry !== undefined };
+  const replay = async () => {
+    const task = await taskOf(reader, area, taskId);
+    return { task, reviewLater: (await reviewLaterOf(reader, [task], now))[task.id] ?? null, replayed: true };
   };
-  if (at === null) {
-    const { replayed } = await set(null);
-    const later = replayed ? await reviewLaterOf(reader, [task], now) : {};
-    return { task, reviewLater: later[task.id] ?? null, replayed };
+  if (retry !== undefined) {
+    let recorded: boolean;
+    try {
+      recorded = await reader.engine.recordedReviewTime(retry);
+    } catch (error) {
+      throw fromEngine(error, keyed);
+    }
+    if (recorded) return replay();
   }
+  for (let attempt = 1; ; attempt += 1) {
+    const task = await taskOf(reader, area, taskId);
+    const time = at === null ? null : await timeFor(task, at, now, shown);
+    try {
+      const { replayed } = await reader.engine.setReviewTime(area.id, task.id, person, time, retry);
+      if (replayed) return replay();
+      return {
+        task,
+        reviewLater: time === null ? null : reviewLaterUntil(time, task, time.proposalVersion, now),
+        replayed,
+      };
+    } catch (error) {
+      // Another write changed the task between the read and the save: read it again and check it again.
+      if (error instanceof TaskRefused && error.refusal === 'version_conflict' && attempt < ATTEMPTS) continue;
+      throw fromEngine(error, keyed);
+    }
+  }
+}
+
+/** The review time to save for a request as read, or the refusal of it. */
+async function timeFor(task: Task, at: string, now: string, shown: string | undefined) {
   if (!waitsOnPerson(task))
     throw new Refused('state', `${task.id} waits on nobody, so there is no request to review later.`, undefined, 'at');
   const ms = Date.parse(at);
@@ -102,12 +128,13 @@ export async function setReviewLater(
       undefined,
       'at',
     );
-  const time = {
-    at: new Date(ms).toISOString(),
-    proposalVersion: await proposalVersionOf(task),
-    priority: task.priority,
-  };
-  const { replayed } = await set(time);
-  if (replayed) return { task, reviewLater: (await reviewLaterOf(reader, [task], now))[task.id] ?? null, replayed };
-  return { task, reviewLater: reviewLaterUntil(time, task, time.proposalVersion, now), replayed };
+  const proposalVersion = await proposalVersionOf(task);
+  if (shown !== undefined && shown !== proposalVersion)
+    throw new Refused(
+      'state',
+      'refused: proposalVersion: The request changed after you saw it; show it again.',
+      'The request changed after you saw it; show it again.',
+      'proposalVersion',
+    );
+  return { at: new Date(ms).toISOString(), proposalVersion, priority: task.priority, taskVersion: task.version };
 }

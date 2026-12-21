@@ -6,7 +6,7 @@
 import { type Area, type AreaId, type Task, type TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
-import { clock, newProject, OWNER } from '../engine/helpers.ts';
+import { AGENT, clock, newProject, OWNER } from '../engine/helpers.ts';
 import { api, get, ORIGIN, send, WRITER, type TestApi } from './helpers.ts';
 
 /** Two people who both review the workspace's requests, in every Area or only those named. */
@@ -194,6 +194,83 @@ describe('POST /api/tasks/:id/review-later', () => {
     expect(((await again.json()) as { reviewLater: unknown }).reviewLater).toBeNull();
     expect((await seenBy(alex, asked)).board).toBeNull();
     expect((await post(second)).status).toBe(409);
+    // Once the request is answered, the retry still answers rather than refusing a request that waits on nobody.
+    expect(
+      (await send(sam, 'POST', `/api/tasks/${asked.id}/respond`, { projectId: project.id, response: 'Blue' })).status,
+    ).toBe(200);
+    const answered = await post(first);
+    expect(answered.status).toBe(200);
+    expect(answered.headers.get('idempotent-replayed')).toBe('true');
+  });
+
+  it('refuses a request whose proposal changed after the page showed it', async () => {
+    const asked = await request({ title: 'Approve the banner' });
+    const at = new Date(Date.parse(time.now()) + 3_600_000).toISOString();
+    const path = `/api/tasks/${asked.id}/review-later`;
+    const stale = await send(alex, 'POST', path, { projectId: project.id, at, proposalVersion: '0'.repeat(32) });
+    expect(stale).toMatchObject({ status: 409, body: { field: 'proposalVersion' } });
+    const { proposalVersion } = (await get(alex, `/api/tasks/${asked.id}?project=${project.id}`)).body;
+    expect((await send(alex, 'POST', path, { projectId: project.id, at, proposalVersion })).body.reviewLater).toBe(at);
+  });
+
+  it('saves no time for a request that changed after it was read', async () => {
+    const asked = await request({ title: 'Approve the schedule' });
+    await engine.writeTask(
+      project.id,
+      asked.id,
+      { expectedVersion: asked.version, set: { title: 'Approve the new schedule' } },
+      OWNER,
+    );
+    const at = new Date(Date.parse(time.now()) + 3_600_000).toISOString();
+    await expect(
+      engine.setReviewTime(project.id, asked.id, 'person:alex', {
+        at,
+        proposalVersion: 'a'.repeat(32),
+        priority: asked.priority,
+        taskVersion: asked.version,
+      }),
+    ).rejects.toMatchObject({ refusal: 'version_conflict' });
+    expect(await engine.reviewTimes('person:alex', [asked.id])).toEqual([]);
+  });
+
+  it('keeps a request aside while one of its steps is ticked, and drops the time once it is done', async () => {
+    const waiting = await request({ title: 'Ship the site' });
+    const { created } = await engine.writeTask(
+      project.id,
+      waiting.id,
+      {
+        expectedVersion: waiting.version,
+        requestAction: {
+          title: 'Update the site',
+          context: 'The site runs the old release.',
+          steps: [{ text: 'Back up the database.' }, { text: 'Update to the merged commit.' }],
+        },
+      },
+      AGENT,
+    );
+    const gate = (await engine.getTask(project.id, created[0]!.id))!;
+    const at = new Date(Date.parse(time.now()) + 7 * 86_400_000).toISOString();
+    expect((await later(alex, gate, at)).body.reviewLater).toBe(at);
+    const { proposalVersion } = (await get(sam, `/api/tasks/${gate.id}?project=${project.id}`)).body;
+    const tick = (step: number) =>
+      send(sam, 'POST', `/api/gates/${gate.id}/steps`, { projectId: project.id, step, done: true, proposalVersion });
+    expect((await tick(1)).status).toBe(200);
+    expect((await seenBy(alex, gate)).board).toBe(at);
+    expect((await tick(2)).status).toBe(200);
+    expect(await engine.reviewTimes('person:alex', [gate.id])).toEqual([]);
+  });
+
+  it('drops the time of a request handed back, so a later request on the task is not held back', async () => {
+    const asked = await request({ title: 'Tell me the budget' });
+    const at = new Date(Date.parse(time.now()) + 7 * 86_400_000).toISOString();
+    await later(alex, asked, at);
+    expect(
+      (await send(sam, 'POST', `/api/tasks/${asked.id}/respond`, { projectId: project.id, response: 'About 900' }))
+        .status,
+    ).toBe(200);
+    // Handed back open, without its human label: only that brings it back here.
+    expect(await engine.getTask(project.id, asked.id)).toMatchObject({ status: 'open', labels: [] });
+    expect(await engine.reviewTimes('person:alex', [asked.id])).toEqual([]);
   });
 
   it('never brings an answered request back as one waiting', async () => {

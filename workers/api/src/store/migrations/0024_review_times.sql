@@ -3,7 +3,7 @@
 -- does the task. `proposal_version` and `priority` are the request as the
 -- person set it aside: once its proposal changes or its priority rises, it
 -- is back in their list. Nothing here changes a row a store already holds:
--- it adds a table, its index and a trigger that only deletes from that table.
+-- it adds a table, its index and triggers that only delete from that table.
 CREATE TABLE review_times (
   -- The person's stable principal id, such as person:<user id>.
   person TEXT NOT NULL CHECK (length(person) BETWEEN 1 AND 255),
@@ -41,7 +41,23 @@ BEGIN
       OR NEW.description IS NOT OLD.description
       OR NEW.acceptance IS NOT OLD.acceptance
       OR NEW.choices IS NOT OLD.choices
-      OR NEW.steps IS NOT OLD.steps
       OR NEW.due_at IS NOT OLD.due_at
+      -- A step's text or command, as the proposal reads them; a tick on one step leaves the request as asked.
+      OR (
+        SELECT json_group_array(json_array(json_extract(value, '$.text'), json_extract(value, '$.command')))
+        FROM (SELECT value FROM json_each(coalesce(NEW.steps, '[]')) ORDER BY key)
+      ) IS NOT (
+        SELECT json_group_array(json_array(json_extract(value, '$.text'), json_extract(value, '$.command')))
+        FROM (SELECT value FROM json_each(coalesce(OLD.steps, '[]')) ORDER BY key)
+      )
     );
+END;
+
+-- A request handed back to its agent no longer waits on anyone, so a time
+-- set for it would otherwise hold back a later request on the same task.
+CREATE TRIGGER review_times_return_on_handback
+AFTER DELETE ON task_labels
+WHEN OLD.label = 'human'
+BEGIN
+  DELETE FROM review_times WHERE task_id = OLD.task_id;
 END;

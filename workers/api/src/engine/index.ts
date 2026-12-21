@@ -37,6 +37,7 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
   return {
     reviewTimes: (person, taskIds) => reviewTimes.reviewTimes(person, taskIds),
     setReviewTime: (...args) => reviewTimes.setReviewTime(...args),
+    recordedReviewTime: (retry) => reviewTimes.recordedReviewTime(retry),
     ruleActivity: (scope, limit) => rules.activity(scope, limit),
     listRules: (scope) => rules.list(scope),
     rule: (scope, id) => rules.get(scope, id),

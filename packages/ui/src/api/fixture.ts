@@ -452,21 +452,30 @@ export function createFixtureTasksApi({
   /** Every change, in order, as the change feed lists it. */
   const changes: TaskChange[] = [];
 
+  /** A person's time to review a request again, with the request as they set it aside. */
+  interface FixtureReviewTime {
+    at: string;
+    proposalVersion: string;
+    priority: number;
+    /** The request's status, due date and whether it waits on a person, which the server's triggers watch. */
+    standing: string;
+  }
+
   /** The signed-in person's times to review requests again, by workspace and then task id, as each workspace's
    * store keeps one set for each person. */
-  const reviewTimes = new Map<string, Map<string, { at: string; proposalVersion: string; priority: number }>>();
+  const reviewTimes = new Map<string, Map<string, FixtureReviewTime>>();
 
-  function reviewTimesHere(): Map<string, { at: string; proposalVersion: string; priority: number }> {
+  function reviewTimesHere(): Map<string, FixtureReviewTime> {
     const key = space?.workspaceId ?? '';
     const found = reviewTimes.get(key);
     if (found !== undefined) return found;
-    const fresh = new Map<string, { at: string; proposalVersion: string; priority: number }>();
+    const fresh = new Map<string, FixtureReviewTime>();
     reviewTimes.set(key, fresh);
     return fresh;
   }
 
   /** What the person was asked, so an edit to it brings a request back early, as the server's proposal version
-   * does: the fixture's own proposalVersion stays as seeded when a task is edited. */
+   * does: the fixture's own proposalVersion stays as seeded when a task is edited. A tick on a step is no edit. */
   function proposalOf(task: FixtureTask): string {
     return JSON.stringify([
       task.proposalVersion ?? null,
@@ -475,14 +484,33 @@ export function createFixtureTasksApi({
       task.description,
       task.acceptance ?? null,
       task.choices ?? null,
-      task.steps ?? null,
+      task.steps?.map((step) => [step.text, step.command ?? null]) ?? null,
     ]);
+  }
+
+  function standingOf(task: FixtureTask): string {
+    return JSON.stringify([task.status, task.dueAt ?? null, task.labels.includes('human')]);
+  }
+
+  /** As the server's triggers do on each write: a request whose proposal, status or due date changed, whose
+   * priority rose or that was handed back loses its time, so undoing the change does not set it aside again. */
+  function returnChanged(task: FixtureTask): void {
+    for (const times of reviewTimes.values()) {
+      const time = times.get(task.id);
+      if (time === undefined) continue;
+      if (
+        time.proposalVersion !== proposalOf(task) ||
+        time.standing !== standingOf(task) ||
+        task.priority < time.priority
+      )
+        times.delete(task.id);
+    }
   }
 
   /** Until when a request stays in the person's Later list, as the server reads it; null once it is back. */
   function laterUntil(task: FixtureTask): string | null {
     const time = reviewTimesHere().get(task.id);
-    if (time === undefined || inboxAsk(withLinks(task)) === null) return null;
+    if (time === undefined || inboxAsk(withLinks(task)) === null || time.standing !== standingOf(task)) return null;
     return reviewLaterUntil(
       time,
       { priority: task.priority, dueAt: task.dueAt ?? null },
@@ -521,6 +549,7 @@ export function createFixtureTasksApi({
     task.updatedAt = at;
     // A change to the task, which a comment is not, comes after every drop it relied on, as the Worker counts them.
     if (kind !== 'commented') task.reliesOnDropped = [];
+    returnChanged(task);
     if (task.assignee === FIXTURE_ACTOR) task.lastActivityAt = at;
     logChange(task, kind, fields);
     return at;
@@ -1928,7 +1957,7 @@ export function createFixtureTasksApi({
         reply: null,
       };
     },
-    async reviewLater(id, key, at) {
+    async reviewLater(id, key, at, options) {
       reach();
       const task = find(id, key);
       if (at === null) {
@@ -1945,10 +1974,12 @@ export function createFixtureTasksApi({
       const ms = Date.parse(at);
       if (!(ms > now()) || ms - now() > 366 * DAY)
         throw new ApiError('at must be a time after now and at most 366 days ahead', 400, 'invalid_request', 'at');
+      sameProposal(task, options?.proposalVersion ?? null);
       reviewTimesHere().set(task.id, {
         at: new Date(ms).toISOString(),
         proposalVersion: proposalOf(task),
         priority: task.priority,
+        standing: standingOf(task),
       });
       return laterUntil(task);
     },

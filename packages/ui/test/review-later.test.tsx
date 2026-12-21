@@ -82,9 +82,29 @@ describe('review later', () => {
     task.priority = Math.max(0, task.priority - 1);
     expect((await api.board('web')).reviewLater).not.toHaveProperty('web-d4x1');
 
-    await api.reviewLater!('web-d4x1', 'web', tomorrow);
+    // A due date before the time comes first.
     task.dueAt = new Date(Date.now() + 3_600_000).toISOString();
+    await api.reviewLater!('web-d4x1', 'web', tomorrow);
     expect((await api.board('web')).reviewLater?.['web-d4x1']).toBe(task.dueAt);
+    // A due date changed afterwards brings it back, even to a later one.
+    await api.updateTask('web-d4x1', 'web', {
+      dueAt: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10),
+    });
+    expect((await api.board('web')).reviewLater).not.toHaveProperty('web-d4x1');
+  });
+
+  it('keeps a request back once a priority rise is undone, and refuses one changed since the page showed it', async () => {
+    const api = createFixtureTasksApi();
+    const task = api.state.tasks.find((entry) => entry.id === 'web-d4x1')!;
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    const priority = task.priority;
+    await api.reviewLater!('web-d4x1', 'web', tomorrow);
+    await api.updateTask('web-d4x1', 'web', { priority: Math.max(0, priority - 1) });
+    await api.updateTask('web-d4x1', 'web', { priority });
+    expect((await api.board('web')).reviewLater).not.toHaveProperty('web-d4x1');
+    await expect(api.reviewLater!('web-d4x1', 'web', tomorrow, { proposalVersion: 'f'.repeat(32) })).rejects.toThrow(
+      /changed after this page showed it/u,
+    );
   });
 
   it('answers until when, leaves it off Home meanwhile, and brings it back once its wording is edited', async () => {

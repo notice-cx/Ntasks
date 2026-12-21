@@ -41,29 +41,28 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
 
   function choose(at: string) {
     const scope = { id: task.id, project: task.project };
-    set.mutate(
-      { ...scope, at },
-      {
-        onSuccess: (until) => {
-          // The server answers its own time: the due time when that comes first, or none when it is already due.
-          if (until === null) {
-            toast(`${task.id} is already due, so it stays in your list`);
-            return;
-          }
-          toast.success(`${task.id} comes back to your list ${backLabel(until, Date.now(), zone)}`, {
-            action: {
-              label: 'Undo',
-              onClick: () =>
-                set.mutate(
-                  { ...scope, at: null },
-                  { onError: (cause) => toast.error(failure(cause, `${task.id} could not be brought back`)) },
-                ),
+    // Awaited rather than given to mutate: the refresh that moves the request to Later can unmount this menu
+    // before the success callbacks of mutate would run.
+    void set.mutateAsync({ ...scope, at, proposalVersion: task.proposalVersion ?? null }).then(
+      (until) => {
+        // The server answers its own time: the due time when that comes first, or none when it is already due.
+        if (until === null) {
+          toast(`${task.id} is already due, so it stays in your list`);
+          return;
+        }
+        toast.success(`${task.id} comes back to your list ${backLabel(until, Date.now(), zone)}`, {
+          action: {
+            label: 'Undo',
+            onClick: () => {
+              void set
+                .mutateAsync({ ...scope, at: null })
+                .catch((cause: unknown) => toast.error(failure(cause, `${task.id} could not be brought back`)));
             },
-          });
-          onSet?.();
-        },
-        onError: (cause) => toast.error(failure(cause, `${task.id} could not be set aside`)),
+          },
+        });
+        onSet?.();
       },
+      (cause: unknown) => toast.error(failure(cause, `${task.id} could not be set aside`)),
     );
   }
 
