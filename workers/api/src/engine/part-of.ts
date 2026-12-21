@@ -1,18 +1,19 @@
 /**
  * Which gates are part of a task (`Task.partOf`), as SQL over a `tasks` row.
- * A gate a person answers that exactly one task waits on, where that task is
- * in the gate's Area and is no gate itself, is part of that task: lists and
- * counts show that one task. Any other gate stays its own item. The rule is
- * read from the links alone, so tasks that already wait on such a gate show
- * as one item without any change to what is stored.
+ * A gate a person answers that exactly one task other than a gate waits on,
+ * where that task is in the gate's Area, is part of that task: lists and
+ * counts show that one task. Another gate waiting on it, such as a request
+ * asked after it, does not count. Any other gate stays its own item. The rule
+ * is read from the links alone, so tasks that already wait on such a gate
+ * show as one item without any change to what is stored.
  */
 
 /** The id of the task gate row `g` is part of, or NULL. task_edges_by_dependency reaches its waiting tasks. */
 export function ownerOf(g: string): string {
   return `CASE WHEN ${g}.type = 'gate' AND coalesce(${g}.await_type, 'human') = 'human' THEN (
-    SELECT CASE WHEN count(*) = 1 AND min(w.area_id = ${g}.area_id AND w.type <> 'gate') THEN min(w.id) END
+    SELECT CASE WHEN count(*) = 1 AND min(w.area_id = ${g}.area_id) THEN min(w.id) END
     FROM task_edges e INDEXED BY task_edges_by_dependency CROSS JOIN tasks w ON w.id = e.task_id
-    WHERE e.depends_on_id = ${g}.id AND e.type = 'blocks'
+    WHERE e.depends_on_id = ${g}.id AND e.type = 'blocks' AND w.type <> 'gate'
   ) END`;
 }
 

@@ -152,6 +152,25 @@ describe('a request that one task waits on', () => {
     await read(agent, 'request_human_approval', { task: task.id, ...ASK });
     expect(await engine.projectProgress(area.id, epic)).toMatchObject({ total: 1, waiting: 1 });
   });
+
+  it('stays part of its task when a later request also waits on it', async () => {
+    const area = await newProject(engine);
+    const { task, gate } = await twin(area, 'Add your contact details to the press pack');
+    const later = await twin(area, 'Send the first press pitches');
+    // The later request waits on the first, as a person's steps that need their earlier ones done.
+    const { version } = (await engine.getTask(area.id, later.gate))!;
+    await engine.writeTask(
+      area.id,
+      later.gate,
+      { expectedVersion: version, addLinks: [{ taskId: gate, type: 'blocks' }] },
+      OWNER,
+    );
+
+    const { tasks } = await listed(area);
+    expect(tasks.map((row) => row.id).sort()).toEqual([task, later.task].sort());
+    expect(tasks.find((row) => row.id === task)?.requests?.map((request) => request.id)).toEqual([gate]);
+    expect(tasks.find((row) => row.id === later.task)?.requests?.map((request) => request.id)).toEqual([later.gate]);
+  });
 });
 
 describe('a gate that stays its own item', () => {

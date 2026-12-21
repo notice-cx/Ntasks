@@ -433,12 +433,12 @@ export interface Task {
   /** The tasks that depend on this one. */
   readonly dependents: readonly TaskLink[];
   /**
-   * On a gate a person answers that exactly one task waits on, where that
-   * task is in the gate's Area and is not a gate itself: that task's id. The
-   * gate is then part of that task: lists and counts show the one task, with
-   * the gate among its `requests`. Null on any other gate, which stays its own
-   * item, such as one that holds no task or holds several, and on every other
-   * task.
+   * On a gate a person answers that exactly one task other than a gate waits
+   * on, where that task is in the gate's Area: that task's id. Other gates
+   * waiting on it do not count. The gate is then part of that task: lists and
+   * counts show the one task, with the gate among its `requests`. Null on any
+   * other gate, which stays its own item, such as one that holds no task or
+   * holds several, and on every other task.
    */
   readonly partOf: string | null;
   /** The gates not closed whose `partOf` is this task, ordered by id. */
@@ -477,18 +477,19 @@ export interface Task {
 
 /**
  * The task a gate is part of, as `Task.partOf` names it, from the gate and
- * every task that waits on it through a `blocks` link: the one such task
- * when there is exactly one, it is in the gate's Area and it is no gate,
- * and a person answers the gate. Null otherwise: the gate stays its own item.
- * The task store works the same rule out in SQL.
+ * every task that waits on it through a `blocks` link: of those that are no
+ * gate, the one when there is exactly one and it is in the gate's Area, and a
+ * person answers the gate. Null otherwise: the gate stays its own item. The
+ * task store works the same rule out in SQL.
  */
 export function partOfTask(
   gate: { readonly type: TaskType; readonly awaitType: string | null; readonly area: string },
   waiting: readonly { readonly id: string; readonly type: TaskType; readonly area: string }[],
 ): string | null {
-  if (gate.type !== 'gate' || (gate.awaitType ?? 'human') !== 'human' || waiting.length !== 1) return null;
-  const [only] = waiting;
-  return only !== undefined && only.area === gate.area && only.type !== 'gate' ? only.id : null;
+  if (gate.type !== 'gate' || (gate.awaitType ?? 'human') !== 'human') return null;
+  const work = waiting.filter((task) => task.type !== 'gate');
+  const [only] = work;
+  return work.length === 1 && only !== undefined && only.area === gate.area ? only.id : null;
 }
 
 /**

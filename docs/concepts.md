@@ -523,15 +523,17 @@ Some steps only a person can take. Ntasks asks a person in three ways:
 
 An approval or a request to do steps is stored as a task of its own, with its
 own id and history, and the task it holds waits on it. When exactly one task
-waits on it, that task is in the same Area, and that task is not itself an
-approval or a request, the request is **part of** that task. Lists and counts
-then show only the task: `list_tasks`, the Area overview, the Recent activity
-chart of open tasks and the web app's Tasks page. The task's `requests` lists each
-request that is part of it and is not closed, and the request's `partOf` names
-the task. In the web app the task waits in Waiting for you, and its page shows
-what the request asks with its answers, such as Approve and Decline. Every
-answer still goes to the request, so its proposal version, its answer comment
-on a pull request and the auto-merge Approve turns on work as before.
+that is not itself an approval or a request waits on it, and that task is in
+the same Area, the request is **part of** that task. Another approval or
+request that waits on it, such as one asked after it, does not count. Lists
+and counts then show only the task: `list_tasks`, the Area overview, the
+Recent activity chart of open tasks, Project progress and the web app's Tasks
+page. The task's `requests` lists each request that is part of it and is not
+closed, and the request's `partOf` names the task. In the web app the task
+waits in Waiting for you, and its page shows what the request asks with its
+answers, such as Approve and Decline. Every answer still goes to the request,
+so its proposal version, its answer comment on a pull request and the
+auto-merge Approve turns on work as before.
 
 Any other request stays its own item in lists and counts:
 
