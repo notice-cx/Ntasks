@@ -376,6 +376,106 @@ export const core: readonly Check[] = [
     },
   },
   {
+    id: 'state-26-each-claim-gets-its-own-assignment',
+    rule: 'STATE-26',
+    level: 'core',
+    title:
+      "Each claim, re-claim and hand-over gets an assignment no earlier claim had, which the holder's own changes and comments keep and a release clears",
+    async run(context) {
+      const api = context.api();
+      const otherActor = await actorOf(context, 'otherAgent');
+      const id = await file(context);
+      const claim = answered(await api.claim(id), `claiming ${id}`);
+      const first = (await taskOf(api, id)).assignment;
+      expect(
+        Number.isInteger(first) && (first as number) >= 1,
+        `${id}'s assignment after the claim is ${JSON.stringify(first)}, not a whole number from 1`,
+      );
+      if (claim.assignment !== undefined) same(claim.assignment, first, 'the assignment the claim answered');
+      answered(await api.comment(id, 'Started on the parser.'), `commenting on ${id}`);
+      answered(await api.update(id, { title: context.unique('renamed') }), `renaming ${id}`);
+      same((await taskOf(api, id)).assignment, first, `${id}'s assignment after its holder commented and renamed it`);
+      answered(await api.update(id, { assignee: '' }), `releasing ${id}`);
+      same((await taskOf(api, id)).assignment ?? null, null, `${id}'s assignment once nobody holds it`);
+      answered(await api.claim(id), `claiming ${id} again`);
+      const second = (await taskOf(api, id)).assignment;
+      expect(
+        Number.isInteger(second) && second !== first,
+        `${id}'s assignment after the same sender claimed it again is ${JSON.stringify(second)}, the first was ${first}`,
+      );
+      answered(await api.update(id, { assignee: otherActor }), `handing ${id} over`);
+      const third = (await taskOf(api, id)).assignment;
+      expect(
+        Number.isInteger(third) && third !== first && third !== second,
+        `${id}'s assignment after the hand-over is ${JSON.stringify(third)}, the earlier claims had ${first} and ${second}`,
+      );
+    },
+  },
+  {
+    id: 'state-26-ended-assignment-refused',
+    rule: 'STATE-26',
+    level: 'core',
+    title:
+      'A release, hand-over, close, claim, work details or release by another sender naming an assignment that has ended is refused and changes nothing, while the one in effect goes through',
+    async run(context) {
+      const api = context.api();
+      const otherActor = await actorOf(context, 'otherAgent');
+      const id = await file(context);
+      answered(await context.setup().claim(id), `claiming ${id}`);
+      const ended = (await taskOf(context.setup(), id)).assignment;
+      expect(Number.isInteger(ended), `${id}'s read shows no assignment for its claim: ${JSON.stringify(ended)}`);
+      answered(await context.setup().update(id, { assignee: '' }), `releasing ${id}`);
+      answered(await context.setup().claim(id, { work: { next: 'Write the parser' } }), `claiming ${id} again`);
+      const read = answered(await context.setup().read(id), `reading ${id}`);
+      const current = read.task.assignment as number;
+      const stale = { assignment: ended as number };
+      const other = context.api('otherAgent');
+      for (const [what, write] of [
+        ['a release', () => api.update(id, { assignee: '' }, stale)],
+        ['a hand-over', () => api.update(id, { assignee: otherActor }, stale)],
+        ['a close', () => api.close(id, { reason: 'Done', link: 'https://example.com/done' }, stale)],
+        ['a claim', () => api.claim(id, stale)],
+        [
+          'work details',
+          () => api.comment(id, 'Opened the pull request.', { ...stale, work: { pr: 'https://example.com/pull/9' } }),
+        ],
+        [
+          "another sender's release",
+          () =>
+            other.relay(
+              id,
+              {
+                action: 'release',
+                proposalVersion: read.proposalVersion ?? '',
+                holder: read.task.assignee!,
+                inactive: true,
+                activityCheck: 'The holder answered no message for a week and its session is closed.',
+                progress: 'Next step was to write the parser.',
+                explanation: 'The holder stopped.',
+                evidence: 'Its session shows no activity.',
+              },
+              stale,
+            ),
+        ],
+      ] as const) {
+        const before = await snapshot(api, id);
+        refused(await write(), `${what} naming the ended assignment ${ended}`);
+        await unchanged(api, id, before, `the refused ${what}`);
+      }
+      answered(
+        await api.comment(id, 'Opened the pull request.', {
+          assignment: current,
+          work: { pr: 'https://example.com/pull/9' },
+        }),
+        `work details naming the assignment in effect, ${current}`,
+      );
+      answered(
+        await api.close(id, { reason: 'Done', link: 'https://example.com/done' }, { assignment: current }),
+        `a close naming the assignment in effect, ${current}`,
+      );
+    },
+  },
+  {
     id: 'auth-2-actor-derived-from-sign-in',
     rule: 'AUTH-2',
     level: 'core',
@@ -408,8 +508,11 @@ export const core: readonly Check[] = [
     async run(context) {
       const id = await file(context);
       answered(await context.setup().claim(id, { work: { next: 'Write the test' } }), `claiming ${id}`);
-      const holder = (await taskOf(context.setup(), id)).assignee!;
-      const proposalVersion = answered(await context.setup().read(id), `reading ${id}`).proposalVersion ?? '';
+      const read = answered(await context.setup().read(id), `reading ${id}`);
+      const holder = read.task.assignee!;
+      const proposalVersion = read.proposalVersion ?? '';
+      // The assignment the sender checked, so the release frees only that claim.
+      const checked = typeof read.task.assignment === 'number' ? { assignment: read.task.assignment } : {};
       const other = context.api('otherAgent');
       const release = {
         action: 'release',
@@ -428,7 +531,7 @@ export const core: readonly Check[] = [
         'a release that does not state the holder stopped',
       );
       await unchanged(other, id, before, 'the refused releases');
-      answered(await other.relay(id, release), `releasing ${id} with evidence`);
+      answered(await other.relay(id, release, checked), `releasing ${id} with evidence`);
       const task = await taskOf(other, id);
       same(task.status, 'open', `${id}'s status after the release`);
       same(task.assignee ?? null, null, `${id}'s holder after the release`);

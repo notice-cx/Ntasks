@@ -25,6 +25,7 @@ const FAILS: Partial<Readonly<Record<Defect, readonly string[]>>> = {
   'retries-repeat': ['inv-3-retry-answers-once', 'inv-3-key-reuse-refused'],
   'proof-dropped': ['inv-7-done-carries-proof', 'inv-9-reopen-keeps-earlier-close'],
   'models-dropped': ['inv-12-history-names-actor-and-model'],
+  'ended-assignments-accepted': ['state-26-ended-assignment-refused'],
 };
 
 const failedIn = (report: Awaited<ReturnType<typeof runSuite>>) =>
@@ -236,6 +237,59 @@ describe('an epic the adapter closed', () => {
       });
       await engine.update(sender, { task: older.child, status: 'open' });
       expect(ledger.data.tasks[older.epic]!.status).toBe('closed');
+    } finally {
+      await fake.close();
+    }
+  });
+});
+
+describe('an assignment', () => {
+  it('that has ended changes nothing in GitHub, and a hold an older ledger recorded has none until it is claimed again', async () => {
+    const fake = await startFakeGitHub('token');
+    try {
+      const projectId = 'p1';
+      const repository = 'example/site';
+      const config = checkConfig({
+        githubApi: fake.url,
+        ledger: null,
+        projects: [{ projectId, key: 'web', name: 'Website', prefix: 'web', repository }],
+        senders: [],
+      });
+      const ledger = new Ledger(null);
+      const github = new GitHub(fake.url, 'token');
+      const engine = new Engine(config, github, ledger);
+      const sender: Sender = {
+        id: 'a',
+        kind: 'agent',
+        actor: 'agent:Builder',
+        projects: new Map([[projectId, 'write']]),
+      };
+      const id = String((await engine.create(sender, { project: 'web', title: 'Resize the logo', claim: true })).id);
+      const record = () => ledger.data.tasks[id]!;
+      const ended = record().assignment!;
+      await engine.update(sender, { task: id, assignee: '' });
+      await engine.claim(sender, { task: id });
+      const current = record().assignment!;
+      expect(current).toBeGreaterThan(ended);
+      for (const write of [
+        () => engine.comment(sender, { task: id, text: 'Logo resized.', assignment: ended }),
+        () =>
+          engine.close(sender, { task: id, reason: 'Resized', link: 'https://example.com/logo', assignment: ended }),
+      ])
+        await expect(write()).rejects.toThrow(/is not the claim in effect/u);
+      const issue = (await github.getIssue(repository, record().number))!;
+      expect([issue.state, (await github.listComments(repository, record().number)).length]).toEqual(['open', 0]);
+
+      await ledger.transaction((draft) => {
+        delete draft.tasks[id]!.assignment;
+      });
+      expect((await engine.read(sender, id)).task.assignment).toBeNull();
+      await expect(engine.update(sender, { task: id, title: 'Resize it', assignment: current })).rejects.toThrow(
+        /made before assignments were kept/u,
+      );
+      await engine.update(sender, { task: id, assignee: '' });
+      await engine.claim(sender, { task: id });
+      expect(record().assignment).toBe(record().version);
     } finally {
       await fake.close();
     }

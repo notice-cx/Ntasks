@@ -1,7 +1,7 @@
 /** The checks of the Live work level: work in hand, and what a connecting agent is told. */
 import { isDeepStrictEqual } from 'node:util';
 import { ACTIVITIES, activityAt, type Activity, type ActivityCounts } from '../activity.ts';
-import { NotOffered, type ActivityList, type Api, type ParentContext, type Task } from '../api.ts';
+import { MissingSender, NotOffered, type ActivityList, type Api, type ParentContext, type Task } from '../api.ts';
 import { answered, expect, fail, refused, same, snapshot, unchanged, type Check, type Context } from '../check.ts';
 import { actorOf, commitName, file, taskOf } from './steps.ts';
 
@@ -78,6 +78,18 @@ async function groups(context: Context): Promise<{ working: string; silent: stri
 }
 
 /** The parent context a read of `task` answers, which must be there. */
+/** The person, who alone asks a holder to pause. */
+function asPerson(context: Context): Api {
+  if (!context.target.senders.person) throw new MissingSender('person');
+  return context.api('person');
+}
+
+/** The hold a read showed, as a person's request names it. */
+const holdOf = (task: Task) => ({
+  holder: task.assignee ?? undefined,
+  ...(typeof task.assignment === 'number' ? { assignment: task.assignment } : {}),
+});
+
 async function parentOf(api: Api, task: string): Promise<ParentContext> {
   const read = answered(await api.read(task), `reading ${task}`);
   if (read.parent === null) throw new Error(`a read of ${task}, which has a parent, answers no parent context`);
@@ -438,6 +450,125 @@ export const live: readonly Check[] = [
         ['after'],
         `the merge order ${later}'s comment answers`,
       );
+    },
+  },
+  {
+    id: 'state-27-only-the-holder-answers-a-pause-request',
+    rule: 'STATE-27',
+    level: 'live',
+    title:
+      "A person's request that the holder pause shows on the task with its code until the claim ends; only the holder's comment naming the code answers it, changing no claim, status or work",
+    senders: ['person'],
+    async run(context) {
+      const person = asPerson(context);
+      const api = context.api();
+      const asker = await actorOf(context, 'person');
+      const id = await file(context);
+      answered(
+        await context.setup().claim(id, { work: { branch: 'pause-me', next: 'Finish the parser' } }),
+        `claiming ${id}`,
+      );
+      const held = await taskOf(api, id);
+      answered(await person.decide(id, { kind: 'pause', ...holdOf(held) }), `asking the holder of ${id} to pause`);
+      const asked = (await taskOf(api, id)).pause;
+      expect(asked, `${id}'s read shows no pause request once the person asked`);
+      same(
+        [asked.state, asked.holder, asked.requestedBy, asked.reply ?? null],
+        ['requested', held.assignee, asker, null],
+        `${id}'s pause request`,
+      );
+      expect(
+        /^[0-9a-z]+$/u.test(asked.code),
+        `the request's code ${JSON.stringify(asked.code)} is not lowercase letters and digits`,
+      );
+      const waits = async (after: string) =>
+        same((await taskOf(api, id)).pause?.state, 'requested', `${id}'s pause request after ${after}`);
+      await context.api('otherAgent').comment(id, `Paused ${asked.code}`);
+      await waits("another agent's reply naming its code");
+      answered(await api.comment(id, `Paused ${asked.code === 'zz9zz' ? 'zz8zz' : 'zz9zz'}`), 'the holder commenting');
+      await waits("the holder's reply naming another code");
+      answered(await api.comment(id, 'Paused.'), 'the holder commenting');
+      await waits("the holder's reply naming no code");
+
+      answered(
+        await api.comment(id, `Cannot Pause ${asked.code}: the migration is half applied.`),
+        `the holder answering ${id}'s pause request`,
+      );
+      const replied = await taskOf(api, id);
+      const reply = replied.pause?.reply;
+      same(
+        [replied.pause?.state, reply?.state, reply?.by],
+        ['cannot_pause', 'cannot_pause', held.assignee],
+        `${id}'s pause request after the holder's reply`,
+      );
+      expect(
+        reply?.note?.includes('the migration is half applied'),
+        `the reply's note is ${JSON.stringify(reply?.note)}`,
+      );
+      same(
+        [replied.status, replied.assignee, replied.assignment ?? null, replied.work ?? null],
+        [held.status, held.assignee, held.assignment ?? null, held.work ?? null],
+        `${id}'s status, claim and work details after the reply`,
+      );
+
+      answered(await api.update(id, { assignee: '' }), `releasing ${id}`);
+      const released = answered(await api.read(id), `reading ${id}`);
+      same(released.task.pause ?? null, null, `${id}'s pause request once its claim ended`);
+      expect(
+        released.comments.some((comment) => comment.text.includes(`Cannot Pause ${asked.code}`)),
+        `${id}'s comments no longer hold the holder's reply`,
+      );
+    },
+  },
+  {
+    id: 'state-27-pause-requests-refused-and-withdrawn',
+    rule: 'STATE-27',
+    level: 'live',
+    title:
+      'A pause request is refused from an agent, on a task nobody holds, for a hold that has ended, and while one waits; a withdrawn request is gone and a late reply answers nothing',
+    senders: ['person'],
+    async run(context) {
+      const person = asPerson(context);
+      const api = context.api();
+      const free = await file(context);
+      const freeBefore = await snapshot(api, free);
+      refused(await person.decide(free, { kind: 'pause' }), `asking for a pause on ${free}, which nobody holds`);
+      await unchanged(api, free, freeBefore, 'the refused request on a task nobody holds');
+
+      const id = await file(context);
+      answered(await context.setup().claim(id), `claiming ${id}`);
+      const ended = (await taskOf(api, id)).assignment;
+      expect(Number.isInteger(ended), `${id}'s read shows no assignment for its claim`);
+      answered(await context.setup().update(id, { assignee: '' }), `releasing ${id}`);
+      answered(await context.setup().claim(id), `claiming ${id} again`);
+      const held = await taskOf(api, id);
+      const before = await snapshot(api, id);
+      for (const [what, ask] of [
+        ['an agent asking', () => api.decide(id, { kind: 'pause' })],
+        [
+          'a request naming another holder',
+          () => person.decide(id, { kind: 'pause', holder: context.unique('earlier-holder') }),
+        ],
+        [
+          'a request naming the ended assignment',
+          () => person.decide(id, { kind: 'pause', holder: held.assignee!, assignment: ended as number }),
+        ],
+        ['a withdrawal with no request waiting', () => person.decide(id, { kind: 'pause', withdraw: true })],
+      ] as const) {
+        refused(await ask(), `${what} on ${id}`);
+        await unchanged(api, id, before, `the refused ${what}`);
+      }
+
+      answered(await person.decide(id, { kind: 'pause', ...holdOf(held) }), `asking the holder of ${id} to pause`);
+      const asked = (await taskOf(api, id)).pause;
+      expect(asked?.state === 'requested', `${id}'s read shows no waiting pause request: ${JSON.stringify(asked)}`);
+      const waiting = await snapshot(api, id);
+      refused(await person.decide(id, { kind: 'pause' }), `a second request on ${id} while one waits`);
+      await unchanged(api, id, waiting, 'the refused second request');
+      answered(await person.decide(id, { kind: 'pause', withdraw: true }), `withdrawing ${id}'s pause request`);
+      same((await taskOf(api, id)).pause ?? null, null, `${id}'s pause request once withdrawn`);
+      answered(await api.comment(id, `Paused ${asked.code}`), 'the holder replying to the withdrawn request');
+      same((await taskOf(api, id)).pause ?? null, null, `${id}'s pause request after a reply to the withdrawn one`);
     },
   },
 ];

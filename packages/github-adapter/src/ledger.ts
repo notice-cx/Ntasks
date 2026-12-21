@@ -26,6 +26,12 @@ export interface TaskRecord {
   parent: string | null;
   deferUntil: string | null;
   assignee: string | null;
+  /**
+   * The claim in effect: the task's version when its holder took it, which no
+   * earlier claim had (protocol.md STATE-26). Null while nobody holds it, and
+   * absent from a ledger written before assignments were kept.
+   */
+  assignment?: number | null;
   assigneeModel: string | null;
   for: string | null;
   work: Record<string, string>;

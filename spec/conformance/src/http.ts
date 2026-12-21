@@ -64,9 +64,16 @@ export function httpApi(target: Target, role: Role, projectOf: ProjectOf, trace?
   const send = async (
     method: string,
     path: string,
-    options: { body?: Record<string, unknown>; query?: Record<string, string>; key?: string; model?: string } = {},
+    options: {
+      body?: Record<string, unknown>;
+      query?: Record<string, string>;
+      key?: string;
+      model?: string;
+      assignment?: number;
+    } = {},
   ): Promise<Outcome<Record<string, unknown>>> => {
     if (options.model !== undefined) throw new NotOffered('http', 'name the model a write is made by');
+    if (options.assignment !== undefined) throw new NotOffered('http', 'name the assignment a write is made under');
     const url = addressOf(target, `${base}${path}`);
     for (const [name, value] of Object.entries(options.query ?? {})) url.searchParams.set(name, value);
     const answer: HttpAnswer = await sendJson(url, {
@@ -109,6 +116,7 @@ export function httpApi(target: Target, role: Role, projectOf: ProjectOf, trace?
       replayed: typeof value.replayed === 'boolean' ? value.replayed : null,
       status: task.status,
       assignee: task.assignee ?? null,
+      ...('assignment' in task ? { assignment: task.assignment ?? null } : {}),
       raw: value,
     };
   };
@@ -198,6 +206,7 @@ export function httpApi(target: Target, role: Role, projectOf: ProjectOf, trace?
           body: { projectId: projectId(task), claim: true, for: options.for, work: options.work },
           ...(options.key === undefined ? {} : { key: options.key }),
           ...(options.model === undefined ? {} : { model: options.model }),
+          ...(options.assignment === undefined ? {} : { assignment: options.assignment }),
         }),
         writtenTask,
       ),
@@ -235,6 +244,7 @@ export function httpApi(target: Target, role: Role, projectOf: ProjectOf, trace?
           },
           ...(options.key === undefined ? {} : { key: options.key }),
           ...(options.model === undefined ? {} : { model: options.model }),
+          ...(options.assignment === undefined ? {} : { assignment: options.assignment }),
         }),
         (value) => {
           const comment = (value.comment ?? {}) as { id?: unknown };
@@ -300,8 +310,13 @@ export function httpApi(target: Target, role: Role, projectOf: ProjectOf, trace?
                           { step: decision.step, done: decision.done, note: decision.note, stuck: decision.stuck },
                         ]
                       : decision.kind === 'release'
-                        ? [`/tasks/${id}/release`, { holder: decision.holder }]
-                        : [`/tasks/${id}/dispute`, {}];
+                        ? [`/tasks/${id}/release`, { holder: decision.holder, assignment: decision.assignment }]
+                        : decision.kind === 'pause'
+                          ? [
+                              `/tasks/${id}/pause`,
+                              { holder: decision.holder, assignment: decision.assignment, withdraw: decision.withdraw },
+                            ]
+                          : [`/tasks/${id}/dispute`, {}];
       return map(send('POST', path, { body: { projectId: project, ...body }, ...options }), (value) =>
         taskOf(value.task as Record<string, unknown>),
       );

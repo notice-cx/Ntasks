@@ -168,6 +168,24 @@ export class Engine {
     };
   }
 
+  /**
+   * Refuses a write that names an assignment other than the one in effect, so
+   * a sender whose claim ended never changes a newer one (protocol.md
+   * STATE-26). Runs before the write reaches GitHub.
+   */
+  private inEffect(record: TaskRecord, args: Readonly<Record<string, unknown>>): void {
+    if (args.assignment === undefined || args.assignment === (record.assignment ?? null)) return;
+    const now =
+      record.assignee === null
+        ? 'nobody holds it now'
+        : (record.assignment ?? null) === null
+          ? `${record.assignee} holds it under a claim made before assignments were kept, so name none`
+          : `${record.assignee} holds it under assignment ${String(record.assignment)}`;
+    refuse(
+      `assignment ${String(args.assignment)} of ${record.id} is not the claim in effect: ${now}. Read it with get_task before continuing.`,
+    );
+  }
+
   private view(sender: Sender, data: LedgerData, record: TaskRecord, commentCount: number) {
     const proofless =
       record.status === 'closed' &&
@@ -192,6 +210,7 @@ export class Engine {
       ready: this.ready(data, record),
       awaitingHuman: record.status !== 'closed' && record.labels.includes('human'),
       assignee: record.assignee,
+      assignment: record.assignment ?? null,
       for: record.for,
       work: record.work,
       lastActivityAt: record.lastActivityAt,
@@ -254,6 +273,7 @@ export class Engine {
       parent: null,
       deferUntil: null,
       assignee: null,
+      assignment: null,
       assigneeModel: null,
       for: null,
       work: {},
@@ -467,6 +487,8 @@ export class Engine {
     if (Object.keys(fields).length === 0) return;
     record.version += 1;
     record.updatedAt = this.now();
+    // A new holder is a new claim, even under the same name after a release (protocol.md STATE-26).
+    if (fields.assignee !== undefined) record.assignment = record.assignee === null ? null : record.version;
     if (record.assignee === sender.actor) record.lastActivityAt = record.updatedAt;
     this.event(draft, record, sender.actor, model, actions, fields);
   }
@@ -646,6 +668,7 @@ export class Engine {
         parent: parent ?? null,
         deferUntil: null,
         assignee: claim ? sender.actor : null,
+        assignment: claim ? 1 : null,
         assigneeModel: claim ? model : null,
         for: null,
         work: {},
@@ -697,7 +720,7 @@ export class Engine {
           id: record.id,
           status: record.status,
           version: record.version,
-          ...(claim ? { assignee: record.assignee } : {}),
+          ...(claim ? { assignee: record.assignee, assignment: record.assignment } : {}),
         },
         tasks: Object.fromEntries([record.id, ...blocks].map((id) => [id, 0])),
       };
@@ -707,6 +730,7 @@ export class Engine {
   async claim(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
     return this.write(sender, 'claim_task', args, async (draft, model) => {
       const { record } = await this.tracked(sender, draft, args.task as string);
+      this.inEffect(record, args);
       const held = record.assignee !== null && record.assignee !== sender.actor;
       if (held)
         refuse(
@@ -733,6 +757,7 @@ export class Engine {
           id: record.id,
           status: record.status,
           assignee: record.assignee,
+          assignment: record.assignment ?? null,
           ...(Object.keys(record.work).length > 0 ? { work: record.work } : {}),
           ...(record.for !== null ? { for: record.for } : {}),
           version: record.version,
@@ -745,6 +770,7 @@ export class Engine {
   async update(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
     return this.write(sender, 'update_task', args, async (draft, model) => {
       const { project, record } = await this.tracked(sender, draft, args.task as string);
+      this.inEffect(record, args);
       const set: Partial<TaskRecord> = {};
       const actions: string[] = [];
       for (const name of ['title', 'description', 'acceptance', 'notes', 'design', 'priority'] as const)
@@ -850,13 +876,18 @@ export class Engine {
           .filter((name) => !['description', 'acceptance', 'notes', 'design'].includes(name))
           .map((name) => [name, (record as unknown as Record<string, unknown>)[name]]),
       );
-      return { answer: { id: record.id, version: record.version, ...shown }, tasks: { [record.id]: 0 } };
+      const claimed = fields.assignee === undefined ? {} : { assignment: record.assignment ?? null };
+      return {
+        answer: { id: record.id, version: record.version, ...shown, ...claimed },
+        tasks: { [record.id]: 0 },
+      };
     });
   }
 
   async comment(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
     return this.write(sender, 'comment_on_task', args, async (draft, model) => {
       const { project, record } = await this.tracked(sender, draft, args.task as string);
+      this.inEffect(record, args);
       const named = WORK.filter((name) => typeof args[name] === 'string');
       if (
         (named.length > 0 || args.for !== undefined) &&
@@ -885,6 +916,7 @@ export class Engine {
   async close(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
     return this.write(sender, 'close_task', args, async (draft, model) => {
       const { project, record } = await this.tracked(sender, draft, args.task as string);
+      this.inEffect(record, args);
       const resolution = (args.resolution as string | undefined) ?? 'done';
       const proof = {
         commit: args.commit as string | undefined,
@@ -1043,6 +1075,7 @@ export class Engine {
           'a release needs inactive: true once you checked the holder stopped, with activity_check and progress; age alone is not that evidence.',
         );
       const { project, record } = await this.tracked(sender, draft, args.task as string);
+      this.inEffect(record, args);
       if (args.proposal_version !== this.proposalVersion(record))
         refuse(`proposal_version: ${record.id} changed after you read it; read it again with get_task.`);
       if (record.assignee === null || record.assignee !== args.holder)

@@ -33,7 +33,7 @@ it alone writes, holds what GitHub cannot.
 | `open` and `closed` | The issue's state; a close as `done` sets the reason `completed`, any other `not_planned` | The status |
 | `in_progress`, `blocked`, `deferred`, a defer date | — | The status and date |
 | Type, priority, acceptance, notes, design, metadata | — | Each field |
-| The holder, the helper, work in hand | — | Each field. Agents and services are not GitHub users, so no assignee is set |
+| The holder and its assignment, the helper, work in hand | — | Each field. Agents and services are not GitHub users, so no assignee is set |
 | A comment | An issue comment, ending in a line naming its sender, such as `— agent:Claude Code` | The sender, by the comment's id |
 | A close's reason, resolution and proof | A comment giving the resolution, the reason and the proof | Each field |
 | Links (`blocks`, `related`, `discovered-from`, `duplicates`, `supersedes`, `merges-after`) and a parent | — | Each link, one between two tasks. A read of either task shows it: among `dependencies` on the task that holds it, among `dependents` on the other. A link across projects needs only read access to the other task |
@@ -55,6 +55,12 @@ are kept there:
   ([INV-1](../../spec/protocol.md#inv-1)); a claim ends only when its holder
   releases it, the task closes, or another sender releases it with the
   evidence [AUTH-9](../../spec/protocol.md#auth-9) asks for.
+- **A write under a claim that has ended changes nothing.** Each claim and
+  hand-over records an assignment, the task's version when it was taken,
+  which reads and the claim's answer show. A claim, change, comment, close
+  or release that names another assignment is refused before it reaches
+  GitHub ([STATE-26](../../spec/protocol.md#state-26)). A hold recorded
+  before the ledger kept assignments shows none until it is claimed again.
 - **A write and its history are kept together.** Each write checks its rules
   against the ledger, makes its GitHub calls, then writes the ledger with the
   change, its history event and its retry record. A write GitHub refuses

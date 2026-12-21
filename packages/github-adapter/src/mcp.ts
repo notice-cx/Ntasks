@@ -52,6 +52,8 @@ const WORK: Readonly<Record<string, ArgSpec>> = {
   pr: URL_TEXT,
   next: nonEmpty(512, true),
 };
+/** The assignment a claim answered: a write naming one is refused once that claim has ended (protocol.md STATE-26). */
+const ASSIGNMENT = integer(1, Number.MAX_SAFE_INTEGER);
 const TASKS = list(taskId, 32);
 const LABELS = list(nonEmpty(128, true), 32);
 const MARKDOWN = text(8192);
@@ -137,17 +139,19 @@ const TOOLS: Readonly<Record<string, Tool>> = {
     run: (engine, sender, args) => engine.create(sender, args),
   },
   claim_task: {
-    description: 'Take an open task nobody else holds. Refused when someone else holds it.',
-    args: { task: taskId, project: nonEmpty(255, true), ...WORK },
+    description:
+      'Take an open task nobody else holds; the answer names your assignment. Refused when someone else holds it. To resume, name the assignment you had.',
+    args: { task: taskId, project: nonEmpty(255, true), assignment: ASSIGNMENT, ...WORK },
     required: ['task'],
     run: (engine, sender, args) => engine.claim(sender, args),
   },
   update_task: {
     description:
-      'Change a task. assignee: "" releases it; another name hands it over, from its holder only. A status on a closed task reopens it.',
+      'Change a task. assignee: "" releases it; another name hands it over, from its holder only. A status on a closed task reopens it. assignment refuses the change once that claim has ended.',
     args: {
       task: taskId,
       project: nonEmpty(255, true),
+      assignment: ASSIGNMENT,
       title: nonEmpty(512, true),
       description: MARKDOWN,
       acceptance: MARKDOWN,
@@ -164,23 +168,26 @@ const TOOLS: Readonly<Record<string, Tool>> = {
     required: ['task'],
     run: (engine, sender, args) => {
       const changes = Object.keys(args).filter(
-        (name) => !['task', 'project', 'workspace', 'model', 'idempotency_key', 'detail'].includes(name),
+        (name) => !['task', 'project', 'workspace', 'model', 'idempotency_key', 'detail', 'assignment'].includes(name),
       );
       if (changes.length === 0) throw new Refused('invalid', 'invalid arguments: name at least one field to change');
       return engine.update(sender, args);
     },
   },
   comment_on_task: {
-    description: 'Comment on a task. Its holder may also record its work details.',
-    args: { task: taskId, project: nonEmpty(255, true), text: nonEmpty(4096), ...WORK },
+    description:
+      'Comment on a task. Its holder may also record its work details. assignment refuses the comment once that claim has ended.',
+    args: { task: taskId, project: nonEmpty(255, true), assignment: ASSIGNMENT, text: nonEmpty(4096), ...WORK },
     required: ['task', 'text'],
     run: (engine, sender, args) => engine.comment(sender, args),
   },
   close_task: {
-    description: 'Close a task with its reason, and as done with its proof: commit, pr or link.',
+    description:
+      'Close a task with its reason, and as done with its proof: commit, pr or link. assignment refuses the close once that claim has ended.',
     args: {
       task: taskId,
       project: nonEmpty(255, true),
+      assignment: ASSIGNMENT,
       reason: nonEmpty(2048),
       resolution: oneOf(RESOLUTIONS),
       duplicate_of: taskId,
@@ -203,13 +210,14 @@ const TOOLS: Readonly<Record<string, Tool>> = {
   },
   reconcile_task: {
     description:
-      'Release a task whose holder stopped: action release, with holder, inactive: true, activity_check and progress.',
+      'Release a task whose holder stopped: action release, with holder, inactive: true, activity_check and progress. Name the assignment get_task showed, so a newer claim under the same name is never freed.',
     args: {
       task: taskId,
       project: nonEmpty(255, true),
       action: nonEmpty(32, true),
       proposal_version: nonEmpty(64, true),
       holder: nonEmpty(128, true),
+      assignment: ASSIGNMENT,
       inactive: bool,
       activity_check: nonEmpty(800),
       progress: nonEmpty(1000),
