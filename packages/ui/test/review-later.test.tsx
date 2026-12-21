@@ -232,6 +232,18 @@ describe('review later', () => {
     );
   });
 
+  it('brings an approval back early when the pull request it gates changes', async () => {
+    const api = createFixtureTasksApi();
+    const gate = api.state.tasks.find((task) => task.issueType === 'gate' && task.status === 'open' && !task.steps)!;
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    await api.reviewLater!(gate.id, gate.project, tomorrow);
+    expect((await api.board(gate.project)).reviewLater).toHaveProperty(gate.id);
+    await api.updateTask(gate.id, gate.project, {
+      addExternalLinks: [{ url: 'https://github.com/example/app/pull/12', title: 'The change', kind: 'pull-request' }],
+    });
+    expect((await api.board(gate.project)).reviewLater).not.toHaveProperty(gate.id);
+  });
+
   it('drops the time of an approval answered and then disputed', async () => {
     const api = createFixtureTasksApi();
     const gate = api.state.tasks.find((task) => task.issueType === 'gate' && task.status === 'open' && !task.steps)!;

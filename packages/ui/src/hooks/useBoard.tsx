@@ -222,8 +222,11 @@ function withRequests(narrowed: LiveTasksPayload, whole: LiveTasksPayload | unde
   if (!whole) return narrowed;
   const kept = new Set(narrowed.tasks.map((task) => task.id));
   const tasksOfKept = new Set(narrowed.tasks.flatMap((task) => (task.partOf ? [task.partOf] : [])));
+  // The narrowed read's own requests, not the whole read's partOf: the whole read can be older, from before a
+  // request closed.
+  const requestsOfKept = new Set(narrowed.tasks.flatMap((task) => (task.requests ?? []).map((request) => request.id)));
   const pairs = whole.tasks.filter(
-    (task) => !kept.has(task.id) && (kept.has(task.partOf ?? '') || tasksOfKept.has(task.id)),
+    (task) => !kept.has(task.id) && (requestsOfKept.has(task.id) || tasksOfKept.has(task.id)),
   );
   if (pairs.length === 0) return narrowed;
   const actors = new Map(

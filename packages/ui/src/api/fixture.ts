@@ -503,7 +503,8 @@ export function createFixtureTasksApi({
   }
 
   /** What the person was asked, so an edit to it brings a request back early, as the server's proposal version
-   * does: the fixture's own proposalVersion stays as seeded when a task is edited. A tick on a step is no edit. */
+   * does: the fixture's own proposalVersion stays as seeded when a task is edited. A tick on a step is no edit, and
+   * a change to the pull request an approval gates is one. */
   function proposalOf(task: FixtureTask): string {
     return JSON.stringify([
       task.proposalVersion ?? null,
@@ -513,6 +514,7 @@ export function createFixtureTasksApi({
       task.acceptance ?? null,
       task.choices ?? null,
       task.steps?.map((step) => [step.text, step.command ?? null]) ?? null,
+      gatedPullRequest(task),
     ]);
   }
 
