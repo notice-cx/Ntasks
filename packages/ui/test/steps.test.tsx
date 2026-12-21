@@ -244,9 +244,10 @@ describe('a request to do steps, in Waiting for you', () => {
     const fixture = asked();
     const { api, marks } = recording(fixture);
     renderApp('/tasks', api);
-    const row = (await screen.findAllByText('Update the site to the new release'))
-      .map((title) => title.closest<HTMLElement>('[data-inbox-row]'))
-      .find((found) => found !== null)!;
+    // The request is part of web-k3m9.3, so its row shows that task; the steps are still the request's.
+    const queue = await screen.findByRole('region', { name: 'Waiting for you' });
+    const row = await waitFor(() => queue.querySelector<HTMLElement>('[data-inbox-row="web-g7p2"]')!);
+    expect(within(row).getByText('Send the new sign-in page to every visitor')).toBeTruthy();
     expect(within(row).queryByRole('button', { name: 'Approve' })).toBeNull();
 
     fireEvent.click(within(row).getByRole('button', { name: /Your steps/ }));

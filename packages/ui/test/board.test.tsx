@@ -38,12 +38,19 @@ describe('the board', () => {
     expect(within(open).getByRole('img', { name: '1 of 4 done' })).toBeTruthy();
     expect(rowIds(await group('In progress')).sort()).toEqual(['docs-n6j1', 'web-k3m9.2', 'web-w6n2']);
     // Blocked by status, and open but waiting on a task that is not closed.
-    expect(rowIds(await group('Blocked')).sort()).toEqual(['docs-k8f2', 'docs-w8e3', 'web-k3m9.3', 'web-k3m9.4']);
+    expect(rowIds(await group('Blocked')).sort()).toEqual(['docs-k8f2', 'docs-w8e3', 'web-k3m9.4']);
     const all = [...document.querySelectorAll('[data-group]:not([data-group="waiting"]) [data-task-row]')].map((row) =>
       row.getAttribute('data-task-row'),
     );
     expect(all).not.toContain('web-d4x1');
     expect(all).not.toContain('web-g7p2');
+    // The approval is part of the task it holds, so the two are one row in Waiting for you, which shows the task.
+    expect(all).not.toContain('web-k3m9.3');
+    const approval = (await group('Waiting for you')).querySelector<HTMLElement>('[data-inbox-row="web-g7p2"]')!;
+    expect(within(approval).getAllByText('web-k3m9.3').length).toBeGreaterThan(0);
+    expect(
+      within(approval).getByRole('link', { name: 'Send the new sign-in page to every visitor' }).getAttribute('href'),
+    ).toBe('/tasks/web-k3m9.3');
     expect(new Set(all).size).toBe(all.length);
   });
 
@@ -139,7 +146,9 @@ describe('the board', () => {
   it('narrows the groups by the filters, which are the address, and shows each one set', async () => {
     renderApp('/tasks?status=blocked');
     const blocked = await group('Blocked');
-    await waitFor(() => expect(rowIds(blocked).sort()).toEqual(['docs-k8f2', 'docs-w8e3', 'web-k3m9.3', 'web-k3m9.4']));
+    await waitFor(() => expect(rowIds(blocked).sort()).toEqual(['docs-k8f2', 'docs-w8e3', 'web-k3m9.4']));
+    // The blocked task an approval is part of stays one row with it in Waiting for you.
+    expect(rowIds(await group('Waiting for you'))).toEqual(['web-g7p2']);
     expect(screen.queryByRole('region', { name: 'Open' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Clear Status: Blocked' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Clear Status: Blocked' }));

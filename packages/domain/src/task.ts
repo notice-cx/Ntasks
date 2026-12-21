@@ -239,6 +239,19 @@ export interface TaskLink {
   readonly status: TaskStatus;
 }
 
+/**
+ * A request to a person shown as part of the task it holds: an approval, or
+ * a request to do steps. Ntasks keeps it as a gate, a record of its own, and
+ * lists show it on its task instead of as a second item (`Task.partOf`).
+ */
+export interface TaskRequest {
+  /** The gate's id, which answers and get_task name. */
+  readonly taskId: string;
+  readonly kind: 'approval' | 'steps';
+  readonly title: string;
+  readonly status: TaskStatus;
+}
+
 /** A task linked to this one that was dropped: closed as won't do or no longer needed. */
 export interface DroppedLink {
   readonly taskId: string;
@@ -419,6 +432,17 @@ export interface Task {
   readonly dependencies: readonly TaskLink[];
   /** The tasks that depend on this one. */
   readonly dependents: readonly TaskLink[];
+  /**
+   * On a gate a person answers that exactly one task other than a gate waits
+   * on, where that task is in the gate's Area: that task's id. Other gates
+   * waiting on it do not count. The gate is then part of that task: lists and
+   * counts show the one task, with the gate among its `requests`. Null on any
+   * other gate, which stays its own item, such as one that holds no task or
+   * holds several, and on every other task.
+   */
+  readonly partOf: string | null;
+  /** The gates not closed whose `partOf` is this task, ordered by id. */
+  readonly requests: readonly TaskRequest[];
   /** On a task that is not closed, the tasks it relies on that were dropped
    * after it last changed, ordered by id: those it links to, apart from one it
    * replaces, and those that wait on it or relate to it. Any change to the
@@ -449,6 +473,23 @@ export interface Task {
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly startedAt: string | null;
+}
+
+/**
+ * The task a gate is part of, as `Task.partOf` names it, from the gate and
+ * every task that waits on it through a `blocks` link: of those that are no
+ * gate, the one when there is exactly one and it is in the gate's Area, and a
+ * person answers the gate. Null otherwise: the gate stays its own item. The
+ * task store works the same rule out in SQL.
+ */
+export function partOfTask(
+  gate: { readonly type: TaskType; readonly awaitType: string | null; readonly area: string },
+  waiting: readonly { readonly id: string; readonly type: TaskType; readonly area: string }[],
+): string | null {
+  if (gate.type !== 'gate' || (gate.awaitType ?? 'human') !== 'human') return null;
+  const work = waiting.filter((task) => task.type !== 'gate');
+  const [only] = work;
+  return work.length === 1 && only !== undefined && only.area === gate.area ? only.id : null;
 }
 
 /**
@@ -560,7 +601,8 @@ export interface ProjectProgress {
   readonly retired: number;
   /** Delivery tasks in progress and not blocked. Omitted when zero. */
   readonly inProgress?: number;
-  /** Delivery tasks waiting for a person, by the rule of `waitsOnPerson`. Omitted when zero. */
+  /** Delivery tasks waiting for a person: by the rule of `waitsOnPerson`, or with a request part of them not
+   * closed (`Task.requests`). Omitted when zero. */
   readonly waiting?: number;
   /** Active delivery tasks held by a dependency or explicitly marked blocked, and not waiting for a person.
    * Omitted when zero. */

@@ -174,7 +174,7 @@ export function WaitingGroup({
                         {requestAction(task, ask, deploysOf?.(task) === true)}
                       </span>
                       <span id={`${requestId}-area`} className="min-w-0 truncate text-meta text-ink-3">
-                        <span className="max-sm:hidden">{task.id} · </span>
+                        <span className="max-sm:hidden">{(task.partOfTask ?? task).id} · </span>
                         {areaNameOf(task)}
                         {task.filedBy ? (
                           <span className="max-sm:hidden"> · Requested by {actorLabel(task.filedBy, task.actors)}</span>

@@ -1,0 +1,14 @@
+{
+  "added": "`partOf` on a task: on an approval or a request to do steps that exactly one task waits on, that task's id, so the two show as one item; and `requests` on a task: the approvals and requests to do steps not closed that are part of it",
+  "shapes": {
+    "task": {
+      "partOf": "null|string",
+      "requests": "array",
+      "requests[]": "object",
+      "requests[].id": "string",
+      "requests[].kind": "string",
+      "requests[].title": "string",
+      "requests[].status": "string"
+    }
+  }
+}

@@ -364,6 +364,8 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
  * A row in Waiting for you: what it asks answered in place, an approval by
  * Approve or Did it myself, after the pull request whose auto-merge Approve
  * turns on, a decision by its options, and a question by Answer. Work to complete opens its task page.
+ * A request that is part of a task shows that task's id, priority and title and opens its page; the answers
+ * still go to the request.
  */
 export const WaitingRow = memo(function WaitingRow({
   task,
@@ -413,20 +415,21 @@ export const WaitingRow = memo(function WaitingRow({
   const choosing = ask === 'choose' && (task.choices ?? null) !== null;
   const gated = ask === 'approve' && (task.pullRequest ?? null) !== null;
   const [menu, setMenu] = useState<MenuList | null>(null);
+  const shown = task.partOfTask ?? task;
   return (
     <>
       <Row answer={choosing || gated ? 'wide' : true} tint="waiting" data-inbox-row={task.id} data-task-row={task.id}>
-        <PriorityMark priority={task.priority} />
-        <RowId>{task.id}</RowId>
+        <PriorityMark priority={shown.priority} />
+        <RowId>{shown.id}</RowId>
         <StatusMark status="waiting" />
-        <RowTitle to={paths.task(task.id)} phoneDetail={task.id}>
-          {task.title}
+        <RowTitle to={paths.task(shown.id)} phoneDetail={shown.id}>
+          {shown.title}
         </RowTitle>
         <RowSpacer />
         <RowAnswer>{buttons}</RowAnswer>
         <RowActions className="ms-0">
           <TaskMenu
-            task={task}
+            task={shown}
             list={menu}
             onList={setMenu}
             can={{ claim: false, park: false, closeDone: false, closeAs: closable, assign: false, priority: false }}

@@ -519,6 +519,33 @@ Some steps only a person can take. Ntasks asks a person in three ways:
   ticked, the task is ready again, and the agent checks the result before it
   continues.
 
+### Part of its task
+
+An approval or a request to do steps is stored as a task of its own, with its
+own id and history, and the task it holds waits on it. When exactly one task
+that is not itself an approval or a request waits on it, and that task is in
+the same Area, the request is **part of** that task. Another approval or
+request that waits on it, such as one asked after it, does not count. Lists
+and counts then show only the task: `list_tasks`, the Area overview, the
+Recent activity chart of open tasks, Project progress and the web app's Tasks
+page. The task's `requests` lists each request that is part of it and is not
+closed, and the request's `partOf` names the task. In the web app the task
+waits in Waiting for you, and its page shows what the request asks with its
+answers, such as Approve and Decline. Every answer still goes to the request,
+so its proposal version, its answer comment on a pull request and the
+auto-merge Approve turns on work as before.
+
+Any other request stays its own item in lists and counts:
+
+- one no task waits on, such as a person's step filed on its own;
+- one several tasks share, such as one approval for several tasks that merge
+  the same pull request;
+- one whose waiting task is in another Area, after a move.
+
+Ntasks reads this from the links alone, so a request becomes part of its task,
+or stops being part of it, as soon as tasks are linked or unlinked.
+`list_tasks` with the type `gate` lists the requests themselves.
+
 ### What a person answers
 
 A task's **proposal** is what a person answers: its title, description,

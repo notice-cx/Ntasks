@@ -30,14 +30,15 @@ export const STATUS_MARK_LABELS: Readonly<Record<StatusMark, string>> = Object.f
 });
 
 type StatusFacts = Pick<LiveTask, 'status' | 'issueType' | 'labels' | 'ready' | 'awaitType' | 'dependencies'> &
-  Pick<Partial<LiveTask>, 'choices' | 'choice'>;
+  Pick<Partial<LiveTask>, 'choices' | 'choice' | 'requests'>;
 
 /**
  * The mark a task shows. Closed and parked come from the stored status. Of
- * the live tasks, one a person must answer is Waiting for you, unless an
- * approval holds it: then the approval is the one question, and the task,
- * like one that is blocked or open and waiting on a task that is not closed,
- * is Blocked. `statuses` holds the other tasks' current statuses by id, for
+ * the live tasks, one with a request part of it (`requests`) is Waiting for
+ * you, as is one a person must answer, unless an approval that is not part of
+ * it holds it: then the approval is the one question, and the task, like one
+ * that is blocked or open and waiting on a task that is not closed, is
+ * Blocked. `statuses` holds the other tasks' current statuses by id, for
  * links whose own read did not carry one; `held` the ids of the tasks a
  * pending approval holds (`readBoard`). A status this build does not know
  * shows as Open.
@@ -49,6 +50,7 @@ export function statusMarkFor(
 ): StatusMark {
   if (task.status === 'closed') return 'done';
   if (task.status === PARKED) return 'parked';
+  if ((task.requests ?? []).some((request) => request.status !== 'closed')) return 'waiting';
   if (held.has(task.id)) return 'blocked';
   if (waitsOnPerson(task)) return 'waiting';
   if (task.status === 'blocked' || waitsOnTask(task, statuses)) return 'blocked';

@@ -124,6 +124,7 @@ import { canAddToNext, canUseNext, isInNext, NextTaskAction } from './tasks/next
 import { StepList } from './tasks/step-list';
 import { TaskFacts, useFieldSave } from './tasks/task-facts';
 import { TaskBlockers } from './tasks/task-blockers';
+import { TaskRequests } from './tasks/task-requests';
 import { AnswerSummary, ChoiceSummary, ClosedSummary, DeliveryLine, TaskPath, type Actor } from './tasks/task-head';
 import { ReliesOnDropped } from './tasks/relies-on-dropped';
 import { PauseRequest } from './tasks/pause-request';
@@ -395,6 +396,12 @@ function TaskPage({
     operationAvailable(capabilities, ask === 'approve' ? 'resolve' : ask === 'do' ? 'step' : 'respond'),
   );
   const markDoneReason = reasonFor(operationAvailable(capabilities, 'accept'));
+  const requestReasons = {
+    approve: reasonFor(operationAvailable(capabilities, 'resolve')),
+    step: reasonFor(operationAvailable(capabilities, 'step')),
+    performed: reasonFor(operationAvailable(capabilities, 'performed')),
+    canDecline: capabilities.operations?.includes('decline') === true && operationAvailable(capabilities, 'decline'),
+  };
   const steps = task.steps ?? null;
   const chooseReason = reasonFor(operationAvailable(capabilities, 'choose'));
   const performedReason = reasonFor(operationAvailable(capabilities, 'performed'));
@@ -848,7 +855,15 @@ function TaskPage({
           ) : null}
         </header>
         <div className={cn(COLUMN, 'flex flex-col gap-8 pt-5 max-lg:gap-5 max-lg:pt-0 lg:col-start-1 lg:row-start-2')}>
-          {blocked ? (
+          <TaskRequests
+            task={task}
+            siblings={siblings}
+            project={key}
+            fetchedAt={fetchedAt}
+            reasons={requestReasons}
+            nowMs={nowMs}
+          />
+          {blocked || (task.requests ?? []).length > 0 ? (
             <TaskBlockers
               task={task}
               siblings={siblings}

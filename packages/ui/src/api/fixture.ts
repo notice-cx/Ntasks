@@ -25,6 +25,7 @@ import {
   markedStep,
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
+  partOfTask,
   pauseRequestComment,
   pauseWithdrawnComment,
   PROVED_TYPES,
@@ -40,6 +41,7 @@ import {
   type HomeProject,
   type Rule,
   type TaskResolution,
+  type TaskType,
 } from '@ntasks/domain';
 import { inboxAsk } from '../lib/task-model';
 import { fieldMatches, httpUrl, isCalendarDate } from '../lib/custom-fields';
@@ -313,10 +315,35 @@ export function createFixtureTasksApi({
     return true;
   }
 
+  /** The task a gate is part of, by the rule the Worker keeps (partOfTask). */
+  function partOf(gate: FixtureTask): string | null {
+    const waiting = state.tasks.filter((row) =>
+      row.dependencies.some((edge) => edge.type === 'blocks' && edge.id === gate.id),
+    );
+    return partOfTask(
+      { type: gate.issueType as TaskType, awaitType: gate.awaitType, area: gate.project },
+      waiting.map((row) => ({ id: row.id, type: row.issueType as TaskType, area: row.project })),
+    );
+  }
+
   function withLinks(task: FixtureTask): LiveTask {
     const { project: _key, ...row } = task;
+    const requests = task.dependencies.flatMap((edge) => {
+      const gate = edge.type === 'blocks' ? state.tasks.find((candidate) => candidate.id === edge.id) : undefined;
+      if (gate === undefined || gate.status === 'closed' || partOf(gate) !== task.id) return [];
+      return [
+        {
+          id: gate.id,
+          kind: gate.steps ? ('steps' as const) : ('approval' as const),
+          title: gate.title,
+          status: gate.status,
+        },
+      ];
+    });
     return {
       ...row,
+      partOf: task.issueType === 'gate' ? partOf(task) : null,
+      requests: requests.sort((a, b) => (a.id < b.id ? -1 : 1)),
       ready: ready(task),
       pullRequest: gatedPullRequest(task),
       comments: state.comments.get(task.id)?.length ?? 0,
@@ -393,8 +420,9 @@ export function createFixtureTasksApi({
           continue;
         }
         total++;
-        if (task.status === 'closed') done++;
-        else if (inboxAsk(withLinks(task)) !== null) waiting++;
+        const linked = task.status === 'closed' ? null : withLinks(task);
+        if (linked === null) done++;
+        else if (inboxAsk(linked) !== null || (linked.requests ?? []).length > 0) waiting++;
         else if (task.status === 'blocked' || (task.status === 'open' && !ready(task))) blocked++;
         else if (task.status === 'in_progress') inProgress++;
       }

@@ -23,6 +23,7 @@ import type {
   TaskEvent,
   TaskEventKind,
   TaskLink,
+  TaskRequest,
   TaskResolution,
   TaskStatus,
   TaskStep,
@@ -102,6 +103,8 @@ export interface TaskRow extends StoredTaskRow {
   /** Its links onto other tasks and theirs onto it, as JSON arrays of LinkJson. */
   readonly dependencies_json: string;
   readonly dependents_json: string;
+  /** On a gate that is part of a task, that task's id (ownerOf in part-of.ts). */
+  readonly part_of: string | null;
   /** Its links to pages outside Ntasks, as a JSON array of ExternalLink. */
   readonly external_links_json: string;
 }
@@ -126,6 +129,8 @@ interface LinkJson {
   readonly status: TaskStatus;
   readonly resolution: TaskResolution | null;
   readonly closedAt: string | null;
+  /** On a link onto a gate not closed that is part of this task, its kind (requestKind in part-of.ts). */
+  readonly request?: TaskRequest['kind'] | null;
 }
 
 export interface AreaRow {
@@ -286,6 +291,10 @@ export function toTask(row: TaskRow): Task {
     labels: (JSON.parse(row.labels_json) as string[]).sort(),
     dependencies: links(dependencies),
     dependents: links(dependents),
+    partOf: row.part_of,
+    requests: dependencies
+      .flatMap(({ id, request, title, status }) => (request ? [{ taskId: id, kind: request, title, status }] : []))
+      .sort(byId),
     reliesOnDropped: droppedSince(row, dependencies, dependents),
     externalLinks: externalLinks(row.external_links_json),
     fields: JSON.parse(row.field_values) as Record<string, FieldValue>,

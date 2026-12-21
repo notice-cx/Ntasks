@@ -474,7 +474,7 @@ const NEW_TASK = Object.freeze({
     required: ['title', 'description'],
     additionalProperties: false,
     description:
-      "What a person must approve before it proceeds: title, description and pr, as request_human_approval takes them, or one text whose first line is the approval's title. Opens a gate that holds it out of ready work, as request_human_approval does.",
+      "What a person must approve before it proceeds: title, description and pr, as request_human_approval takes them, or one text whose first line is the approval's title. Opens a gate that holds it out of ready work and is part of it, as request_human_approval does.",
   },
   claim: { type: 'boolean', description: 'true files it claimed by you, in progress, as claim_task would.' },
   done: {
@@ -1375,8 +1375,9 @@ const REQUEST_HUMAN_APPROVAL: TaskTool = Object.freeze({
     'Ask a person to approve an action before a task proceeds. ' +
     'Before requesting approval for a supported action, call check_rules for that action, its Area and GitHub repository when applicable. Follow stricter requirements. ' +
     BEFORE_ASK +
-    'This opens a gate, a separate item ' +
-    'that holds the task out of ready work until the owner approves its scope. Pass title and description; ' +
+    'This opens a gate that holds the task out of ready work until the owner approves its scope. The approval is ' +
+    'part of the task: lists and counts show the one task, with the approval in its requests, and the reply names ' +
+    'the approval by id. An approval several tasks share stays its own item. Pass title and description; ' +
     'reason, one text whose first line becomes the title, still works. The description starts with the ask and where ' +
     'to answer it, such as "You: press Approve on this task to let the agent merge <the pull request\'s link>", in plain ' +
     'words without internal terms. An approval that gates a pull request names it as pr: Approve turns on its ' +
@@ -1446,7 +1447,7 @@ const REQUEST_HUMAN_ACTION: TaskTool = Object.freeze({
   description:
     'Ask a person to do steps that only they can do, such as running a command on their own machine or changing a setting in an admin console, before a task proceeds. ' +
     BEFORE_ASK +
-    'This creates a separate request when the waiting task has its own deliverable. Put only the actions the person needs to take in their steps. Ask for a specific result only when you need it and only they can access it. ' +
+    'This creates a request with its own id when the waiting task has its own deliverable; lists and counts show it as part of that task, in its requests. Put only the actions the person needs to take in their steps. Ask for a specific result only when you need it and only they can access it. ' +
     'The person ticks each step in the web app as they do it, can leave a note on a step or say where they are stuck, ' +
     'and the final tick closes the request and removes it as a blocker. Verify within the approved scope and record the evidence on the waiting task before continuing. ' +
     'Read get_task_template with type human_action to draft the request. ' +

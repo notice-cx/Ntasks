@@ -33,6 +33,11 @@ function describedLinks(control: HTMLElement): HTMLAnchorElement[] {
 
 const PLACES = [
   { place: 'the task page', path: '/tasks/web-g7p2', scope: () => drawn('[data-task-actions]') },
+  {
+    place: 'the page of the task it is part of',
+    path: '/tasks/web-k3m9.3',
+    scope: () => drawn('[data-task-request="web-g7p2"]'),
+  },
   { place: 'its row in Waiting for you', path: '/tasks', scope: () => drawn('[data-inbox-row="web-g7p2"]') },
   { place: 'focus', path: '/tasks/focus', scope: () => drawn('[data-focus-decision="web-g7p2"]') },
 ];
