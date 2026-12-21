@@ -555,6 +555,14 @@ export function createFixtureTasksApi({
     state.comments.set(task.id, [...list, comment]);
   }
 
+  /** A place's end as the API reads it: `YYYY-MM-DD` or an ISO time with its offset; NaN for anything else. */
+  function nextEnd(until: string): number {
+    const valid =
+      /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/u.test(until) &&
+      isDay(until.slice(0, 10));
+    return valid ? Date.parse(until) : Number.NaN;
+  }
+
   /** Takes a task out of Next, with any end or source its place had. */
   function leaveNext(task: FixtureTask): void {
     task.labels = task.labels.filter((label) => label !== NEXT_LABEL);
@@ -1594,13 +1602,26 @@ export function createFixtureTasksApi({
         const task = find(id, key);
         if (edit.next !== undefined) {
           const { queued, reopen = false, note, until, source } = edit.next;
+          // As the API does: a change naming a source acts only on that source's own place.
+          const place = task.labels.includes(NEXT_LABEL) ? (task.nextPlace ?? null) : null;
+          const othersPlace = source !== undefined && task.labels.includes(NEXT_LABEL) && place?.source !== source;
+          const refuseSource = (rest: string): never => {
+            const setter = place === null ? 'Someone else' : (place.source ?? place.by);
+            throw new ApiError(
+              `refused: source: ${setter} put ${task.id} in Next; ${rest}`,
+              409,
+              'task_refused',
+              'source',
+            );
+          };
           if (queued) {
-            if (until !== undefined && !(Date.parse(until) > now()))
+            if (until !== undefined && !(nextEnd(until) > now()))
               invalid('invalid arguments: until (a time after now)');
             if (!canQueueNext({ type: task.issueType, labels: task.labels }))
               invalid('Only tasks for agents can be added to Next.');
             if (task.status === 'in_progress') invalid('This task is already in progress.');
             if (reopen !== (task.status === 'closed')) invalid('The task changed. Check its current status.');
+            if (othersPlace) refuseSource('that place stays as it is.');
             if (reopen) {
               endWork(task, true);
               Object.assign(task, {
@@ -1616,11 +1637,11 @@ export function createFixtureTasksApi({
                 proof: null,
               });
             }
-            // As the API does, a place with no end and no source replaces one that had them.
+            // A place with no end and no source shows as none, as the API shows it.
             task.nextPlace =
-              until !== undefined || source !== undefined || task.nextPlace
+              until !== undefined || source !== undefined
                 ? {
-                    until: until === undefined ? null : new Date(until).toISOString(),
+                    until: until === undefined ? null : new Date(nextEnd(until)).toISOString(),
                     source: source ?? null,
                     by: 'You',
                     at: new Date(now()).toISOString(),
@@ -1628,6 +1649,7 @@ export function createFixtureTasksApi({
                 : null;
             task.labels = [...new Set([...task.labels, NEXT_LABEL])];
           } else {
+            if (othersPlace) refuseSource('only a change from that source, or one that names no source, takes it out.');
             leaveNext(task);
           }
           touch(task, reopen ? 'reopened' : 'updated', { labels: task.labels });

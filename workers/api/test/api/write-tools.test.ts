@@ -1648,12 +1648,13 @@ describe('update_task', () => {
     const project = await newProject(engine);
     const { id } = await task(project, { title: 'Investigate the signup drop' });
     const next = { queued: true, until: '2026-11-13T09:00:00+01:00', source: 'Weekly review 2026-W46' };
-    const reply = await write(target, 'update_task', { task: id, next, idempotency_key: key() });
+    const reply = await write(target, 'update_task', { task: id, next, model: 'model-p', idempotency_key: key() });
     const place = { until: '2026-11-13T08:00:00.000Z', source: next.source, by: expect.any(String), at: time.now() };
     expect(reply).toMatchObject({ id, labels: ['ntasks:next'], nextPlace: place, replayed: false });
     expect(await read(target, 'list_tasks', { project: project.id, ready: true })).toMatchObject({
       tasks: [{ id, nextUntil: place.until }],
     });
+    expect((await engine.listHistory(project.id, id, { limit: 1 }))[0]).toMatchObject({ model: 'model-p' });
 
     expect(await refusal(target, 'update_task', { task: id, next: { queued: false, source: 'Quarterly plan' } })).toBe(
       `refused: source: Weekly review 2026-W46 put ${id} in Next; only a change from that source, or one that names no source, takes it out.`,
@@ -1663,6 +1664,9 @@ describe('update_task', () => {
     );
     expect(await refusal(target, 'update_task', { task: id, next: { queued: false, until: '2026-11-20' } })).toBe(
       'invalid arguments: next.until and next.note require queued: true',
+    );
+    expect(await refusal(target, 'update_task', { task: id, next: { queued: true, untill: '2026-11-20' } })).toBe(
+      'invalid arguments: unknown untill',
     );
     expect(
       await write(target, 'update_task', { task: id, next: { queued: false, source: next.source } }),

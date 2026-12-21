@@ -220,6 +220,10 @@ describe('Next', () => {
       labels: [NEXT_LABEL],
       metadata: { ntasks_next: { until: null, source: null } },
     });
+    // It keeps the record for the check above, and shows as open-ended.
+    expect((await get(target, `/api/tasks/${work.id}?project=${project.id}`)).body).toMatchObject({
+      task: { nextPlace: null },
+    });
     expect((await patch({ queued: true, until: '2026-11-20', source: old })).status).toBe(409);
     expect((await patch({ queued: false })).status).toBe(200);
     expect(await current(work.id)).toMatchObject({ labels: [], metadata: {} });

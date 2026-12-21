@@ -139,7 +139,9 @@ function publicMetadata({
 
 /** A task's place in Next with an end or a source, while it is in Next; null for none, or a place with neither. */
 export function nextPlaceView(task: Task): NextPlacement | null {
-  return task.labels.includes(NEXT_LABEL) ? nextPlacementOf(task) : null;
+  const place = task.labels.includes(NEXT_LABEL) ? nextPlacementOf(task) : null;
+  // A person's place that replaced a timed one keeps its record, for the source check, but shows as open-ended.
+  return place === null || (place.until === null && place.source === null) ? null : place;
 }
 
 /** A task's pause request for its current hold, as a read shows it: where it

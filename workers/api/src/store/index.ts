@@ -186,13 +186,16 @@ export class TaskStore extends DurableObject<Env> {
     if (set === null || set > at) await this.ctx.storage.setAlarm(at);
   }
 
-  /** Sets the alarm for the earliest date a parked task waits for or a place in Next ends at, and no sooner
-   * than `notBefore`. */
-  async #armTimedWork(notBefore = 0): Promise<void> {
-    const due = [await this.#tasks.nextParkReturn(), await this.#tasks.nextNextEnd()].flatMap((time) =>
-      time === null ? [] : [Date.parse(time)],
-    );
-    if (due.length > 0) await this.#alarmBy(Math.max(Math.min(...due), notBefore));
+  /** Sets the alarm for the earliest date a parked task waits for or a place in Next ends at. Each kind waits
+   * no sooner than its own `notBefore`, so a refused return backs off without holding up a due end, and the
+   * other way round. */
+  async #armTimedWork(notBefore: { readonly parks?: number; readonly ends?: number } = {}): Promise<void> {
+    const kinds: [string | null, number][] = [
+      [await this.#tasks.nextParkReturn(), notBefore.parks ?? 0],
+      [await this.#tasks.nextNextEnd(), notBefore.ends ?? 0],
+    ];
+    const due = kinds.flatMap(([time, after]) => (time === null ? [] : [Math.max(Date.parse(time), after)]));
+    if (due.length > 0) await this.#alarmBy(Math.min(...due));
   }
 
   /** The workspace this store holds, from its name (storeName); null for an object no workspace names. */
@@ -233,11 +236,12 @@ export class TaskStore extends DurableObject<Env> {
       console.error('Ending places in Next failed', error);
       return null;
     });
-    const retry = [parks, ends].some((run) => run === null || run.refused.length > 0);
+    const backoff = (run: { readonly refused: readonly string[] } | null) =>
+      run === null || run.refused.length > 0 ? Date.now() + PARK_RETRY_MS : 0;
     try {
       await this.#askGitHub(workspaceId);
     } finally {
-      await this.#armTimedWork(retry ? Date.now() + PARK_RETRY_MS : 0);
+      await this.#armTimedWork({ parks: backoff(parks), ends: backoff(ends) });
     }
   }
 

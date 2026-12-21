@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { NEXT_LABEL } from '@ntasks/domain';
 import { createFixtureTasksApi } from '@/api/fixture';
+import { browserTimeZone, calendarTime } from '@/lib/dates';
 import { enabledButton, renderApp } from './render';
 
 describe('Next', () => {
@@ -91,8 +92,15 @@ describe('Next', () => {
     expect(within(next).getByText('In Next')).toBeTruthy();
     const end = next.querySelector('time')!;
     expect(end.getAttribute('datetime')).toBe(until);
-    expect(end.textContent).toMatch(/^Jan [78], 2099, \d{1,2}:\d{2} [AP]M$/u);
+    // In the zone the page shows times in, whichever zone the test runs in.
+    expect(end.textContent).toBe(calendarTime(until, Date.now(), browserTimeZone()));
+    expect(end.textContent).toMatch(/^Jan \d{1,2}, 2099, \d{1,2}:\d{2} [AP]M$/u);
     expect(within(next).getByText('set by Weekly review 2099-W02')).toBeTruthy();
+
+    // As the API does, another plan leaves that place as it is.
+    await expect(
+      api.updateTask('web-b2r6', 'web', { next: { queued: false, source: 'Weekly review 2099-W03' } }),
+    ).rejects.toMatchObject({ status: 409, field: 'source' });
 
     // A place with no end and no source shows only that the task is in Next.
     await api.updateTask('web-b2r6', 'web', { next: { queued: false } });

@@ -56,6 +56,7 @@ import {
   labelsArg,
   modelArg,
   nextSourceArg,
+  only,
   pinsArg,
   priorityArg,
   projectArg,
@@ -1086,6 +1087,7 @@ async function nextChange(context: ToolContext, args: Args): Promise<Record<stri
   const next = args.next;
   if (next === null || typeof next !== 'object' || Array.isArray(next)) refuse('invalid arguments: next (an object)');
   const nextArgs = next as Args;
+  only(nextArgs, ['queued', 'until', 'source', 'note']);
   const queued = booleanArg(nextArgs, 'queued');
   if (queued === undefined) refuse('invalid arguments: next.queued (true or false)');
   const until = instantArg(nextArgs, 'until');
@@ -1094,6 +1096,7 @@ async function nextChange(context: ToolContext, args: Args): Promise<Record<stri
   if (!queued && (until !== undefined || note !== undefined))
     refuse('invalid arguments: next.until and next.note require queued: true');
   const taskId = taskArg(args);
+  const model = modelArg(args);
   const detail = detailArg(args);
   const retry = await retryRequest(context, 'update_task', args);
   const namedArea = await projectFor(context, args, taskId);
@@ -1107,10 +1110,15 @@ async function nextChange(context: ToolContext, args: Args): Promise<Record<stri
       note,
       ...(until === undefined ? {} : { until }),
       ...(source === undefined ? {} : { source }),
+      ...(model === undefined ? {} : { model }),
     },
     retry,
   );
-  return written(context, detail, result.task, ['labels', 'nextPlace'], result.replayed);
+  // As the other updates do, the answer carries the rules and decisions to read before going on.
+  return {
+    ...(await written(context, detail, result.task, ['labels', 'nextPlace'], result.replayed)),
+    ...(await continuation(context, result.task)),
+  };
 }
 
 /** The project of a new task, as create_task and create_tasks describe it. */

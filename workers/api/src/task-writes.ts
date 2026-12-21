@@ -862,6 +862,8 @@ export interface NextChange {
   readonly until?: string;
   /** The plan or tool setting or ending the place, such as a weekly review and its week. */
   readonly source?: string;
+  /** The model the sender runs as, recorded beside its name. */
+  readonly model?: string;
 }
 
 /**
@@ -883,7 +885,7 @@ export async function setTaskNext(
   const retry = await retryOf(context.principal, retryRequest);
   const replay = await recorded(context, project, retry);
   if (replay !== null) return replay;
-  const actor = actorOf(context.principal, undefined);
+  const actor = actorOf(context.principal, next.model);
   return changing(context, project, task, actor, retry, async (current) => {
     const now = context.now();
     const source = next.source ?? null;
