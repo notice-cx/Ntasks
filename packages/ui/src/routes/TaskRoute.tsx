@@ -3,6 +3,7 @@ import {
   Activity as ActivityIcon,
   Check,
   ChevronDown,
+  CirclePause,
   ClipboardCheck,
   Copy,
   Ellipsis,
@@ -34,7 +35,7 @@ import {
   type TaskResolution,
 } from '@ntasks/domain';
 import { CheckAction, SetChecks, WorkSummary } from './tasks/work-summary';
-import { ApiError } from '../api/client';
+import { ApiError, type ShownHold } from '../api/client';
 import type {
   ClosedChildrenPage,
   LiveEpic,
@@ -80,6 +81,7 @@ import {
   useCommentOnTask,
   useInboxAnswer,
   useMarkLive,
+  usePauseTask,
   useRetryKey,
   useTask,
   useTaskAreas,
@@ -124,6 +126,7 @@ import { TaskFacts, useFieldSave } from './tasks/task-facts';
 import { TaskBlockers } from './tasks/task-blockers';
 import { AnswerSummary, ChoiceSummary, ClosedSummary, DeliveryLine, TaskPath, type Actor } from './tasks/task-head';
 import { ReliesOnDropped } from './tasks/relies-on-dropped';
+import { PauseRequest } from './tasks/pause-request';
 import { WhereItStopped } from './tasks/where-it-stopped';
 import { CommentText } from './tasks/comment-text';
 import {
@@ -697,6 +700,23 @@ function TaskPage({
                 ? () => setAddingSubtask(true)
                 : null
             }
+            pause={
+              // Only an Ntasks that lists asking to pause offers it, and only while nobody has asked yet.
+              !closed &&
+              task.status === 'in_progress' &&
+              task.assignee &&
+              task.pause?.state !== 'requested' &&
+              capabilities.operations?.includes('pause') === true
+                ? {
+                    shown: {
+                      holder: task.assignee,
+                      ...(typeof task.assignment === 'number' ? { assignment: task.assignment } : {}),
+                    },
+                    project: key,
+                    disabledReason: reasonFor(operationAvailable(capabilities, 'pause')),
+                  }
+                : null
+            }
             onReply={
               ask === 'done' && askReason === null
                 ? () => {
@@ -762,7 +782,20 @@ function TaskPage({
               {panelBody}
             </div>
           ) : null}
-          {stalled && task.assignee ? (
+          {!closed && task.assignee && task.pause ? (
+            <PauseRequest
+              task={task}
+              pause={task.pause}
+              heldBy={task.assignee}
+              holder={actorOf(task.assignee, null, actors).name}
+              requester={actorOf(task.pause.requestedBy, null, actors).name}
+              responder={task.pause.reply ? actorOf(task.pause.reply.by, null, actors).name : null}
+              project={key}
+              nowMs={nowMs}
+              freeReason={reasonFor(operationAvailable(capabilities, 'release'))}
+              withdrawReason={reasonFor(operationAvailable(capabilities, 'pause'))}
+            />
+          ) : stalled && task.assignee ? (
             <WhereItStopped
               task={task}
               heldBy={task.assignee}
@@ -1049,12 +1082,15 @@ function MoreMenu({
   checks,
   onAddLink,
   onAddSubtask,
+  pause,
   onReply,
   onMove,
   canEdit,
 }: {
   task: Pick<LiveTask, 'id' | 'description' | 'acceptance' | 'design' | 'notes'>;
   claim: { project: string; disabledReason: string | null } | null;
+  /** Ask to pause, with the hold the page shows; null where it is not offered. */
+  pause: { shown: ShownHold; project: string; disabledReason: string | null } | null;
   onEdit: (field: TextField) => void;
   checks: ReactNode;
   onAddLink: () => void;
@@ -1077,6 +1113,17 @@ function MoreMenu({
     );
   };
   useShortcut('m', take, canClaim);
+  const pauseTask = usePauseTask();
+  const askToPause = () => {
+    if (pause === null || pause.disabledReason !== null) return;
+    pauseTask.mutate(
+      { id: task.id, project: pause.project, shown: pause.shown },
+      {
+        onSuccess: () => toast.success(`Asked to pause ${task.id}`),
+        onError: (error) => toast.error(error.message),
+      },
+    );
+  };
   const fields: TextField[] = ['description', 'acceptance', 'design', 'notes'];
   return (
     <Menu>
@@ -1092,6 +1139,15 @@ function MoreMenu({
         {onReply ? (
           <MenuItem icon={<Reply aria-hidden />} onSelect={onReply}>
             Reply to agent
+          </MenuItem>
+        ) : null}
+        {pause ? (
+          <MenuItem
+            icon={<CirclePause aria-hidden />}
+            disabled={pause.disabledReason !== null || pauseTask.isPending}
+            onSelect={askToPause}
+          >
+            <span title={pause.disabledReason ?? undefined}>{pauseTask.isPending ? 'Asking…' : 'Ask to pause'}</span>
           </MenuItem>
         ) : null}
         {onAddSubtask ? (

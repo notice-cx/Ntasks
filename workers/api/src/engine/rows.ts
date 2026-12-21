@@ -94,6 +94,8 @@ export interface TaskRow extends StoredTaskRow {
   readonly ready: number;
   /** When its assignee last wrote to it (LAST_ACTIVITY in reads.ts). */
   readonly last_activity_at: string | null;
+  /** The version of the change that began its current hold (ASSIGNMENT in reads.ts). */
+  readonly assignment: number | null;
   readonly comment_count: number;
   /** The task's labels, as a JSON array of text. */
   readonly labels_json: string;
@@ -279,6 +281,7 @@ export function toTask(row: TaskRow): Task {
     assigneeModel: row.assignee_model,
     assigneeFor: row.assignee_for,
     work: JSON.parse(row.work) as TaskWork,
+    assignment: row.assignment,
     lastActivityAt: row.last_activity_at,
     labels: (JSON.parse(row.labels_json) as string[]).sort(),
     dependencies: links(dependencies),
@@ -499,6 +502,7 @@ export function toWin(row: WinRow, done: number): WinItem {
 /** The columns of a `tasks` row a holder's list shows, with its last activity. */
 export type HeldRow = Pick<StoredTaskRow, 'id' | 'area_id' | 'title' | 'priority' | 'assignee_for' | 'work'> & {
   readonly last_activity_at: string | null;
+  readonly pause_requested: number;
 };
 
 export function toHeld(row: HeldRow): HeldTask {
@@ -510,6 +514,7 @@ export function toHeld(row: HeldRow): HeldTask {
     assigneeFor: row.assignee_for,
     work: JSON.parse(row.work) as TaskWork,
     lastActivityAt: row.last_activity_at,
+    pauseRequested: row.pause_requested === 1,
   };
 }
 

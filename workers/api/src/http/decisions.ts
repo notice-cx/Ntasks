@@ -12,7 +12,17 @@
  * Also the agent statistics read, GET /api/tasks/agent-stats.
  */
 import { TASK_LIMITS, TASK_RESOLUTIONS, type TaskResolution } from '@ntasks/domain';
-import { booleanArg, choiceArg, criteriaMetArg, only, projectArg, refuse, textArg, type Args } from '../args.ts';
+import {
+  assignmentArg,
+  booleanArg,
+  choiceArg,
+  criteriaMetArg,
+  only,
+  projectArg,
+  refuse,
+  textArg,
+  type Args,
+} from '../args.ts';
 import { agentStats } from '../agent-stats.ts';
 import { TASK_CHOICE_KEYS, TASK_CHOICE_LIMITS } from '../noticeos-fields.ts';
 import {
@@ -27,10 +37,12 @@ import {
   markStep,
   perform,
   PERFORMED,
+  pause,
   release,
   RESPONDED,
   respond,
   seen,
+  type ShownHold,
 } from '../owner-answers.ts';
 import type { WriteContext, Written } from '../task-writes.ts';
 import { PROPOSAL_VERSION, webTasks } from '../views.ts';
@@ -144,7 +156,15 @@ export async function acceptRoute(
   return decided(context, await accept(context, projectId, taskId, accepting, retry(body), shown));
 }
 
-/** POST /api/tasks/:id/release: a person freeing a task someone holds, on their own call; `holder`, when sent, is the holder their page showed. */
+/** The hold a person's page showed: `holder` and `assignment`, each when the body sends it. */
+function shownHoldOf(body: Args): ShownHold {
+  const holder = textArg(body, 'holder', TASK_LIMITS.actor, false);
+  const assignment = assignmentArg(body);
+  return { ...(holder === undefined ? {} : { holder }), ...(assignment === undefined ? {} : { assignment }) };
+}
+
+/** POST /api/tasks/:id/release: a person freeing a task someone holds, on their own call; `holder` and
+ * `assignment`, when sent, are the hold their page showed. */
 export async function releaseRoute(
   context: WriteContext,
   url: URL,
@@ -152,10 +172,19 @@ export async function releaseRoute(
   taskId: string,
 ): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'release', { task: taskId });
-  only(body, ['projectId', 'holder']);
+  only(body, ['projectId', 'holder', 'assignment']);
   const projectId = projectArg(body, 'projectId', 'http');
-  const holder = textArg(body, 'holder', TASK_LIMITS.actor, false);
-  return decided(context, await release(context, projectId, taskId, retry(body), holder));
+  return decided(context, await release(context, projectId, taskId, retry(body), shownHoldOf(body)));
+}
+
+/** POST /api/tasks/:id/pause: a person asking a task's holder to pause, or with `withdraw: true`
+ * withdrawing that request; `holder` and `assignment`, when sent, are the hold their page showed. */
+export async function pauseRoute(context: WriteContext, url: URL, request: Request, taskId: string): Promise<Response> {
+  const { body, retry } = await writeOf(request, url, 'pause', { task: taskId });
+  only(body, ['projectId', 'holder', 'assignment', 'withdraw']);
+  const projectId = projectArg(body, 'projectId', 'http');
+  const withdraw = booleanArg(body, 'withdraw') === true;
+  return decided(context, await pause(context, projectId, taskId, withdraw, retry(body), shownHoldOf(body)));
 }
 
 /** POST /api/tasks/:id/dispute: a person withdrawing an approval or an acceptance an agent recorded for them. */

@@ -16,6 +16,7 @@ import {
   missingSections,
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
+  PAUSE_METADATA,
   PROVED_TYPES,
   TASK_LIMITS,
   TASK_TYPES,
@@ -262,10 +263,26 @@ const LAST_ACTIVITY = `CASE WHEN t.assignee IS NOT NULL THEN
   (SELECT max(e.at) FROM task_events e INDEXED BY task_events_by_actor WHERE e.task_id = t.id AND e.actor = t.assignee)
   END`;
 
+/** Which assignment of task t is in effect: the version of the newest change
+ * that set its assignee to the current one. Every change of assignee records
+ * the new value, so that change began the current hold; comments and other
+ * changes leave it. The scan reads the task's history newest first through
+ * task_events_by_task and stops at that change. */
+const ASSIGNMENT = `CASE WHEN t.assignee IS NOT NULL THEN
+  (SELECT e.version FROM task_events e INDEXED BY task_events_by_task
+    WHERE e.task_id = t.id AND e.kind <> 'commented' AND json_extract(e.changes, '$.assignee') = t.assignee
+    ORDER BY e.seq DESC LIMIT 1)
+  END`;
+
+/** A pending pause request on task t: one asked, with no reply yet. pauseRequestOf checks the rest. */
+const PAUSE_REQUESTED = `(json_extract(t.metadata, '$.${PAUSE_METADATA}.code') IS NOT NULL
+  AND json_extract(t.metadata, '$.${PAUSE_METADATA}.reply') IS NULL)`;
+
 /** A task's columns with what the engine computes for it (TaskRow), its
  * external links left out. Each subquery reaches its rows through the task's
  * own index entries. */
 const TASK_FACTS = `${LAST_ACTIVITY} AS last_activity_at,
+  ${ASSIGNMENT} AS assignment,
   (SELECT count(*) FROM task_comments m WHERE m.task_id = t.id) AS comment_count,
   (SELECT json_group_array(l.label) FROM task_labels l WHERE l.task_id = t.id) AS labels_json,
   (SELECT json_group_array(json_object('id', e.depends_on_id, 'type', e.type, 'title', o.title, 'status', o.status,
@@ -906,7 +923,8 @@ export class Reads {
     if (typeof assignee !== 'string' || assignee === '') invalid('assignee must be a name');
     const { results } = await this.#db
       .prepare(
-        `SELECT t.id, t.area_id, t.title, t.priority, t.assignee_for, t.work, ${LAST_ACTIVITY} AS last_activity_at
+        `SELECT t.id, t.area_id, t.title, t.priority, t.assignee_for, t.work, ${LAST_ACTIVITY} AS last_activity_at,
+           ${PAUSE_REQUESTED} AS pause_requested
          FROM tasks t INDEXED BY tasks_by_assignee WHERE t.assignee = ?1 AND t.status <> 'closed' ${ORDER}`,
       )
       .bind(assignee)

@@ -12,6 +12,7 @@ import {
   KEEP_OPEN,
   NEXT_LABEL,
   NTASKS_ACTOR,
+  PAUSE_METADATA,
   ICON_SCHEMES,
   AREA_ICON_MAX_BYTES,
   AREA_ICON_TYPES,
@@ -2857,14 +2858,18 @@ export class Writes {
     // A change by the holder was made through its helper and session: as the
     // write leaves them while it keeps the hold, or as they stood when the
     // write ends it, whatever it names for the next holder.
+    // A comment from outside the hold names its own helper and session.
     const through: Through =
-      current.assignee === actor.name
+      write.commentThrough ??
+      (current.assignee === actor.name
         ? ended
           ? heldThrough(actor, current)
           : { actorFor: helper ?? current.assigneeFor, session: work.session ?? current.work.session ?? null }
         : holder === actor.name
           ? { actorFor: helper, session: work.session ?? null }
-          : THROUGH_NONE;
+          : THROUGH_NONE);
+    // A pause request is asked of one hold, so it ends with that hold.
+    const dropsPause = ended && current.metadata[PAUSE_METADATA] !== undefined;
 
     let kind: TaskEventKind = 'updated';
     if (write.close !== null) {
@@ -2965,8 +2970,9 @@ export class Writes {
     if (status === 'in_progress' && current.startedAt === null) change('started_at', 'startedAt', at);
 
     const revisedChecks = guardVerification(current, write);
-    if (write.metadata !== null || revisedChecks) {
+    if (write.metadata !== null || revisedChecks || dropsPause) {
       const metadata: Record<string, Json> = { ...current.metadata };
+      if (dropsPause) delete metadata[PAUSE_METADATA];
       if (revisedChecks) {
         metadata[VERIFICATION] = revisedChecks;
         if (write.reopen) {
@@ -3056,7 +3062,7 @@ export class Writes {
     const keys = Object.keys(set);
     const detailsOnly = keys.length > 0 && keys.every((key) => key === 'assigneeFor' || key === 'work');
     const commentOnly =
-      (beside || detailsOnly) &&
+      (beside || detailsOnly || write.commentThrough !== null) &&
       write.comment !== null &&
       write.requestApproval === null &&
       write.requestAction === null &&

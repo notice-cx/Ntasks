@@ -235,6 +235,32 @@ export interface LiveTask {
   lastActivityAt?: string | null;
   /** In progress and held, with no holder activity for a day or none recorded, as of the read, when the server sends it. */
   stalled?: boolean;
+  /** The current holder's assignment: the task's version when they took it, which a later claim under the same
+   * name changes; null while nobody holds it, and absent when the server sends none. */
+  assignment?: number | null;
+  /** A person's request that the holder pause, and the holder's reply; null when there is none. */
+  pause?: TaskPause | null;
+}
+
+/** A pause request on a held task and the holder's reply. Ntasks records them; it stops no process. */
+export interface TaskPause {
+  /** No reply yet, the holder reported that work paused, or it cannot pause. */
+  state: 'requested' | 'paused' | 'cannot_pause';
+  /** Names the request, so a reply to an earlier one answers nothing. */
+  code: string;
+  requestedBy: string;
+  requestedAt: string;
+  /** The holder and assignment asked. */
+  holder: string;
+  assignment: number | null;
+  /** The holder's reply, with the session it came through; null while there is none. */
+  reply: {
+    state: 'paused' | 'cannot_pause';
+    by: string;
+    session: string | null;
+    at: string;
+    note: string;
+  } | null;
 }
 
 /** An epic with its all-time child progress. */

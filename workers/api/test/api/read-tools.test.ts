@@ -1326,6 +1326,7 @@ describe('the instructions an agent reads when it connects', () => {
       assigneeFor: null,
       work: {},
       lastActivityAt: null,
+      pauseRequested: false,
     };
     const mixed = taskServer(
       [reach('w-1'), reach('w-2')],

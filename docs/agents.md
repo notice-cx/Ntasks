@@ -319,6 +319,18 @@ uses the same information.
 - On handoff, compare the previous holder's work and reported test with
   current service results. Follow `nextCheck` when present. A quiet session
   still owns the task until it releases it or an authorized takeover occurs.
+- Keep the `assignment` that `claim_task` returns and pass it as
+  `assignment` on `comment_on_task`, `update_task` and `close_task`, and on
+  `claim_task` when you resume after reconnecting. Once the task was freed or
+  claimed again, even under your own name, a write naming the old assignment
+  is refused and changes nothing, and a comment keeps only its words. Stop
+  and read the task with `get_task`.
+- When a task you hold shows `pause` with `state: "requested"`, a person
+  asked you to stop. Stop at a safe point, then reply with
+  `comment_on_task`, starting the text with `pause.replyWith.paused`
+  (`Paused <code>`), or with `pause.replyWith.cannot_pause` and the reason.
+  After a reconnect, the instructions list such a task as `pause requested`.
+  The claim stays yours until someone frees it.
 - If the same command or required item failed on two commits, compare the
   cited revisions before adding a regression test. Two reopens can also
   prompt a review of missed outcomes. These suggestions draw on up to 64

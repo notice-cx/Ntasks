@@ -121,7 +121,7 @@ describe('who may decide', () => {
           body: {
             error: 'insufficient_scope',
             detail:
-              'Only a person signed in to Ntasks answers a decision, approves an approval, ticks a step, accepts a task as done or frees a task on their own call, or disputes an answer relayed for them. Answer it in the Ntasks web app.',
+              'Only a person signed in to Ntasks answers a decision, approves an approval, ticks a step, accepts a task as done, frees a task or asks its holder to pause on their own call, or disputes an answer relayed for them. Answer it in the Ntasks web app.',
           },
         });
       }
@@ -152,6 +152,7 @@ describe('who may decide', () => {
       'step',
       'accept',
       'release',
+      'pause',
     ]);
     const writer = api({ principal: WRITER, now: time.now, engine });
     expect((await get(writer, '/api/tasks/capabilities')).body.operations).toEqual([

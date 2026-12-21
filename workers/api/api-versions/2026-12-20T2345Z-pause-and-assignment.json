@@ -1,0 +1,24 @@
+{
+  "added": "`assignment` on a task, which a release names so a later claim under the same name is never freed; a person's pause request and the holder's reply as `pause`; `POST /api/tasks/:id/pause`; and `pause` among a person's `operations` in `GET /api/tasks/capabilities`",
+  "shapes": {
+    "task": {
+      "assignment": "null|number",
+      "pause": "null|object",
+      "pause.state": "string",
+      "pause.code": "string",
+      "pause.requestedBy": "string",
+      "pause.requestedAt": "string",
+      "pause.holder": "string",
+      "pause.assignment": "null|number",
+      "pause.reply": "null|object",
+      "pause.reply.state": "string",
+      "pause.reply.by": "string",
+      "pause.reply.session": "null|string",
+      "pause.reply.at": "string",
+      "pause.reply.note": "string"
+    }
+  },
+  "routes": {
+    "POST /api/tasks/:id/pause": { "task": "@task" }
+  }
+}

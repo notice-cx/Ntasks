@@ -507,10 +507,15 @@ describe('maintenance with evidence', () => {
       action: 'release',
       ...EVIDENCE,
       holder: 'old-agent',
+      assignment: (await current(project, task.id)).assignment,
       activity_check: 'Agent registry has no live session for this holder.',
       progress: 'Commit abc1234 is ready for review.',
     };
     expect(await refusedWith(project, task.id, fields)).toMatch(/requires inactive: true/u);
+    // An assignment other than the one the task holds now names a hold that ended.
+    expect(
+      await refusedWith(project, task.id, { ...fields, inactive: true, assignment: fields.assignment! + 1 }),
+    ).toMatch(/The assignment changed/u);
     expect(await refusedWith(project, task.id, { ...fields, inactive: true, holder: 'different-agent' })).toMatch(
       /The assignment changed/u,
     );
@@ -555,7 +560,12 @@ describe('maintenance with evidence', () => {
       { expectedVersion: back.version, set: { assignee: 'old-agent' } },
       ENGINE_OWNER,
     );
-    const released = await answered(project, task.id, { ...fields, inactive: true });
+    // The same name holds it again under a new assignment, which the check of the earlier one never frees.
+    const again = await current(project, task.id);
+    expect(again.assignment).toBe(back.version + 1);
+    expect(await refusedWith(project, task.id, { ...fields, inactive: true })).toMatch(/The assignment changed/u);
+    expect(await current(project, task.id)).toMatchObject({ assignee: 'old-agent', version: again.version });
+    const released = await answered(project, task.id, { ...fields, assignment: again.assignment, inactive: true });
     expect(released).toMatchObject({ status: 'open', assignee: null, labels: ['human'] });
     expect(
       (await comments(project, task.id)).some((comment) => /Progress preserved: Commit abc1234/u.test(comment.text)),
@@ -576,6 +586,7 @@ describe('maintenance with evidence', () => {
         action: 'release',
         ...EVIDENCE,
         holder: 'old-agent',
+        assignment: 2,
         inactive: true,
         activity_check: 'Registry confirms the holder stopped.',
         progress: 'Local patch retained at abc1234.',

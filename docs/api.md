@@ -879,7 +879,7 @@ and hand-backs of the tasks waiting on an approval.
 | `owner_performed` | On an approval or a request to do steps only: the owner did the action, or the steps, themselves. On an open one it closes it as `done` with the reason `Done by the owner`, tells each task waiting on it that the owner did it and to check the result, and hands back the same waiting tasks as `answer`; on a closed approval it records the report. Either way it records `permission: none`, and the answer reads `option: "done"`: the same answer a person gives with Did it myself in the web app (`POST /api/gates/:id/performed`). A request's steps stay as the person left them: ticks come only from the person. |
 | `completed`, `obsolete`, `superseded`, `duplicate` | Retires the request with evidence: `already-handled`, `no-longer-needed` or `duplicate`. A duplicate approval must ask exactly what the one it names asks, and a duplicate request to do steps must have the same context and steps; the tasks waiting on it wait on that one instead. An approval, a request to do steps and a decision are never retired as `completed`. |
 | `routine` | Takes the `human` label off a task that needs no person, returning it to agents. |
-| `release` | Releases a task whose holder stopped working on it: `holder` names the holder, `inactive: true`, `activity_check` how that was checked, and `progress` what they left. A task in progress becomes open; a blocked or deferred one keeps its status. |
+| `release` | Releases a task whose holder stopped working on it: `holder` names the holder, `assignment` the assignment `get_task` showed (null when it showed none), `inactive: true`, `activity_check` how that was checked, and `progress` what they left. With `assignment`, a task claimed again since, even under the same name, is refused. A task in progress becomes open; a blocked or deferred one keeps its status. |
 
 Every call names `proposal_version`: the `proposalVersion` that `get_task`
 returned, the first 32 hexadecimal characters (128 bits) of the SHA-256 of
@@ -1687,7 +1687,7 @@ misspelt filter fails instead of being ignored.
 | `GET /api/tasks/projects/:projectId/icon` | Optionally `scheme` and `v`, as `icon` and `darkIcon` give them | Legacy route with the same response and cache rules as `GET /api/areas/:areaId/icon`. |
 | `GET /api/areas` | none | `{ areas }` lists the Areas the sender can reach. Each has `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled`, `websiteUrl`, `iconUrl` and `darkIconUrl`. |
 | `GET /api/areas/:areaId/icon` | Optionally `scheme` (`light` by default or `dark`) and `v`, as `iconUrl` and `darkIconUrl` give them | The icon bytes with the detected image type. A current versioned icon URL can be cached privately for a year. Other values of `v` use `no-cache`. Returns `404` when the Area has no icon for that scheme. |
-| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. `areaSearch: true` enables an Area filter on search. `acceptanceChecks: true` advertises [criterion evidence](#proof-of-work-done). `projectTaskVisibility: true` enables the Project child filter `includeClosed`. For a scoped writer, `writableAreas` lists the Area keys where the caller can write. What the web app may offer: for a sender who holds `tasks:write` and may change an Area, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept` and `release`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
+| `GET /api/tasks/capabilities` | none | Reports `areas: true` when the Area routes are available. `areaSearch: true` enables an Area filter on search. `acceptanceChecks: true` advertises [criterion evidence](#proof-of-work-done). `projectTaskVisibility: true` enables the Project child filter `includeClosed`. For a scoped writer, `writableAreas` lists the Area keys where the caller can write. What the web app may offer: for a sender who holds `tasks:write` and may change an Area, `writable: true`, the write `operations` (`create`, `update`, `comment`, `close`, `move`, `deliver`, a signal that names tasks by id, and for a person who holds `tasks:decide`, in the web app or through a connected app, also `respond`, `dismiss`, `resolve`, `performed`, `choose`, `dispute`, `step`, `accept`, `release` and `pause`) and the `editableFields` an update may change; for any other sender, `writable: false` and none. `decisionImpact: true` advertises the decision impact read. |
 | `GET /api/tasks` | `area`, optionally `status` (comma-separated), `closedDays`, `field.<key>` and `externalLinks=none` | A board: the Area's tasks in those statuses and those closed in the last 7 days, the open epics with how many of their children are closed, `closedSince`, and `lastSeq`, the latest change the board reflects. `closedDays` (1 to 56) reaches further back and is taken only with `status=closed`. Each `field.<key>` parameter, such as `field.severity=high`, keeps only the tasks holding that value of the custom field, as `fields` in `list_tasks` does; a number field reads the parameter as a number, and a yes-no field reads `true` or `false`. `externalLinks=none` leaves the tasks' external links unread: each task's `externalLinks` is empty, and `GET /api/tasks/:id` reads them; the web app's board sends it, with `stage` and `activity` too. Each task carries `proposalVersion` while it waits on a person, and null otherwise. |
 | `GET /api/tasks` with `label` | `area` and `label` (one label), optionally `limit` (1 to 200, default 100) and `after` | Every task in the Area carrying the label, in every status and closed at any time, ordered by id, with `label` and `next`. `next` is the last task's id when more remain, and null on the last page; ask again with `after` set to it. `status`, `closedDays`, `field.<key>` and `externalLinks` are refused with `label`, and `limit` and `after` without it. |
 | `GET /api/tasks` with `stage` | `area` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the Area's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
@@ -2059,6 +2059,46 @@ work in progress with:
 { "activity": ["quiet", "stalled"] }
 ```
 
+### Assignments and pause requests
+
+Every task read answers `assignment`: the task's version when its holder
+took it, null while nobody holds it. It stays the same through comments and
+other changes, and changes when the task is claimed again, even by the same
+account under the same name ([concepts](concepts.md#claiming-a-task)). A
+holder whose claim history predates assignments reads null.
+
+`claim_task` returns it, and `comment_on_task`, `update_task`, `close_task`
+and `claim_task` take it as `assignment`. Once the assignment a write names
+has ended, the write is refused with nothing changed, with one exception: a
+`comment_on_task` carrying only words, or a `session`, is kept as a comment
+attributed to the session it names, and its answer says so with
+`outsideHold`. `reconcile_task` action `release` and
+`POST /api/tasks/:id/release` take the `assignment` the reader was shown
+beside `holder`, and refuse a release that names one that has ended, so
+neither frees a later claim. The web app always sends it.
+
+A person asks a task's holder to pause with `POST /api/tasks/:id/pause`.
+The web app's task reads then answer `pause`, null when there is none, and
+`get_task` answers it while there is one:
+
+| Field | Holds |
+|---|---|
+| `state` | `requested` until the holder replies, then `paused` or `cannot_pause` |
+| `code` | Five lowercase letters and digits that name this request |
+| `requestedBy`, `requestedAt` | The person who asked, and when |
+| `holder`, `assignment` | The hold the request asks of |
+| `reply` | Null until the holder replies; then its `state`, `by`, `session` (null when the hold names none), `at` and `note`, the rest of the reply comment |
+
+`get_task` adds `replyWith` while the state is `requested`: the two ways the
+holder's reply comment starts, `Paused <code>` and `Cannot pause <code>`, in
+any case. Only a comment from the holder, under the assignment asked, that
+starts that way records a reply. Any other comment, including one naming
+another code, is an ordinary comment. `list_tasks` answers `pause` with the
+state alone, and the instructions a reconnecting agent reads mark a held task
+with a pending request. A request never frees the task and records nothing
+about whether a process stopped. Freeing, closing or claiming the task again
+ends it.
+
 A quiet task may be done and not closed, such as one whose pull request
 merged; a stalled one has a holder that stopped, to pick up or free.
 
@@ -2090,7 +2130,8 @@ and when.
 | `POST /api/tasks/:id/verification` | `version`, `required`, `serviceId` when selecting items | The workspace owner sets or removes [independent checks](#independent-checks). |
 | `POST /api/tasks/:id/results` | `version`, `plan`, `number`, `commit`, `result`, `evidence` | The selected service records a result for one required item. |
 | `POST /api/tasks/:id/accept` | `areaId`, `met` (the numbers of the criteria that are met, from 1, each once; `[]` when none is), `proposalVersion`, and optionally `reason` (at most 2,048 characters) | Accepts a task as done on the person's call ([Done on a person's call](#done-on-a-persons-call)): it closes as `done` with the reason, `Accepted as done` when left out, and `closeAcceptance` records the person and each criterion, met or waived. Another holder does not refuse it. `proposalVersion` is required, so the criteria recorded are the ones the person read. A number the task has no criterion at is refused with `400` and `field: "met"`; an approval, a request to do steps, a closed task, and a task that waits on an open approval or has children that are not closed are refused with `409`. |
-| `POST /api/tasks/:id/release` | `areaId`, `holder` (optional) | Frees a task someone holds, on the person's call: nobody holds it then, a task in progress is open again, and a blocked or deferred one keeps its status. A comment keeps who freed it and where the work stopped: the holder and its helper, its last activity, its work details and its last comment, cut to fit one comment. A task nobody holds, and a closed one, is refused with `409`. `holder` is the holder the person's page showed, which the web app always sends: a task someone else holds now is refused with `409` and nothing changes. An agent releases its own claim with `update_task`, sending `assignee: ""`. It frees a task someone else holds only with `reconcile_task` action `release` and its evidence. |
+| `POST /api/tasks/:id/release` | `areaId`, and optionally `holder` and `assignment` | Frees a task someone holds, on the person's call: nobody holds it then, a task in progress is open again, and a blocked or deferred one keeps its status. A comment keeps who freed it and where the work stopped: the holder and its helper, its last activity, its work details and its last comment, cut to fit one comment. A task nobody holds, and a closed one, is refused with `409`. `holder` and `assignment` are the hold the person's page showed, which the web app always sends: a task someone else holds now, or the same holder took again since, is refused with `409` and nothing changes. An agent releases its own claim with `update_task`, sending `assignee: ""`. It frees a task someone else holds only with `reconcile_task` action `release` and its evidence. |
+| `POST /api/tasks/:id/pause` | `areaId`, and optionally `holder`, `assignment` and `withdraw` | Asks the task's holder to pause, on the person's call: the task answers `pause` with `state: "requested"` and a new `code` ([Assignments and pause requests](#assignments-and-pause-requests)), and a comment tells the holder how to reply. It frees nothing. `withdraw: true` withdraws the request, with a comment that the holder may continue. A closed task, one nobody holds, a second request before the holder replies, and a withdrawal with no request are refused with `409`; so is a hold other than the `holder` and `assignment` sent. |
 | `POST /api/tasks/:id/dispute` | `areaId` | Withdraws an approval or an acceptance as done that an agent relayed with `reconcile_task`. On an acceptance, the task opens again with its close kept in its history, and it and each task waiting on it get a comment; a person's own acceptance is refused. On an approval: its record loses its permission and names who disputed it, the approval opens again, and it and each task waiting on it get a comment saying the recorded action must stop until a new approval. Disputing it again changes nothing, and tells the waiting tasks nothing again. Once the person approves it directly, a dispute of it is refused. |
 
 `proposalVersion` names the proposal version the person's page showed, as a

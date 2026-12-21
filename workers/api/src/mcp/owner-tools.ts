@@ -7,6 +7,7 @@
 import { TASK_LIMITS } from '@ntasks/domain';
 import {
   acceptanceChecksArg,
+  assignmentArg,
   choiceArg,
   criteriaMetArg,
   detailArg,
@@ -56,6 +57,8 @@ function maintenanceOf(args: Args): TaskMaintenance {
     duplicateOf: args.duplicate_of === undefined ? undefined : taskArg(args, 'duplicate_of'),
     holder: textArg(args, 'holder', TASK_LIMITS.actor, false),
     inactive: args.inactive as boolean | undefined,
+    // A hold whose claim history predates assignments has none, which get_task shows as null.
+    assignment: args.assignment === null ? null : assignmentArg(args),
     activityCheck: textArg(args, 'activity_check', 800, false),
     progress: textArg(args, 'progress', 1000, false),
   });
@@ -139,6 +142,12 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
         description: 'For duplicate: open task retaining complete scope. Duplicate gates must match the full request.',
       },
       holder: { type: 'string', description: 'For release: exact current assignee.' },
+      assignment: {
+        type: ['integer', 'null'],
+        minimum: 1,
+        description:
+          'For release: the assignment get_task showed for the holder you checked, null when it showed none. Send it: the release is then refused if the task was claimed again since, even under the same name.',
+      },
       inactive: {
         type: 'boolean',
         description:

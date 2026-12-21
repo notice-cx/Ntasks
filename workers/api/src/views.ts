@@ -9,6 +9,10 @@ import {
   activityOf,
   isStalled,
   lacksProof,
+  PAUSE_METADATA,
+  pauseReplies,
+  pauseRequestOf,
+  pauseStateOf,
   waitsOnPerson,
   type CustomField,
   type Json,
@@ -118,9 +122,25 @@ export function answerOf(task: Pick<Task, 'type' | 'metadata' | 'steps'>) {
   };
 }
 
-// The task detail exposes service results once, under continuation. Boards stay compact.
-function publicMetadata({ ntasks_verification: _verification, ...metadata }: JsonObject) {
+// The task detail exposes service results once, under continuation, and a pause request as `pause`. Boards stay compact.
+function publicMetadata({ ntasks_verification: _verification, [PAUSE_METADATA]: _pause, ...metadata }: JsonObject) {
   return metadata;
+}
+
+/** A task's pause request for its current hold, as a read shows it: where it
+ * stands, who asked and when, and the holder's reply; null when it has none. */
+export function pauseView(task: Task) {
+  const request = pauseRequestOf(task);
+  if (request === null) return null;
+  return {
+    state: pauseStateOf(request),
+    code: request.code,
+    requestedBy: request.by,
+    requestedAt: request.at,
+    holder: request.holder,
+    assignment: request.assignment,
+    reply: request.reply,
+  };
 }
 
 /** A task as the web app's pages read it, at `now`, the time of the read. */
@@ -147,6 +167,10 @@ export function webTask(task: Task, now: string) {
     for: task.assigneeFor,
     /** What the assignee recorded about the work in hand: session, worktree, branch, pr, commit and next. */
     work: task.work,
+    /** The assignment in effect: the task's version when its holder took it. A release names it. */
+    assignment: task.assignment,
+    /** A person's request that the holder pause, and the holder's reply; null when there is none. */
+    pause: pauseView(task),
     /** When the assignee last changed or commented on the task. */
     lastActivityAt: task.lastActivityAt,
     /** In progress, and its holder has done nothing on it for a day or ever (isStalled). Shown only. */
@@ -240,6 +264,15 @@ export function mcpTask(task: Task, now: string) {
     assignee: task.assignee,
     for: task.assigneeFor,
     work: task.work,
+    assignment: task.assignment,
+    ...(web.pause === null
+      ? {}
+      : {
+          pause: {
+            ...web.pause,
+            ...(web.pause.state === 'requested' ? { replyWith: pauseReplies(web.pause.code) } : {}),
+          },
+        }),
     lastActivityAt: task.lastActivityAt,
     stalled: web.stalled,
     activity: web.activity,
@@ -298,6 +331,8 @@ export function mcpSummary(task: Task, now: string): Record<string, unknown> {
     type: full.type,
     assignee: full.assignee,
     for: full.for,
+    // Where a pause request stands, read in full with get_task.
+    pause: full.pause?.state ?? null,
     lastActivityAt: full.lastActivityAt,
     // Only a stalled task names it, so a page of tasks at work stays short.
     stalled: full.stalled || null,

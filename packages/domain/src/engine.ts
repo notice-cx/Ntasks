@@ -313,6 +313,11 @@ export interface TaskWrite {
   readonly pins?: CommentPins;
   /** The test run `comment` reports. Only with `comment`. */
   readonly test?: TaskTestResult;
+  /** The helper and session `comment`'s history event names, in place of
+   * those of the task's hold, such as for a late report from an earlier
+   * assignment under the holder's name. Only with `comment` and no `set`;
+   * it changes no work details. Internal. */
+  readonly commentThrough?: { readonly actorFor: string | null; readonly session: string | null };
   /** Changes to other tasks of the same Area, in the same batch: a decision
    * on an approval that also tells, or hands back, the tasks waiting on it. */
   readonly others?: readonly OtherTaskWrite[];

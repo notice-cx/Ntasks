@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
-import type { TasksApi } from '../api/client';
+import type { ShownHold, TasksApi } from '../api/client';
 import type {
   CloseOptions,
   FieldFilters,
@@ -443,8 +443,30 @@ export function useReleaseTask() {
   const api = useTasksApi();
   const refresh = useTaskRefresh();
   return useMutation({
-    mutationFn: ({ id, project, holder }: { id: string; project: string; holder: string }) =>
-      api.release(id, project, holder),
+    mutationFn: ({ id, project, shown }: { id: string; project: string; shown: ShownHold }) =>
+      api.release(id, project, shown),
+    onSuccess: () => refresh(),
+  });
+}
+
+/** A person's request that a task's holder pause, or with `withdraw` its withdrawal. */
+export function usePauseTask() {
+  const api = useTasksApi();
+  const refresh = useTaskRefresh();
+  return useMutation({
+    mutationFn: ({
+      id,
+      project,
+      shown,
+      withdraw,
+    }: {
+      id: string;
+      project: string;
+      shown: ShownHold;
+      withdraw?: boolean;
+    }) =>
+      api.pause?.(id, project, shown, withdraw) ??
+      Promise.reject(new Error('Asking an agent to pause is unavailable.')),
     onSuccess: () => refresh(),
   });
 }

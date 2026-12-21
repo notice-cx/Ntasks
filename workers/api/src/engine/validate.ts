@@ -665,6 +665,8 @@ export interface CheckedWrite {
   readonly pins: CheckedPins | null;
   /** The test run the comment reports; null when it reports none. */
   readonly test: TaskTestResult | null;
+  /** The helper and session the comment's event names in place of the hold's; null for the hold's own. */
+  readonly commentThrough: { readonly actorFor: string | null; readonly session: string | null } | null;
   /** Changes to other tasks in the same batch, each checked as a write of its own. */
   readonly others: readonly { readonly taskId: string; readonly write: CheckedWrite }[];
 }
@@ -684,6 +686,7 @@ function otherWrites(value: unknown): CheckedWrite['others'] {
       change.others !== undefined ||
       (change as TaskWrite).pins !== undefined ||
       (change as TaskWrite).test !== undefined ||
+      (change as TaskWrite).commentThrough !== undefined ||
       change.correctApprovalClose !== undefined
     )
       invalid(`others[${index}] changes another task's fields, links or comments, and opens no request`);
@@ -796,8 +799,11 @@ export function write(input: TaskWrite): CheckedWrite {
     comment: input.comment === undefined ? null : text(input.comment, 'comment', TASK_LIMITS.comment, true),
     pins: pins(input.pins),
     test: input.test === undefined ? null : testResult(input.test, 'test'),
+    commentThrough: input.commentThrough === undefined ? null : commentThrough(input.commentThrough),
     others: otherWrites(input.others),
   };
+  if (checked.commentThrough !== null && (checked.comment === null || input.set !== undefined))
+    invalid('commentThrough names where a comment came from: it needs the comment, and no set');
   if (checked.pins !== null && checked.comment === null) invalid('pins changes pinned comments with a comment');
   if (checked.test !== null && checked.comment === null) invalid('test is reported by a comment, so it needs one');
   const empty =
@@ -817,6 +823,18 @@ export function write(input: TaskWrite): CheckedWrite {
     checked.comment === null;
   if (empty) invalid('the write changes nothing');
   return checked;
+}
+
+/** The helper and session a comment's event names: each one line, or null. */
+function commentThrough(value: unknown): NonNullable<CheckedWrite['commentThrough']> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    invalid('commentThrough must be an object with actorFor and session');
+  const { actorFor, session, ...extra } = value as Record<string, unknown>;
+  if (Object.keys(extra).length > 0) invalid('commentThrough takes actorFor and session only');
+  return {
+    actorFor: actorFor === null ? null : text(actorFor, 'commentThrough.actorFor', TASK_LIMITS.helper, true),
+    session: session === null ? null : text(session, 'commentThrough.session', WORK_LIMITS.session, true),
+  };
 }
 
 /**

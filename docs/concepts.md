@@ -341,14 +341,37 @@ clears them; its history keeps every value they had.
   closed, or that stopped.
 - **A claim does not expire.** Ntasks never gives a task to someone else
   because time passed, however old its last activity.
+- **Each claim is a new assignment.** A claim answers with the task's
+  **assignment**, a number that stays the same while the holder keeps the
+  task and changes when the task is claimed again, even by the same account
+  under the same name. An agent names its assignment when it writes. Once
+  that assignment has ended, a release, close or hand-on that names it is
+  refused and changes nothing, and so is a progress report with work details
+  or a test run: a session left running after a new one took over cannot
+  undo or speak for the new claim. Its comments are still kept, as words
+  alone, under the session that sent them.
 - **A person can free a task** someone holds, on their own call, with **Free
-  it** in the Where it stopped block a stalled task's page shows: nobody holds
-  it then, and a comment keeps who held it and where the work stopped. An
-  agent frees one only with `reconcile_task`'s release, naming the holder,
-  how it checked that they stopped, and the progress they left.
+  it** in the Where it stopped block a stalled task's page shows, or in its
+  pause request: nobody holds it then, and a comment keeps who held it and
+  where the work stopped. Free it names the holder and assignment the page
+  showed, so it never frees a later claim. An agent frees one only with
+  `reconcile_task`'s release, naming the holder and assignment, how it
+  checked that they stopped, and the progress they left.
+- **A person can ask the holder to pause.** **Ask to pause** on a task in
+  progress leaves a comment for the holder with a five-character request
+  code, and the task shows **Pause requested** until the holder replies with
+  a comment that starts `Paused <code>` or `Cannot pause <code>`. The task
+  then shows **Paused** or **Can't pause**, with who replied and when. Only a
+  reply from the current assignment counts: silence, a retry, a reply without
+  the code or one from an earlier assignment changes nothing. A request never
+  frees the task, grants anything or stops a process: Ntasks cannot stop a
+  running agent, so until the holder reports the work paused, the task says to
+  stop it in the app running it, whose session the task's work in hand names.
+  Freeing the task, closing it or claiming it again ends the request, and
+  **Withdraw request** tells the holder it may continue.
 - **A new session carries on.** When an agent connects, the instructions it
   reads list the open tasks it holds, with each one's helper, branch, next
-  step and last activity.
+  step and last activity, and whether a person asked it to pause.
 
 ## Closing a task
 

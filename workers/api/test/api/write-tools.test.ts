@@ -199,8 +199,10 @@ describe('tools/list', () => {
       'create_tasks.tasks.claim',
       'create_tasks.tasks.done',
       ...WORK_ARGS.map((name) => `claim_task.${name}`),
+      'claim_task.assignment',
       'claim_task.detail',
       'update_task.promote_to_epic',
+      'update_task.assignment',
       'update_task.checks',
       'update_task.notes',
       'update_task.design',
@@ -218,6 +220,7 @@ describe('tools/list', () => {
       'comment_on_task.test',
       'comment_on_task.model',
       ...WORK_ARGS.map((name) => `comment_on_task.${name}`),
+      'comment_on_task.assignment',
       'comment_on_task.detail',
       'request_human_approval.title',
       'request_human_approval.description',
@@ -230,6 +233,7 @@ describe('tools/list', () => {
       'close_task.checks',
       'close_task.with_children',
       'close_task.test',
+      'close_task.assignment',
       'close_task.detail',
     ]);
   });
@@ -294,6 +298,7 @@ describe('a write that names only what it needs', () => {
       id,
       status: 'in_progress',
       assignee: WRITER.name,
+      assignment: 2,
       version: 2,
       replayed: false,
     });
@@ -1236,7 +1241,14 @@ describe('claim_task', () => {
       model: 'model-x',
       idempotency_key: key(),
     });
-    expect(reply).toEqual({ id, status: 'in_progress', assignee: WRITER.name, version: 2, replayed: false });
+    expect(reply).toEqual({
+      id,
+      status: 'in_progress',
+      assignee: WRITER.name,
+      assignment: 2,
+      version: 2,
+      replayed: false,
+    });
     expect(await current(project, id)).toMatchObject({ assigneeModel: 'model-x', startedAt: time.now() });
   });
 
