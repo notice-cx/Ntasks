@@ -603,6 +603,18 @@ export function createFixtureTasksApi({
       throw new ApiError(`Task ${task.id} is not waiting on a person.`, 409, 'task_refused');
   }
 
+  /** Refuses a person's answer to a proposal that changed after their page showed it, as the
+   * server does, so nothing changes; `shown` null names no version and checks none. */
+  function sameProposal(task: FixtureTask, shown: string | null): void {
+    if (shown !== null && shown !== task.proposalVersion)
+      throw new ApiError(
+        `${task.id} changed after this page showed it. Read it again, then answer; your answer was not recorded.`,
+        409,
+        'task_refused',
+        'proposalVersion',
+      );
+  }
+
   function invalid(detail: string): never {
     throw new ApiError(detail, 400, 'invalid_request');
   }
@@ -1658,9 +1670,11 @@ export function createFixtureTasksApi({
     },
     async respond(id, key, response, options) {
       reach();
-      once(options?.idempotencyKey, ['respond', id, key, response], () => {
+      const shown = options?.proposalVersion ?? null;
+      once(options?.idempotencyKey, ['respond', id, key, response, shown], () => {
         const task = find(id, key);
         waitsOnPerson(task);
+        sameProposal(task, shown);
         addComment(task, response);
         if (task.issueType === 'decision') close(task, response);
         else handBack(task);
@@ -1668,9 +1682,11 @@ export function createFixtureTasksApi({
     },
     async choose(id, key, option, note, options) {
       reach();
-      once(options?.idempotencyKey, ['choose', id, key, option, note ?? null], () => {
+      const shown = options?.proposalVersion ?? null;
+      once(options?.idempotencyKey, ['choose', id, key, option, note ?? null, shown], () => {
         const task = find(id, key);
         waitsOnPerson(task);
+        sameProposal(task, shown);
         const picked = task.choices?.options.find((entry) => entry.key === option);
         if (!picked) throw new ApiError(`Task ${id} offers no option ${option}.`, 409, 'task_refused');
         task.choice = {
@@ -1684,20 +1700,24 @@ export function createFixtureTasksApi({
         else handBack(task);
       });
     },
-    async dismiss(id, key, reason, { resolution = 'wont-do', duplicateOf, idempotencyKey } = {}) {
+    async dismiss(id, key, reason, { resolution = 'wont-do', duplicateOf, idempotencyKey, proposalVersion } = {}) {
       reach();
-      once(idempotencyKey, ['dismiss', id, key, reason ?? null, resolution, duplicateOf ?? null], () => {
+      const shown = proposalVersion ?? null;
+      once(idempotencyKey, ['dismiss', id, key, reason ?? null, resolution, duplicateOf ?? null, shown], () => {
         const task = find(id, key);
         waitsOnPerson(task);
+        sameProposal(task, shown);
         close(task, reason ? `Dismissed: ${reason}` : 'Dismissed', resolution, duplicateOf);
       });
     },
-    async accept(id, key, met, { reason, idempotencyKey } = {}) {
+    async accept(id, key, met, { reason, idempotencyKey, proposalVersion } = {}) {
       reach();
-      once(idempotencyKey, ['accept', id, key, [...met], reason ?? null], () => {
+      const shown = proposalVersion ?? null;
+      once(idempotencyKey, ['accept', id, key, [...met], reason ?? null, shown], () => {
         const task = find(id, key);
         if (task.issueType === 'gate')
           throw new ApiError(`${id} is a request to you: approve it instead.`, 409, 'task_refused');
+        sameProposal(task, shown);
         const criteria = criteriaOf(task.acceptance);
         if (met.some((place) => place < 1 || place > criteria.length))
           throw new ApiError(`${id} has criteria 1 to ${criteria.length}.`, 400, 'invalid_request', 'met');
@@ -1803,10 +1823,13 @@ export function createFixtureTasksApi({
     },
     async resolveGate(id, key, reason, options) {
       reach();
-      once(options?.idempotencyKey, ['resolve', id, key, reason ?? null], () => {
+      const shown = options?.proposalVersion ?? null;
+      once(options?.idempotencyKey, ['resolve', id, key, reason ?? null, shown], () => {
         const task = find(id, key);
         if (task.issueType !== 'gate' || (task.steps ?? null) !== null)
           throw new ApiError(`Task ${id} is not an approval.`, 409, 'task_refused');
+        if (task.status === 'closed') throw new ApiError(`${id} is already closed.`, 409, 'task_refused');
+        sameProposal(task, shown);
         close(task, reason ? `Approved: ${reason}` : 'Approved');
         answerHere(task, 'approve', reason ?? null);
       });
@@ -1817,13 +1840,7 @@ export function createFixtureTasksApi({
       once(options?.idempotencyKey, ['performed', id, key, note ?? null, shown], () => {
         const task = find(id, key);
         if (task.issueType !== 'gate') throw new ApiError(`${id} is not an approval.`, 409, 'task_refused');
-        if (shown !== null && shown !== task.proposalVersion)
-          throw new ApiError(
-            `${id} changed after this page showed it. Read it again, then answer; your answer was not recorded.`,
-            409,
-            'task_refused',
-            'proposalVersion',
-          );
+        sameProposal(task, shown);
         close(task, note ? `Did it myself: ${note}` : 'Did it myself');
         answerHere(task, 'done', note ?? null);
         handBackWaiting(
@@ -1839,13 +1856,7 @@ export function createFixtureTasksApi({
         const task = find(id, key);
         if (task.issueType !== 'gate' || (task.steps ?? null) !== null)
           throw new ApiError(`${id} is not an approval.`, 409, 'task_refused');
-        if (shown !== null && shown !== task.proposalVersion)
-          throw new ApiError(
-            `${id} changed after this page showed it. Read it again, then answer; your answer was not recorded.`,
-            409,
-            'task_refused',
-            'proposalVersion',
-          );
+        sameProposal(task, shown);
         close(task, 'Declined', 'wont-do');
         answerHere(task, 'decline', null);
         handBackWaiting(task, `Approval request ${task.id} declined. The action requires a new approval.`);
@@ -1853,11 +1864,13 @@ export function createFixtureTasksApi({
     },
     async markStep(id, key, marking, options) {
       reach();
-      once(options?.idempotencyKey, ['step', id, key, marking], () => {
+      const shown = options?.proposalVersion ?? null;
+      once(options?.idempotencyKey, ['step', id, key, marking, shown], () => {
         const task = find(id, key);
         const steps = task.steps ?? null;
         if (steps === null) throw new ApiError(`${id} has no steps to tick.`, 409, 'task_refused');
         if (task.status === 'closed') throw new ApiError(`${id} is already closed.`, 409, 'task_refused');
+        sameProposal(task, shown);
         const step = steps[marking.step - 1];
         if (step === undefined)
           throw new ApiError(`${id} has steps 1 to ${steps.length}.`, 400, 'invalid_request', 'step');
