@@ -95,8 +95,8 @@ export class ReviewTimes implements ReviewTimeEngine {
                 )
                 .bind(taskId, time.taskVersion),
             ]),
-        // Times already past hold nothing back, so each write clears the person's own.
-        this.#db.prepare('DELETE FROM review_times WHERE person = ?1 AND at <= ?2').bind(person, now),
+        // Times already past hold nothing back, so each save clears them, whoever set them.
+        this.#db.prepare('DELETE FROM review_times WHERE at <= ?1').bind(now),
         change,
         ...(retry === undefined
           ? []

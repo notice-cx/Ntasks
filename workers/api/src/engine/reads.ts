@@ -1567,15 +1567,16 @@ export class Reads {
   }
 
   async nextDeferralAfter(time: string): Promise<string | null> {
-    // The partial index tasks_by_defer_until answers the first from one entry. A request set aside comes back
-    // at its time, or at its due date when that comes first.
+    // The partial index tasks_by_defer_until answers the first from one entry, and review_times_by_at the second.
+    // A request set aside comes back at its time, or at its due date when that comes first; the third reads only
+    // the times still ahead, since a save clears the past ones.
     const row = await this.#db
       .prepare(
         `SELECT min(next) AS next FROM (
            SELECT min(defer_until) AS next FROM tasks WHERE defer_until > ?1
            UNION ALL SELECT min(at) FROM review_times WHERE at > ?1
            UNION ALL SELECT min(t.due_at) FROM review_times r JOIN tasks t ON t.id = r.task_id
-             WHERE t.due_at > ?1 AND t.due_at < r.at
+             WHERE r.at > ?1 AND t.due_at > ?1 AND t.due_at < r.at
          )`,
       )
       .bind(instant(time, 'time'))

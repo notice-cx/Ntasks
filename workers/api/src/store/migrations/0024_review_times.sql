@@ -3,7 +3,7 @@
 -- does the task. `proposal_version` and `priority` are the request as the
 -- person set it aside: once its proposal changes or its priority rises, it
 -- is back in their list. Nothing here changes a row a store already holds:
--- it adds a table, its index and triggers that only delete from that table.
+-- it adds a table, its indexes and triggers that only delete from that table.
 CREATE TABLE review_times (
   -- The person's stable principal id, such as person:<user id>.
   person TEXT NOT NULL CHECK (length(person) BETWEEN 1 AND 255),
@@ -17,6 +17,10 @@ CREATE TABLE review_times (
 ) STRICT, WITHOUT ROWID;
 
 CREATE INDEX review_times_by_task ON review_times (task_id);
+
+-- The earliest time still ahead sets when the store's cached reads expire,
+-- and each save clears the times already past.
+CREATE INDEX review_times_by_at ON review_times (at);
 
 -- A request that changes in a way that needs a fresh look comes back for
 -- good: anything its proposal version is made of (its id, wording, options,
