@@ -12,6 +12,7 @@ import {
   niceCeil,
   openChange,
   splitsSameDay,
+  taskWord,
   weekTicks,
 } from '@/lib/burndown';
 import { dayLabel } from '@/lib/dates';
@@ -56,6 +57,12 @@ describe('the scale and words of the burn-down', () => {
     expect(dayCounts({ ...busy, created: 0, done: 0, closedNotDone: 0, closedSameDay: 0, doneSameDay: 0 })).toBe(
       '312 open',
     );
+    // One older task of each kind is one task, not tasks.
+    const quiet = { day: 'a', open: 1, created: 1, done: 1, closedNotDone: 1, closedSameDay: 0, doneSameDay: 0 };
+    expect(dayCounts(quiet)).toBe(
+      '1 open, 1 new not closed that day, 1 older task done, 1 older task closed, not done',
+    );
+    expect([0, 1, 2].map(taskWord)).toEqual(['tasks', 'task', 'tasks']);
     // A server that sends no same-day counts draws the chart as before.
     expect(dayFlow({ day: 'a', open: 1, created: 1, done: 0, closedNotDone: 0 })).toBeNull();
     expect(splitsSameDay([day('a', null), { ...day('b', 1), closedSameDay: 0, doneSameDay: 0 }])).toBe(true);

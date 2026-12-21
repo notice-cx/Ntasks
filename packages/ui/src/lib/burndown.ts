@@ -92,10 +92,17 @@ export function dayParts(day: RecordedDay, today = false): string[] {
       : [
           flow.newOpen > 0 ? `${formatInt(flow.newOpen)} new ${today ? 'still open' : 'not closed that day'}` : null,
           flow.sameDay > 0 ? `${formatInt(flow.sameDay)} created and closed ${today ? 'today' : 'the same day'}` : null,
-          flow.olderDone > 0 ? `${formatInt(flow.olderDone)} older tasks done` : null,
-          flow.olderNotDone > 0 ? `${formatInt(flow.olderNotDone)} older tasks closed, not done` : null,
+          flow.olderDone > 0 ? `${formatInt(flow.olderDone)} older ${taskWord(flow.olderDone)} done` : null,
+          flow.olderNotDone > 0
+            ? `${formatInt(flow.olderNotDone)} older ${taskWord(flow.olderNotDone)} closed, not done`
+            : null,
         ];
   return [`${formatInt(day.open)} open`, ...parts.filter((part) => part !== null)];
+}
+
+/** `task` for one, `tasks` for any other count. */
+export function taskWord(count: number): string {
+  return count === 1 ? 'task' : 'tasks';
 }
 
 export function dayCounts(day: RecordedDay, today = false): string {
