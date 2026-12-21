@@ -19,6 +19,7 @@ import {
   EXTERNAL_LINK_KINDS,
   IDEMPOTENCY_KEY,
   lacksProof,
+  NEXT_SOURCE_MOST,
   TASK_LIMITS,
   TASK_RESOLUTIONS,
   TEST_LIMITS,
@@ -50,9 +51,12 @@ import {
   externalLinksArg,
   fieldsArg,
   handoffMetadataArg,
+  instantArg,
   keyArg,
   labelsArg,
   modelArg,
+  nextSourceArg,
+  only,
   pinsArg,
   priorityArg,
   projectArg,
@@ -105,6 +109,7 @@ import {
   requestAction,
   requestApproval,
   retryStanding,
+  setTaskNext,
   sha256,
   unblockedBy,
   updateTask,
@@ -1028,6 +1033,7 @@ const SHOWN_CHANGES: Readonly<Record<string, McpTaskField | null>> = Object.free
   estimate_minutes: 'estimateMinutes',
   add_labels: 'labels',
   remove_labels: 'labels',
+  next: 'nextPlace',
   related: 'dependencies',
   duplicates: 'dependencies',
   supersedes: 'dependencies',
@@ -1038,6 +1044,82 @@ const SHOWN_CHANGES: Readonly<Record<string, McpTaskField | null>> = Object.free
   card: 'card',
   change_class: 'changeClass',
 });
+
+/** update_task's change to a task's place in Next, which a call sends with no other change. */
+const NEXT_CHANGE = Object.freeze({
+  type: 'object',
+  additionalProperties: false,
+  required: ['queued'],
+  description:
+    'Add the task to Next or take it out, with no other change in the call. ' +
+    'until ends its place on a date or time, after which Ntasks takes it out of Next and changes nothing else; ' +
+    'source names the plan that sets or ends it. A change naming a source acts only on that source’s own place; ' +
+    'one naming none, such as a person’s, replaces or ends any place.',
+  properties: {
+    queued: { type: 'boolean', description: 'true adds it to Next, false takes it out.' },
+    until: {
+      type: 'string',
+      description:
+        'With queued: true, when its place ends, as YYYY-MM-DD or an ISO time after now. Left out, it has no end.',
+    },
+    source: {
+      type: 'string',
+      maxLength: NEXT_SOURCE_MOST,
+      description:
+        'The plan setting or ending the place, on one line, such as "Weekly review 2026-W52". Name each revision of a plan, so a later one’s place is never an earlier one’s.',
+    },
+    note: {
+      type: 'string',
+      maxLength: TASK_LIMITS.comment,
+      description: 'With queued: true, a comment left on the task.',
+    },
+  },
+});
+
+/** The arguments update_task takes beside next. */
+const BESIDE_NEXT = new Set(['workspace', 'area', 'project', 'task', 'next', 'model', 'idempotency_key', 'detail']);
+
+/** update_task with next: adds the task to Next or takes it out (setTaskNext). */
+async function nextChange(context: ToolContext, args: Args): Promise<Record<string, unknown>> {
+  const others = Object.keys(args).filter((name) => !BESIDE_NEXT.has(name));
+  if (others.length > 0)
+    refuse(`invalid arguments: next (send it with no other change; this call also names ${others.join(', ')})`);
+  const next = args.next;
+  if (next === null || typeof next !== 'object' || Array.isArray(next)) refuse('invalid arguments: next (an object)');
+  const nextArgs = next as Args;
+  only(nextArgs, ['queued', 'until', 'source', 'note']);
+  const queued = booleanArg(nextArgs, 'queued');
+  if (queued === undefined) refuse('invalid arguments: next.queued (true or false)');
+  const until = instantArg(nextArgs, 'until');
+  const source = nextSourceArg(nextArgs, 'source');
+  const note = textArg(nextArgs, 'note', TASK_LIMITS.comment, false)?.trim();
+  if (!queued && (until !== undefined || note !== undefined))
+    refuse('invalid arguments: next.until and next.note require queued: true');
+  const taskId = taskArg(args);
+  const model = modelArg(args);
+  const detail = detailArg(args);
+  const retry = await retryRequest(context, 'update_task', args);
+  const namedArea = await projectFor(context, args, taskId);
+  const result = await setTaskNext(
+    context,
+    namedArea,
+    taskId,
+    {
+      queued,
+      reopen: false,
+      note,
+      ...(until === undefined ? {} : { until }),
+      ...(source === undefined ? {} : { source }),
+      ...(model === undefined ? {} : { model }),
+    },
+    retry,
+  );
+  // As the other updates do, the answer carries the rules and decisions to read before going on.
+  return {
+    ...(await written(context, detail, result.task, ['labels', 'nextPlace'], result.replayed)),
+    ...(await continuation(context, result.task)),
+  };
+}
 
 /** The project of a new task, as create_task and create_tasks describe it. */
 const NEW_PROJECT = Object.freeze({
@@ -1109,6 +1191,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       },
       add_labels: { type: 'array', items: { type: 'string' } },
       remove_labels: { type: 'array', items: { type: 'string' } },
+      next: NEXT_CHANGE,
       related: TASK_IDS('Add nonblocking related tasks in this workspace, including other projects.'),
       duplicates: TASK_IDS(
         'Add tasks this one duplicates: the same work, filed before. May name another Area in this workspace.',
@@ -1156,6 +1239,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
   annotations: WRITE,
   scope: SCOPES.write,
   async run(context, args) {
+    if (args.next !== undefined) return nextChange(context, args);
     const named: NamedLink<(typeof CHANGE_LINKS)[number]>[] = [];
     for (const name of CHANGE_LINKS) {
       const value = args[name];

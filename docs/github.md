@@ -33,7 +33,7 @@ Use **Settings → GitHub** and **Settings → Areas** to control which events c
 
 A verified merge can close in-progress work when the pull request covers it and its acceptance criteria are already checked. If the task still needs verification, Ntasks records the pull request, merge commit and time on the open task. Close it with evidence for the criteria and the same pull request. A commit supplied at close must match the merge commit, the pull request head or the work commit recorded at merge time. The task can start at Merged, or at Live when a qualifying deployment is recorded. A task marked `keep-open` follows the regular delivery steps once its holder closes it. [Closure rules](concepts.md#closed-by-a-merge)
 
-If a task closes after its pull request merged, the app checks the pull request roughly five seconds after close to catch an earlier merge. Connecting the app also checks work already waiting for a merge. The app checks for missed deployments for a day after it observes a merge. In an Area that deploys, closing the task later gives it another day to check.
+If a task closes after its pull request merged, the app checks the pull request roughly five seconds after close to catch an earlier merge. Connecting the app also checks work already waiting for a merge. The app checks for missed deployments for a day after it observes a merge. In an Area that deploys, closing the task later gives it another day to check. A task reported merged by its pull request alone, before GitHub's own event, gets its merge commit from GitHub's next event or check, so its deploy still moves it to Live.
 
 ## Projects without pull requests
 
@@ -46,7 +46,7 @@ If you rebase before pushing, add a `Refs:` line to the commit message, for exam
 | What you see | What to check |
 |---|---|
 | **Built** after a pull request merged | If the task closed with a commit from the branch, the webhook may only have the pull request and its merge commit. Close tasks with the pull request, or add a `Refs:` line to the merge commit. |
-| **Built** after a direct push | Ntasks matches tasks closed within a day of the push. For a later close, send a `merged` signal for its commit. |
+| **Built** after a direct push | Ntasks matches tasks closed within 28 days of the push. For a later close, send a `merged` signal for its commit. |
 | **Built** while many newer tasks are waiting | Each app check reads about 40 pull requests at most, newest waiting tasks first. Check the task’s pull request and send the result if needed. |
 | **Merged** after one of several deploy checks failed | Rerun the failed check in GitHub. A later deployment can also count when GitHub confirms the earlier merge is in the deployed commit’s history. |
 | **Merged** after a deploy that passed before close | Check that the Area tracks deploys. Use **Recent Deliveries** in GitHub to redeliver the event or send a delivery signal. |

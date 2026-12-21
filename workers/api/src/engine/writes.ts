@@ -11,6 +11,7 @@ import {
   guardRefusalOf,
   KEEP_OPEN,
   NEXT_LABEL,
+  NEXT_METADATA,
   NTASKS_ACTOR,
   PAUSE_METADATA,
   ICON_SCHEMES,
@@ -141,8 +142,13 @@ interface GateWrite {
  * after another write took its id or changed a task it also changes. */
 const ATTEMPTS = 5;
 
-/** How long the store keeps a push's commits, for a task closed with one of them after the push. */
-export const PUSH_KEPT_MS = 86_400_000;
+/**
+ * How long the store keeps a push's commits, for a task closed with one of
+ * them after the push: 28 days, since a task often closes days after its
+ * commit landed, once its checks are done. The comment in store migration
+ * 0013, which no edit may change, says a day; this constant is the length.
+ */
+export const PUSH_KEPT_MS = 28 * 86_400_000;
 
 /** The push that brought a commit onto a repository's default branch: the repository, the push's newest commit and its time. */
 interface PushedCommit {
@@ -1593,15 +1599,26 @@ export class Writes {
           : signal.stage === 'live' && row.deploys !== 1 && !turnsOn
             ? 'merged'
             : signal.stage;
-        if (STAGE_ORDER[stage] <= STAGE_ORDER[current.stage]) continue;
-        const next: TaskDelivery = {
-          ...current,
-          stage,
-          mergeCommit: current.mergeCommit ?? mergeCommit,
-          repository: recorded,
-          mergedAt: stage === 'merged' || signal.stage === 'merged' ? reached : current.mergedAt,
-          liveAt: stage === 'live' ? reached : null,
-        };
+        // A merge reported before GitHub's own word, such as by an agent naming only its pull request, records no
+        // merge commit for a deploy to name: a later merge that names one completes it, with the earlier time.
+        const completes =
+          stage === 'merged' && current.stage === 'merged' && current.mergeCommit === null && mergeCommit !== null;
+        if (STAGE_ORDER[stage] <= STAGE_ORDER[current.stage] && !completes) continue;
+        const next: TaskDelivery = completes
+          ? {
+              ...current,
+              mergeCommit,
+              repository: recorded,
+              mergedAt: current.mergedAt !== null && current.mergedAt < reached ? current.mergedAt : reached,
+            }
+          : {
+              ...current,
+              stage,
+              mergeCommit: current.mergeCommit ?? mergeCommit,
+              repository: recorded,
+              mergedAt: stage === 'merged' || signal.stage === 'merged' ? reached : current.mergedAt,
+              liveAt: stage === 'live' ? reached : null,
+            };
         statements.push(...this.#delivered(row, next, actor, at));
         moves.push({ taskId: row.id, areaId: row.area_id, stage });
       }
@@ -3003,10 +3020,17 @@ export class Writes {
     const status = (columns.status as string | undefined) ?? current.status;
     if (status === 'in_progress' && current.startedAt === null) change('started_at', 'startedAt', at);
 
+    // Claiming or closing consumes the queue entry in the same write.
+    const leavesNext = write.close !== null || (status === 'in_progress' && current.status !== 'in_progress');
+    // A place in Next ends with the label, so a later add starts with no end and no source.
+    const dropsNext =
+      current.metadata[NEXT_METADATA] !== undefined && (leavesNext || write.removeLabels.includes(NEXT_LABEL));
+
     const revisedChecks = guardVerification(current, write);
-    if (write.metadata !== null || revisedChecks || dropsPause) {
+    if (write.metadata !== null || revisedChecks || dropsPause || dropsNext) {
       const metadata: Record<string, Json> = { ...current.metadata };
       if (dropsPause) delete metadata[PAUSE_METADATA];
+      if (dropsNext) delete metadata[NEXT_METADATA];
       if (revisedChecks) {
         metadata[VERIFICATION] = revisedChecks;
         if (write.reopen) {
@@ -3023,8 +3047,6 @@ export class Writes {
     }
 
     const labels = new Set(current.labels);
-    // Claiming or closing consumes the queue entry in the same write.
-    const leavesNext = write.close !== null || (status === 'in_progress' && current.status !== 'in_progress');
     const addLabels = write.addLabels.filter((label) => !labels.has(label) && !(leavesNext && label === NEXT_LABEL));
     const removeLabels = [...labels].filter(
       (label) => write.removeLabels.includes(label) || (leavesNext && label === NEXT_LABEL),

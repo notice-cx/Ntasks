@@ -1015,22 +1015,35 @@ export const human: readonly Check[] = [
     rule: 'AUTH-9',
     level: 'human',
     title:
-      'A person frees a task someone holds on their own call: nobody holds it, it is recorded as theirs, and what the holder left stays on it; a free naming another holder changes nothing',
+      'A person frees a task someone holds on their own call: nobody holds it, it is recorded as theirs, and what the holder left stays on it; a free naming another holder, or an assignment that has ended, changes nothing',
     async run(context) {
       if (!context.target.senders.person) throw new MissingSender('person');
       const person = context.api('person');
       const id = await file(context);
+      answered(await context.setup().claim(id), `claiming ${id}`);
+      const ended = (await taskOf(context.setup(), id)).assignment;
+      answered(await context.setup().update(id, { assignee: '' }), `releasing ${id}`);
       answered(
         await context.setup().claim(id, { work: { branch: 'free-me', next: 'Write the free test' } }),
-        `claiming ${id}`,
+        `claiming ${id} again`,
       );
+      const held = await taskOf(context.setup(), id);
       const before = await snapshot(context.api(), id);
       refused(await context.api().decide(id, { kind: 'release' }), `an agent freeing ${id} as a person would`);
       await unchanged(context.api(), id, before, "the agent's refused free");
       const other = context.unique('earlier-holder');
       refused(await person.decide(id, { kind: 'release', holder: other }), `freeing ${id} as held by ${other}`);
       await unchanged(context.api(), id, before, `the free naming ${other}`);
-      answered(await person.decide(id, { kind: 'release' }), `the person freeing ${id}`);
+      expect(Number.isInteger(ended), `${id}'s read showed no assignment for its first claim`);
+      refused(
+        await person.decide(id, { kind: 'release', holder: held.assignee!, assignment: ended as number }),
+        `freeing ${id} under its ended assignment ${ended}, from the page as it was before the holder claimed it again`,
+      );
+      await unchanged(context.api(), id, before, `the free naming the ended assignment ${ended}`);
+      answered(
+        await person.decide(id, { kind: 'release', holder: held.assignee!, assignment: held.assignment as number }),
+        `the person freeing ${id}`,
+      );
       const read = answered(await person.read(id), `reading ${id}`);
       same([read.task.status, read.task.assignee ?? null], ['open', null], `${id}'s status and holder after the free`);
       const freedBy = await actorOf(context, 'person');

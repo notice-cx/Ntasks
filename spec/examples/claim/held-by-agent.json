@@ -1,5 +1,6 @@
 {
   "assignee": "agent:Claude Code",
+  "assignment": 4,
   "for": "redirect-fix-2",
   "work": {
     "session": "claude-code:session/0b7e6c2a",

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://ntasks.notice.cx/spec/v0/schemas/claim.schema.json",
   "title": "Claim and work in hand",
-  "description": "Who holds a task and what the holder recorded about the work in hand. A claim makes the task in_progress and names its holder; only one claim on a task succeeds. Each work detail replaces the one before it, and releasing or closing the task clears them; history keeps every value. Section 3.3 of the protocol.",
+  "description": "Who holds a task, the claim in effect, and what the holder recorded about the work in hand. A claim makes the task in_progress and names its holder; only one claim on a task succeeds. Each work detail replaces the one before it, and releasing or closing the task clears them; history keeps every value. A person may ask the holder to pause. Section 3.3 of the protocol.",
   "$defs": {
     "workDetails": {
       "description": "Only the details the holder recorded. A server keeps these seven; a reader ignores any other.",
@@ -21,6 +21,50 @@
           "items": { "type": "string", "minLength": 1, "maxLength": 200 }
         }
       }
+    },
+    "pauseRequest": {
+      "description": "A person's request that the holder pause, while the claim it asked of lasts, with the holder's latest reply (STATE-27). It frees nothing.",
+      "type": "object",
+      "properties": {
+        "state": {
+          "description": "requested until the holder replies; then paused or cannot_pause, as its latest reply says.",
+          "enum": ["requested", "paused", "cannot_pause"]
+        },
+        "code": {
+          "description": "Named by the holder's reply, so a reply to an earlier request answers nothing.",
+          "type": "string",
+          "pattern": "^[0-9a-z]{1,32}$"
+        },
+        "requestedBy": { "description": "The person who asked.", "$ref": "actor.schema.json" },
+        "requestedAt": { "type": "string", "format": "date-time" },
+        "holder": { "description": "The holder it asked.", "$ref": "actor.schema.json" },
+        "assignment": { "description": "The assignment it asked of.", "$ref": "#/properties/assignment" },
+        "reply": {
+          "description": "The holder's latest reply; null while there is none.",
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "state": { "enum": ["paused", "cannot_pause"] },
+                "by": { "description": "The holder.", "$ref": "actor.schema.json" },
+                "session": {
+                  "description": "The session the holder's work details named; null when they named none.",
+                  "type": ["string", "null"],
+                  "maxLength": 512
+                },
+                "at": { "type": "string", "format": "date-time" },
+                "note": { "description": "The rest of the reply comment, such as why the work cannot pause.", "type": "string" }
+              },
+              "required": ["state", "by", "at"]
+            },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": ["state", "code", "requestedBy", "requestedAt", "holder", "reply"],
+      "if": { "properties": { "state": { "const": "requested" } } },
+      "then": { "properties": { "reply": { "type": "null" } } },
+      "else": { "properties": { "reply": { "type": "object" } } }
     }
   },
   "type": "object",
@@ -28,6 +72,11 @@
     "assignee": {
       "description": "The holder, or null while nobody holds the task.",
       "oneOf": [{ "$ref": "actor.schema.json" }, { "type": "null" }]
+    },
+    "assignment": {
+      "description": "The claim in effect: a whole number the server gives each claim, which no earlier claim of the task had, also one by the same sender (STATE-26). A write that names an assignment that has ended is refused. Null while nobody holds the task, and on a task held before the server recorded assignments.",
+      "type": ["integer", "null"],
+      "minimum": 1
     },
     "for": {
       "description": "The helper agent the holder works through, as the holder named it; null when it named none. The holder still holds the task.",
@@ -39,15 +88,21 @@
       "description": "When the holder last changed or commented on the task. Shown only: it never releases a claim.",
       "type": ["string", "null"],
       "format": "date-time"
+    },
+    "pause": {
+      "description": "A person's request that the holder pause, while its claim lasts; null or left out when there is none (STATE-27).",
+      "oneOf": [{ "$ref": "#/$defs/pauseRequest" }, { "type": "null" }]
     }
   },
   "required": ["assignee", "for", "work", "lastActivityAt"],
   "if": { "properties": { "assignee": { "type": "null" } } },
   "then": {
     "properties": {
+      "assignment": { "type": "null" },
       "for": { "type": "null" },
       "work": { "maxProperties": 0 },
-      "lastActivityAt": { "type": "null" }
+      "lastActivityAt": { "type": "null" },
+      "pause": { "type": "null" }
     }
   }
 }

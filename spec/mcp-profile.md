@@ -55,13 +55,13 @@ a task again therefore claims it twice.
 | Read a task | `get_task` | The task ([schema](schemas/task.schema.json)), its comments, its `proposal` and `proposalVersion`, and for an epic its `openChildren`. `tasks` reads up to 50 |
 | Read history | `get_task_history` | Each change newest first ([schema](schemas/history-event.schema.json)); `snapshots` for whole versions |
 | File | `create_task`, `create_tasks` | `claim: true` files it claimed; `done` files finished work closed as done, with its proof. On a server that checks acceptance, file work with outstanding criteria open. `create_tasks` files up to 25, each refused or filed on its own |
-| Change, release, hand over, reopen | `update_task` | `assignee: ""` releases; another `assignee` hands the task over, from its holder only ([STATE-6](protocol.md#state-6)); a `status` on a closed task reopens it ([STATE-8](protocol.md#state-8)) |
-| Claim | `claim_task` | Refused as held when someone else holds the task ([INV-1](protocol.md#inv-1)) |
-| Comment | `comment_on_task` | `tasks` comments on up to 50 |
+| Change, release, hand over, reopen | `update_task` | `assignee: ""` releases; another `assignee` hands the task over, from its holder only ([STATE-6](protocol.md#state-6)); a `status` on a closed task reopens it ([STATE-8](protocol.md#state-8)). `assignment`, the one the sender saw, is refused once it has ended ([STATE-26](protocol.md#state-26)) |
+| Claim | `claim_task` | Refused as held when someone else holds the task ([INV-1](protocol.md#inv-1)). Answers the claim's `assignment`; with `assignment`, the holder resumes that claim, and is refused once it has ended ([STATE-26](protocol.md#state-26)) |
+| Comment | `comment_on_task` | `tasks` comments on up to 50. With `assignment` on one task, work details from an ended assignment are refused, and its words alone are kept ([STATE-26](protocol.md#state-26)) |
 | Link | `link_tasks` | Sets or, with `remove: true`, removes the one link between two tasks ([INV-11](protocol.md#inv-11)). Takes no key: asking again changes nothing |
-| Close | `close_task` | `resolution` (`done` when left out), `reason`, `duplicate_of`, and the proof `commit`, `pr` or `link`. A server that checks acceptance can require `checks` on a single task, with `criterion` text and `evidence` for each unchecked criterion in order. `tasks` closes several and `with_children` an epic's open tasks first, up to 50 in all. The answer lists `unblocked` |
+| Close | `close_task` | `resolution` (`done` when left out), `reason`, `duplicate_of`, and the proof `commit`, `pr` or `link`. A server that checks acceptance can require `checks` on a single task, with `criterion` text and `evidence` for each unchecked criterion in order. `tasks` closes several and `with_children` an epic's open tasks first, up to 50 in all. `assignment` on one task is refused once it has ended ([STATE-26](protocol.md#state-26)). The answer lists `unblocked` |
 | Move | `move_tasks` | `task` or `tasks`, `project`, `parent` or both, and `with_children`; at most 50 tasks in all, every one moving or none ([STATE-24](protocol.md#state-24)). The answer's `moved` maps each old id to the new one. Every tool reads a former id as the task, and its answer then holds `formerIds` |
-| Release a task whose holder stopped | `reconcile_task`, action `release` | With `holder`, `inactive: true`, `activity_check` and `progress` ([AUTH-9](protocol.md#auth-9)). A person frees a task on their own call over HTTP |
+| Release a task whose holder stopped | `reconcile_task`, action `release` | With `holder`, `inactive: true`, `activity_check` and `progress` ([AUTH-9](protocol.md#auth-9)), and optionally `assignment`, refused once it has ended ([STATE-26](protocol.md#state-26)). A person frees a task on their own call over HTTP |
 
 ### Human decisions and approvals
 
@@ -99,6 +99,7 @@ through the MCP endpoint is relayed, whoever sends it
 | Held tasks on connect | The server's instructions | [MCP-1](#mcp-1) |
 | Pin and unpin a comment | `comment_on_task` with `pin: true`, and `unpin` with the ids of the task's pinned comments | `unpin` with `task` only. Answers `pinned: true` when it pinned the comment ([STATE-17](protocol.md#state-17)) |
 | Read a task's parent context | `get_task` of one task, and `claim_task` | `parent`, on a task that has one. A read of several with `tasks` leaves it out |
+| Reply to a pause request | `comment_on_task` whose first line starts with `Paused <code>` or `Cannot pause <code>` | From the holder, within the assignment asked of ([STATE-27](protocol.md#state-27)). `get_task` answers the request as `pause`, which Ntasks gives `replyWith`, the two ways to start a reply; `list_tasks` rows and the held tasks on connect name a waiting one. A person asks and withdraws over HTTP |
 
 ### Outside the protocol
 

@@ -16,6 +16,7 @@ import {
   TOUCHES_LIMITS,
   WORK_DETAILS,
   WORK_LIMITS,
+  NEXT_SOURCE_MOST,
   type AcceptanceCheck,
   type AreaId,
   type CommentPins,
@@ -230,6 +231,14 @@ export function stringsArg(args: Args, name: string): readonly string[] | undefi
     refuse(`invalid arguments: ${name}`);
   }
   return value as string[];
+}
+
+/** The plan or tool that sets or ends a place in Next: one line of up to NEXT_SOURCE_MOST characters. */
+export function nextSourceArg(args: Args, name: string): string | undefined {
+  const value = textArg(args, name, NEXT_SOURCE_MOST, false);
+  if (value !== undefined && (/[\r\n\t]/u.test(value) || value.trim() !== value))
+    refuse(`invalid arguments: ${name} (a source on one line, such as "Weekly review 2026-W52")`);
+  return value;
 }
 
 /** A date or time, as YYYY-MM-DD or an ISO time with its offset. */

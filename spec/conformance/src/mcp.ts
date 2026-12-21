@@ -69,15 +69,17 @@ export function mcpApi(target: Target, role: Role, trace?: Trace): Api {
     replayed: typeof value.replayed === 'boolean' ? value.replayed : null,
     ...(typeof value.status === 'string' ? { status: value.status } : {}),
     ...('assignee' in value ? { assignee: value.assignee as string | null } : {}),
+    ...('assignment' in value ? { assignment: value.assignment as number | null } : {}),
     ...(typeof value.commentId === 'string' ? { commentId: value.commentId } : {}),
     ...('parent' in value ? { parent: (value.parent ?? null) as ParentContext | null } : {}),
     ...(Array.isArray(value.overlaps) ? { overlaps: value.overlaps as Overlap[] } : {}),
     raw: value,
   });
 
-  const writeOptions = (options: { key?: string; model?: string } = {}) => ({
+  const writeOptions = (options: { key?: string; model?: string; assignment?: number } = {}) => ({
     idempotency_key: options.key,
     model: options.model,
+    assignment: options.assignment,
   });
   const work = (options: { work?: Record<string, string | readonly string[] | undefined>; for?: string } = {}) => ({
     ...(options.work ?? {}),

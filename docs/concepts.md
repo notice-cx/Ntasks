@@ -271,6 +271,17 @@ out of ready work. Unassigned Next tasks come first in the default
 within Next. Claiming or closing a task removes it from Next. A note left
 when adding it stays in its comments.
 
+A place in Next can have an end time and a source, the plan that set it,
+such as a weekly review. When the end passes, Ntasks takes the task out of
+Next as its own recorded change, with a comment, whether or not the task was
+ready then. The task's status, priority, links, evidence and any claim stay
+as they were. A change that names a source acts only on the places that
+source set, so a later plan, or an old request sent again, cannot end a
+place a person or another source set. A change that names no source, such
+as one a person makes on the task page, replaces or ends any place. A place
+with no end stays until someone removes, claims or closes the task. The
+task's history keeps each place's end, source, who set it and when.
+
 ## Epics
 
 An **epic** is a task whose work is done by its children. A child's id adds a

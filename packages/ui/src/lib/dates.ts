@@ -70,11 +70,6 @@ export function zonedTime(day: string, minutes: number, zone: string): number {
   return fits.length > 0 ? Math.min(...fits) : wall - before;
 }
 
-/** The time the clocks of `zone` show at instant `ms`, as `9:00 AM`. */
-export function clockTime(ms: number, zone: string): string {
-  return new Intl.DateTimeFormat('en-US', { timeZone: zone, hour: 'numeric', minute: '2-digit' }).format(ms);
-}
-
 /** The browser's time zone, such as America/Los_Angeles; UTC when it names none. */
 export function browserTimeZone(): string {
   try {
@@ -139,6 +134,26 @@ export function calendarDay(day: string, nowMs: number, zone: string): string {
   const at = midnightOf(day);
   if (Number.isNaN(at)) return day;
   return day.slice(0, 4) === dayIn(nowMs, zone).slice(0, 4) ? SHORT.format(at) : SHORT_YEAR.format(at);
+}
+
+/** Each zone's clock time, built once. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+/** The time the clocks of `zone` show at instant `ms`, as `9:00 AM`. */
+export function clockTime(ms: number, zone: string): string {
+  let clock = clocks.get(zone);
+  if (clock === undefined) {
+    clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
+    clocks.set(zone, clock);
+  }
+  return clock.format(ms);
+}
+
+/** An instant as `Nov 13, 9:00 AM` in `zone`, with the year when it is not this year's there. */
+export function calendarTime(at: string, nowMs: number, zone: string): string {
+  const ms = Date.parse(at);
+  if (Number.isNaN(ms)) return at;
+  return `${calendarDay(dayIn(ms, zone), nowMs, zone)}, ${clockTime(ms, zone)}`;
 }
 
 /** A day as `Tue, Nov 10`, or with `withYear` `Tue, Nov 10, 2026`. */

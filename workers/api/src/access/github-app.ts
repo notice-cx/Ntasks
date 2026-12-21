@@ -406,10 +406,14 @@ export function deployOf(name: string, names: DeployNames, looksLikeOne: boolean
  * one that started before was a preview; one on any other branch is not.
  * GitHub keeps one check suite per app and commit, named for the branch first
  * pushed with it: for a commit the merge queue landed, the queue's branch,
- * which holds exactly that commit.
+ * which holds exactly that commit. GitHub deletes that branch once the commit
+ * lands, and a read of the commit's checks (checksOf) then names no branch,
+ * null, so such a suite counts as the queue's. A delivery that names no
+ * branch, undefined, counts as none.
  */
 export function deployBranchOf(branch: string | null | undefined, defaultBranch: string): 'default' | 'queue' | null {
   if (branch === defaultBranch) return 'default';
+  if (branch === null) return 'queue';
   return branch?.startsWith(`gh-readonly-queue/${defaultBranch}/`) === true ? 'queue' : null;
 }
 

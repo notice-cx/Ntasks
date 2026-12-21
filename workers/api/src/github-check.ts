@@ -4,8 +4,10 @@
  * tasks that waited since before the workspace connected GitHub; a task in
  * progress whose merge event never came, which closes as that event would
  * have closed it (closeMerged in task-writes.ts); a merged task whose deploy
- * GitHub reported before its merge; and a merged task whose own build a
- * later merge's deploy replaced. The workspace's task store asks GitHub
+ * GitHub reported before its merge; a merged task whose own build a later
+ * merge's deploy replaced; and a task whose merge was reported before
+ * GitHub's own word, with no merge commit for its deploy to name, for a day
+ * after that merge or its close. The workspace's task store asks GitHub
  * about them itself, as the workspace's GitHub App, a few seconds
  * after a close as done with a pull request or a delivery that moved a task,
  * and once an owner installs the app (store/index.ts). It records each pull
@@ -149,6 +151,8 @@ const deployPosition = (change: Change): string => `${change.mergedAt} ${change.
 interface Changes {
   readonly waiting: readonly Change[];
   readonly live: readonly Change[];
+  /** Recent merged tasks with no merge commit, which no deploy can name until their pull request's merge gives one. */
+  readonly unrecorded: readonly Task[];
   readonly open: ReadonlySet<string>;
   readonly next: string | null;
   readonly rescan: boolean;
@@ -156,7 +160,9 @@ interface Changes {
 
 /**
  * The changes of the projects that deploy, newest merge first: recent merges
- * or closes that wait for a deploy, and changes whose deploys establish what shipped.
+ * or closes that wait for a deploy, and changes whose deploys establish what
+ * shipped; and the recent merges reported with no merge commit, such as by an
+ * agent naming only a pull request before GitHub's own word came.
  */
 async function changesOf(
   engine: StoreEngine,
@@ -181,6 +187,13 @@ async function changesOf(
       })),
     );
   }
+  const recent = (at: string | null | undefined) => at !== null && at !== undefined && at >= mergedSince;
+  const unrecorded = tasks.filter(
+    ({ delivery }) =>
+      delivery?.stage === 'merged' &&
+      delivery.mergeCommit === null &&
+      (recent(delivery.mergedAt) || recent(delivery.builtAt)),
+  );
   const changes = tasks.flatMap((task): Change[] => {
     const reached = reachedOf(task, installations);
     const { mergeCommit = null, mergedAt = null, liveAt = null, builtAt = null } = task.delivery ?? {};
@@ -243,6 +256,7 @@ async function changesOf(
   return {
     waiting,
     live: changes.filter((change) => change.liveAt !== null),
+    unrecorded,
     open: pending,
     next,
     rescan,
@@ -288,14 +302,16 @@ export async function checkGitHubWork(
       (task) => neverClosedByMerge(task) === null,
     ),
   ];
+  const detected = await detectedOf(env.DB, workspaceId);
+  let changes = await changesOf(engine, installations, Date.now(), detected, scan);
+  // A merge recorded with no merge commit is asked about too: the merge GitHub reports fills it in (reportDelivery).
+  waiting.push(...changes.unrecorded);
   // Newest first: a pull request still open keeps waiting, and must not keep a task closed after it from being asked about.
   const newest = waiting.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0));
   // Each pull request once, however many tasks name it: one signal answers them all.
   const pulls = [
     ...new Map(newest.flatMap((task) => pullOf(task, installations) ?? []).map((pull) => [pull.url, pull])).values(),
   ];
-  const detected = await detectedOf(env.DB, workspaceId);
-  let changes = await changesOf(engine, installations, Date.now(), detected, scan);
   if (pulls.length === 0 && changes.waiting.length === 0)
     return { ...NOTHING, next: changes.next, rescan: changes.rescan };
   const jwt = await appToken(app.appId, app.privateKey);

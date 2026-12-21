@@ -190,7 +190,7 @@ those tools, give identical values if you send both names.
 | `create_task` | The new task's `id`, `status`, `parent` (a task ID or `null`) and `version`, `assignee`, `resolution` and `delivery` when it was filed claimed or done, `replayed`, the approval it opened if any, `lint` when it finds something, `possibleDuplicates` when it finds some ([below](#filing-claiming-and-closing-in-one-call)), and `warnings` when a link was left out, a text cites something a reader cannot check, work done has no proof or a finding needs a [scope decision](#filing-discovered-work) | `workspace`, `title`, and optionally `area`, `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimate_minutes`, `depends_on`, `blocks`, `related`, `discovered_from`, `duplicates`, `supersedes`, `external_links`, `fields`, `approval` (an object with `title`, `description` and optionally `pr`, as `request_human_approval` takes them, or one text of at most 400 characters, its first line the title), `choices`, `card`, `change_class`, `metadata`, `claim`, `done`, `model`, `idempotency_key` and `detail` |
 | `create_tasks` | `results`: one for each task, in the call's order, with its `index` and either what `create_task` answers or the `error` that refused it; `warnings` as `create_task` gives them; and `retry` when a task was refused | `workspace`, `tasks` (1 to 25 entries with `create_task`'s task fields), and optionally `area`, `model` and `idempotency_key` at the call level |
 | `claim_task` | The task's `id`, `status` (now `in_progress`), `assignee` (now the sender), `for` and `work` when the call names them, and `version`, and `replayed`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)); with `touches`, `overlaps` when other work in progress changes the same ([below](#work-that-changes-the-same-files)) | `workspace`, `task` or `pr`, and optionally `area`, `model`, `for`, `session`, `worktree`, `branch`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
-| `update_task` | The task's `id` and `version`, each field the call changed as `get_task` names it, except `description`, `acceptance`, `notes` and `design`, `replayed`, `lint` when it finds something, and `warnings` when a link was left out or a text cites something a reader cannot check | `workspace`, `task`, at least one of `status`, `promote_to_epic`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimate_minutes`, `add_labels`, `remove_labels`, `related`, `duplicates`, `supersedes`, `add_external_links`, `remove_external_links`, `fields`, `choices`, `card` and `change_class`, and optionally `checks` for acceptance edits, `area`, `model`, `idempotency_key` and `detail` |
+| `update_task` | The task's `id` and `version`, each field the call changed as `get_task` names it, except `description`, `acceptance`, `notes` and `design`, `replayed`, `lint` when it finds something, and `warnings` when a link was left out or a text cites something a reader cannot check | `workspace`, `task`, at least one of `status`, `promote_to_epic`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimate_minutes`, `add_labels`, `remove_labels`, `related`, `duplicates`, `supersedes`, `add_external_links`, `remove_external_links`, `fields`, `choices`, `card` and `change_class`, or `next` alone, as the paragraphs after this table describe, and optionally `checks` for acceptance edits, `area`, `model`, `idempotency_key` and `detail` |
 | `comment_on_task` | The `task` and the comment's `commentId`, `pinned: true` when it pinned it, `overlaps` as `claim_task` answers it, and `replayed`; with `detail: "full"`, the whole comment. With `tasks`, `results`: the same for each, or `{ task, error }` | `workspace`, `task` or `tasks` (1 to 50 task ids), `text`, and optionally `area`, `pin`, `unpin` (with `task` only), `test` ([a test run](#a-test-run)), `model`, `for`, `session`, `worktree`, `branch`, `pr`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
 | `link_tasks` | `{ task, to, type }`, and `replaced`, the link it replaced, when there was another; or `{ task, to, removed: true }` | `workspace`, `task`, `to`, `type` or `remove: true`, and optionally `area` and `model` ([below](#linking-two-tasks)) |
 | `request_human_approval` | The approval the task now waits on, as `{ id, status, title, reason }` and `pr` when it gates a pull request, `created`: whether this call opened it, and `lint` with advice when its title or description breaks the [rules for writing a task](concepts.md#writing-a-task) | `workspace`, `task`, either `title` (one line of at most 70 characters) and `description` (Markdown, at most 2,048 characters) or `reason` (at most 400 characters, its first line the title), and optionally `pr` (the GitHub pull request it gates, [below](#an-approval-that-gates-a-pull-request)), `area` and `model` |
@@ -219,7 +219,13 @@ task that does not exist.
 
 The default `list_tasks` order for `ready: true` puts unassigned [Next](concepts.md#next)
 tasks first. Add `labels: ["ntasks:next"]` to read only tasks with the queue
-label. An explicit sort or direction controls the order.
+label. An explicit sort or direction controls the order. Each summary's
+`nextUntil` is when the task's place in Next ends, or null, and `get_task`
+shows `nextPlace` as `{ until, source, by, at }` when the place has an end
+or a source. `update_task` with `next` and no other change adds or removes
+the task: `next.queued`, and optionally `next.until`, `next.source` and
+`next.note`, as `PATCH /api/tasks/:id` takes them
+([below](#writes)).
 
 For a review of several known tasks, `get_task` with `tasks` and
 `detail: "summary"` returns `project` (the Area key), `task` (a `list_tasks`
@@ -1160,6 +1166,11 @@ Areas of the workspace the sender may change, to its stage:
 - A task never moves back, so a repeated signal moves nothing.
 - A `merged` signal that names exactly one commit records it as the task's
   merge commit, which a later `live` signal matches.
+- A `merged` signal that names a merge commit also completes a task already
+  at `merged` without one, such as a task an agent reported merged by its
+  pull request alone before GitHub's own event came: the task takes that
+  merge commit, the signal's repository when it has none, and the earlier of
+  the two merge times, so its deploy can then move it to `live`.
 - A signal records its `repository`, in lowercase, on each task it moves
   that has none yet, so the task store's check of GitHub can read the deploy
   of a task closed with only a commit ([From GitHub](#from-github)).
@@ -1279,7 +1290,7 @@ of the workspace:
 | GitHub event | Signal |
 |---|---|
 | `pull_request`, closed and merged into the repository's default branch | `merged`, naming the pull request and its merge commit |
-| `push` to the repository's default branch | `merged`, naming each commit pushed (GitHub lists up to 2,048) and each task id on a `Refs:` line of their messages (`taskIds`), with the push's newest commit as each task's merge commit, which the deploy check on that commit then matches. A push longer than one signal takes is sent as several, of up to 100 commits and 100 tasks each. The task store keeps the pushed commits for a day: a task closed as done with one of them and no pull request after the push moves to `merged` at its close, as the push would have moved it, and the store's check of GitHub then reads that newest commit's deploy. A push to another branch, or one that deletes the branch, moves nothing |
+| `push` to the repository's default branch | `merged`, naming each commit pushed (GitHub lists up to 2,048) and each task id on a `Refs:` line of their messages (`taskIds`), with the push's newest commit as each task's merge commit, which the deploy check on that commit then matches. A push longer than one signal takes is sent as several, of up to 100 commits and 100 tasks each. The task store keeps the pushed commits for 28 days: a task closed as done with one of them and no pull request after the push moves to `merged` at its close, as the push would have moved it, and the store's check of GitHub then reads that newest commit's deploy. A push to another branch, or one that deletes the branch, moves nothing |
 | `check_run`, completed with `success` on the default branch, when it is a deploy | `live`, naming the commit the check ran on, once every other deploy check on that commit passed too ([below](#more-than-one-deploy-on-a-commit)). A commit the merge queue landed counts too: GitHub names its check suite for the queue's branch, `gh-readonly-queue/<default branch>/…`, and a build there counts only for tasks merged before it started, since one that started earlier was a preview |
 | `deployment_status` with `success`, when it is a deploy | `live`, naming the deployed commit |
 
@@ -1308,9 +1319,12 @@ workspace's task store also asks GitHub itself, as the app:
 Each check first reads the pull requests of the newest tasks waiting for a
 merge in repositories an installation reaches, and moves each one merged into
 its repository's default branch to `merged`, with its merge commit. The
-tasks waiting for a merge are the closed tasks at `built`, and the tasks in
-progress whose work names a pull request: a merge closes those as its event
-would ([below](#work-still-in-progress-when-its-pull-request-merges)). An
+tasks waiting for a merge are the closed tasks at `built`, the tasks in
+progress whose work names a pull request, which a merge closes as its event
+would ([below](#work-still-in-progress-when-its-pull-request-merges)), and
+the tasks at `merged` with no merge commit that merged or closed in the last
+day, in projects whose changes go live by a deploy, which the merge GitHub
+reports completes with its merge commit. An
 installation on all of its account's repositories reaches every one; for an
 installation on selected repositories, the check lists them first, up to 200,
 and reads only pull requests in the ones listed.
@@ -1330,6 +1344,9 @@ task moves to `live` when either of these is true:
   closed after its deploy. The task goes live at the time the check
   completed. A deploy check that started before the merge was a preview, and
   so is one on any other branch, as for a delivery: neither moves anything.
+  GitHub deletes the merge queue's branch once its commit lands, and its
+  answer for that commit's checks then names no branch for the suite: such a
+  suite counts as the merge queue's.
 
 A check makes at most 45 requests to GitHub, within the free plan's 50
 requests to other servers: two for each installation it reads through, and
@@ -1752,7 +1769,16 @@ when capabilities lists the `next` operation. Set `next.queued` to true
 to add the task or false to remove it. Adding accepts `next.note`, a
 Markdown comment, and requires `next.reopen: true` for a closed task.
 Reopening clears the former assignee and defer date. The queue change,
-comment and reopen commit together.
+comment and reopen commit together. Adding also accepts `next.until`, a
+date `YYYY-MM-DD` or an ISO time with its offset after now, when the
+place ends, and `next.source`, one line of up to 200 characters naming the
+plan that sets it. Removing accepts `next.source` too. A change that names
+a source is refused with `409` and `field: "source"` when the task's place
+in Next was set by a person, by adding the label, or by another source; a
+change that names none replaces or ends any place. The task's `nextPlace`
+is `{ until, source, by, at }` while its place has an end or a source, and
+null otherwise. When `until` passes, the task store takes the task out of
+Next, as [Next](concepts.md#next) describes.
 
 A new task's `metadata` holds where it came from, under the keys NoticeOS
 used for that: `noticeos_source`, `noticeos_asset`, `noticeos_kind`,

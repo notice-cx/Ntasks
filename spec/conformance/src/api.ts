@@ -72,6 +72,10 @@ export type Task = Readonly<Record<string, unknown>> & {
   readonly status: string;
   readonly type: string;
   readonly assignee?: string | null;
+  /** The claim in effect, which no earlier claim had; null while nobody holds the task (STATE-26). */
+  readonly assignment?: number | null;
+  /** A person's request that the holder pause, while the claim lasts (STATE-27). */
+  readonly pause?: PauseRequest | null;
   readonly labels?: readonly string[];
   readonly ready?: boolean;
   readonly resolution?: string | null;
@@ -100,6 +104,23 @@ export type Task = Readonly<Record<string, unknown>> & {
   /** On a task in progress, how recently its holder worked on it as of the read (STATE-20). */
   readonly activity?: string | null;
 };
+
+/** A person's request that a task's holder pause, and the holder's reply. */
+export interface PauseRequest {
+  readonly state: 'requested' | 'paused' | 'cannot_pause';
+  readonly code: string;
+  readonly requestedBy: string;
+  readonly requestedAt: string;
+  readonly holder: string;
+  readonly assignment?: number | null;
+  readonly reply: {
+    readonly state: 'paused' | 'cannot_pause';
+    readonly by: string;
+    readonly session?: string | null;
+    readonly at: string;
+    readonly note?: string;
+  } | null;
+}
 
 /** A close as done on a person's call: each criterion met or waived, and who passed it on. */
 export interface Acceptance {
@@ -215,6 +236,8 @@ export interface Written {
   readonly replayed: boolean | null;
   readonly status?: string;
   readonly assignee?: string | null;
+  /** The claim's assignment, when the binding answers it (STATE-26). */
+  readonly assignment?: number | null;
   /** A comment's id, when the write added one and the binding answers it. */
   readonly commentId?: string;
   /** A claim's answer of the task's parent context, when the binding answers one. */
@@ -227,6 +250,8 @@ export interface Written {
 export interface WriteOptions {
   readonly key?: string;
   readonly model?: string;
+  /** The assignment the sender saw, so the write applies only while that claim lasts (STATE-26). */
+  readonly assignment?: number;
 }
 
 export type WorkDetails = Partial<
@@ -319,7 +344,9 @@ export type Decision =
   | { readonly kind: 'performed'; readonly note?: string; readonly proposalVersion?: string }
   | { readonly kind: 'dispute' }
   /** Frees a task someone holds, on the person's own call (AUTH-9); `holder` is the holder the person was shown. */
-  | { readonly kind: 'release'; readonly holder?: string }
+  | { readonly kind: 'release'; readonly holder?: string; readonly assignment?: number }
+  /** Asks the holder to pause, or withdraws the request; `holder` and `assignment` are the hold the person was shown (STATE-27). */
+  | { readonly kind: 'pause'; readonly holder?: string; readonly assignment?: number; readonly withdraw?: boolean }
   | {
       readonly kind: 'accept';
       /** The numbers of the criteria the person found met, from 1. */

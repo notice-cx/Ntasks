@@ -232,7 +232,7 @@ export interface CheckRun {
   /** GitHub's id of the run, as a check_run event names it; null when GitHub gives none. */
   readonly id: number | null;
   readonly name: string;
-  /** The branch GitHub ran its check suite for, or null when it names none. */
+  /** The branch GitHub ran its check suite for, or null when it no longer names one, as for a branch deleted since. */
   readonly branch: string | null;
   readonly startedAt: string | null;
   readonly completedAt: string | null;

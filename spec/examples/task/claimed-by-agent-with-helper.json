@@ -10,6 +10,7 @@
   "ready": false,
   "awaitingHuman": false,
   "assignee": "agent:Claude Code",
+  "assignment": 3,
   "for": "redirect-fix-2",
   "work": {
     "branch": "fix-sign-in",

@@ -758,7 +758,15 @@ async function drive(): Promise<readonly Sample[]> {
   await as(
     'PATCH /api/tasks/:id',
     task(retired),
-    inProject({ next: { queued: true, reopen: true, note: 'Recheck the regular review agenda.' } }),
+    inProject({
+      next: {
+        queued: true,
+        reopen: true,
+        note: 'Recheck the regular review agenda.',
+        until: '2099-01-01',
+        source: 'Weekly review 2026-W46',
+      },
+    }),
   );
   await as('PATCH /api/areas/:areaId/overview', overview, { taskId: epic, goalId: null });
   const answeredHome = (await as('GET /api/home', '/api/home')) as unknown as HomePage;

@@ -80,6 +80,17 @@ protocol appears in neither table.
 | STATE-24 | `workers/api/test/api/moves.test.ts` › "takes an open approval along with the task waiting on it, which still waits until it is answered" |
 | STATE-24 | `workers/api/test/api/moves.test.ts` › "keeps an approval that another task still waits on where it is, and the moved task still waits on it" |
 | STATE-22 | `workers/api/test/engine/moves.test.ts` › "closes the epic left with no open task, and the epic a closed task joins when that leaves none open" |
+| STATE-26 | `workers/api/test/api/takeover.test.ts` › "gives each claim its own assignment, which ordinary activity leaves as it is" |
+| STATE-26 | `workers/api/test/api/takeover.test.ts` › "refuses an old release or handoff, keeping the new claim, its evidence and its next step" |
+| STATE-26 | `workers/api/test/api/takeover.test.ts` › "keeps a late report from the earlier session from becoming the new claim’s evidence" |
+| STATE-26 | `workers/api/test/api/takeover.test.ts` › "lets a current request through after unrelated activity, safely repeated, and a reconnect resume" |
+| STATE-26 | `workers/api/test/api/takeover.test.ts` › "opens a task held before assignments were shown with the claim its history records" |
+| STATE-27 | `workers/api/test/api/takeover.test.ts` › "lets a person ask the holder to pause, which the holder finds through the task tools" |
+| STATE-27 | `workers/api/test/api/takeover.test.ts` › "records only the holder’s reply naming the request: paused and cannot pause read apart" |
+| STATE-27 | `workers/api/test/api/takeover.test.ts` › "refuses a second request while one waits, and lets the person withdraw it" |
+| STATE-27 | `workers/api/test/api/takeover.test.ts` › "never lets a late reply from an earlier assignment answer a newer request" |
+| STATE-27 | `workers/api/test/api/takeover.test.ts` › "refuses a request for a hold other than the one the page showed, and from anyone but a person" |
+| STATE-27 | `workers/api/test/api/takeover.test.ts` › "ends with the hold: a release or close drops it, and the history keeps the request and reply" |
 | STATE-25 | `workers/api/test/api/write-tools.test.ts` › "opens an approval that gates a pull request, which its reads name and its proposal covers" |
 | STATE-25 | `workers/api/test/access/github-app.test.ts` › "turns on auto-merge when a person approves, and posts one comment naming them and the approval" |
 | STATE-25 | `workers/api/test/access/github-app.test.ts` › "merges at once a pull request GitHub can merge already, and leaves a merge queue to choose its own method" |
@@ -98,6 +109,7 @@ protocol appears in neither table.
 | STATE-11 | `workers/api/test/api/http-decisions.test.ts` › "refuses a second pick, and finishes an interrupted one for the same person and option" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "goes from built to merged with its merge commit, then live, and a repeated signal moves nothing" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "matches a commit the task closed with when the signal names a longer one" |
+| STATE-12 | `workers/api/test/api/delivery.test.ts` › "completes a merge reported without its merge commit once a later merge names one" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "stops a task of a project that does not deploy at merged" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "moves a merged pull request there to live in a project that deploys, and one in another repository still waits for its deploy" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "starts no delivery for a decision, and keeps a pull request it names as its link" |

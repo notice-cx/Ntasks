@@ -129,7 +129,9 @@ cite.
 | Link | A connection from one task to another ([3.5](#35-links)). A **blocking link** (`blocks`) makes the task wait until the other closes. |
 | Ready | A task someone can start now ([STATE-3](#state-3)). |
 | Claim | Taking a task: it becomes `in_progress` and records its **holder**. |
+| Assignment | The number a server gives one claim of a task, which no other claim of that task has, also one by the same sender ([STATE-26](#state-26)). |
 | Work in hand | What the holder records while working: its helper agent, session, worktree, branch, pull request, last tested commit and next step ([3.3](#33-claim-and-work-in-hand)). |
+| Pause request | A person's request that a task's holder stop at a safe point, and the holder's reply ([STATE-27](#state-27)). It frees nothing. |
 | Last activity | When the holder last changed or commented on the task. |
 | Activity | How recently the holder of a task in progress worked on it, as of a read: active, quiet or stalled ([STATE-20](#state-20)). It is shown only. |
 | Active | A task in progress whose holder changed or commented on it within the hour before the read ([STATE-20](#state-20)). |
@@ -236,7 +238,7 @@ Schemas: [`task`](schemas/task.schema.json),
 | `parent` | The epic it belongs to |
 | `estimateMinutes` | How long the work should take |
 | `ready`, `awaitingHuman` | Whether someone can start it now, and whether it waits on a person, as the server worked them out |
-| `assignee`, `for`, `work`, `lastActivityAt`, `stalled`, `activity` | Its claim ([3.3](#33-claim-and-work-in-hand)) |
+| `assignee`, `assignment`, `for`, `work`, `lastActivityAt`, `stalled`, `activity`, `pause` | Its claim, and a person's request that its holder pause ([3.3](#33-claim-and-work-in-hand)) |
 | `dependencies`, `dependents`, `externalLinks` | Its links, and the links other tasks hold onto it ([3.5](#35-links)) |
 | `reliesOnDropped` | The tasks it relies on that closed as won't do or no longer needed after it last changed ([STATE-23](#state-23)) |
 | `choices`, `choice`, `answer` | A decision's options, the pick and the recorded answer ([3.6](#36-decisions)) |
@@ -251,8 +253,9 @@ Schemas: [`task`](schemas/task.schema.json),
 
 Schema: [`claim`](schemas/claim.schema.json).
 
-A claim names the task's holder in `assignee`. The holder MAY record its
-work in hand when it claims the task or comments on it:
+A claim names the task's holder in `assignee`, and the claim itself in
+`assignment` ([STATE-26](#state-26)). The holder MAY record its work in
+hand when it claims the task or comments on it:
 
 - `for`: the helper agent working under the holder, when the holder hands
   the work to an agent that cannot reach the server itself. The holder
@@ -267,6 +270,25 @@ work in hand when it claims the task or comments on it:
 Each new value replaces the one before it. `lastActivityAt` is the time of
 the holder's latest change or comment on the task. It is shown only and
 never releases a claim ([INV-2](#inv-2)).
+
+**STATE-26.** <a id="state-26"></a>A server MUST give each claim an
+`assignment`: a whole number of 1 or more that no earlier claim of the task
+had, also when the same sender claims the task again after a release, and
+when the holder hands it to someone else. A read of the task and the
+claim's answer MUST show it while the claim lasts. A change or a comment
+that keeps the holder MUST keep the assignment, and a task nobody holds has
+none. A server MAY show none on a task held before it recorded assignments,
+such as one imported held.
+
+A write MAY name the `assignment` its sender saw, so a write meant for one
+claim never acts on a later one, such as a late release from an agent
+session that a newer session of the same account took over. A server MUST
+refuse a release, a hand-over, a close, a claim and work details
+([STATE-13](#state-13)) that name an assignment other than the one in
+effect, including a release by another sender ([AUTH-9](#auth-9)), and
+MUST change nothing. A comment that names one MAY be kept as a comment,
+without its work details, and MUST NOT answer a pause request
+([STATE-27](#state-27)).
 
 **STATE-16.** <a id="state-16"></a>A server MUST mark a task `stalled` when
 it is in progress and held, and its holder has no activity for the period the
@@ -314,6 +336,42 @@ task of the project that is held and in progress or blocked whose `touches`
 meet them, with the entries that meet and the order a `merges-after` link
 between the two records, if any. A held task that is open or deferred is
 not at work, so it is left out.
+
+A person MAY ask a task's holder to pause: to stop at a safe point and say
+so. A pause request only asks. It never stops a program, frees the claim
+or grants anything ([INV-2](#inv-2)), and the holder answers it with a
+comment.
+
+**STATE-27.** <a id="state-27"></a>Only a person MAY ask a task's holder to
+pause, or withdraw that request, and only while someone holds the task and
+it is not closed; a server MUST refuse a request or a withdrawal from an
+agent or a service and change nothing. A server MUST give the request a
+`code` of lowercase letters and digits, which the holder's reply names. It
+SHOULD pick the code at random. It MUST refuse a second request while one
+waits for a reply, and a request naming a holder who no longer holds the
+task or an assignment that has ended ([STATE-26](#state-26)).
+
+While the claim the request asked of lasts, a read of the task MUST show
+the request as `pause`: its `state`, its `code`, who asked
+(`requestedBy`) and when (`requestedAt`), the `holder` and the
+`assignment` it asked of, and the holder's latest `reply`. Its `state` is:
+
+1. `requested`, until the holder replies;
+2. `paused`, when the holder's latest reply says the work paused;
+3. `cannot_pause`, when it says the work cannot pause.
+
+The holder replies with a comment whose first line starts with
+`Paused <code>` or `Cannot pause <code>`, in any letter case. The rest of
+the comment is the reply's `note`, such as why the work cannot pause. A
+server MUST record the reply, with the holder, the session its work
+details name and the time, only from a comment by the holder within the
+assignment the request asked of that names the request's code. Any other
+comment is an ordinary comment. A reply MUST NOT change the claim, the
+task's status or its work details. The request ends when its claim ends,
+by a release, a hand-over, a new claim or a close, and when the person
+withdraws it; the task's comments and history keep it. A server SHOULD
+name a waiting request among the held tasks it tells a connecting agent
+([INV-10](#inv-10)).
 
 ### 3.4 Comment
 
@@ -842,6 +900,10 @@ commit matches one it names, in the projects the sender may change:
 - a task MUST only move forward, so a repeated signal moves nothing;
 - a `merged` signal that names exactly one commit records it as the merge
   commit, which a later `live` signal matches;
+- a `merged` signal that names a merge commit for a task already at
+  `merged` without one SHOULD record it, with the earlier of the two merge
+  times, so that a `live` signal for that commit then matches the task; the
+  task stays at `merged`;
 - a `live` signal moves a task of a project that does not deploy to
   `merged`;
 - a server MAY let an owner say that a repository's merges go live, for a
@@ -956,10 +1018,14 @@ task only:
 - as a person with write access to its project, on their own call; the
   server MUST record that the person freed it. When the person's free names
   the holder they were shown, a server MUST refuse it while someone else
-  holds the task, and MUST change nothing; or
+  holds the task, and when it names the assignment they were shown, once
+  that assignment has ended ([STATE-26](#state-26)); either way it MUST
+  change nothing; or
 - by naming the holder exactly, stating that it checked the holder stopped
   working and how, and recording the progress the holder left. The age of
-  the last activity alone MUST NOT be accepted as that evidence.
+  the last activity alone MUST NOT be accepted as that evidence. The
+  sender SHOULD name the assignment it checked, so its release never frees
+  a newer claim under the same name.
 
 A task in progress becomes open; a blocked or deferred one keeps its
 status. Either way, a server MUST keep on the task what the holder left,
@@ -1082,10 +1148,10 @@ the ones above it in this table.
 
 | Level | Objects | Rules | Operations |
 |---|---|---|---|
-| **Core** | Actor and provenance, project, task, claim, comment, link, history | STATE-1 to STATE-9, STATE-22, AUTH-2, AUTH-9, AUTH-10, INV-1 to INV-9, INV-11, INV-12, EXT-1, EXT-3, EXT-4 | List projects, list tasks (with ready work), read a task and its history, file, change, claim, release, comment, link, close, reopen |
+| **Core** | Actor and provenance, project, task, claim and its assignment, comment, link, history | STATE-1 to STATE-9, STATE-22, STATE-26, AUTH-2, AUTH-9, AUTH-10, INV-1 to INV-9, INV-11, INV-12, EXT-1, EXT-3, EXT-4 | List projects, list tasks (with ready work), read a task and its history, file, change, claim, release, comment, link, close, reopen |
 | **Human decisions and approvals** | Choices, pick, answer, approval, request to do steps, acceptance as done | STATE-10, STATE-11, STATE-14, STATE-15, AUTH-1, AUTH-3 to AUTH-8, AUTH-11 | Ask for an approval or for steps; a person's pick, answer, dismissal, approval, dispute, marks on a step, acceptance as done and free of a held task ([AUTH-9](#auth-9)); record a relayed answer or acceptance; retire a request with evidence |
 | **Delivery** | Delivery | STATE-12, STATE-18 | Close with a commit or pull request; send a signal |
-| **Live work** | Work in hand, activity, pinned comments, parent context, overlaps, dropped tasks a task relies on | STATE-13, STATE-16, STATE-17, STATE-19, STATE-20, STATE-21, STATE-23, INV-10 | Record work details on a claim and a comment; list the held tasks when an agent connects; list tasks in progress by activity; claim by pull request; pin and unpin a comment; read a task's parent context; answer overlaps on a claim |
+| **Live work** | Work in hand, activity, pinned comments, parent context, overlaps, dropped tasks a task relies on, pause requests | STATE-13, STATE-16, STATE-17, STATE-19, STATE-20, STATE-21, STATE-23, STATE-27, INV-10 | Record work details on a claim and a comment; list the held tasks when an agent connects; list tasks in progress by activity; claim by pull request; pin and unpin a comment; read a task's parent context; answer overlaps on a claim; a person's request that a holder pause, and its withdrawal; the holder's reply |
 
 A server that offers no way for anyone but the holder to release a task
 keeps AUTH-9 by refusing such releases. EXT-2 applies to a server that
