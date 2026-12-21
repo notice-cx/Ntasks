@@ -41,6 +41,7 @@ const person: TokenSource = {
 | `onTitle` | none | Receives each page's title, such as `web-b2r6 · Fix the reset link — Ntasks`, in place of the app setting the document's title, so the host keeps its own tab title |
 | `homeName` | `Home` | What the front page is called in its heading, its page title and the sidebar link to it, so a host with a Home of its own can call this one `Tasks` |
 | `sidebar` | `beside` | `beside` draws the app's sidebar beside its pages, where its own Sidebar button hides it until the one at the start of each page's top bar shows it again, and on a phone behind that top-bar button. `sheet` keeps it behind that button at every width, for a host page with its own navigation beside the app; the pages then fill the host's area |
+| `decisions` | `quick` | `quick` puts the answers of each request waiting for the person, such as Approve or an option, on its row on a wide board. `review` shows each row as its Area, its question and what answering changes, at every width; a row opens the request in Focus, with its evidence and choices, before any answer is offered, and the way into Focus reads Review decisions. A phone and the Waiting for you view show rows this way in either mode |
 
 ### Addresses
 

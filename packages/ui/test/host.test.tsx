@@ -194,6 +194,24 @@ describe('a host page', () => {
     expect(nav.hasAttribute('data-open')).toBe(false);
   });
 
+  it('opens each request before offering its answers when the host asks for a review-first board', async () => {
+    render(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <Routes>
+          <Route
+            path="/tasks/*"
+            element={<NtasksApp api={createFixtureTasksApi()} basePath="/tasks" decisions="review" />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const queue = await screen.findByRole('region', { name: 'Waiting for you' });
+    const request = within(queue).getByRole('link', { name: /Which sign-in methods should the page offer/ });
+    expect(request.getAttribute('href')).toBe('/tasks/focus?task=web-d4x1');
+    expect(within(queue).queryByRole('button', { name: 'Approve' })).toBeNull();
+    expect(within(queue).getByRole('link', { name: /Review decisions/ })).toBeTruthy();
+  });
+
   it("calls the host's sign-in when the Ntasks answers that nobody is signed in", async () => {
     ntasks(401);
     const signIn = vi.fn();

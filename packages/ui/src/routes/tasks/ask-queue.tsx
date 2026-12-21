@@ -8,6 +8,7 @@ import { GroupHeader } from '../../components/ui/row';
 import { StatusMark } from '../../components/ui/symbols';
 import { actorLabel, askVerb, stepsDone, type BoardTask, type InboxAsk } from '../../lib/task-model';
 import { WaitingRow, type RowContext } from './task-row';
+import { useReviewFirst } from '../../lib/decisions';
 import { usePaths } from '../../lib/paths';
 import { pullRequestName } from '../../lib/format';
 import { indexDependents, requestAction, requestImpact } from './request-summary';
@@ -76,7 +77,9 @@ export function requestQuestion(task: BoardTask): string {
 /**
  * The first group of the board: the tasks waiting for you, most urgent first,
  * with inline answers on wide task boards. Its heading carries the way into Focus, where
- * they come one at a time.
+ * they come one at a time. A host that asks for a review-first board gets the
+ * rows a phone shows at every width, each opening its request before any
+ * answer, and the way into Focus reads Review decisions.
  */
 export function WaitingGroup({
   asks,
@@ -108,7 +111,8 @@ export function WaitingGroup({
   const paths = usePaths();
   const queueId = useId();
   const phone = useMedia('(width < 40rem)');
-  const reviewRows = reviewOnly || phone;
+  const reviewFirst = useReviewFirst();
+  const reviewRows = reviewOnly || phone || reviewFirst;
   const needsLegacyLinks = reviewRows && asks.some((task) => task.dependents === undefined);
   const fallback = useMemo(
     () => (needsLegacyLinks ? indexDependents(tasksById.values()) : null),
@@ -132,7 +136,7 @@ export function WaitingGroup({
             <Button asChild variant="ghost" size="sm" className="max-sm:min-h-11">
               <Link to={focus} state={{ returnTo }} aria-keyshortcuts="F" data-focus-link="">
                 <Target aria-hidden />
-                Focus <Kbd className="max-sm:hidden">F</Kbd>
+                {reviewFirst ? 'Review decisions' : 'Focus'} <Kbd className="max-sm:hidden">F</Kbd>
               </Link>
             </Button>
           )

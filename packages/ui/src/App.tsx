@@ -31,6 +31,7 @@ import { useAccount } from './hooks/useWorkspace';
 import { COMPOSE_STATE, SEARCH_STATE } from './lib/page-state';
 import { appPathname, areaFilter, isHomeLocation, PathsProvider, usePaths, type AppPaths } from './lib/paths';
 import { browserTimeZone, TimeZoneProvider, useGivenTimeZone } from './lib/dates';
+import { DecisionsProvider, type DecisionsMode } from './lib/decisions';
 import { TitleProvider, usePageTitle } from './lib/page-title';
 
 // Each page's code arrives when it is first opened, so the first screen loads only its own.
@@ -66,6 +67,7 @@ export function App({
   homeName,
   timeZone,
   sidebar = 'beside',
+  decisions = 'quick',
 }: {
   api: TasksApi;
   paths: AppPaths;
@@ -81,6 +83,8 @@ export function App({
   timeZone?: string;
   /** Where the sidebar sits (`AppShell`). */
   sidebar?: SidebarPlace;
+  /** How the board offers the requests waiting for a person (`lib/decisions.tsx`). */
+  decisions?: DecisionsMode;
 }) {
   const [client] = useState(() => queryClient ?? newQueryClient());
   const paths: AppPaths = homeAtRoot
@@ -97,7 +101,7 @@ export function App({
               <GivenTimeZone zone={timeZone}>
                 <Routes>
                   <Route element={<WorkspaceGate />}>
-                    <Route element={<Shell sidebar={sidebar} />}>
+                    <Route element={<Shell sidebar={sidebar} decisions={decisions} />}>
                       {homeAtRoot ? <Route path="/" element={<HomeRoute />} /> : null}
                       <Route path={atSiteRoot ? paths.board : undefined}>
                         <Route index element={<WorkspaceEntry />} />
@@ -173,7 +177,7 @@ function AccountTimeZone({ children }: { children: ReactNode }) {
  * Focus and `L` for Activity. `AppShell` adds `[`, which hides or shows the
  * sidebar.
  */
-function Shell({ sidebar }: { sidebar: SidebarPlace }) {
+function Shell({ sidebar, decisions }: { sidebar: SidebarPlace; decisions: DecisionsMode }) {
   const location = useLocation();
   const { search, hash, state } = location;
   const pathname = appPathname(location.pathname);
@@ -235,7 +239,9 @@ function Shell({ sidebar }: { sidebar: SidebarPlace }) {
                   </div>
                 }
               >
-                <Outlet />
+                <DecisionsProvider mode={decisions}>
+                  <Outlet />
+                </DecisionsProvider>
               </Suspense>
             </PageBoundary>
           </div>
