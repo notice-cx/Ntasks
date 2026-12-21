@@ -92,6 +92,12 @@ function isOwnerAnswer(action: MaintenanceAction): boolean {
   );
 }
 
+/** The actions that record the owner's answer on a gate, for a refusal to
+ * name: a request to do steps closes only on their report or a refusal. */
+function gateAnswers(task: Task): string {
+  return task.steps === null ? 'approved, declined or owner_performed' : 'owner_performed or declined';
+}
+
 /** The refusal of a relayed answer to an approval that names no decision. An
  * approval grants permission only when the sender names it approved, so an
  * answer such as "wait for the backup" never reads as one. */
@@ -1276,7 +1282,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
   if (op.action === 'accepted' && gate)
     return refuseAnswer(
       'action',
-      `accepted closes a task as done, and ${task.id} is a request to the owner; send answer, owner_performed or declined.`,
+      `accepted closes a task as done, and ${task.id} is a request to the owner; send ${gateAnswers(task)}.`,
     );
   if ((op.action === 'answer' || op.action === 'approved') && task.steps !== null)
     return refuseAnswer(
@@ -1367,7 +1373,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       if (op.option !== undefined)
         return refuseAnswer(
           'option',
-          `${task.id} is an approval, which takes no option; send action answer to approve it, or declined.`,
+          `${task.id} is a request to the owner, which takes no option; send ${gateAnswers(task)} with no option.`,
         );
       decisionClose(task, input, 'task');
       if (!closed) {

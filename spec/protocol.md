@@ -912,7 +912,12 @@ interface is recorded as relayed too.
 
 **AUTH-4.** <a id="auth-4"></a>A server MUST NOT read the quote to decide
 what an answer means. The option, or approve or decline, is what the
-sender names; a quote such as `maybe?` is kept as given.
+sender names; a quote such as `maybe?` is kept as given. A relayed answer
+to an approval MUST therefore name the person's decision: approve, decline,
+or their report that they did its action themselves. A server MUST refuse
+one that names none of these, whatever its quote says, and MUST leave the
+approval open and change nothing. A person who asked to wait has given no
+decision, so the sender records nothing.
 
 **AUTH-5.** <a id="auth-5"></a>A person MAY dispute an approval that was
 relayed for them. The dispute MUST withdraw its permission, open the
