@@ -147,7 +147,7 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
         type: ['integer', 'null'],
         minimum: 1,
         description:
-          'For release: the assignment get_task showed for the holder you checked, null when it showed none. Send it: the release is then refused if the task was claimed again since, even under the same name.',
+          'Required for release: the assignment get_task showed for the holder you checked, null when it showed none. A release without it is refused, and so is one whose task was claimed again since, even under the same name.',
       },
       inactive: {
         type: 'boolean',

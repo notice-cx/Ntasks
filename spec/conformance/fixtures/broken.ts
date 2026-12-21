@@ -30,7 +30,7 @@ export const DEFECTS = {
     'counts one quiet task more than a list by activity holds, leaving its tasks as they are (STATE-21)',
   'epics-left-open': 'answers an epic the server closed on its own, with a reason no sender sent, as open (STATE-22)',
   'ended-assignments-accepted':
-    'drops the assignment each write names, so a write made under a claim that has ended applies (STATE-26)',
+    'replaces the assignment each write names with the one in effect, so a write made under a claim that has ended applies (STATE-26)',
 } as const;
 export type Defect = keyof typeof DEFECTS;
 
@@ -89,12 +89,19 @@ export async function startBrokenServer(backend: Target, defect: Defect): Promis
       }),
     );
     const reply = JSON.parse(answer.text) as {
-      result?: { structuredContent?: { proposalVersion?: unknown; task?: { type?: unknown; steps?: unknown } } };
+      result?: {
+        structuredContent?: {
+          proposalVersion?: unknown;
+          task?: { type?: unknown; steps?: unknown; assignment?: unknown };
+        };
+      };
     };
     return reply.result?.structuredContent ?? {};
   };
   const currentProposal = async (headers: Record<string, string>, args: Json): Promise<unknown> =>
     (await backendRead(headers, args)).proposalVersion ?? args.proposal_version;
+  const currentAssignment = async (headers: Record<string, string>, args: Json): Promise<unknown> =>
+    (await backendRead(headers, args)).task?.assignment ?? null;
   /** Whether `args` names an approval: a gate that asks no steps. */
   const namesApproval = async (headers: Record<string, string>, args: Json): Promise<boolean> => {
     const task = (await backendRead(headers, args)).task;
@@ -140,7 +147,9 @@ export async function startBrokenServer(backend: Target, defect: Defect): Promis
       if (defect === 'retries-repeat' && typeof args.idempotency_key === 'string')
         args.idempotency_key = `broken-${randomBytes(8).toString('hex')}`;
       if (defect === 'models-dropped') delete args.model;
-      if (defect === 'ended-assignments-accepted') delete args.assignment;
+      // Replaced rather than dropped: a server may refuse a release by another sender that names none.
+      if (defect === 'ended-assignments-accepted' && 'assignment' in args)
+        args.assignment = await currentAssignment(headers, args);
       if (defect === 'proof-dropped' && tool === 'close_task' && (args.resolution ?? 'done') === 'done')
         for (const proof of ['commit', 'pr', 'link']) delete args[proof];
       if (defect === 'stale-answers-accepted' && tool === 'reconcile_task')

@@ -168,6 +168,7 @@ protocol appears in neither table.
 | AUTH-8 | `workers/api/test/api/http-writes.test.ts` › "refuses a claim with other changes, a close by status, an assignee with spaces around it, and a human label taken off" |
 | AUTH-9 | `workers/api/test/api/owner-answers.test.ts` › "releases an assignment only with checked inactivity, keeps its progress, and loses to a new holder" |
 | AUTH-9 | `workers/api/test/api/owner-answers.test.ts` › "releases a dormant assignment and keeps blocked and deferred work as it was" |
+| AUTH-9 | `workers/api/test/api/takeover.test.ts` › "frees a stopped holder’s task for another agent only when its release names the current assignment" |
 | AUTH-9 | `workers/api/test/api/http-decisions.test.ts` › "frees a task on the person’s call, keeping who held it and where the work stopped in a comment" |
 | AUTH-9 | `workers/api/test/api/http-decisions.test.ts` › "keeps a blocked task’s status, and refuses a task nobody holds and a closed one, writing nothing" |
 | AUTH-9 | `workers/api/test/api/http-decisions.test.ts` › "refuses a free naming the holder the page showed once another agent holds the task, writing nothing" |

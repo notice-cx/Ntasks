@@ -1143,6 +1143,11 @@ export function checkMaintenance(op: TaskMaintenance): void {
           `${field} is required, must be text without control characters and must fit within ${limit} characters.`,
         );
     }
+    // The holder's name alone cannot tell the checked claim from a newer one under the same name.
+    if (op.assignment === undefined)
+      refuse(
+        'invalid arguments: assignment (required for action release: the assignment get_task showed for the holder you checked, null when it showed none)',
+      );
     if (op.inactive !== true)
       refuse(
         'Assignment release requires inactive: true after checking the holder stopped, with holder, assignment, activity_check and preserved progress. Send that evidence; age alone is insufficient.',
@@ -1333,7 +1338,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
   }
   if (
     op.action === 'release' &&
-    (holder !== op.holder || (op.assignment !== undefined && op.assignment !== task.assignment)) &&
+    (holder !== op.holder || op.assignment !== task.assignment) &&
     !(same && holder === '')
   ) {
     return refuse(

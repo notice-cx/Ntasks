@@ -325,6 +325,9 @@ uses the same information.
   claimed again, even under your own name, a write naming the old assignment
   is refused and changes nothing, and a comment keeps only its words. Stop
   and read the task with `get_task`.
+- To free a task another holder stopped working on, with `reconcile_task`
+  action `release`, pass the `assignment` that `get_task` showed for that
+  holder, or `null` when it showed none. A release without it is refused.
 - When a task you hold shows `pause` with `state: "requested"`, a person
   asked you to stop. Stop at a safe point, then reply with
   `comment_on_task`, starting the text with `pause.replyWith.paused`

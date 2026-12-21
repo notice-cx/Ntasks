@@ -1025,7 +1025,8 @@ task only:
   working and how, and recording the progress the holder left. The age of
   the last activity alone MUST NOT be accepted as that evidence. The
   sender SHOULD name the assignment it checked, so its release never frees
-  a newer claim under the same name.
+  a newer claim under the same name. A server MAY refuse a release that
+  names none; Ntasks does.
 
 A task in progress becomes open; a blocked or deferred one keeps its
 status. Either way, a server MUST keep on the task what the holder left,
