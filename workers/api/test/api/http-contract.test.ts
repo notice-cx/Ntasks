@@ -334,6 +334,9 @@ async function drive(): Promise<readonly Sample[]> {
     inProject({ reason: 'The post is enough.', resolution: 'no-longer-needed' }),
   );
   const choice = await offer('Pick the headline', 'Which headline?', epic);
+  // A parked task answers `parked` in the Project's progress.
+  const parkedPost = await create({ title: 'Translate the launch post', parent: epic });
+  await tool(owner, 'update_task', { task: parkedPost, status: 'deferred' });
   await as(projectRoute, projectPath);
   await as(projectRoute, `${projectPath}?limit=1`);
   const currentWork = await as(projectRoute, `${projectPath}?includeClosed=false`);

@@ -224,24 +224,25 @@ WHERE a.disabled_at IS NULL AND t.type IN (${PROVED_TASK_TYPES}) AND t.choices I
 LIMIT 1`;
 
 /**
- * Whether task `t`, whose parent is `p`, can be started at time ?2: it is
- * open, not a gate, not blocked, and neither it nor its parent is deferred
- * past ?2. This is Beads' ready work; both the ready filter and every task's
- * `ready` flag use this one expression.
+ * Whether task `t`, whose parent is `p`, can be started at time `now`
+ * (?2 unless a statement binds the time elsewhere): it is open, not a gate,
+ * not blocked, and neither it nor its parent is deferred past `now`. This is
+ * Beads' ready work; both the ready filter and every task's `ready` flag use
+ * this one expression.
  *
  * A task labelled `human` that is not an epic is a person's to answer, and
  * only its own `blocks` links hold it: a parent's wait does not, so the
  * person is asked while the work above them waits. The tasks under it stay
  * held, because `blocked` still lists it.
  */
-function readyIf(except?: string, humanOnly = false): string {
+function readyIf(except?: string, humanOnly = false, now = '?2'): string {
   const insteadOfParent = `NOT EXISTS (
     SELECT 1 FROM task_edges e JOIN tasks blocker ON blocker.id = e.depends_on_id
     WHERE e.task_id = t.id AND ${openBlocker(except)})`;
   // A query restricted to non-epic human work can omit the ancestor walk.
   const parentReady = humanOnly
-    ? 'NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = t.parent_id AND p.defer_until > ?2)'
-    : '(p.defer_until IS NULL OR p.defer_until <= ?2)';
+    ? `NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = t.parent_id AND p.defer_until > ${now})`
+    : `(p.defer_until IS NULL OR p.defer_until <= ${now})`;
   const unblocked = humanOnly
     ? insteadOfParent
     : `(t.id NOT IN (SELECT id FROM blocked)
@@ -249,7 +250,7 @@ function readyIf(except?: string, humanOnly = false): string {
       AND EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = 'human')
       AND ${insteadOfParent}))`;
   return `(t.status = 'open' AND t.type <> 'gate'
-  AND (t.defer_until IS NULL OR t.defer_until <= ?2)
+  AND (t.defer_until IS NULL OR t.defer_until <= ${now})
   AND ${parentReady}
   AND ${currentFollowUp('t')}
   AND ${unblocked})`;
@@ -337,6 +338,10 @@ SELECT ${columns}
 FROM ${among('?3')} CROSS JOIN tasks t ON t.id = wanted.id LEFT JOIN tasks p ON p.id = t.parent_id
 WHERE t.area_id = ?1`;
 }
+
+/** The kinds Project progress sorts its delivery tasks into, one each. */
+const PROGRESS_KINDS = ['done', 'retired', 'parked', 'waiting', 'blocked', 'inProgress', 'remaining'] as const;
+type ProgressKind = (typeof PROGRESS_KINDS)[number];
 
 type ProjectTaskFacts = Omit<ProjectChild, 'hasChildren' | 'progress'>;
 type ProjectTaskRow = Pick<ProjectTaskFacts, 'id' | 'title' | 'status' | 'type' | 'assignee' | 'resolution'> & {
@@ -1204,47 +1209,62 @@ export class Reads {
            FROM subtree CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = subtree.id
            WHERE child.area_id = subtree.area_id AND child.id <> subtree.epic_id
          ), work AS (
-           SELECT ${group} AS group_id,
-             type IN (${PROVED_TASK_TYPES}) AS delivery, status, resolution,
-             status = 'blocked' OR dependency_blocked AS held
+           -- Each delivery task falls into exactly one kind, the first that fits; other tasks have none.
+           SELECT ${group} AS group_id, CASE
+             WHEN type NOT IN (${PROVED_TASK_TYPES}) THEN NULL
+             WHEN status = 'closed' THEN CASE WHEN resolution = 'done' THEN 'done' ELSE 'retired' END
+             WHEN status = 'deferred' THEN 'parked'
+             -- Waiting for you's rule (waitsOnPerson): an unanswered, ready task labelled human.
+             -- Only its own blocks links hold it, so a held parent leaves it waiting.
+             WHEN status = 'open'
+               AND EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = subtree.id AND l.label = 'human')
+               AND EXISTS (
+                 SELECT 1 FROM tasks t WHERE t.id = subtree.id AND t.choice IS NULL
+                   AND ${readyIf(undefined, true, '?4')}
+               ) THEN 'waiting'
+             WHEN status = 'blocked' OR dependency_blocked THEN 'blocked'
+             WHEN status = 'in_progress' THEN 'inProgress'
+             ELSE 'remaining'
+           END AS kind
            FROM subtree
          )
-         SELECT group_id AS epic_id,
-           count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution = 'done') AS done,
-           count(*) FILTER (WHERE delivery AND (status <> 'closed' OR resolution = 'done')) AS total,
-           count(*) FILTER (WHERE delivery AND status = 'closed' AND resolution IS NOT 'done') AS retired,
-           count(*) FILTER (WHERE delivery AND status = 'in_progress' AND NOT held) AS inProgress,
-           count(*) FILTER (WHERE delivery AND status IN ('open', 'in_progress', 'blocked') AND held) AS blocked
-         FROM work ${epicIds.length === 1 && !phases.length ? 'HAVING count(*) > 0' : 'GROUP BY group_id'}`,
+         SELECT group_id AS epic_id, kind, count(*) AS tasks FROM work GROUP BY group_id, kind`,
       )
       .bind(
         JSON.stringify(typeof areaId === 'string' ? [areaId] : areaId),
         JSON.stringify(epicIds),
-        ...(phases.length ? [JSON.stringify(phases)] : []),
+        JSON.stringify(phases),
+        this.#now(),
       )
-      .all<{
-        epic_id: string;
-        done: number;
-        total: number;
-        retired: number;
-        inProgress: number;
-        blocked: number;
-      }>();
+      .all<{ epic_id: string; kind: ProgressKind | null; tasks: number }>();
+    const groups = new Map<string, Record<ProgressKind, number>>();
+    for (const { epic_id, kind, tasks } of results) {
+      let counts = groups.get(epic_id);
+      if (counts === undefined) {
+        counts = { done: 0, retired: 0, parked: 0, waiting: 0, blocked: 0, inProgress: 0, remaining: 0 };
+        groups.set(epic_id, counts);
+      }
+      if (kind !== null) counts[kind] += tasks;
+    }
     if (phases.length) {
-      const root = results.find((group) => group.epic_id === epicIds[0]);
+      const root = groups.get(epicIds[0]!);
       if (!root) return new Map();
-      for (const phase of results) {
-        if (phase === root) continue;
-        for (const key of ['done', 'total', 'retired', 'inProgress', 'blocked'] as const) root[key] += phase[key];
+      for (const [id, phase] of groups) {
+        if (id === epicIds[0]) continue;
+        for (const kind of PROGRESS_KINDS) root[kind] += phase[kind];
       }
     }
     return new Map(
-      results.map(({ epic_id, inProgress, blocked, ...progress }) => [
-        epic_id,
+      [...groups].map(([id, { done, retired, parked, waiting, blocked, inProgress, remaining }]) => [
+        id,
         {
-          ...progress,
+          done,
+          total: done + inProgress + waiting + blocked + remaining,
+          retired,
           ...(inProgress ? { inProgress } : {}),
+          ...(waiting ? { waiting } : {}),
           ...(blocked ? { blocked } : {}),
+          ...(parked ? { parked } : {}),
         },
       ]),
     );

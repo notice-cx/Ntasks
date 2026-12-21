@@ -147,7 +147,9 @@
   border-top: 1px solid var(--border);
 }
 
-[data-ntasks] .project-work-active + .project-work-history {
+[data-ntasks] .project-work-active + .project-work-history,
+[data-ntasks] .project-work-active + .project-work-parked,
+[data-ntasks] .project-work-parked + .project-work-history {
   margin-top: 24px;
 }
 

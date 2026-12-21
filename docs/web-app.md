@@ -56,7 +56,7 @@ In the **Example web app** Area, the sign-in Goal is a median time under 30 seco
   <img src="images/goal-light.webp" width="800" alt="The sign-in Goal shows a 34-second pilot result against a target below 30 seconds, an evidence link and the sign-in Project.">
 </picture>
 
-The Project opens on its brief, with work grouped by phase and open tasks first. Open **Check the sign-in form with a screen reader** to see the acceptance criteria and current progress. A Project closes when its last task closes unless it was explicitly kept open. If a release needs a final check, add that check to the Project.
+The Project opens on its brief, with work grouped by phase and open tasks first. Open **Check the sign-in form with a screen reader** to see the acceptance criteria and current progress. **Task progress** splits the open tasks into in progress, waiting for you, blocked and remaining. Tasks waiting for you are listed under **Waiting for you** rather than in the task list. Parked tasks are listed after the open tasks and do not count toward the progress. A Project closes when its last task closes unless it was explicitly kept open, and a parked task still keeps it open. If a release needs a final check, add that check to the Project.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/project-dark.webp">

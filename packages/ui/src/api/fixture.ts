@@ -374,7 +374,9 @@ export function createFixtureTasksApi({
       total = 0,
       retired = 0,
       inProgress = 0,
-      blocked = 0;
+      waiting = 0,
+      blocked = 0,
+      parked = 0;
     while (pending.length) {
       const parent = pending.pop()!;
       if (seen.has(parent)) continue;
@@ -386,13 +388,26 @@ export function createFixtureTasksApi({
           retired++;
           continue;
         }
+        if (task.status === 'deferred') {
+          parked++;
+          continue;
+        }
         total++;
         if (task.status === 'closed') done++;
+        else if (inboxAsk(withLinks(task)) !== null) waiting++;
         else if (task.status === 'blocked' || (task.status === 'open' && !ready(task))) blocked++;
         else if (task.status === 'in_progress') inProgress++;
       }
     }
-    return { done, total, retired, inProgress, blocked };
+    return {
+      done,
+      total,
+      retired,
+      ...(inProgress ? { inProgress } : {}),
+      ...(waiting ? { waiting } : {}),
+      ...(blocked ? { blocked } : {}),
+      ...(parked ? { parked } : {}),
+    };
   }
 
   function currentProject(key: string): HomeProject | null {

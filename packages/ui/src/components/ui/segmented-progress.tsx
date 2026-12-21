@@ -3,12 +3,18 @@ import { formatInt } from '../../lib/format';
 import { cn } from '../../lib/utils';
 import { StatusMark } from './symbols';
 
-function progressSegments({ done, inProgress = 0, blocked = 0, total }: ProjectProgress) {
+function progressSegments({ done, inProgress = 0, waiting = 0, blocked = 0, total }: ProjectProgress) {
   return [
     { count: done, color: 'bg-done', status: 'done', mark: 'done' },
     { count: inProgress, color: 'bg-accent', status: 'in progress', mark: 'in-progress' },
+    { count: waiting, color: 'bg-wait', status: 'waiting for you', mark: 'waiting' },
     { count: blocked, color: 'bg-block', status: 'blocked', mark: 'blocked' },
-    { count: total - done - inProgress - blocked, color: 'bg-border', status: 'remaining', mark: 'open' },
+    {
+      count: total - done - inProgress - waiting - blocked,
+      color: 'bg-border',
+      status: 'remaining',
+      mark: 'open',
+    },
   ] as const;
 }
 

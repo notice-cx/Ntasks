@@ -1,0 +1,9 @@
+{
+  "added": "`waiting` and `parked` on Project progress: delivery tasks waiting for a person, and parked tasks, which `total` leaves out",
+  "shapes": {
+    "projectProgress": {
+      "waiting": "absent|number",
+      "parked": "absent|number"
+    }
+  }
+}
