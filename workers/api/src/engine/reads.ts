@@ -110,6 +110,19 @@ const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at
 /** The statuses of a task that is not closed, which the (area_id, status) index reaches. */
 const NOT_CLOSED = `('open', 'in_progress', 'blocked', 'deferred')`;
 
+/** Parked tasks with a date in Areas still in use, each Area's reached through the (area_id, status) index. */
+const PARKED_WITH_DATE = `FROM areas a CROSS JOIN tasks t INDEXED BY tasks_by_area_status
+  ON t.area_id = a.id AND t.status = 'deferred'
+  WHERE a.disabled_at IS NULL AND t.defer_until IS NOT NULL`;
+
+/** A parked task whose date has come, as the task store returns it to open. */
+export interface DuePark {
+  readonly areaId: AreaId;
+  readonly id: string;
+  readonly version: number;
+  readonly deferUntil: string;
+}
+
 // Allow some backfill for links the result projection rejects.
 const RESULT_CANDIDATES_PER_DAY = 16;
 
@@ -1517,6 +1530,27 @@ export class Reads {
       .bind(instant(time, 'time'))
       .first<{ next: string | null }>();
     return row?.next ?? null;
+  }
+
+  /** The earliest date a parked task waits for, past or ahead; null when none waits for one. */
+  async nextParkReturn(): Promise<string | null> {
+    const row = await this.#db
+      .prepare(`SELECT min(t.defer_until) AS next ${PARKED_WITH_DATE}`)
+      .first<{ next: string | null }>();
+    return row?.next ?? null;
+  }
+
+  /** Up to `limit` parked tasks whose date is at or before `time`, earliest date first. */
+  async dueParks(time: string, limit: number): Promise<readonly DuePark[]> {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT t.area_id AS areaId, t.id, t.version, t.defer_until AS deferUntil ${PARKED_WITH_DATE}
+           AND t.defer_until <= ?1
+         ORDER BY t.defer_until, t.id LIMIT ?2`,
+      )
+      .bind(instant(time, 'time'), limit)
+      .all<DuePark>();
+    return results;
   }
 
   async listComments(areaId: AreaId, taskId: string): Promise<TaskComment[]> {

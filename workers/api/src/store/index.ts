@@ -26,6 +26,7 @@ import { deliverySignal } from '../engine/validate.ts';
 import { createEngine, type StoreEngine } from '../engine/index.ts';
 import { checkGitHubWork, type DeployScan } from '../github-check.ts';
 import { heldBy, runTaskTool, type ToolAnswer } from '../mcp/server.ts';
+import { returnParked } from '../parked.ts';
 import { Refused } from '../refused.ts';
 import {
   closeMerged,
@@ -63,6 +64,8 @@ export const GITHUB_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
   15 * MINUTE_MS,
   60 * MINUTE_MS,
 ]);
+/** How long the store waits to return a parked task again after its return was refused. */
+const PARK_RETRY_MS = 60 * MINUTE_MS;
 /** The storage key of how many checks in a row GitHub missed a read in. */
 const GITHUB_RETRIES = 'githubRetries';
 const GITHUB_DEPLOY_CONTINUATION = 'githubDeployContinuation';
@@ -101,6 +104,13 @@ export class TaskStore extends DurableObject<Env> {
     // Synchronous, so it finishes before the object takes any request.
     migrate(ctx.storage);
     this.#tasks = this.#newEngine();
+    // Parks whose date passed while no alarm was set, such as before this code ran, come back on the next alarm.
+    // A failure is logged rather than thrown, which would reset the object; the next write or alarm sets it.
+    void ctx.blockConcurrencyWhile(() =>
+      this.#armParkReturn().catch((error: unknown) =>
+        console.error('Setting the alarm for parked tasks failed', error),
+      ),
+    );
   }
 
   /** The engine every request uses, with its reads cached. Every write must
@@ -118,15 +128,26 @@ export class TaskStore extends DurableObject<Env> {
     });
     const engine = cachedReads(store, now);
     // A close as done with a pull request, or with a commit pushed before it: GitHub may have merged or deployed it already.
+    // A task parked until a date comes back on that date.
     const checked = async <R extends { readonly task: Task }>(result: R): Promise<R> => {
       if (waitsOnGitHub(result.task)) await this.#checkGitHubIn(CHECK_DELAY_MS);
+      if (result.task.status === 'deferred' && result.task.deferUntil !== null)
+        await this.#alarmBy(Date.parse(result.task.deferUntil));
       return result;
     };
     return Object.freeze({
       ...engine,
       openGitHubMerges: store.openGitHubMerges,
       openGitHubDeploys: store.openGitHubDeploys,
+      nextParkReturn: store.nextParkReturn,
+      dueParks: store.dueParks,
       createTask: async (...args: Parameters<TaskEngine['createTask']>) => checked(await engine.createTask(...args)),
+      // An Area turned back on can hold parks whose date passed while it was off.
+      updateArea: async (...args: Parameters<TaskEngine['updateArea']>) => {
+        const area = await engine.updateArea(...args);
+        await this.#armParkReturn();
+        return area;
+      },
       writeTask: async (...args: Parameters<TaskEngine['writeTask']>) => {
         const result = await checked(await engine.writeTask(...args));
         // A write can close other tasks of its Area beside its own, which may wait on GitHub as well.
@@ -136,6 +157,12 @@ export class TaskStore extends DurableObject<Env> {
           const others = await engine.getTasks(areaId, closed);
           if (others.some(waitsOnGitHub)) await this.#checkGitHubIn(CHECK_DELAY_MS);
         }
+        // Another task it parks, or one whose date it moves, can come back sooner than the alarm is set for.
+        if (
+          !result.replayed &&
+          (write.others ?? []).some((other) => other.set?.status === 'deferred' || other.set?.deferUntil)
+        )
+          await this.#armParkReturn();
         return result;
       },
     } satisfies StoreEngine);
@@ -143,9 +170,19 @@ export class TaskStore extends DurableObject<Env> {
 
   /** Sets the alarm that asks GitHub about waiting work `delay` milliseconds from now, unless one is set sooner. */
   async #checkGitHubIn(delay: number): Promise<void> {
-    const at = Date.now() + delay;
+    await this.#alarmBy(Date.now() + delay);
+  }
+
+  /** Sets the alarm for `at`, in milliseconds since the epoch, unless one is set sooner. */
+  async #alarmBy(at: number): Promise<void> {
     const set = await this.ctx.storage.getAlarm();
     if (set === null || set > at) await this.ctx.storage.setAlarm(at);
+  }
+
+  /** Sets the alarm for the earliest date a parked task waits for, and no sooner than `notBefore`. */
+  async #armParkReturn(notBefore = 0): Promise<void> {
+    const next = await this.#tasks.nextParkReturn();
+    if (next !== null) await this.#alarmBy(Math.max(Date.parse(next), notBefore));
   }
 
   /** The workspace this store holds, from its name (storeName); null for an object no workspace names. */
@@ -166,17 +203,37 @@ export class TaskStore extends DurableObject<Env> {
   }
 
   /**
-   * The alarm: asks GitHub whether the pull requests of work waiting for a
-   * merge merged, and whether merged work deployed (github-check.ts). When
-   * GitHub missed a read of merged work, it sets the next check itself, after
-   * the next of GITHUB_RETRY_DELAYS_MS, rather than throwing: the platform
-   * reruns a throwing alarm only six times, which an outage of an hour
-   * outlasts. They end with the first check that GitHub answers every read
-   * of, which is also the first once no merged work waits on a deploy.
+   * The alarm, which keeps two clocks. First it returns the parked tasks
+   * whose date has come to open (parked.ts); a refused return waits
+   * PARK_RETRY_MS, so one task the engine refuses cannot keep the alarm
+   * firing. Then it asks GitHub about waiting work (askGitHub). An alarm set
+   * for a park can ask GitHub sooner than its own schedule would have, which
+   * only asks the same questions earlier.
    */
   override async alarm(): Promise<void> {
     const workspaceId = this.#workspaceId();
     if (workspaceId === null) return;
+    const parks = await returnParked(this.#tasks, new Date().toISOString()).catch((error: unknown) => {
+      console.error('Returning parked tasks failed', error);
+      return null;
+    });
+    try {
+      await this.#askGitHub(workspaceId);
+    } finally {
+      await this.#armParkReturn(parks === null || parks.refused.length > 0 ? Date.now() + PARK_RETRY_MS : 0);
+    }
+  }
+
+  /**
+   * Asks GitHub whether the pull requests of work waiting for a merge
+   * merged, and whether merged work deployed (github-check.ts). When GitHub
+   * missed a read of merged work, it sets the next check itself, after the
+   * next of GITHUB_RETRY_DELAYS_MS, rather than throwing: the platform reruns
+   * a throwing alarm only six times, which an outage of an hour outlasts.
+   * They end with the first check that GitHub answers every read of, which
+   * is also the first once no merged work waits on a deploy.
+   */
+  async #askGitHub(workspaceId: string): Promise<void> {
     const continuation = await this.ctx.storage.get<GitHubDeployContinuation>(GITHUB_DEPLOY_CONTINUATION);
     if (continuation?.notBefore !== undefined && Date.now() < continuation.notBefore) {
       await this.ctx.storage.setAlarm(continuation.notBefore);
@@ -215,6 +272,8 @@ export class TaskStore extends DurableObject<Env> {
     } finally {
       // Whether it landed or was refused, no answer cached before it may be served.
       this.#tasks = this.#newEngine();
+      // The rows may hold tasks parked until a date.
+      await this.#armParkReturn();
     }
   }
 
@@ -247,6 +306,8 @@ export class TaskStore extends DurableObject<Env> {
     } finally {
       // Whether it landed or was refused, no answer cached before it may be served.
       this.#tasks = this.#newEngine();
+      // The rows may hold tasks parked until a date.
+      await this.#armParkReturn();
     }
   }
 
