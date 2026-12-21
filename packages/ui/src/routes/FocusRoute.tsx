@@ -35,6 +35,7 @@ import { cardOptions, DecisionAnswer } from './tasks/decision-card';
 import { DecisionImpact } from './tasks/decision-impact';
 import { StepList } from './tasks/step-list';
 import { MarkdownText } from './tasks/task-markdown';
+import { ReviewLaterMenu } from './tasks/review-later';
 import { useHomeName, usePageTitle } from '../lib/page-title';
 
 const UNAVAILABLE = 'This sign-in cannot answer it.';
@@ -57,7 +58,8 @@ function returnPath(state: unknown, board: string): string {
  * Focus, `<base>/focus`: the tasks waiting for you one at a time, in the inbox's
  * list's order. A pick, an approval or an answer goes through the same answer
  * as the board's, with the same Undo; Not now passes over a decision without
- * answering it. `?area=` narrows to one Area and `?task=` opens the request it names.
+ * answering it, and Later sets it aside in your own list until a time you pick. `?area=` narrows to one Area and
+ * `?task=` opens the request it names.
  */
 export function FocusRoute() {
   const now = useNow();
@@ -450,10 +452,14 @@ function FocusDecision({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // Later sets it aside in your own list until a time; Not now only passes over it in this sitting.
   const notNow = (
-    <Button type="button" variant="ghost" onClick={onSkip} aria-keyshortcuts="ArrowRight" data-focus-skip="">
-      Not now <Kbd>→</Kbd>
-    </Button>
+    <>
+      <ReviewLaterMenu task={task} onSet={onSkip} />
+      <Button type="button" variant="ghost" onClick={onSkip} aria-keyshortcuts="ArrowRight" data-focus-skip="">
+        Not now <Kbd>→</Kbd>
+      </Button>
+    </>
   );
 
   return (

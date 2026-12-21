@@ -6,6 +6,7 @@ import { Rules } from './rules.ts';
 import { Goals } from './goals.ts';
 import { MaintenanceReviews } from './maintenance.ts';
 import { Reads } from './reads.ts';
+import { ReviewTimes } from './review-times.ts';
 import { randomKey, Writes } from './writes.ts';
 
 export interface EngineOptions {
@@ -30,7 +31,10 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
   const maintenance = new MaintenanceReviews(db, reads);
   const writes = new Writes(db, reads, { now, newKey: options.newKey ?? (() => randomKey()) }, maintenance);
   const rules = new Rules(db, reads, writes, now, options.origin);
+  const reviewTimes = new ReviewTimes(db, now);
   return {
+    reviewTimes: (person, taskIds) => reviewTimes.reviewTimes(person, taskIds),
+    setReviewTime: (...args) => reviewTimes.setReviewTime(...args),
     ruleActivity: (scope, limit) => rules.activity(scope, limit),
     listRules: (scope) => rules.list(scope),
     rule: (scope, id) => rules.get(scope, id),

@@ -30,6 +30,7 @@ import {
   PROVED_TYPES,
   releaseComment,
   returnsToAgentsAfterGate,
+  reviewLaterUntil,
   TASK_LIMITS,
   RULE_CATALOG,
   type AreaId,
@@ -136,6 +137,7 @@ const FIXTURE_OPERATIONS: readonly string[] = Object.freeze([
   'accept',
   'release',
   'pause',
+  'reviewLater',
 ]);
 const ID_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -449,6 +451,30 @@ export function createFixtureTasksApi({
 
   /** Every change, in order, as the change feed lists it. */
   const changes: TaskChange[] = [];
+
+  /** The signed-in person's times to review requests again, by task id; the server keeps one set for each person. */
+  const reviewTimes = new Map<string, { at: string; proposalVersion: string; priority: number }>();
+
+  /** Until when a request stays in the person's Later list, as the server reads it; null once it is back. */
+  function laterUntil(task: FixtureTask): string | null {
+    const time = reviewTimes.get(task.id);
+    if (time === undefined || inboxAsk(withLinks(task)) === null) return null;
+    return reviewLaterUntil(
+      time,
+      { priority: task.priority, dueAt: task.dueAt ?? null },
+      task.proposalVersion ?? '',
+      new Date(now()).toISOString(),
+    );
+  }
+
+  function laterOf(tasks: readonly FixtureTask[]): Record<string, string> {
+    return Object.fromEntries(
+      tasks.flatMap((task) => {
+        const until = laterUntil(task);
+        return until === null ? [] : [[task.id, until]];
+      }),
+    );
+  }
 
   function logChange(task: FixtureTask, kind = 'updated', fields: Record<string, unknown> = {}): void {
     const projectId = state.projects.find((row) => row.logicalKey === task.project)?.projectId ?? task.project;
@@ -930,6 +956,7 @@ export function createFixtureTasksApi({
           createdAt: task.createdAt ?? task.updatedAt ?? new Date(now()).toISOString(),
           project: homeProjectFor(task, state.home?.planning?.[task.project]?.project),
           canDecide: true,
+          reviewLater: laterUntil(task),
         },
       ];
     });
@@ -1311,6 +1338,7 @@ export function createFixtureTasksApi({
         tasks,
         epics: epics(key),
         actors: FIXTURE_ACTORS,
+        reviewLater: laterOf(state.tasks.filter((task) => task.project === key)),
       });
     },
     async delivery(key) {
@@ -1490,6 +1518,7 @@ export function createFixtureTasksApi({
         })),
         actors: FIXTURE_ACTORS,
         proposalVersion: task.proposalVersion ?? null,
+        reviewLater: laterUntil(task),
         parent: parentContext(task),
       });
     },
@@ -1835,6 +1864,29 @@ export function createFixtureTasksApi({
         assignment: task.assignment ?? null,
         reply: null,
       };
+    },
+    async reviewLater(id, key, at) {
+      reach();
+      const task = find(id, key);
+      if (at === null) {
+        reviewTimes.delete(task.id);
+        return;
+      }
+      if (inboxAsk(withLinks(task)) === null)
+        throw new ApiError(
+          `${task.id} waits on nobody, so there is no request to review later.`,
+          409,
+          'task_refused',
+          'at',
+        );
+      const ms = Date.parse(at);
+      if (!(ms > now()) || ms - now() > 366 * DAY)
+        throw new ApiError('at must be a time after now and at most 366 days ahead', 400, 'invalid_request', 'at');
+      reviewTimes.set(task.id, {
+        at: new Date(ms).toISOString(),
+        proposalVersion: task.proposalVersion ?? '',
+        priority: task.priority,
+      });
     },
     async resolveGate(id, key, reason, options) {
       reach();

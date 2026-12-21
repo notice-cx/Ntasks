@@ -286,3 +286,5 @@ export type {
 } from './area-overview.ts';
 
 export type { HomeArea, HomeAsk, HomeOutcome, HomePage, HomeProject, HomeRead, HomeTask } from './home.ts';
+export { reviewLaterUntil } from './review-later.ts';
+export type { ReviewTime, ReviewTimeEngine } from './review-later.ts';

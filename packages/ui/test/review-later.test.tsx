@@ -1,0 +1,121 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createFixtureTasksApi } from '@/api/fixture';
+import { zonedTime } from '@/lib/dates';
+import { backLabel, laterChoices, typedTime } from '@/lib/review-later';
+import { renderApp } from './render';
+
+function current(): string | null {
+  return document.querySelector('[data-focus-decision]')?.getAttribute('data-focus-decision') ?? null;
+}
+
+function inbox(): string[] {
+  return [...document.querySelectorAll('[data-inbox-row]')].map((row) => row.getAttribute('data-inbox-row')!);
+}
+
+describe('review later', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('sets a request aside from Focus without changing the task', async () => {
+    const api = createFixtureTasksApi();
+    const before = structuredClone(api.state.tasks.find((task) => task.id === 'web-g7p2'));
+    renderApp('/tasks/focus', api);
+    expect(await screen.findByText('1 of 4')).toBeTruthy();
+    expect(current()).toBe('web-g7p2');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Tomorrow morning/ }));
+    await waitFor(() => expect(current()).toBe('web-d4x1'));
+    expect(await screen.findByText(/web-g7p2 comes back to your list tomorrow at 9:00 AM/)).toBeTruthy();
+
+    const board = await api.board('web');
+    expect(Object.keys(board.reviewLater ?? {})).toEqual(['web-g7p2']);
+    // The task, its priority, dates and version stay as they were: only this person's list changed.
+    expect(api.state.tasks.find((task) => task.id === 'web-g7p2')).toEqual(before);
+    await waitFor(() => expect(screen.getByText('1 of 3')).toBeTruthy());
+  });
+
+  it('keeps it in Later until its time, and Review now brings it back early', async () => {
+    const api = createFixtureTasksApi();
+    await api.reviewLater!('web-d4x1', 'web', new Date(Date.now() + 2 * 3_600_000).toISOString());
+    renderApp('/tasks?view=waiting', api);
+    const later = await screen.findByRole('region', { name: 'Later' });
+    await waitFor(() => expect(inbox()).toContain('web-g7p2'));
+    expect(inbox()).not.toContain('web-d4x1');
+
+    fireEvent.click(within(later).getByRole('button', { name: /Later/ }));
+    const row = later.querySelector('[data-later-row="web-d4x1"]')!;
+    expect(row.textContent).toMatch(/Back (today|tomorrow) at \d{1,2}:\d{2} [AP]M · /u);
+    fireEvent.click(within(row as HTMLElement).getByRole('button', { name: /^Review now/ }));
+    await waitFor(() => expect(inbox()).toContain('web-d4x1'));
+    expect(screen.queryByRole('region', { name: 'Later' })).toBeNull();
+  });
+
+  it('comes back on its own when its time passes, without another read', async () => {
+    const api = createFixtureTasksApi();
+    await api.reviewLater!('web-d4x1', 'web', new Date(Date.now() + 5 * 60_000).toISOString());
+    renderApp('/tasks?view=waiting', api);
+    await screen.findByRole('region', { name: 'Later' });
+    expect(inbox()).not.toContain('web-d4x1');
+    await act(async () => {
+      vi.advanceTimersByTime(5 * 60_000 + 100);
+    });
+    await waitFor(() => expect(inbox()).toContain('web-d4x1'));
+  });
+
+  it('brings a request back early when its proposal changes or it becomes more urgent', async () => {
+    const api = createFixtureTasksApi();
+    const task = api.state.tasks.find((entry) => entry.id === 'web-d4x1')!;
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    await api.reviewLater!('web-d4x1', 'web', tomorrow);
+    expect((await api.board('web')).reviewLater).toHaveProperty('web-d4x1');
+    task.proposalVersion = 'changed-proposal';
+    expect((await api.board('web')).reviewLater).not.toHaveProperty('web-d4x1');
+
+    await api.reviewLater!('web-d4x1', 'web', tomorrow);
+    task.priority = Math.max(0, task.priority - 1);
+    expect((await api.board('web')).reviewLater).not.toHaveProperty('web-d4x1');
+
+    await api.reviewLater!('web-d4x1', 'web', tomorrow);
+    task.dueAt = new Date(Date.now() + 3_600_000).toISOString();
+    expect((await api.board('web')).reviewLater?.['web-d4x1']).toBe(task.dueAt);
+  });
+});
+
+describe('review later times', () => {
+  it('names times by the clock of the person’s time zone, across a clock change', () => {
+    // Clocks in New York move forward at 2:00 on 2026-03-08.
+    expect(new Date(zonedTime('2026-03-07', 9 * 60, 'America/New_York')).toISOString()).toBe(
+      '2026-03-07T14:00:00.000Z',
+    );
+    expect(new Date(zonedTime('2026-03-08', 9 * 60, 'America/New_York')).toISOString()).toBe(
+      '2026-03-08T13:00:00.000Z',
+    );
+    expect(typedTime('2026-12-21T09:30', 'America/Los_Angeles')).toBe('2026-12-21T17:30:00.000Z');
+    expect(typedTime('tomorrow', 'America/Los_Angeles')).toBeNull();
+  });
+
+  it('offers this evening, tomorrow morning and next week', () => {
+    // Wednesday, 7:00 in Los Angeles.
+    const wednesday = Date.parse('2026-12-16T15:00:00.000Z');
+    expect(laterChoices(wednesday, 'America/Los_Angeles')).toEqual([
+      { label: 'This evening', at: '2026-12-17T02:00:00.000Z' },
+      { label: 'Tomorrow morning', at: '2026-12-17T17:00:00.000Z' },
+      { label: 'Next week', at: '2026-12-21T17:00:00.000Z' },
+    ]);
+    // Late in the evening the next choice is the next morning, a date later.
+    const late = Date.parse('2026-12-17T06:00:00.000Z');
+    expect(laterChoices(late, 'America/Los_Angeles').map((choice) => choice.label)).toEqual([
+      'Tomorrow morning',
+      'Next week',
+    ]);
+    expect(backLabel('2026-12-17T17:00:00.000Z', late, 'America/Los_Angeles')).toBe('tomorrow at 9:00 AM');
+    expect(backLabel('2026-12-21T17:00:00.000Z', late, 'America/Los_Angeles')).toBe('Mon, Dec 21 at 9:00 AM');
+    expect(backLabel('2027-01-04T17:00:00.000Z', late, 'America/Los_Angeles')).toBe('Mon, Jan 4, 2027 at 9:00 AM');
+  });
+});

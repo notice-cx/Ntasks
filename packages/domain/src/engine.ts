@@ -1,3 +1,4 @@
+import type { ReviewTimeEngine } from './review-later.ts';
 import type { RuleEngine } from './rules.ts';
 /**
  * The task engine's contract: the one interface through which the API, the
@@ -723,7 +724,7 @@ export interface CommentResult {
   readonly replayed: boolean;
 }
 
-export interface TaskEngine extends RuleEngine {
+export interface TaskEngine extends RuleEngine, ReviewTimeEngine {
   maintenanceInbox(
     area: AreaId | readonly AreaId[],
     options: { after: number; limit: number; afterApproval?: string; includeDiscoveryReview?: boolean },

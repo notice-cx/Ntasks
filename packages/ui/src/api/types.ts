@@ -298,6 +298,9 @@ export interface LiveTasksPayload {
   tasks: LiveTask[];
   /** Null when the server could not read the epics' progress. */
   epics: LiveEpic[] | null;
+  /** The requests the signed-in person chose to review later, by task id, each with when it comes back to their
+   * Waiting for you. A request with none is not listed. */
+  reviewLater?: Readonly<Record<string, string>>;
 }
 
 /** A task a search found, with its project's key. */
@@ -516,6 +519,8 @@ export interface LiveTaskDetail {
   readAt: string;
   task: LiveTask;
   comments: TaskComment[];
+  /** When this request comes back to the signed-in person's Waiting for you, if they chose to review it later. */
+  reviewLater?: string | null;
   /** The version of the task's proposal, whatever it waits on, when the server sends it: an acceptance names it. */
   proposalVersion?: string | null;
   /** What its parent holds for it; null when it has none, and left out by a server before API version 7. */

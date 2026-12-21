@@ -471,6 +471,17 @@ export function usePauseTask() {
   });
 }
 
+/** Sets a request aside in the person's own Waiting for you until `at`, or with null brings it back now. */
+export function useReviewLater() {
+  const api = useTasksApi();
+  const refresh = useTaskRefresh();
+  return useMutation({
+    mutationFn: ({ id, project, at }: { id: string; project: string; at: string | null }) =>
+      api.reviewLater?.(id, project, at) ?? Promise.reject(new Error('Review later is unavailable.')),
+    onSuccess: () => refresh(),
+  });
+}
+
 /** Says that a closed task's change went live, for a deploy no signal reports to Ntasks. */
 export function useMarkLive() {
   const api = useTasksApi();

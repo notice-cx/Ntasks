@@ -47,6 +47,7 @@ import {
 } from '../views.ts';
 import { AREAS_PATH, areaView, legacyProjectView } from '../area-view.ts';
 import { invalidRequest, json, notFound, queryOf, wholeOf } from './respond.ts';
+import { reviewLaterOf } from '../review-later.ts';
 import { DECISION_OPERATIONS, EDITABLE_FIELDS, WRITE_OPERATIONS } from './writes.ts';
 
 export interface ReadContext {
@@ -293,6 +294,8 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
     closedSince: found.closedSince,
     ...(counted ? { activities: grouped.activities } : {}),
     tasks: await webTasks(grouped.tasks.map(links.task), found.readAt),
+    // The sender's own requests set aside for later, by task id: until when each stays out of their list.
+    reviewLater: await reviewLaterOf(context, grouped.tasks, found.readAt),
     epics: epics?.map(epicView) ?? null,
     actors: [],
     lastSeq,
@@ -405,13 +408,18 @@ async function taskDetail(context: ReadContext, area: Area, taskId: string): Pro
   ]);
   const { task, planning, hasClosedChildren } = detail ?? notFound(`no task ${taskId} in project ${area.id}`);
   const readAt = now();
-  const [[view], proposalVersion] = await Promise.all([webTasks([links.task(task)], readAt), proposalVersionOf(task)]);
+  const [[view], proposalVersion, later] = await Promise.all([
+    webTasks([links.task(task)], readAt),
+    proposalVersionOf(task),
+    reviewLaterOf(context, [task], readAt),
+  ]);
   return json({
     project: area.key,
     prefix: area.prefix,
     repo: '',
     readAt,
     task: view,
+    reviewLater: later[task.id] ?? null,
     ...(await continuation(context, task, detail?.signals)),
     ...(context.principal.kind === 'person' && context.principal.scopes.includes(SCOPES.manage)
       ? { verificationVersion: task.version }
@@ -513,13 +521,14 @@ export type TaskPart =
   | 'dispute'
   | 'accept'
   | 'release'
-  | 'pause';
+  | 'pause'
+  | 'review-later';
 
 /** The task id in /api/tasks/:id and the part of the task a path under it
  * names, or null for another path. */
 export function taskPath(pathname: string): { readonly taskId: string; readonly part: TaskPart | null } | null {
   const match =
-    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|verification|results|comments|close|respond|choose|dismiss|dispute|accept|release|pause|decision-impact))?$/u.exec(
+    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|verification|results|comments|close|respond|choose|dismiss|dispute|accept|release|pause|review-later|decision-impact))?$/u.exec(
       pathname,
     );
   if (!match || !isTaskId(match[1])) return null;

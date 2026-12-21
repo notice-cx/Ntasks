@@ -153,6 +153,7 @@ describe('who may decide', () => {
       'accept',
       'release',
       'pause',
+      'reviewLater',
     ]);
     const writer = api({ principal: WRITER, now: time.now, engine });
     expect((await get(writer, '/api/tasks/capabilities')).body.operations).toEqual([

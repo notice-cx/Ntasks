@@ -17,6 +17,7 @@ import {
   booleanArg,
   choiceArg,
   criteriaMetArg,
+  instantArg,
   only,
   projectArg,
   refuse,
@@ -44,6 +45,7 @@ import {
   seen,
   type ShownHold,
 } from '../owner-answers.ts';
+import { setReviewLater } from '../review-later.ts';
 import type { WriteContext, Written } from '../task-writes.ts';
 import { PROPOSAL_VERSION, webTasks } from '../views.ts';
 import { HttpRefused, json, queryOf, writtenJson } from './respond.ts';
@@ -185,6 +187,27 @@ export async function pauseRoute(context: WriteContext, url: URL, request: Reque
   const projectId = projectArg(body, 'projectId', 'http');
   const withdraw = booleanArg(body, 'withdraw') === true;
   return decided(context, await pause(context, projectId, taskId, withdraw, retry(body), shownHoldOf(body)));
+}
+
+/** POST /api/tasks/:id/review-later: a person setting a request aside until `at`, an ISO time, for themselves
+ * alone, or with `at: null` bringing it back now. The task does not change; the answer is the task and until
+ * when the request stays out of the person's list. */
+export async function reviewLaterRoute(
+  context: WriteContext,
+  url: URL,
+  request: Request,
+  taskId: string,
+): Promise<Response> {
+  const { body } = await writeOf(request, url, 'review-later', { task: taskId });
+  only(body, ['projectId', 'at']);
+  const projectId = projectArg(body, 'projectId', 'http');
+  if (!('at' in body)) refuse('invalid arguments: at (an ISO time after now, or null)');
+  const at = body.at === null ? null : instantArg(body, 'at');
+  if (at === undefined) refuse('invalid arguments: at (an ISO time after now, or null)');
+  const now = context.now();
+  const set = await setReviewLater(context, projectId, taskId, at, now);
+  const [task] = await webTasks([await seen(context, set.task)], now);
+  return json({ task, reviewLater: set.reviewLater });
 }
 
 /** POST /api/tasks/:id/dispute: a person withdrawing an approval or an acceptance an agent recorded for them. */
