@@ -1,6 +1,16 @@
 import { actorIdentity } from '@ntasks/domain';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ArrowRight, ChartNoAxesColumn, ChevronDown, ChevronRight, GitMerge, Globe, Split } from 'lucide-react';
+import {
+  ArrowRight,
+  ChartNoAxesColumn,
+  ChevronDown,
+  ChevronRight,
+  GitCommitHorizontal,
+  GitMerge,
+  Globe,
+  Layers,
+  Split,
+} from 'lucide-react';
 import { useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
@@ -14,6 +24,7 @@ import { EmptyState } from '../components/ui/empty-state';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '../components/ui/menu';
 import { GroupHeader, Row, RowAge, RowId, RowTitle } from '../components/ui/row';
 import { BarSpacer, TopBar } from '../components/ui/shell';
+import { StatChip, type ChipPart } from '../components/ui/stat-chip';
 import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
 import { useCapabilities, useTaskAreas } from '../hooks/useTasks';
@@ -25,7 +36,7 @@ import { actorLabel, stageLabel } from '../lib/task-model';
 import { holdsTasks, isRecorded, openChange, taskWord, type RecordedDay } from '../lib/burndown';
 import { calendarDay, dayIn, dayLabel, useTimeZone } from '../lib/dates';
 import { cn } from '../lib/utils';
-import { daySummary, firstShipped, mergedBy, winsByDay } from '../lib/wins';
+import { dayStats, firstShipped, mergedBy, winsByDay, type DayStat, type DayStatKind } from '../lib/wins';
 
 /** The wins a day shows before Show more. */
 const DAY_SHOWN = 8;
@@ -319,7 +330,7 @@ function WinsFeed({
       {days.map(({ day, wins }) => {
         const shown = open.has(day) ? wins : wins.slice(0, DAY_SHOWN);
         const more = wins.length - shown.length;
-        const summary = daySummary(
+        const stats = dayStats(
           wins.filter((row) => row.kind !== 'result'),
           tasksOn.get(day),
           day === today,
@@ -330,13 +341,21 @@ function WinsFeed({
               label={dayLabel(day)}
               className={cn(
                 'mt-1 bg-transparent px-0 font-medium text-ink-2 max-sm:px-0',
-                summary !== '' && 'border-b-0 max-sm:h-9',
+                stats.length > 0 && 'border-b-0 max-sm:h-9',
               )}
             />
-            {summary !== '' ? (
-              <p className="nums m-0 border-b border-border pb-2 text-meta text-ink-2" data-wins-day-summary="">
-                {summary}
-              </p>
+            {stats.length > 0 ? (
+              <ul
+                aria-label="Summary"
+                className="m-0 flex list-none flex-wrap gap-1.5 border-b border-border p-0 pb-3"
+                data-wins-day-summary=""
+              >
+                {stats.map((stat) => (
+                  <li key={stat.kind} className="flex">
+                    <DayChip stat={stat} />
+                  </li>
+                ))}
+              </ul>
             ) : null}
             {shown.map((win) =>
               win.kind === 'result' ? (
@@ -367,6 +386,36 @@ function WinsFeed({
         );
       })}
     </>
+  );
+}
+
+/** Each chip's symbol: a task's mark in its bar's colour on the open tasks chart, or the icon its rows wear. */
+const DAY_CHIP_ICONS: Readonly<Record<DayStatKind, ReactNode>> = {
+  done: <StatusMark status="done" size={14} label={null} />,
+  open: <StatusMark status="open" size={14} label={null} />,
+  pullRequests: <GitMerge size={14} className="text-ink-3" />,
+  commits: <GitCommitHorizontal size={14} className="text-ink-3" />,
+  decided: <Split size={14} className="text-ink-3" />,
+  finished: <Layers size={14} className="text-ink-3" />,
+};
+
+/** A day's count as a chip: how many are live after a globe in green, as the rows say Live; how many were created the same day after the chart's hollow mark. */
+function DayChip({ stat }: { stat: DayStat }) {
+  const part: ChipPart | null =
+    stat.part === null
+      ? null
+      : stat.kind === 'done'
+        ? { ...stat.part, icon: <span className="block size-2 rounded-[2px] border border-ink-3" /> }
+        : { ...stat.part, icon: <Globe size={12} />, className: 'text-done' };
+  return (
+    <StatChip
+      icon={DAY_CHIP_ICONS[stat.kind]}
+      count={stat.count}
+      label={stat.label}
+      part={part}
+      words={stat.words}
+      kind={stat.kind}
+    />
   );
 }
 

@@ -98,9 +98,9 @@ To interrupt work in progress, open the task and choose **More → Ask to pause*
 
 ## Recent activity
 
-Open **Activity → Recent activity** to see whether the open tasks are going down, and what got done. **Open tasks**, at the top, charts the tasks open at the end of each day of the last eight weeks. Under the line, each day's bars show what moved it: new tasks not closed that day above the middle, older tasks closed below it. Tasks created and closed the same day, such as work an agent files as it starts, are drawn hollow above the new ones: they were never open at the end of a day, so they leave the line where it was.
+Open **Activity → Recent activity** to see whether the open tasks are going down, and what got done. **Open tasks**, at the top, charts the tasks open at the end of each day of the last eight weeks. Under the line, each day's bars show what moved it: new tasks not closed that day above the middle, older tasks closed below it. Tasks created and closed the same day, such as work an agent files as it starts, are drawn hollow above the new ones: they were never open at the end of a day, so they leave the line where it was. Under the dates, chips show today's numbers; point at or tap a day's bars to see that day's.
 
-Below the chart, **Last 7 days** counts the pull requests merged, any commits merged without a pull request, the approvals given and steps done, the decisions answered, and the Projects and epics finished. Under each day's heading, one line sums the day up, such as 18 tasks done (12 of them created that day) · 6 new tasks not closed that day · 4 pull requests merged (3 live). Filter by Area to narrow the chart and the activity together, or choose **Show the 7 days before** to go back a week.
+Below the chart, **Last 7 days** counts the pull requests merged, any commits merged without a pull request, the approvals given and steps done, the decisions answered, and the Projects and epics finished. Under each day's heading, a row of chips sums the day up, such as 18 done with 12 same day, 6 left open, and 4 pull requests with 3 live. Point at, focus or tap a chip to read what it counts in full. Filter by Area to narrow the chart and the activity together, or choose **Show the 7 days before** to go back a week.
 
 ## Rules
 
