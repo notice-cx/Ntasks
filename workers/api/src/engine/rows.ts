@@ -235,16 +235,9 @@ function droppedSince(row: TaskRow, dependencies: readonly LinkJson[], dependent
   return [...dropped.values()].sort(byId);
 }
 
-const linksWhere = (
-  only: string,
-): string => `(SELECT json_group_array(json_object('url', x.url, 'title', x.title, 'kind', x.kind))
-     FROM task_external_links x WHERE x.task_id = t.id${only})`;
-
 /** The JSON array of task t's external links. */
-export const EXTERNAL_LINKS = linksWhere('');
-
-/** The JSON array of task t's pull-request links alone, which an approval's proposal is made of. */
-export const PULL_REQUEST_LINKS = linksWhere(" AND x.kind = 'pull-request'");
+export const EXTERNAL_LINKS = `(SELECT json_group_array(json_object('url', x.url, 'title', x.title, 'kind', x.kind))
+     FROM task_external_links x WHERE x.task_id = t.id)`;
 
 /** External links from their JSON array, ordered by URL, so every read lists them alike. */
 export function externalLinks(text: string): ExternalLink[] {

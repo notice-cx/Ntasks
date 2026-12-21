@@ -71,7 +71,6 @@ import {
 } from '@ntasks/domain';
 import {
   EXTERNAL_LINKS,
-  PULL_REQUEST_LINKS,
   externalLinks,
   toClosedSibling,
   toComment,
@@ -327,8 +326,6 @@ const TASK_FACTS = `${LAST_ACTIVITY} AS last_activity_at,
 
 const COLUMNS_WITHOUT_LINKS = `t.*, ${READY} AS ready, ${TASK_FACTS}`;
 const TASK_COLUMNS = `${COLUMNS_WITHOUT_LINKS}, ${EXTERNAL_LINKS} AS external_links_json`;
-/** An approval's pull-request links, and an empty list for any other link and task. */
-const APPROVAL_PULL_REQUESTS = `CASE WHEN t.type = 'gate' AND t.steps IS NULL THEN ${PULL_REQUEST_LINKS} ELSE '[]' END`;
 
 /** Follow the stored parent links in this Area. UNION terminates a cycle imported from an older store. */
 const TASK_PLANNING = `(
@@ -357,12 +354,10 @@ type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_close
 
 /** Tasks in scope, for lists. A read of closed tasks reaches them through
  * the index for its close date, stage or parent.
- * Without links, each task's external links are an empty list, unread, but
- * an approval's pull-request links: its pull request is part of what it asks,
- * and of the proposal version a list names for an answer. */
+ * Without links, each task's external links are an empty list, unread. */
 function tasksIn(scope: Scope, index: ClosedIndex | null, links = true): string {
   return `WITH RECURSIVE ${blockedIn(scope)}
-SELECT ${links ? TASK_COLUMNS : `${COLUMNS_WITHOUT_LINKS}, ${APPROVAL_PULL_REQUESTS} AS external_links_json`}
+SELECT ${links ? TASK_COLUMNS : `${COLUMNS_WITHOUT_LINKS}, '[]' AS external_links_json`}
 FROM tasks t${index === null ? '' : ` INDEXED BY ${index}`} LEFT JOIN tasks p ON p.id = t.parent_id
 WHERE ${inScope('t.area_id', scope)}`;
 }

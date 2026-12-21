@@ -31,6 +31,7 @@ import {
   DECISION_IMPACT_PAGE_SIZE,
   isActivityList,
   readDecisionImpact,
+  withApprovalPullRequests,
   withExternalLinks,
 } from '../service.ts';
 import { fieldFiltersOf } from '../task-writes.ts';
@@ -198,9 +199,10 @@ async function labelRoute(context: ReadContext, query: Readonly<Record<string, s
  * progress whose holders worked on them that recently, and counts each group
  * in `activities`, as a read with `status` naming in_progress does.
  * `externalLinks=none` leaves every task's external links unread and empty,
- * but an approval's pull request, which is part of what it asks; that keeps a
- * board of tasks carrying many long links small enough for the store to keep
- * in memory, and the task page reads them. With `label` it is the
+ * which keeps a board of tasks carrying many long links small enough for the
+ * store to keep in memory; the task page reads them. An open approval keeps
+ * its pull-request links, read after the board, since its pull request is
+ * part of what it asks and of the proposal version an answer names. With `label` it is the
  * label read above instead.
  */
 export async function boardRoute(context: ReadContext, url: URL): Promise<Response> {
@@ -285,7 +287,8 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
     active ? engine.listEpics(area.id) : null,
     linksSeenBy(context),
   ]);
-  const grouped = byActivity(found.tasks, activities, found.readAt);
+  const shown = query.externalLinks === undefined ? found.tasks : await withApprovalPullRequests(engine, found.tasks);
+  const grouped = byActivity(shown, activities, found.readAt);
   const counted = activities !== undefined || (query.status?.split(',').includes('in_progress') ?? false);
   return json({
     project: area.key,

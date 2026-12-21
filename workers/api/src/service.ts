@@ -121,6 +121,23 @@ export async function withExternalLinks(engine: TaskEngine, tasks: readonly Task
   return tasks.map((task) => ({ ...task, externalLinks: links.get(task.id) ?? [] }));
 }
 
+/** These tasks, read from a board without their external links, with each open
+ * approval's pull-request links: its pull request is part of what it asks and of
+ * its proposal version. One read of those approvals' links alone, and none when
+ * the tasks hold no open approval. */
+export async function withApprovalPullRequests(engine: TaskEngine, tasks: readonly Task[]): Promise<readonly Task[]> {
+  const approvals = tasks.filter((task) => task.type === 'gate' && task.steps === null && task.status !== 'closed');
+  if (approvals.length === 0) return tasks;
+  const read = await engine.listExternalLinks(approvals.map((task) => task.id));
+  const links = new Map(
+    read.map((entry) => [entry.taskId, entry.externalLinks.filter((link) => link.kind === 'pull-request')]),
+  );
+  return tasks.map((task) => {
+    const pullRequests = links.get(task.id);
+    return pullRequests === undefined ? task : { ...task, externalLinks: pullRequests };
+  });
+}
+
 /** Every event of a task, oldest first. */
 export async function allEvents(engine: TaskEngine, areaId: AreaId, taskId: string): Promise<TaskEvent[]> {
   const events: TaskEvent[] = [];

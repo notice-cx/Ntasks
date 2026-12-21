@@ -296,6 +296,9 @@ describe('POST /api/tasks/:id/review-later', () => {
     const shown = rows.find((row) => row.id === gate)!;
     // The board keeps the pull request the approval gates and no other link.
     expect(shown.externalLinks.map((link) => link.url)).toEqual(['https://github.com/example/site/pull/4']);
+    // The store's read without links, which search and list_tasks page through, still reads none.
+    const unread = await engine.listBoard(project.id, { statuses: ['open'], withoutExternalLinks: true });
+    expect(unread.find((task) => task.id === gate)!.externalLinks).toEqual([]);
     expect(shown.proposalVersion).toBe(
       (await get(alex, `/api/tasks/${gate}?project=${project.id}`)).body.proposalVersion,
     );
