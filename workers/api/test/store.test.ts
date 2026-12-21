@@ -249,6 +249,48 @@ describe('reads from memory', () => {
     expect(await ready()).toEqual(['First', 'Second']);
   });
 
+  it('reads the next deferral again once reading it fails, and keeps no answer it would have expired', async () => {
+    const time = clock('2032-01-01T00:00:00.000Z');
+    const meter = newMeter();
+    const engine = createEngine(storeDatabase(meter), { now: time.now });
+    let failures = 0;
+    const tasks = cachedReads(
+      {
+        ...engine,
+        nextDeferralAfter: (after) => {
+          if (failures === 0) return engine.nextDeferralAfter(after);
+          failures -= 1;
+          return Promise.reject(new Error('The read failed.'));
+        },
+      },
+      time.now,
+    );
+    const project = await newProject(tasks);
+    await tasks.createTask(
+      project.id,
+      { title: 'Later', deferUntil: new Date(Date.parse(time.now()) + 3_600_000).toISOString() },
+      AGENT,
+    );
+    const board = async () => {
+      Object.assign(meter, newMeter());
+      const [found] = await tasks.listBoard(project.id, { statuses: ['open'] });
+      return { ready: found?.ready, rowsRead: meter.rowsRead };
+    };
+
+    failures = 1;
+    await expect(board()).rejects.toThrow('The read failed.');
+    expect((await board()).ready).toBe(false);
+    expect(await board()).toEqual({ ready: false, rowsRead: 0 });
+
+    // The deferral passes, and reading the next one after it fails: this read is fresh, and the next reads again.
+    time.advance(61);
+    failures = 1;
+    expect((await board()).ready).toBe(true);
+    const after = await board();
+    expect(after.ready).toBe(true);
+    expect(after.rowsRead).toBeGreaterThan(0);
+  });
+
   it('keeps answers within its byte budget, and serves an oversized answer without keeping it', async () => {
     const meter = newMeter();
     const engine = createEngine(storeDatabase(meter));

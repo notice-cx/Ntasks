@@ -53,13 +53,23 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     }
   }
 
+  /** Reads when the answers read from now on expire. When that read fails, the cache forgets them all, so it
+   * keeps none past a time it could not read and the next call reads that time again. */
+  function arm(): Promise<string | null> {
+    const armed = engine.nextDeferralAfter(now());
+    until = armed;
+    armed.catch(() => {
+      if (until === armed) forget();
+    });
+    return armed;
+  }
+
   async function cached<T>(key: string, read: () => Promise<T>): Promise<T> {
-    until ??= engine.nextDeferralAfter(now());
-    const expires = await until;
+    const expires = await (until ?? arm());
     if (expires !== null && now() >= expires) forget();
     // An answer read now holds until the next deferral after now. A forget, here or by a write meanwhile, left
     // none armed, and the next call would arm one from its own later time, past a deferral that falls between.
-    until ??= engine.nextDeferralAfter(now());
+    if (until === null) void arm();
     // A write meanwhile starts a new generation; this answer then belongs to none.
     const current = generation;
     const found = current.answers.get(key);
