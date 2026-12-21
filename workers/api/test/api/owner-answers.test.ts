@@ -219,6 +219,13 @@ describe('an owner answer an agent relays', () => {
     expect(shown.task).toMatchObject({ status: 'open', awaitingHuman: true, answer: null });
   });
 
+  it('names the decisions an approval takes when a relay sends accepted', async () => {
+    const { project, gate } = await relayGate();
+    const refused = await refusedWith(project, gate.id, { ...RELAY, action: 'accepted', quote: 'Yes.', met: [] });
+    expect(refused).toMatch(/^refused: action: .*send approved, declined or owner_performed\.$/u);
+    expect(await current(project, gate.id)).toMatchObject({ status: 'open', version: gate.version });
+  });
+
   it('records an explicit approval and an explicit decline with their own outcome, quote and source', async () => {
     for (const [action, quote, expected] of [
       ['approved', 'Yes, upload them now.', { status: 'closed', resolution: 'done', option: 'approve' }],
@@ -1209,6 +1216,13 @@ describe('requests to do steps', () => {
   it('refuses an answer that approves it, writing nothing', async () => {
     const { project, gate } = await stepsGate();
     expect(await refusedWith(project, gate.id, { ...RELAY, quote: 'Yes.' })).toMatch(/^refused: action: /u);
+    expect(await current(project, gate.id)).toMatchObject({ status: 'open', version: 1 });
+  });
+
+  it('names only the report and the refusal when a relay sends accepted', async () => {
+    const { project, gate } = await stepsGate();
+    const refused = await refusedWith(project, gate.id, { ...RELAY, action: 'accepted', quote: 'Done.', met: [] });
+    expect(refused).toMatch(/^refused: action: .*send owner_performed or declined\.$/u);
     expect(await current(project, gate.id)).toMatchObject({ status: 'open', version: 1 });
   });
 
