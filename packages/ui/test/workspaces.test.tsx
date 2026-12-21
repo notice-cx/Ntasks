@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { toast } from 'sonner';
 import { describe, expect, it, vi } from 'vitest';
 import { createHttpTasksApi, WORKSPACE_HEADER } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
@@ -109,6 +110,25 @@ describe('the workspace switcher', () => {
     renderApp('/tasks', api);
     await sidebarLink('Example research');
     expect(sent.find((request) => request.path === '/api/tasks/projects')?.workspace).toBe(TWO);
+  });
+
+  it('closes the toasts raised in a workspace when another opens, so their Undo is never sent in it', async () => {
+    const { api } = twoWorkspaceServer();
+    renderApp('/tasks', api);
+    await sidebarLink('Example web app');
+    const undo = vi.fn();
+    act(() => {
+      toast.success('web-1 comes back to your list tomorrow', {
+        duration: Number.POSITIVE_INFINITY,
+        action: { label: 'Undo', onClick: undo },
+      });
+    });
+    expect(await screen.findByRole('button', { name: 'Undo' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Example' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Example Labs' }));
+    await sidebarLink('Example research');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    expect(undo).not.toHaveBeenCalled();
   });
 
   it('is a plain name for anyone but a deployment admin while the sign-in reaches one workspace', async () => {

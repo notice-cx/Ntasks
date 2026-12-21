@@ -24,6 +24,7 @@ import {
   TaskRefused,
   waitsOnPerson,
   type AreaId,
+  type ExternalLinkKind,
   type MaintenanceInbox,
   type AreaOverviewQuery,
   type GoalCriterion,
@@ -1132,15 +1133,16 @@ export class Reads {
     };
   }
 
-  async listExternalLinks(taskIds: readonly string[]): Promise<TaskExternalLinks[]> {
+  async listExternalLinks(taskIds: readonly string[], kind?: ExternalLinkKind): Promise<TaskExternalLinks[]> {
     if (taskIds.length === 0) return [];
     const { results } = await this.#db
       .prepare(
         `SELECT x.task_id, json_group_array(json_object('url', x.url, 'title', x.title, 'kind', x.kind)) AS links
          FROM ${among('?1')} CROSS JOIN task_external_links x ON x.task_id = wanted.id
+         WHERE ?2 IS NULL OR x.kind = ?2
          GROUP BY x.task_id ORDER BY x.task_id`,
       )
-      .bind(JSON.stringify(taskIds))
+      .bind(JSON.stringify(taskIds), kind ?? null)
       .all<{ task_id: string; links: string }>();
     return results.map((row) => ({ taskId: row.task_id, externalLinks: externalLinks(row.links) }));
   }

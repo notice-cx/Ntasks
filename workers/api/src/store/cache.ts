@@ -153,8 +153,8 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     createBoundedProject: writes(engine.createBoundedProject),
     listLabelled: (areaId, query) =>
       cached(JSON.stringify(['labelled', areaId, query]), () => engine.listLabelled(areaId, query)),
-    listExternalLinks: (taskIds) =>
-      cached(JSON.stringify(['external-links', taskIds]), () => engine.listExternalLinks(taskIds)),
+    listExternalLinks: (taskIds, kind) =>
+      cached(JSON.stringify(['external-links', taskIds, kind ?? null]), () => engine.listExternalLinks(taskIds, kind)),
     listFields: (areaId) => cached(JSON.stringify(['fields', areaId]), () => engine.listFields(areaId)),
     listWork: (areaIds, closedSince) =>
       cached(JSON.stringify(['work', areaIds, closedSince]), () => engine.listWork(areaIds, closedSince)),

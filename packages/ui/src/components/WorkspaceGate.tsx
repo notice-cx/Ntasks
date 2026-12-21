@@ -44,12 +44,14 @@ export function WorkspaceGate() {
   const [ready, setReady] = useState<string | null>(null);
 
   // Before a page draws in another workspace, an answer still in its Undo
-  // window goes in the workspace it was given in, the last workspace's reads
-  // are dropped, and every call from then on names this one.
+  // window goes in the workspace it was given in, the toasts raised there
+  // close, since an action such as Undo would be sent in this one, the last
+  // workspace's reads are dropped, and every call from then on names this one.
   useLayoutEffect(() => {
     if (id === null || id === ready) return;
     if (ready !== null) {
       answers.flush(true);
+      toast.dismiss();
       void client.cancelQueries({ predicate: inWorkspace });
       client.removeQueries({ predicate: inWorkspace });
     }

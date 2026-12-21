@@ -2599,9 +2599,8 @@ query:
   tasks on the page they return, in one statement after the board, and no
   other task's;
 - a board read with `externalLinks=none` reads no external links on the
-  board, and then the links of its open approvals alone, in one statement, of
-  which it keeps their pull requests; so its answer's size does not grow with
-  any other link: a project of 200 tasks that are not approvals, with 32
+  board, and then the pull-request links of its open approvals alone, in one
+  statement; so its answer's size does not grow with any other link: a project of 200 tasks that are not approvals, with 32
   links of 2,048 characters each, answers a board that the store keeps in
   memory, where the same board with its links passes 8 MB and is read afresh
   each time;

@@ -824,9 +824,10 @@ export interface TaskEngine extends RuleEngine, ReviewTimeEngine {
    * of any age, by id. Its cost follows the tasks carrying the label, not the
    * Area's size. */
   listLabelled(areaId: AreaId, query: LabelQuery): Promise<LabelPage>;
-  /** The external links of these tasks, reading theirs and no other task's.
-   * A task with none, or that does not exist, is left out. */
-  listExternalLinks(taskIds: readonly string[]): Promise<readonly TaskExternalLinks[]>;
+  /** The external links of these tasks, reading theirs and no other task's;
+   * with `kind`, only their links of that kind. A task with none, or that
+   * does not exist, is left out. */
+  listExternalLinks(taskIds: readonly string[], kind?: ExternalLinkKind): Promise<readonly TaskExternalLinks[]>;
   /** The Area's custom fields, retired ones included, in the order they were defined. */
   listFields(areaId: AreaId): Promise<readonly CustomField[]>;
   /** What agent statistics count, for the tasks of these Areas that are in

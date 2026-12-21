@@ -298,6 +298,10 @@ describe('POST /api/tasks/:id/review-later', () => {
     expect((shown as { partOf?: string }).partOf).toBe(merge.id);
     // The board keeps the pull request the approval gates and no other link.
     expect(shown.externalLinks.map((link) => link.url)).toEqual(['https://github.com/example/site/pull/4']);
+    // The read of an approval's links for the board names only its pull requests.
+    expect(await engine.listExternalLinks([gate], 'pull-request')).toEqual([
+      { taskId: gate, externalLinks: [expect.objectContaining({ url: 'https://github.com/example/site/pull/4' })] },
+    ]);
     // The store's read without links, which search and list_tasks page through, still reads none.
     const unread = await engine.listBoard(project.id, { statuses: ['open'], withoutExternalLinks: true });
     expect(unread.find((task) => task.id === gate)!.externalLinks).toEqual([]);
