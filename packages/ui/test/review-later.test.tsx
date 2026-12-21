@@ -75,6 +75,67 @@ describe('review later', () => {
     expect(undone).not.toHaveBeenCalled();
   });
 
+  it('sends one save while a typed time is on its way', async () => {
+    const api = createFixtureTasksApi();
+    const save = api.reviewLater!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sent = vi.fn();
+    api.reviewLater = (id, project, at, options) => {
+      sent(at);
+      const answer = save(id, project, at, options);
+      return held.then(() => answer);
+    };
+    renderApp('/tasks/focus', api);
+    expect(await screen.findByText('1 of 4')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    const day = new Date(Date.now() + 2 * 86_400_000);
+    const pad = (part: number) => String(part).padStart(2, '0');
+    fireEvent.change(await screen.findByLabelText('Pick a time'), {
+      target: { value: `${day.getFullYear()}-${pad(day.getMonth() + 1)}-${pad(day.getDate())}T10:00` },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Set' }));
+    await waitFor(() => expect((screen.getByRole('button', { name: 'Set' }) as HTMLButtonElement).disabled).toBe(true));
+    fireEvent.submit(screen.getByLabelText('Pick a time').closest('form')!);
+    expect(sent).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      release();
+      await held;
+    });
+  });
+
+  it('closes the Undo of an earlier save once the request is set aside again', async () => {
+    const api = createFixtureTasksApi();
+    renderApp('/tasks', api);
+    fireEvent.click(await screen.findByRole('link', { name: /^Focus/ }));
+    expect(await screen.findByText('1 of 4')).toBeTruthy();
+    expect(current()).toBe('web-g7p2');
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Tomorrow morning/ }));
+    expect(await screen.findByText(/web-g7p2 comes back to your list/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('link', { name: /^Back/ }));
+    const later = await screen.findByRole('region', { name: 'Later' });
+    fireEvent.click(within(later).getByRole('button', { name: /Later/ }));
+    fireEvent.click(await within(later).findByRole('button', { name: /^Review now/ }));
+    await waitFor(() => expect(inbox()).toContain('web-g7p2'));
+
+    fireEvent.click(screen.getByRole('link', { name: /^Focus/ }));
+    expect(await screen.findByText('1 of 4')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Next week/ }));
+    await waitFor(async () => expect(Object.keys((await api.board('web')).reviewLater ?? {})).toEqual(['web-g7p2']));
+    // Only the newer save offers Undo, once the earlier toast has gone; its Undo would clear the time just set.
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(async () => expect(Object.keys((await api.board('web')).reviewLater ?? {})).toEqual([]));
+  });
+
   it('keeps it in Later until its time, and Review now brings it back early', async () => {
     const api = createFixtureTasksApi();
     await api.reviewLater!('web-d4x1', 'web', new Date(Date.now() + 2 * 3_600_000).toISOString());

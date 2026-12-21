@@ -24,6 +24,10 @@ import { requestQuestion } from './ask-queue';
 
 const DAY_MS = 86_400_000;
 
+/** The latest Later save of each request, by workspace, Area and id, with the toast it raised. Only that save
+ * offers Undo, so the Undo of an older one never clears a newer time. */
+const latestSaves = new Map<string, { toast: string | number | null }>();
+
 function failure(error: unknown, fallback: string): string {
   return error instanceof Error && error.message !== '' ? error.message : fallback;
 }
@@ -42,10 +46,17 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
   if (!allowed) return null;
 
   function choose(at: string) {
+    if (set.isPending) return;
     const scope = { id: task.id, project: task.project };
-    // An Undo is sent in the workspace open when it is clicked, so none is offered once another has opened.
+    // An Undo is sent in the workspace open when it is clicked, so none is offered once another has opened, and
+    // only the latest save of a request offers one: the toast of an older save closes as this one starts.
     const startedIn = openNow.current;
-    const here = () => openNow.current === startedIn;
+    const key = JSON.stringify([startedIn, task.project, task.id]);
+    const older = latestSaves.get(key)?.toast;
+    if (older !== undefined && older !== null) toast.dismiss(older);
+    const save = { toast: null as string | number | null };
+    latestSaves.set(key, save);
+    const here = () => openNow.current === startedIn && latestSaves.get(key) === save;
     // Awaited rather than given to mutate: the refresh that moves the request to Later can unmount this menu
     // before the success callbacks of mutate would run.
     void set.mutateAsync({ ...scope, at, proposalVersion: task.proposalVersion ?? null }).then(
@@ -56,7 +67,7 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
           toast(`${task.id} is already due, so it stays in your list`);
           return;
         }
-        toast.success(`${task.id} comes back to your list ${backLabel(until, Date.now(), zone)}`, {
+        save.toast = toast.success(`${task.id} comes back to your list ${backLabel(until, Date.now(), zone)}`, {
           action: {
             label: 'Undo',
             onClick: () => {
@@ -119,7 +130,7 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
                   setError(null);
                 }}
               />
-              <Button type="submit" size="sm">
+              <Button type="submit" size="sm" disabled={set.isPending}>
                 Set
               </Button>
             </div>
