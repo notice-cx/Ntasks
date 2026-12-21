@@ -1,13 +1,20 @@
 /**
  * The open tasks of some projects, day by day, for the Recent activity page's
  * burn-down: each day's tasks created, closed as done and closed any other
- * way, and the tasks still open at its end. A task is open from when it was
+ * way, and the tasks still open at its end, with how many of the day's tasks
+ * were created and closed that same day. A task is open from when it was
  * created until it closes. A task holds only its latest close, so a task
  * reopened counts as open from its creation until it closes again, and only
- * that close counts. No task closed before the first day was open on any of
- * the days, so the count needs only the tasks not closed and those closed
- * from the first day on. A day that ends before the projects' first record
- * holds null, never zero.
+ * that close counts: one created, closed and reopened on a day is no longer
+ * closed that day. A task moved to another Area keeps its creation and its
+ * close, so it counts in the Area it is in now on every day. No task closed
+ * before the first day was open on any of the days, so the count needs only
+ * the tasks not closed and those closed from the first day on. A day that
+ * ends before the projects' first record holds null, never zero.
+ *
+ * A day's open count changes by its tasks created and not closed that day,
+ * less its tasks closed that were created on an earlier day: the tasks
+ * created and closed the same day are never open at a day's end.
  */
 import { addDays, zoneDays } from './days.ts';
 import type { TaskResolution } from './task.ts';
@@ -41,6 +48,10 @@ export interface BurndownDay {
   readonly done: number | null;
   /** The tasks closed any other way: won't do, duplicate, can't reproduce, already handled or no longer needed. */
   readonly closedNotDone: number | null;
+  /** Of `created`, the tasks closed by the day's end, in any way. They were never open at a day's end. */
+  readonly closedSameDay: number | null;
+  /** Of `done`, the tasks created that day. */
+  readonly doneSameDay: number | null;
 }
 
 /** The days a burn-down covers, each cut at midnight in `timeZone`. */
@@ -97,6 +108,8 @@ export function burndownDays(
   const created = new Array<number>(n).fill(0);
   const done = new Array<number>(n).fill(0);
   const closedNotDone = new Array<number>(n).fill(0);
+  const closedSameDay = new Array<number>(n).fill(0);
+  const doneSameDay = new Array<number>(n).fill(0);
   // How the open count changes at the end of each day: +1 where a task starts
   // being open at a day's end, -1 where it stops.
   const change = new Array<number>(n + 1).fill(0);
@@ -111,7 +124,13 @@ export function burndownDays(
     let closedOn = n;
     if (item.closedAt !== null) {
       closedOn = dayOf(Date.parse(item.closedAt));
-      if (closedOn >= 0 && closedOn < n) (item.resolution === 'done' ? done : closedNotDone)[closedOn]!++;
+      if (closedOn >= 0 && closedOn < n) {
+        (item.resolution === 'done' ? done : closedNotDone)[closedOn]!++;
+        if (closedOn === madeOn) {
+          closedSameDay[closedOn]!++;
+          if (item.resolution === 'done') doneSameDay[closedOn]!++;
+        }
+      }
     }
     // Open at the end of each day from the day it was created to the day before it closed.
     const start = Math.max(madeOn, 0);
@@ -124,8 +143,25 @@ export function burndownDays(
   let open = 0;
   const counted = days.map((day, i): BurndownDay => {
     open += change[i]!;
-    if (!(first < bounds[i + 1]!)) return { day, open: null, created: null, done: null, closedNotDone: null };
-    return { day, open, created: created[i]!, done: done[i]!, closedNotDone: closedNotDone[i]! };
+    if (!(first < bounds[i + 1]!))
+      return {
+        day,
+        open: null,
+        created: null,
+        done: null,
+        closedNotDone: null,
+        closedSameDay: null,
+        doneSameDay: null,
+      };
+    return {
+      day,
+      open,
+      created: created[i]!,
+      done: done[i]!,
+      closedNotDone: closedNotDone[i]!,
+      closedSameDay: closedSameDay[i]!,
+      doneSameDay: doneSameDay[i]!,
+    };
   });
   return { recordedFrom: counted.find((day) => day.open !== null)?.day ?? null, days: counted };
 }

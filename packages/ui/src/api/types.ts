@@ -432,6 +432,10 @@ export interface BurndownDay {
   readonly done: number | null;
   /** The tasks closed any other way: won't do, duplicate, can't reproduce, already handled or no longer needed. */
   readonly closedNotDone: number | null;
+  /** Of `created`, the tasks closed by the day's end, in any way. An older server sends neither this nor `doneSameDay`. */
+  readonly closedSameDay?: number | null;
+  /** Of `done`, the tasks created that day. */
+  readonly doneSameDay?: number | null;
 }
 
 /** The last eight weeks of open, created and closed tasks (docs/api.md, "Burn-down"). */

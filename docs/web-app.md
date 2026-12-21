@@ -98,7 +98,9 @@ To interrupt work in progress, open the task and choose **More → Ask to pause*
 
 ## Recent activity
 
-Open **Activity → Recent activity** for deliveries, decisions, finished Projects and epics, and approvals. Filter by Area to narrow the results, or choose **Show the 7 days before** to go back a week. **Workload** charts how many tasks were open, created and closed.
+Open **Activity → Recent activity** to see whether the open tasks are going down, and what got done. **Open tasks**, at the top, charts the tasks open at the end of each day of the last eight weeks. Under the line, each day's bars show what moved it: new tasks not closed that day above the middle, older tasks closed below it. Tasks created and closed the same day, such as work an agent files as it starts, are drawn hollow above the new ones: they were never open at the end of a day, so they leave the line where it was.
+
+Below the chart, **Last 7 days** counts the pull requests merged, any commits merged without a pull request, the approvals given and steps done, the decisions answered, and the Projects and epics finished. Under each day's heading, one line sums the day up, such as 18 tasks done (12 of them created that day) · 6 new tasks not closed that day · 4 pull requests merged (3 live). Filter by Area to narrow the chart and the activity together, or choose **Show the 7 days before** to go back a week.
 
 ## Rules
 
