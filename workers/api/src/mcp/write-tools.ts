@@ -126,7 +126,7 @@ import { overlapsOf } from '../overlaps.ts';
 import { gatedPullRequest, githubPullOf, pullRequestUrl, shippedArgs, type ProofNames } from '../delivery.ts';
 import { possibleDuplicates } from '../similar.ts';
 import { citationWarnings, TASK_TEXT } from './citations.ts';
-import { COMMENT_WRITING } from './guide.ts';
+import { COMMENT_WRITING, WHO_COMMENTS } from './guide.ts';
 import { projectFor, projectForNew } from './project.ts';
 import { descriptionAdvice, placeAdvice, repeatAdvice, TITLE_MOST, titleAdvice, titleHolds } from './writing.ts';
 import { MANY, PROJECT, schema, TASK, TASKS, type TaskTool, type ToolContext } from './read-tools.ts';
@@ -1772,7 +1772,8 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       `Record progress, evidence or a decision. File new work as tasks before linking their IDs. Add a comment to a task, or the same comment to up to ${MANY} with tasks, such as one check that covers them all. ` +
       "pin: true pins it: a comment pinned on an epic shows on each of the epic's tasks when one is read or claimed, " +
       'so pin there the facts its other tasks need. unpin takes pinned comments of the task off, such as ones this corrects. ' +
-      'With touches, the answer lists in overlaps the other tasks in progress that change the same files.',
+      'With touches, the answer lists in overlaps the other tasks in progress that change the same files. ' +
+      WHO_COMMENTS,
     inputSchema: schema(
       {
         project: PROJECT,

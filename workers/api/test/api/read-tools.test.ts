@@ -222,6 +222,10 @@ describe('list_workspaces and get_task_guide', () => {
     expect(guide.guide).toContain('put only their action or decision on their checklist');
     expect(guide.guide).toContain('The agent verifies within the approved scope and records evidence');
     expect(guide.guide).toMatch(/## Writing a comment\n\n.*TL;DR:.*one sentence of at most 160 characters/u);
+    // A claim is for taking on the work: anyone who may write adds a comment without one.
+    expect(guide.guide).toMatch(
+      /## Writing a comment\n\n[^#]*Anyone who may write to a task can comment on it, held or not\. Only its holder adds for and the work details/u,
+    );
     expect((await callTool(target, 'list_workspaces')).value).toEqual({
       guideVersion: guide.version,
       workspaces: [

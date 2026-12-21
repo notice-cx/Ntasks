@@ -18,6 +18,10 @@ export const COMMENT_WRITING =
   `Start a detailed comment with a plain-text \`TL;DR: \` line. Write one sentence of at most ${COMMENT_SUMMARY_MAX} characters after the label. ` +
   'Lead with the outcome. Leave a blank line before the supporting details. A short comment can stand on its own.';
 
+/** Who may comment, and what only the holder adds: a claim is for taking on the work, not for adding to it. */
+export const WHO_COMMENTS =
+  'Anyone who may write to a task can comment on it, held or not. Only its holder adds for and the work details (session, worktree, branch, pr, commit, next and touches).';
+
 /** The writing rules an agent needs on connection, also used by the full guide. */
 const TASK_WRITING: readonly string[] = Object.freeze([
   'Write for a product manager with engineering knowledge who has not seen the conversation. Use familiar words and lead with the outcome or the action you need from them.',
@@ -168,6 +172,7 @@ function guideBody(offered: readonly string[]): string {
     '',
     COMMENT_WRITING,
     'The web app shows that sentence first. Keep evidence, links and hand-over details below it.',
+    WHO_COMMENTS,
     '',
     '```text',
     'TL;DR: The reset link works again and is ready for review.',

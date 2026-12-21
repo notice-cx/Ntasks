@@ -1565,14 +1565,18 @@ describe('the work a task shows', () => {
 
     const other = api({ principal: granted({ [project.id]: 'write' }, 'agent-o'), engine, now: time.now });
     time.advance(5);
-    await refusal(other, 'comment_on_task', {
-      workspace: WORKSPACE.id,
-      project: project.id,
-      task: id,
-      text: 'Taking over.',
-      next: 'Something else',
-      idempotency_key: key(),
-    });
+    expect(
+      await refusal(other, 'comment_on_task', {
+        workspace: WORKSPACE.id,
+        project: project.id,
+        task: id,
+        text: 'Taking over.',
+        next: 'Something else',
+        idempotency_key: key(),
+      }),
+    ).toBe(
+      `refused: ${id} is held by ${WRITER.name}, and only its holder records its work. Send the comment without for and the work details.`,
+    );
     await write(other, 'comment_on_task', {
       project: project.id,
       task: id,
@@ -1592,6 +1596,35 @@ describe('the work a task shows', () => {
       idempotency_key: key(),
     });
     expect(await current(project, id)).toMatchObject({ version, lastActivityAt: time.now() });
+  });
+
+  it('takes a plain comment on a task nobody holds, and refuses its work details without urging a claim', async () => {
+    const project = await newProject(engine);
+    const { id } = await task(project);
+    const before = await current(project, id);
+    expect(
+      await refusal(target, 'comment_on_task', {
+        project: project.id,
+        task: id,
+        text: 'The failing job passed when run again on the same commit.',
+        commit: 'abc1234',
+        idempotency_key: key(),
+      }),
+    ).toBe(
+      `refused: nobody holds ${id}, so it has no work in hand to record. Send the comment without for and the work details to add your words to it, or claim it with claim_task first if you are taking on its work.`,
+    );
+    expect(await engine.listComments(project.id, id)).toHaveLength(0);
+
+    await write(target, 'comment_on_task', {
+      project: project.id,
+      task: id,
+      text: 'The failing job passed when run again on the same commit.',
+      idempotency_key: key(),
+    });
+    expect(await engine.listComments(project.id, id)).toHaveLength(1);
+    // The comment claims nothing.
+    expect(await getTask(project, id)).toMatchObject({ status: 'open', assignee: null, work: {} });
+    expect((await current(project, id)).assignment).toBe(before.assignment);
   });
 
   it('clears the helper and work details when the task closes or is released, and its history keeps them', async () => {
