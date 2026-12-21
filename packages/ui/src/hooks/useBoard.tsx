@@ -213,9 +213,10 @@ export function useBoard(filters: BoardFilters) {
 
 /**
  * The read a filter by custom field narrowed, with the request each task it
- * keeps has and the task each request it keeps is part of, from the whole
- * project's read. A request and its task are one row, which either one holding
- * the filters keeps, and a request seldom holds its task's field values.
+ * keeps has and the task each request it keeps is part of, and their Later
+ * times, from the whole project's read. A request and its task are one row,
+ * which either one holding the filters keeps, and a request seldom holds its
+ * task's field values.
  */
 function withRequests(narrowed: LiveTasksPayload, whole: LiveTasksPayload | undefined): LiveTasksPayload {
   if (!whole) return narrowed;
@@ -228,7 +229,14 @@ function withRequests(narrowed: LiveTasksPayload, whole: LiveTasksPayload | unde
   const actors = new Map(
     [...(whole.actors ?? []), ...(narrowed.actors ?? [])].map((actor) => [actor.principalId, actor]),
   );
-  return { ...narrowed, tasks: [...narrowed.tasks, ...pairs], actors: [...actors.values()] };
+  const added = new Set(pairs.map((task) => task.id));
+  const later = Object.entries(whole.reviewLater ?? {}).filter(([id]) => added.has(id));
+  return {
+    ...narrowed,
+    tasks: [...narrowed.tasks, ...pairs],
+    actors: [...actors.values()],
+    ...(later.length === 0 ? {} : { reviewLater: { ...narrowed.reviewLater, ...Object.fromEntries(later) } }),
+  };
 }
 
 export type Board = ReturnType<typeof useBoard>;

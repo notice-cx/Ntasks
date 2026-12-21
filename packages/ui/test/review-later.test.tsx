@@ -168,6 +168,20 @@ describe('review later', () => {
     expect(inbox()).not.toContain('web-g7p2');
   });
 
+  it('keeps a request set aside in Later on a board filtered by a value only its task holds', async () => {
+    const api = createFixtureTasksApi();
+    // The filtered read holds only the task, so the request and its Later time come from the whole read.
+    api.state.tasks.find((task) => task.id === 'web-k3m9.3')!.fields = { area: 'Sign-in' };
+    await api.reviewLater!('web-g7p2', 'web', new Date(Date.now() + 2 * 3_600_000).toISOString());
+    renderApp('/tasks?project=web&field.area=Sign-in', api);
+    const later = await screen.findByRole('region', { name: 'Later' });
+    fireEvent.click(within(later).getByRole('button', { name: /Later/ }));
+    const row = later.querySelector('[data-later-row="web-g7p2"]') as HTMLElement;
+    expect(within(row).getByRole('link', { name: 'Send the new sign-in page to every visitor' })).toBeTruthy();
+    expect(inbox()).toEqual([]);
+    expect(document.querySelector('[data-task-row="web-k3m9.3"]')).toBeNull();
+  });
+
   it('comes back on its own when its time passes, without another read', async () => {
     const api = createFixtureTasksApi();
     await api.reviewLater!('web-d4x1', 'web', new Date(Date.now() + 5 * 60_000).toISOString());

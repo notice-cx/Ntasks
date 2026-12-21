@@ -1421,11 +1421,11 @@ export function createFixtureTasksApi({
       const { prefix, logicalKey } = project(key);
       for (const name of Object.keys(fields)) fieldOf(key, name, 'field.');
       const since = now() - CLOSED_DAYS * DAY;
-      const tasks = state.tasks
+      const read = state.tasks
         .filter((task) => task.project === key)
         .filter((task) => task.status !== 'closed' || Date.parse(task.closedAt ?? '') >= since)
-        .filter((task) => holds(task, fields))
-        .map(withLinks);
+        .filter((task) => holds(task, fields));
+      const tasks = read.map(withLinks);
       return copy({
         project: logicalKey,
         prefix,
@@ -1436,7 +1436,8 @@ export function createFixtureTasksApi({
         tasks,
         epics: epics(key),
         actors: FIXTURE_ACTORS,
-        reviewLater: laterOf(state.tasks.filter((task) => task.project === key)),
+        // As the Worker's board, only for the tasks the read holds.
+        reviewLater: laterOf(read),
       });
     },
     async delivery(key) {
