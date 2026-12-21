@@ -238,9 +238,19 @@ export interface Tokens {
 }
 
 /** An MCP client: it registers itself, then gets tokens through a person's browser. */
+/**
+ * How a client proves itself at the token endpoint: `none` for a public
+ * client with PKCE alone, or the secret it was issued, sent in the form or
+ * in a Basic Authorization header.
+ */
+export type ClientAuth = 'none' | 'client_secret_post' | 'client_secret_basic';
+
 export class McpClient {
   readonly address = freshAddress();
   clientId = '';
+  clientSecret = '';
+
+  constructor(readonly auth: ClientAuth = 'none') {}
 
   async register(name = 'Example Agent', scope = 'tasks:read tasks:write offline_access'): Promise<void> {
     const response = await call(
@@ -251,7 +261,7 @@ export class McpClient {
         body: JSON.stringify({
           client_name: name,
           redirect_uris: [REDIRECT_URI],
-          token_endpoint_auth_method: 'none',
+          token_endpoint_auth_method: this.auth,
           grant_types: ['authorization_code', 'refresh_token'],
           response_types: ['code'],
           scope,
@@ -260,8 +270,10 @@ export class McpClient {
       this.address,
     );
     expect(response.status).toBe(201);
-    const body = await response.json<{ client_id: string }>();
+    const body = await response.json<{ client_id: string; client_secret?: string }>();
     this.clientId = body.client_id;
+    this.clientSecret = body.client_secret ?? '';
+    expect(this.clientSecret === '').toBe(this.auth === 'none');
   }
 
   /**
@@ -285,13 +297,18 @@ export class McpClient {
   }
 
   async token(form: Record<string, string>): Promise<Response> {
+    const headers: Record<string, string> = {
+      'content-type': 'application/x-www-form-urlencoded',
+      accept: 'application/json',
+    };
+    const credentials: Record<string, string> = { client_id: this.clientId };
+    if (this.auth === 'client_secret_post') credentials.client_secret = this.clientSecret;
+    if (this.auth === 'client_secret_basic') {
+      headers.authorization = `Basic ${btoa(`${encodeURIComponent(this.clientId)}:${encodeURIComponent(this.clientSecret)}`)}`;
+    }
     return call(
       '/api/auth/oauth2/token',
-      {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
-        body: new URLSearchParams({ client_id: this.clientId, ...form }).toString(),
-      },
+      { method: 'POST', headers, body: new URLSearchParams({ ...credentials, ...form }).toString() },
       this.address,
     );
   }
@@ -319,18 +336,19 @@ export function choiceOf(project: string): string {
 }
 
 /**
- * The whole connection: register, authorize through the person's signed-in
- * browser, allow the given projects, and exchange the code for tokens. A
- * project is the test workspace's unless it is named with `areaChoice`.
+ * The whole connection: register, unless the client given already has,
+ * authorize through the person's signed-in browser, allow the given
+ * projects, and exchange the code for tokens. A project is the test
+ * workspace's unless it is named with `areaChoice`.
  */
 export async function connectAgent(
   browser: Browser,
   projects: readonly string[] | { areas: readonly string[]; all: string[] },
   scope = 'tasks:read tasks:write offline_access',
   name = 'Example Agent',
+  client = new McpClient(),
 ): Promise<{ client: McpClient; tokens: Tokens }> {
-  const client = new McpClient();
-  await client.register(name);
+  if (client.clientId === '') await client.register(name);
   const { landing, verifier } = await client.authorize(browser, scope);
   expect(landing.pathname).toBe('/agent-access');
   const approved = await browser.fetch('/agent-access', {
