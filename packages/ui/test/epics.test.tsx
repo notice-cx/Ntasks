@@ -875,3 +875,64 @@ it('renders Project Markdown and puts closed tasks after active siblings at each
   expect(await screen.findByRole('menuitem', { name: 'No longer needed' })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: /^Done/ })).toBeNull();
 });
+
+it('shows the tasks waiting for you in amber and lists parked tasks apart from the progress', async () => {
+  const base = createFixtureTasksApi();
+  const id = 'web-e1';
+  if (!isProjectId(id)) throw new Error('The Project fixture requires a task ID.');
+  const row: ProjectChild = {
+    id: 'web-b1',
+    title: 'Send the invoice',
+    type: 'task',
+    status: 'open',
+    ready: true,
+    awaitingHuman: false,
+    hasChildren: false,
+    resolution: null,
+    assignee: null,
+    progress: null,
+  };
+  const filing: ProjectChild = { ...row, id: 'web-b2', title: 'File the certificate', awaitingHuman: true };
+  const photos: ProjectChild = { ...filing, id: 'web-b3', title: 'Decide when to retire the photos' };
+  const sheet: ProjectChild = { ...row, id: 'web-b4', title: 'Make the tax sheet', status: 'deferred', ready: false };
+  const api = {
+    ...base,
+    capabilities: async () => ({ ...(await base.capabilities()), boundedProjects: true }),
+    getProject: async (): Promise<ProjectPage> => ({
+      project: {
+        id,
+        areaId: 'a1111111-0000-4000-8000-000000000001' as AreaId,
+        title: 'Close the old company',
+        status: 'open',
+        goal: null,
+        progress: { done: 5, total: 8, retired: 1, waiting: 2, parked: 1 },
+        description: '',
+      },
+      children: [row, filing, photos, sheet],
+      nextCursor: null,
+      decisions: [
+        { id: filing.id, title: filing.title, kind: 'request' },
+        { id: photos.id, title: photos.title, kind: 'request' },
+      ],
+      decisionCount: 2,
+    }),
+  };
+  renderApp(`/areas/web/projects/${id}`, api);
+  const bar = await screen.findByRole('progressbar', { name: 'Delivery task progress' });
+  expect(bar.getAttribute('aria-valuetext')).toBe('5 of 8 done, 2 waiting for you, 1 remaining');
+  expect(bar.querySelector('.bg-wait')).not.toBeNull();
+  const progress = within(screen.getByRole('region', { name: 'Task progress' }));
+  // The open count is the waiting and remaining tasks; the parked one is counted beside the retired one.
+  expect(progress.getByText('3 open')).toBeTruthy();
+  expect(progress.getByText('2 waiting for you')).toBeTruthy();
+  expect(progress.getByText('1 remaining')).toBeTruthy();
+  expect(progress.getByText('1 retired · 1 parked')).toBeTruthy();
+  const open = within(progress.getByRole('list', { name: 'Open tasks' }));
+  expect(open.getAllByRole('link').map((link) => link.textContent)).toEqual([row.title]);
+  const parked = within(progress.getByRole('list', { name: 'Parked tasks' }));
+  expect(parked.getAllByRole('link').map((link) => link.textContent)).toEqual([sheet.title]);
+  expect(parked.getByText('Parked')).toBeTruthy();
+  const waiting = within(screen.getByRole('region', { name: 'Waiting for you' }));
+  expect(waiting.getByRole('heading', { name: filing.title })).toBeTruthy();
+  expect(waiting.getByRole('heading', { name: photos.title })).toBeTruthy();
+});

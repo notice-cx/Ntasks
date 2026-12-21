@@ -40,7 +40,9 @@ function remainingWork(projectId: string, board: PlanningBoard, excluded: Readon
   return [...board.byId.values()]
     .filter(
       (task) =>
+        // Parked tasks are outside a Project's progress, so its preview of remaining work leaves them out too.
         task.status !== 'closed' &&
+        task.status !== 'deferred' &&
         task.issueType !== 'decision' &&
         isWork(task) &&
         !excluded.has(task.id) &&

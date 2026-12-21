@@ -77,7 +77,11 @@ function TaskChildren({
 }) {
   const historyId = useId();
   const children = result.data?.pages.flatMap((page) => page.children) ?? [];
-  const active = children.filter((row) => row.status !== 'closed' && (row.hasChildren || !decisions.has(row.id)));
+  // Requests are listed under Waiting for you instead, and parked tasks, which progress leaves out, after open work.
+  const unfinished = children.filter((row) => row.status !== 'closed' && (row.hasChildren || !decisions.has(row.id)));
+  const isParked = (row: ProjectChild) => !row.hasChildren && row.status === 'deferred';
+  const active = unfinished.filter((row) => !isParked(row));
+  const parked = unfinished.filter(isParked);
   const closed = children.filter((row) => row.status === 'closed').sort(closedTaskOrder);
   // The Project cursor passes all open siblings before it reaches closed ones.
   const moreHistory = closed.length > 0 && result.hasNextPage;
@@ -110,6 +114,11 @@ function TaskChildren({
           {active.map(renderRow)}
         </ul>
       )}
+      {parked.length > 0 && (
+        <ul aria-label="Parked tasks" className="project-work-rows project-work-parked">
+          {parked.map(renderRow)}
+        </ul>
+      )}
       {closed.length > 0 && (
         <ul id={historyId} aria-label="Closed tasks" className="project-work-rows project-work-history">
           {closed.slice(0, history.limit).map(renderRow)}
@@ -130,7 +139,9 @@ function TaskChildren({
           Show more tasks
         </Button>
       ) : (
-        active.length === 0 && closed.length === 0 && <p className="mt-4 text-label text-ink-3">No tasks to show.</p>
+        active.length === 0 &&
+        parked.length === 0 &&
+        closed.length === 0 && <p className="mt-4 text-label text-ink-3">No tasks to show.</p>
       )}
     </>
   );
@@ -179,12 +190,14 @@ function WorkRow({
   const open = expanded ?? initiallyOpen;
   const phase = row.progress;
   const closed = row.status === 'closed';
-  const retired =
+  const outcome =
     closed && row.resolution !== 'done'
       ? row.resolution === null
         ? 'Closed'
         : RESOLUTION_LABELS[row.resolution]
-      : null;
+      : !row.hasChildren && row.status === 'deferred'
+        ? 'Parked'
+        : null;
   let status = statusMarkOfStored(row.status);
   if (!closed) {
     if (row.awaitingHuman) status = 'waiting';
@@ -217,15 +230,15 @@ function WorkRow({
         {!phaseHeading && depth > 0 && !row.hasChildren && <span aria-hidden className="project-work-connector" />}
         <StatusMark
           status={status}
-          label={retired || (!phaseHeading && status === 'blocked') ? null : undefined}
-          muted={closed && (!phaseHeading || retired !== null)}
+          label={outcome || (!phaseHeading && status === 'blocked') ? null : undefined}
+          muted={closed && (!phaseHeading || outcome !== null)}
           size={phaseHeading ? 18 : 13}
         />
         <div className="project-work-task">
           <Link title={`${row.title} (${row.id})`} aria-description={row.id} to={paths.task(row.id)}>
             {row.title}
           </Link>
-          {retired && <span className="project-work-retired">{retired}</span>}
+          {outcome && <span className="project-work-retired">{outcome}</span>}
         </div>
         {phaseHeading && phase ? (
           <ProgressCount progress={phase} />
@@ -321,6 +334,15 @@ export default function ProjectWorkRoute() {
   const first = result.data?.pages[0];
   const project = first?.project;
   const openTasks = project ? project.progress.total - project.progress.done : 0;
+  // Retired and parked tasks are outside the progress bar; say how many there are.
+  const setAside = project
+    ? [
+        project.progress.retired > 0 && `${formatInt(project.progress.retired)} retired`,
+        (project.progress.parked ?? 0) > 0 && `${formatInt(project.progress.parked ?? 0)} parked`,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
   const description = project && projectBrief(project.description, project.acceptance);
   useChangeFeed([{ project: area, lastSeq: first?.lastSeq }], areas.data);
   usePageTitle(project?.title ?? 'Project');
@@ -453,9 +475,7 @@ export default function ProjectWorkRoute() {
                     <ProjectProgressLabels progress={project.progress} hideDone className="mt-2" />
                   </>
                 )}
-                {project.progress.retired > 0 && (
-                  <p className="project-work-retired-count nums">{project.progress.retired} retired</p>
-                )}
+                {setAside && <p className="project-work-retired-count nums">{setAside}</p>}
                 <TaskChildren key={project.id} scope={scope} result={result} decisions={decisionIds} />
               </section>
               {((wide && waiting) || project.goal || changes.length > 0) && (

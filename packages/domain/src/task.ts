@@ -554,14 +554,19 @@ export interface ProjectProgress {
   /** @deprecated Legacy clients can read false on a Project with an older brief. */
   readonly needsVerification?: boolean;
   readonly done: number;
-  /** Tasks closed as done and tasks still open. */
+  /** Tasks closed as done and tasks still open, leaving out parked ones. */
   readonly total: number;
   /** Delivery tasks closed with a resolution other than done. */
   readonly retired: number;
   /** Delivery tasks in progress and not blocked. Omitted when zero. */
   readonly inProgress?: number;
-  /** Active delivery tasks held by a dependency or explicitly marked blocked. Omitted when zero. */
+  /** Delivery tasks waiting for a person, by the rule of `waitsOnPerson`. Omitted when zero. */
+  readonly waiting?: number;
+  /** Active delivery tasks held by a dependency or explicitly marked blocked, and not waiting for a person.
+   * Omitted when zero. */
   readonly blocked?: number;
+  /** Delivery tasks parked with status `deferred`, which `total` leaves out. Omitted when zero. */
+  readonly parked?: number;
 }
 
 /** The types whose close as done shows what proves it: a commit, a pull

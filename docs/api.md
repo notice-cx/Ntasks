@@ -1910,10 +1910,15 @@ the epic's task ID. The Area's read and write permissions apply.
   The answer is `201` with `{ project }`. Use `Idempotency-Key` to retry a
   creation safely.
 
-Progress has `done`, `total` and `retired`, and may include `inProgress` and `blocked`. It counts delivery tasks at
-every depth, including completions outside the board window. `total`
-includes completed and outstanding delivery tasks. `retired` counts delivery
-tasks closed with a resolution other than done.
+Progress has `done`, `total` and `retired`, and may include `inProgress`,
+`waiting`, `blocked` and `parked`, each left out when it is zero. It counts
+delivery tasks at every depth, including completions outside the board
+window. `total` includes completed and outstanding delivery tasks, but not
+parked ones: `parked` counts the tasks with status `deferred`, which no other
+count includes. `retired` counts delivery tasks closed with a resolution
+other than done. `waiting` counts the tasks waiting for a person, by the rule
+that puts a task in Waiting for you; a task waiting for a person is not also
+counted as `blocked`, even when work above it is held.
 
 Agents use `list_bounded_projects`, `get_bounded_project` and
 `create_bounded_project` with `area` as an ID, key or prefix. The list

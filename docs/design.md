@@ -889,7 +889,10 @@ when it meets the target and amber Waiting text when it misses. The target
 stays neutral. Missing a target alone does not establish a decline from
 a baseline. A missing measurement has its own label.
 Each Project shows progress by
-status with visible counts. Its preview links to open tasks. Completed
+status with visible counts, each part in the colour of its mark: Done,
+In progress, Waiting for you in amber, Blocked and remaining. Parked tasks
+are left out of the progress; the Project page counts them beside retired
+work and lists them after its open tasks. Its preview links to open tasks. Completed
 phases keep a checkmark and count when collapsed. A task has a disclosure
 only when it has children. The five most recent closures appear below open
 work, with a control to show the rest. Requests are grouped in **Waiting

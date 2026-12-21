@@ -358,4 +358,74 @@ describe('bounded Projects', () => {
       boundedProject: false,
     });
   });
+
+  it('counts work waiting for a person and parked work apart from the rest of its progress', async () => {
+    const target = api({ principal: WRITER });
+    const area = await newProject(target.engine);
+    const root = await task(target, area, { title: 'Close the old company', type: 'epic' });
+    const elsewhere = await task(target, area, { title: 'Wait for the bank transfer' });
+    const filing = await task(target, area, { title: 'File the certificate', labels: ['human'], parentId: root.id });
+    const finished = await task(target, area, { title: 'Move the card charges', parentId: root.id });
+    const sheet = await task(target, area, { title: 'Make the tax sheet', labels: ['human'], parentId: root.id });
+    const held = await task(target, area, {
+      title: 'Close the bank account',
+      labels: ['human'],
+      parentId: root.id,
+      links: [{ taskId: elsewhere.id, type: 'blocks', direction: 'depends-on' }],
+    });
+    const phase = await task(target, area, {
+      title: 'Retire the photos',
+      type: 'epic',
+      parentId: root.id,
+      links: [{ taskId: elsewhere.id, type: 'blocks', direction: 'depends-on' }],
+    });
+    const decide = await task(target, area, { title: 'Decide when to retire', labels: ['human'], parentId: phase.id });
+    const remove = await task(target, area, { title: 'Remove the old photos', parentId: phase.id });
+    await target.engine.writeTask(
+      area.id,
+      finished.id,
+      { expectedVersion: finished.version, close: { resolution: 'done', reason: 'Verified on a fixture.' } },
+      OWNER,
+    );
+    await target.engine.writeTask(
+      area.id,
+      sheet.id,
+      { expectedVersion: sheet.version, set: { status: 'deferred', deferUntil: '2027-02-01T08:00:00.000Z' } },
+      OWNER,
+    );
+    expect((await send(target, 'POST', listing(area), { epicId: root.id })).status).toBe(201);
+    const projectPath = listing(area) + '/' + root.id;
+
+    const page = (await get(target, projectPath)).body as unknown as ProjectPage;
+    // The task held by its own link is blocked; the one under a held phase still waits for the person.
+    expect(page.project?.progress).toEqual({ done: 1, total: 5, retired: 0, waiting: 2, blocked: 2, parked: 1 });
+    expect(page.children).toContainEqual(
+      expect.objectContaining({ id: phase.id, progress: { done: 0, total: 2, retired: 0, waiting: 1, blocked: 1 } }),
+    );
+    expect(page.children).toContainEqual(expect.objectContaining({ id: sheet.id, status: 'deferred' }));
+    expect(page.decisions?.map(({ id }) => id).sort()).toEqual([filing.id, decide.id].sort());
+    expect(await read(target, 'get_bounded_project', { area: area.prefix, project: root.id })).toMatchObject({
+      project: { progress: page.project?.progress },
+    });
+    expect(
+      (await read<{ projects: ProjectSummary[] }>(target, 'list_bounded_projects', { area: area.prefix })).projects,
+    ).toEqual([expect.objectContaining({ id: root.id, progress: page.project?.progress })]);
+
+    for (const id of [elsewhere.id, filing.id, held.id, decide.id, remove.id]) {
+      const current = (await target.engine.getTask(area.id, id))!;
+      await target.engine.writeTask(
+        area.id,
+        id,
+        { expectedVersion: current.version, close: { resolution: 'done', reason: 'Verified on a fixture.' } },
+        OWNER,
+      );
+    }
+    // Only the parked task is unfinished, so the progress reads as all done.
+    expect(((await get(target, projectPath)).body as unknown as ProjectPage).project?.progress).toEqual({
+      done: 5,
+      total: 5,
+      retired: 0,
+      parked: 1,
+    });
+  });
 });
