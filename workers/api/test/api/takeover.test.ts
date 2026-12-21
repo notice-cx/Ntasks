@@ -9,6 +9,7 @@ import { SCOPES, type Principal } from '../../src/auth.ts';
 import { taskInstructions } from '../../src/mcp/guide.ts';
 import { MCP_TOOLS } from '../../src/mcp/server.ts';
 import { OTHER, clock, newProject } from '../engine/helpers.ts';
+import { storeDatabase } from '../store.ts';
 import { api, callTool, get, read, refusal, send, WORKSPACE, WRITER, write, type TestApi } from './helpers.ts';
 
 /** The owner, signed in to the web app. */
@@ -141,6 +142,36 @@ describe('a new assignment under the same name', () => {
 
     await write(groomer, 'reconcile_task', { ...release, assignment: second });
     expect(await current(id)).toMatchObject({ status: 'open', assignee: null, assignment: null });
+  });
+
+  it('frees a hold with no recorded assignment when the release names null', async () => {
+    const { task } = await engine.createTask(project.id, { title: 'Imported held work' }, { name: 'owner' });
+    // A hold no change in the history records, as an import can leave, reads no assignment.
+    await storeDatabase()
+      .prepare("UPDATE tasks SET assignee = ?1, status = 'in_progress', version = version + 1 WHERE id = ?2")
+      .bind('old-agent', task.id)
+      .run();
+    const held = await current(task.id);
+    expect(held).toMatchObject({ assignee: 'old-agent', assignment: null });
+    const groomer = api({ principal: { ...WRITER, id: 'principal-groomer', name: 'agent-groomer' }, engine });
+    const release = {
+      workspace: WORKSPACE.id,
+      task: task.id,
+      action: 'release',
+      proposal_version: (await read<{ proposalVersion: string }>(groomer, 'get_task', { task: task.id }))
+        .proposalVersion,
+      explanation: 'The importing agent stopped.',
+      evidence: 'Its session closed a week ago.',
+      holder: 'old-agent',
+      inactive: true,
+      activity_check: 'old-agent has no live session.',
+      progress: 'Nothing was committed.',
+    };
+    expect(await refusal(groomer, 'reconcile_task', release)).toMatch(/assignment \(required for action release/u);
+    expect(await current(task.id)).toEqual(held);
+
+    await write(groomer, 'reconcile_task', { ...release, assignment: null });
+    expect(await current(task.id)).toMatchObject({ status: 'open', assignee: null, assignment: null });
   });
 
   it('keeps a late report from the earlier session from becoming the new claim’s evidence', async () => {
