@@ -447,6 +447,108 @@ describe('an epic that stays open', () => {
   });
 });
 
+/** Parks `taskId` until `deferUntil`, or with no date. */
+async function park(tasks: TaskEngine, areaId: AreaId, taskId: string, deferUntil: string | null = null) {
+  const current = await read(tasks, areaId, taskId);
+  return tasks.writeTask(
+    areaId,
+    taskId,
+    { expectedVersion: current.version, set: { status: 'deferred', deferUntil } },
+    AGENT,
+  );
+}
+
+describe('a Project with parked work', () => {
+  it('closes when its last unfinished task is parked, and keeps the parked task under it', async () => {
+    const tasks = engine();
+    const area = await newProject(tasks);
+    const { task: project } = await tasks.createBoundedProject(area.id, { title: 'Close the company' }, OWNER);
+    const filed = await make(tasks, area.id, { title: 'File the dissolution form', parentId: project.id });
+    const later = await make(tasks, area.id, { title: 'Ask a tax advisor', parentId: project.id });
+    await close(tasks, area.id, filed.id);
+    expect((await read(tasks, area.id, project.id)).status).toBe('open');
+
+    const result = await park(tasks, area.id, later.id, '2027-02-01T00:00:00.000Z');
+
+    expect(result.epics?.map(({ id, status }) => [id, status])).toEqual([[project.id, 'closed']]);
+    const closed = await read(tasks, area.id, project.id);
+    expect(closed.close).toMatchObject({ resolution: 'done', by: NTASKS_ACTOR });
+    expect(closed.close?.reason).toBe(`Every task under this epic is closed or parked; ${later.id} was parked last.`);
+    expect(await read(tasks, area.id, later.id)).toMatchObject({ status: 'deferred', parentId: project.id });
+  });
+
+  it('closes when its last unfinished task closes and the rest are parked, through a phase', async () => {
+    const tasks = engine();
+    const area = await newProject(tasks);
+    const { task: project } = await tasks.createBoundedProject(area.id, { title: 'Release' }, OWNER);
+    const phase = await make(tasks, area.id, { title: 'Docs', type: 'epic', parentId: project.id });
+    const page = await make(tasks, area.id, { title: 'Write the page', parentId: phase.id });
+    const video = await make(tasks, area.id, { title: 'Record a video', parentId: phase.id });
+    await park(tasks, area.id, video.id);
+
+    const result = await close(tasks, area.id, page.id);
+
+    expect(result.epics?.map(({ id, status }) => [id, status])).toEqual([
+      [phase.id, 'closed'],
+      [project.id, 'closed'],
+    ]);
+    expect((await read(tasks, area.id, phase.id)).close?.reason).toBe(
+      `Every task under this epic is closed or parked; ${page.id} closed last.`,
+    );
+  });
+
+  it('stays open while nothing under it is closed, even with everything parked', async () => {
+    const tasks = engine();
+    const area = await newProject(tasks);
+    const { task: project } = await tasks.createBoundedProject(area.id, { title: 'Plan the move' }, OWNER);
+    const only = await make(tasks, area.id, { title: 'Find a flat', parentId: project.id });
+
+    const result = await park(tasks, area.id, only.id);
+
+    expect(result.epics).toBeUndefined();
+    expect((await read(tasks, area.id, project.id)).status).toBe('open');
+  });
+
+  it('reopens, as Ntasks, when a parked task under it is opened again by hand', async () => {
+    const tasks = engine();
+    const area = await newProject(tasks);
+    const { task: project } = await tasks.createBoundedProject(area.id, { title: 'Close the company' }, OWNER);
+    const phase = await make(tasks, area.id, { title: 'Paperwork', type: 'epic', parentId: project.id });
+    const filed = await make(tasks, area.id, { title: 'File the form', parentId: phase.id });
+    const later = await make(tasks, area.id, { title: 'Ask a tax advisor', parentId: phase.id });
+    await park(tasks, area.id, later.id);
+    await close(tasks, area.id, filed.id);
+    expect((await read(tasks, area.id, project.id)).status).toBe('closed');
+
+    const current = await read(tasks, area.id, later.id);
+    const result = await tasks.writeTask(
+      area.id,
+      later.id,
+      { expectedVersion: current.version, set: { status: 'open' } },
+      AGENT,
+    );
+
+    expect(result.epics?.map(({ id, status }) => [id, status])).toEqual([
+      [phase.id, 'open'],
+      [project.id, 'open'],
+    ]);
+    const [event] = await tasks.listHistory(area.id, project.id, { limit: 1 });
+    expect(event).toMatchObject({ kind: 'reopened', actor: NTASKS_ACTOR });
+  });
+
+  it('leaves an ordinary epic open while a task under it is parked', async () => {
+    const tasks = engine();
+    const area = await newProject(tasks);
+    const { epic, children } = await epicWith(tasks, area.id, 2);
+    await park(tasks, area.id, children[0]!.id, '2027-02-01T00:00:00.000Z');
+
+    const result = await close(tasks, area.id, children[1]!.id);
+
+    expect(result.epics).toBeUndefined();
+    expect((await read(tasks, area.id, epic.id)).status).toBe('open');
+  });
+});
+
 describe('an epic Ntasks closed', () => {
   it('reopens, with the epic above it, when a task under it reopens', async () => {
     const tasks = engine();

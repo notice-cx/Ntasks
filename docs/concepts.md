@@ -36,10 +36,13 @@ the reason for the work and the intended user outcome. **Scope** names the bound
 **Execution** describes the approach and what success looks like.
 If the outcome needs a separate check, a child task records
 what to verify and the evidence. Ntasks closes the Project when its last
-open child closes and all work under it is closed, unless the Project is
+unfinished child closes or is [parked](#ready-work) and all work under it
+is closed or parked, with at least one task closed, unless the Project is
 labelled `keep-open` or has open findings that still need a
-[scope decision](#discovered-work). Open work returning to a closed Project
-reopens it.
+[scope decision](#discovered-work). Its phases close the same way. The
+parked tasks stay under the Project. Open work returning to a closed
+Project reopens it, including a parked task that someone opens again or
+whose date passes.
 
 Here is how the pieces fit together in one Area.
 
@@ -94,7 +97,7 @@ The task list uses these labels.
 | **In progress** | Someone holds the task. Its status is `in_progress`. |
 | **Blocked** | A dependency or approval is outstanding, or the task has status `blocked` for an outside reason such as a missing credential. |
 | **Waiting for you** | A person has a request to answer or complete. |
-| **Parked** | The task is set aside, with status `deferred` and a date when provided. |
+| **Parked** | The task is set aside, with status `deferred`. Parked with a date, it returns to open when that date passes; parked without one, it stays parked until someone opens it again. |
 | **Done** | The task is closed, with a record of how it ended. |
 
 A task's **id** is its Area's prefix, a hyphen and a short key of lowercase
@@ -245,6 +248,13 @@ A task is **ready** when someone can start it now:
 4. neither it nor its parent is deferred to a later date;
 5. no approval is pending on it.
 
+A **parked** task, with status `deferred`, is never ready. A defer date on
+an open task only hides it until that date. A task parked with a date
+comes back on that date: Ntasks sets its status to `open`, recorded in its
+history and the change feed as a change by `service:Ntasks` with a comment
+naming the date, and from then on it is ready if nothing else holds it. A
+task parked without a date stays parked until someone opens it again.
+
 In the graph above, `web-2` and `web-4` are ready and `web-3` is not. An
 approval is never listed as ready work itself, because a person answers it.
 
@@ -270,13 +280,16 @@ children that each fit in one. An open task, bug, feature or chore can become
 an epic in place, keeping its ID, status, claim, children, links, evidence
 and history. Decisions and human requests keep their type.
 
-A Project uses its own [closure rule](#goals-projects-and-phases). Other
-epics close when the last open child closes if their criteria are checked,
+A Project and its phases use their own
+[closure rule](#goals-projects-and-phases), in which a parked task counts as
+finished. Other epics close when the last open child closes if their
+criteria are checked,
 they have no `keep-open` label and all their
 [findings have a scope decision](#discovered-work).
 The same rule applies if an agent, a person, a merge or a recorded answer
-closes the child. An epic with unchecked criteria stays open so an agent
-can verify and record evidence for the combined work.
+closes the child. A parked child keeps such an epic open. An epic with
+unchecked criteria stays open so an agent can verify and record evidence
+for the combined work.
 
 An automatic close names `service:Ntasks` as the closer and records what
 completed the epic, such as its last child closing. It records

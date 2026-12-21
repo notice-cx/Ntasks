@@ -19,6 +19,8 @@ export interface EngineOptions {
 export interface StoreEngine extends TaskEngine {
   readonly openGitHubMerges: Writes['openGitHubMerges'];
   readonly openGitHubDeploys: Writes['openGitHubDeploys'];
+  readonly nextParkReturn: Reads['nextParkReturn'];
+  readonly dueParks: Reads['dueParks'];
 }
 
 export function createEngine(db: Database, options: EngineOptions = {}): StoreEngine {
@@ -48,6 +50,8 @@ export function createEngine(db: Database, options: EngineOptions = {}): StoreEn
     observeGoal: (areaId, goalId, input, actor, retry) => goals.observe(areaId, goalId, input, actor, retry),
     openGitHubMerges: (...args) => writes.openGitHubMerges(...args),
     openGitHubDeploys: (...args) => writes.openGitHubDeploys(...args),
+    nextParkReturn: () => reads.nextParkReturn(),
+    dueParks: (time, limit) => reads.dueParks(time, limit),
     listAreas: () => reads.listAreas(),
     home: (areaIds) => reads.home(goals, areaIds),
     areaOverview: (areaId, query) => reads.areaOverview(goals, areaId, query),

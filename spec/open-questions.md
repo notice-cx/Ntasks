@@ -42,9 +42,12 @@ claimed.
 
 **How do the `deferred` status and `deferUntil` relate?**
 <a id="oq-4"></a> ([STATE-2](protocol.md#state-2),
-[STATE-3](protocol.md#state-3)) Ready work checks the defer time, and a
-claim refuses the `deferred` status, but either can be set without the
-other.
+[STATE-3](protocol.md#state-3)) Closed: `deferUntil` on a task that is
+not parked keeps it out of ready work until that time. Status `deferred`
+parks the task until its `deferUntil` time, when a server should set it
+back to `open` as its own recorded change, as Ntasks does; with no
+`deferUntil`, it stays parked until a sender changes its status. Either
+can still be set without the other.
 
 ### OQ-5
 
