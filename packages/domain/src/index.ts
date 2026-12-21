@@ -1,7 +1,15 @@
 export * from './rules.ts';
 export * from './verification.ts';
 export { isTaskId } from './task-id.ts';
-export { canQueueNext, NEXT_LABEL } from './next.ts';
+export {
+  canQueueNext,
+  NEXT_LABEL,
+  NEXT_METADATA,
+  NEXT_SOURCE_MOST,
+  nextEndedComment,
+  nextPlacementOf,
+} from './next.ts';
+export type { NextPlacement } from './next.ts';
 export { markdownParts } from './markdown.ts';
 export { missingBriefSections, missingProjectSections, missingSections, requiredSections } from './lint.ts';
 export { markedStep } from './steps.ts';

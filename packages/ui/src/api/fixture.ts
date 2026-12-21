@@ -555,6 +555,12 @@ export function createFixtureTasksApi({
     state.comments.set(task.id, [...list, comment]);
   }
 
+  /** Takes a task out of Next, with any end or source its place had. */
+  function leaveNext(task: FixtureTask): void {
+    task.labels = task.labels.filter((label) => label !== NEXT_LABEL);
+    task.nextPlace = null;
+  }
+
   function close(task: FixtureTask, reason: string, resolution: TaskResolution = 'done', duplicateOf?: string): void {
     if (task.status === 'closed') throw new ApiError(`Task ${task.id} is already closed.`, 409, 'task_refused');
     if (resolution === 'duplicate' && (duplicateOf === undefined || !isTaskId(duplicateOf))) {
@@ -563,7 +569,7 @@ export function createFixtureTasksApi({
     const at = touch(task, 'closed', { status: 'closed' });
     endWork(task, true);
     task.status = 'closed';
-    task.labels = task.labels.filter((label) => label !== NEXT_LABEL);
+    leaveNext(task);
     task.closedAt = at;
     task.closeReason = reason;
     task.resolution = resolution;
@@ -1587,8 +1593,10 @@ export function createFixtureTasksApi({
       once(options?.idempotencyKey, ['update', id, key, edit], () => {
         const task = find(id, key);
         if (edit.next !== undefined) {
-          const { queued, reopen = false, note } = edit.next;
+          const { queued, reopen = false, note, until, source } = edit.next;
           if (queued) {
+            if (until !== undefined && !(Date.parse(until) > now()))
+              invalid('invalid arguments: until (a time after now)');
             if (!canQueueNext({ type: task.issueType, labels: task.labels }))
               invalid('Only tasks for agents can be added to Next.');
             if (task.status === 'in_progress') invalid('This task is already in progress.');
@@ -1608,9 +1616,19 @@ export function createFixtureTasksApi({
                 proof: null,
               });
             }
+            // As the API does, a place with no end and no source replaces one that had them.
+            task.nextPlace =
+              until !== undefined || source !== undefined || task.nextPlace
+                ? {
+                    until: until === undefined ? null : new Date(until).toISOString(),
+                    source: source ?? null,
+                    by: 'You',
+                    at: new Date(now()).toISOString(),
+                  }
+                : null;
             task.labels = [...new Set([...task.labels, NEXT_LABEL])];
           } else {
-            task.labels = task.labels.filter((label) => label !== NEXT_LABEL);
+            leaveNext(task);
           }
           touch(task, reopen ? 'reopened' : 'updated', { labels: task.labels });
           if (note !== undefined) addComment(task, note);
@@ -1660,8 +1678,7 @@ export function createFixtureTasksApi({
         if (edit.acceptance !== undefined) task.acceptance = edit.acceptance;
         if (edit.addLabels) task.labels = [...new Set([...task.labels, ...edit.addLabels])];
         if (edit.removeLabels) task.labels = task.labels.filter((label) => !edit.removeLabels?.includes(label));
-        if (edit.claim || edit.status === 'in_progress')
-          task.labels = task.labels.filter((label) => label !== NEXT_LABEL);
+        if (edit.claim || edit.status === 'in_progress' || !task.labels.includes(NEXT_LABEL)) leaveNext(task);
         applyFields(task, edit);
         applyLinks(task, edit);
         touch(task, 'updated', held === task.assignee ? {} : { assignee: task.assignee });

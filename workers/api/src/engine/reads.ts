@@ -15,6 +15,7 @@ import {
   missingProjectSections,
   missingSections,
   NEXT_LABEL,
+  NEXT_METADATA,
   PARENT_CONTEXT_LIMITS,
   PAUSE_METADATA,
   PROVED_TYPES,
@@ -121,6 +122,23 @@ export interface DuePark {
   readonly id: string;
   readonly version: number;
   readonly deferUntil: string;
+}
+
+const NEXT_UNTIL = `json_extract(t.metadata, '$.${NEXT_METADATA}.until')`;
+
+/** The tasks in Next whose place there names an end, in Areas that are on. */
+const NEXT_WITH_END = `FROM task_labels l INDEXED BY task_labels_by_label
+  CROSS JOIN tasks t ON t.id = l.task_id
+  CROSS JOIN areas a ON a.id = t.area_id
+  WHERE l.label = '${NEXT_LABEL}' AND a.disabled_at IS NULL AND ${NEXT_UNTIL} IS NOT NULL`;
+
+/** A task whose place in Next has ended, as the task store takes it out of Next. */
+export interface DueNextEnd {
+  readonly areaId: AreaId;
+  readonly id: string;
+  readonly version: number;
+  readonly until: string;
+  readonly source: string | null;
 }
 
 // Allow some backfill for links the result projection rejects.
@@ -1570,6 +1588,28 @@ export class Reads {
       )
       .bind(instant(time, 'time'), limit)
       .all<DuePark>();
+    return results;
+  }
+
+  /** The earliest end a place in Next names, past or ahead; null when none names one. */
+  async nextNextEnd(): Promise<string | null> {
+    const row = await this.#db
+      .prepare(`SELECT min(${NEXT_UNTIL}) AS next ${NEXT_WITH_END}`)
+      .first<{ next: string | null }>();
+    return row?.next ?? null;
+  }
+
+  /** Up to `limit` tasks whose place in Next ended at or before `time`, earliest end first. */
+  async dueNextEnds(time: string, limit: number): Promise<readonly DueNextEnd[]> {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT t.area_id AS areaId, t.id, t.version, ${NEXT_UNTIL} AS until,
+           json_extract(t.metadata, '$.${NEXT_METADATA}.source') AS source ${NEXT_WITH_END}
+           AND ${NEXT_UNTIL} <= ?1
+         ORDER BY until, t.id LIMIT ?2`,
+      )
+      .bind(instant(time, 'time'), limit)
+      .all<DueNextEnd>();
     return results;
   }
 

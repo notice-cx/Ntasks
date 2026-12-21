@@ -85,6 +85,21 @@ export function calendarDay(day: string, nowMs: number, zone: string): string {
   return day.slice(0, 4) === dayIn(nowMs, zone).slice(0, 4) ? SHORT.format(at) : SHORT_YEAR.format(at);
 }
 
+/** Each zone's clock time, built once. */
+const clocks = new Map<string, Intl.DateTimeFormat>();
+
+/** An instant as `Nov 13, 9:00 AM` in `zone`, with the year when it is not this year's there. */
+export function calendarTime(at: string, nowMs: number, zone: string): string {
+  const ms = Date.parse(at);
+  if (Number.isNaN(ms)) return at;
+  let clock = clocks.get(zone);
+  if (clock === undefined) {
+    clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: zone });
+    clocks.set(zone, clock);
+  }
+  return `${calendarDay(dayIn(ms, zone), nowMs, zone)}, ${clock.format(ms)}`;
+}
+
 /** A day as `Tue, Nov 10`. */
 export function dayLabel(day: string): string {
   const at = midnightOf(day);

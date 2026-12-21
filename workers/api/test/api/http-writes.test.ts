@@ -142,6 +142,88 @@ describe('Next', () => {
     );
     expect((await current(blocked.id)).labels).toEqual([]);
   });
+
+  it('shows when a place in Next ends and the plan that set it, on the task page and in the agent tools', async () => {
+    const work = await task({ title: 'Investigate the signup drop' });
+    const path = `/api/tasks/${work.id}`;
+    const placed = { queued: true, until: '2026-11-13', source: 'Weekly review 2026-W46' };
+    const answer = await send(target, 'PATCH', path, { projectId: project.id, next: placed });
+    const place = { until: '2026-11-13T00:00:00.000Z', source: placed.source, by: expect.any(String), at: time.now() };
+    expect(answer).toMatchObject({ status: 200, body: { task: { labels: [NEXT_LABEL], nextPlace: place } } });
+    expect((answer.body as { task: { metadata: object } }).task.metadata).toEqual({});
+    expect(await read(target, 'get_task', { task: work.id })).toMatchObject({ task: { nextPlace: place } });
+    expect(await read(target, 'list_tasks', { ready: true, labels: [NEXT_LABEL] })).toMatchObject({
+      tasks: [{ id: work.id, nextUntil: place.until }],
+    });
+    // History keeps where the place came from and when it ends.
+    const history = await read<{ changes: { fields: Record<string, { new: unknown }> }[] }>(
+      target,
+      'get_task_history',
+      { task: work.id },
+    );
+    expect(history.changes[0]!.fields.metadata!.new).toMatchObject({ ntasks_next: place });
+
+    // An open-ended place shows none, and claiming the task ends any place.
+    const open = await task({ title: 'An open-ended place' });
+    await send(target, 'PATCH', `/api/tasks/${open.id}`, { projectId: project.id, next: { queued: true } });
+    expect(await read(target, 'get_task', { task: open.id })).not.toHaveProperty('task.nextPlace');
+    expect((await get(target, `/api/tasks/${open.id}?project=${project.id}`)).body).toMatchObject({
+      task: { labels: [NEXT_LABEL], nextPlace: null },
+    });
+    await read(target, 'claim_task', { task: work.id });
+    expect(await current(work.id)).toMatchObject({ labels: [], metadata: {} });
+  });
+
+  it('refuses an end that is not after now, and an end or note on taking a task out', async () => {
+    const work = await task({ title: 'A task with a past end' });
+    const path = `/api/tasks/${work.id}`;
+    for (const next of [
+      { queued: true, until: time.now() },
+      { queued: true, until: '2026-11-01' },
+      { queued: true, until: 'next week' },
+      { queued: false, until: '2026-12-01' },
+      { queued: true, source: 'A\nB' },
+    ])
+      expect((await send(target, 'PATCH', path, { projectId: project.id, next })).status).toBe(400);
+    expect((await current(work.id)).labels).toEqual([]);
+  });
+
+  it('lets a plan change only its own places, and a person change any', async () => {
+    const work = await task({ title: 'Fix the importer' });
+    const path = `/api/tasks/${work.id}`;
+    const patch = (next: Record<string, unknown>) => send(target, 'PATCH', path, { projectId: project.id, next });
+    const old = 'Weekly review 2026-W46';
+    const revised = 'Weekly review 2026-W46, revised';
+
+    // A person's place: no plan takes it or replaces it.
+    expect((await patch({ queued: true })).status).toBe(200);
+    expect(await patch({ queued: false, source: old })).toMatchObject({ status: 409 });
+    expect((await patch({ queued: true, until: '2026-11-20', source: old })).status).toBe(409);
+    expect(await current(work.id)).toMatchObject({ labels: [NEXT_LABEL], metadata: {} });
+
+    // A plan's place: a newer revision or a replayed old change cannot end another source's.
+    expect((await patch({ queued: false })).status).toBe(200);
+    expect((await patch({ queued: true, until: '2026-11-20', source: revised })).status).toBe(200);
+    const refusal = await patch({ queued: false, source: old });
+    expect(refusal).toMatchObject({ status: 409 });
+    expect(JSON.stringify(refusal.body)).toContain(`${revised} put ${work.id} in Next`);
+    expect((await patch({ queued: true, until: '2026-11-13', source: old })).status).toBe(409);
+    expect((await current(work.id)).metadata).toMatchObject({
+      ntasks_next: { source: revised, until: '2026-11-20T00:00:00.000Z' },
+    });
+
+    // The source that set it may move its end or end it; a person may replace it.
+    expect((await patch({ queued: true, until: '2026-11-27', source: revised })).status).toBe(200);
+    expect((await current(work.id)).metadata).toMatchObject({ ntasks_next: { until: '2026-11-27T00:00:00.000Z' } });
+    expect((await patch({ queued: true })).status).toBe(200);
+    expect(await current(work.id)).toMatchObject({
+      labels: [NEXT_LABEL],
+      metadata: { ntasks_next: { until: null, source: null } },
+    });
+    expect((await patch({ queued: true, until: '2026-11-20', source: old })).status).toBe(409);
+    expect((await patch({ queued: false })).status).toBe(200);
+    expect(await current(work.id)).toMatchObject({ labels: [], metadata: {} });
+  });
 });
 
 describe('routes and methods', () => {

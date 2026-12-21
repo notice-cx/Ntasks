@@ -31,6 +31,7 @@ import {
   instantArg,
   labelsArg,
   legacyAreaInput,
+  nextSourceArg,
   only,
   pinsArg,
   priorityArg,
@@ -304,14 +305,22 @@ export async function updateRoute(
     const next = body.next;
     if (next === null || typeof next !== 'object' || Array.isArray(next)) refuse('invalid arguments: next (an object)');
     const args = next as Args;
-    only(args, ['queued', 'note', 'reopen']);
+    only(args, ['queued', 'note', 'reopen', 'until', 'source']);
     const queued = booleanArg(args, 'queued');
     const reopen = booleanArg(args, 'reopen') === true;
     const note = textArg(args, 'note', TASK_LIMITS.comment, false)?.trim();
+    const until = instantArg(args, 'until');
+    const source = nextSourceArg(args, 'source');
     if (queued === undefined) refuse('invalid arguments: next.queued (true or false)');
-    if (!queued && (note !== undefined || reopen))
-      refuse('invalid arguments: note and reopen require adding the task to Next');
-    const result = await setTaskNext(context, namedArea, taskId, { queued, reopen, note }, retry(body));
+    if (!queued && (note !== undefined || reopen || until !== undefined))
+      refuse('invalid arguments: note, reopen and until require adding the task to Next');
+    const result = await setTaskNext(
+      context,
+      namedArea,
+      taskId,
+      { queued, reopen, note, ...(until === undefined ? {} : { until }), ...(source === undefined ? {} : { source }) },
+      retry(body),
+    );
     const [task] = await webTasks([(await linksSeenBy(context)).task(result.task)], context.now());
     return writtenJson({ task }, result.replayed);
   }

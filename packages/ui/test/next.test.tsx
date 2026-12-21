@@ -82,6 +82,24 @@ describe('Next', () => {
     expect(api.state.tasks.find((task) => task.id === 'web-b2r6')?.labels).not.toContain(NEXT_LABEL);
   });
 
+  it('shows on the task page when its place in Next ends and the plan that set it', async () => {
+    const api = createFixtureTasksApi();
+    const until = '2099-01-08T12:00:00.000Z';
+    await api.updateTask('web-b2r6', 'web', { next: { queued: true, until, source: 'Weekly review 2099-W02' } });
+    renderApp('/tasks/web-b2r6', api);
+    const next = await screen.findByRole('region', { name: 'Next' });
+    expect(within(next).getByText('In Next')).toBeTruthy();
+    const end = next.querySelector('time')!;
+    expect(end.getAttribute('datetime')).toBe(until);
+    expect(end.textContent).toMatch(/^Jan [78], 2099, \d{1,2}:\d{2} [AP]M$/u);
+    expect(within(next).getByText('set by Weekly review 2099-W02')).toBeTruthy();
+
+    // A place with no end and no source shows only that the task is in Next.
+    await api.updateTask('web-b2r6', 'web', { next: { queued: false } });
+    await api.updateTask('web-b2r6', 'web', { next: { queued: true } });
+    expect(api.state.tasks.find((task) => task.id === 'web-b2r6')).toMatchObject({ nextPlace: null });
+  });
+
   it.each([false, true])('hides Next actions when writable is %s and Next is unsupported', async (writable) => {
     const api = createFixtureTasksApi();
     renderApp('/tasks/web-b2r6', {

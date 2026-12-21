@@ -207,6 +207,7 @@ describe('tools/list', () => {
       'update_task.notes',
       'update_task.design',
       'update_task.estimate_minutes',
+      'update_task.next',
       'update_task.duplicates',
       'update_task.supersedes',
       'update_task.add_external_links',
@@ -1643,6 +1644,32 @@ describe('the work a task shows', () => {
 });
 
 describe('update_task', () => {
+  it('puts a task in Next until a time for a plan, and refuses a change from another source', async () => {
+    const project = await newProject(engine);
+    const { id } = await task(project, { title: 'Investigate the signup drop' });
+    const next = { queued: true, until: '2026-11-13T09:00:00+01:00', source: 'Weekly review 2026-W46' };
+    const reply = await write(target, 'update_task', { task: id, next, idempotency_key: key() });
+    const place = { until: '2026-11-13T08:00:00.000Z', source: next.source, by: expect.any(String), at: time.now() };
+    expect(reply).toMatchObject({ id, labels: ['ntasks:next'], nextPlace: place, replayed: false });
+    expect(await read(target, 'list_tasks', { project: project.id, ready: true })).toMatchObject({
+      tasks: [{ id, nextUntil: place.until }],
+    });
+
+    expect(await refusal(target, 'update_task', { task: id, next: { queued: false, source: 'Quarterly plan' } })).toBe(
+      `refused: source: Weekly review 2026-W46 put ${id} in Next; only a change from that source, or one that names no source, takes it out.`,
+    );
+    expect(await refusal(target, 'update_task', { task: id, next: { queued: true }, priority: 0 })).toBe(
+      'invalid arguments: next (send it with no other change; this call also names priority)',
+    );
+    expect(await refusal(target, 'update_task', { task: id, next: { queued: false, until: '2026-11-20' } })).toBe(
+      'invalid arguments: next.until and next.note require queued: true',
+    );
+    expect(
+      await write(target, 'update_task', { task: id, next: { queued: false, source: next.source } }),
+    ).toMatchObject({ labels: [] });
+    expect(await current(project, id)).toMatchObject({ labels: [], metadata: {} });
+  });
+
   it('changes the fields it names, with lint for what the task still lacks', async () => {
     const project = await newProject(engine);
     const elsewhere = await newProject(engine);

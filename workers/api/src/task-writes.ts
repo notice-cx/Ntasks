@@ -19,6 +19,9 @@ import {
   verifiedChecklist,
   KEEP_OPEN,
   NEXT_LABEL,
+  NEXT_METADATA,
+  nextPlacementOf,
+  type NextPlacement,
   PAUSE_METADATA,
   pauseAnswerOf,
   pauseRequestOf,
@@ -39,6 +42,7 @@ import {
   type DependencyType,
   type ExternalLink,
   type FieldValue,
+  type Json,
   type JsonObject,
   type MoveResult,
   type NewTaskLink,
@@ -849,12 +853,29 @@ export async function updateTask(
   return { project, result };
 }
 
-/** Changes queue membership, with the note and any reopen in the same write. */
+/** A change to a task's place in Next. */
+export interface NextChange {
+  readonly queued: boolean;
+  readonly reopen: boolean;
+  readonly note: string | undefined;
+  /** When the place ends, as an ISO time after now; left out, it has no end. Only with queued. */
+  readonly until?: string;
+  /** The plan or tool setting or ending the place, such as a weekly review and its week. */
+  readonly source?: string;
+}
+
+/**
+ * Changes queue membership, with the note and any reopen in the same write.
+ * A change that names a source acts only on that source's own place: it
+ * cannot replace or end a place that a person set, or that another plan or
+ * another revision of the plan set. A change that names none, such as a
+ * person's, replaces or ends any place.
+ */
 export async function setTaskNext(
   context: WriteContext,
   namedArea: string,
   taskId: string,
-  next: { queued: boolean; reopen: boolean; note: string | undefined },
+  next: NextChange,
   retryRequest?: RetryRequest,
 ): Promise<WriteResult> {
   const project = await namedAreaOf(context, namedArea, 'write');
@@ -864,6 +885,12 @@ export async function setTaskNext(
   if (replay !== null) return replay;
   const actor = actorOf(context.principal, undefined);
   return changing(context, project, task, actor, retry, async (current) => {
+    const now = context.now();
+    const source = next.source ?? null;
+    const queued = current.labels.includes(NEXT_LABEL);
+    const place = queued ? nextPlacementOf(current) : null;
+    // Another's place: a person's, one added by label, or another source's.
+    const othersPlace = queued && source !== null && place?.source !== source;
     if (next.queued) {
       if (!canQueueNext(current)) throw new Refused('state', 'Only tasks for agents can be added to Next.');
       if (current.status === 'in_progress') throw new Refused('state', 'This task is already in progress.');
@@ -872,16 +899,41 @@ export async function setTaskNext(
           'state',
           next.reopen ? 'Refresh the task before adding it to Next.' : 'Reopen this task to add it to Next.',
         );
+      if (next.until !== undefined && next.until <= now)
+        throw new Refused('invalid', 'invalid arguments: until (a time after now)', undefined, 'until');
+      if (othersPlace) {
+        const detail = `${placeSetter(place)} put ${current.id} in Next; that place stays as it is.`;
+        throw new Refused('state', `refused: source: ${detail}`, detail, 'source');
+      }
+    } else if (othersPlace) {
+      const detail = `${placeSetter(place)} put ${current.id} in Next; only a change from that source, or one that names no source, takes it out.`;
+      throw new Refused('state', `refused: source: ${detail}`, detail, 'source');
     }
     const edit: TaskChange = next.queued
       ? { addLabels: [NEXT_LABEL], ...(next.reopen ? { status: 'open', assignee: null, defer: null } : {}) }
       : { removeLabels: [NEXT_LABEL] };
-    const write = planChange(context, current, edit, actor);
+    const planned = planChange(context, current, edit, actor);
+    const placed: NextPlacement = { until: next.until ?? null, source, by: actor.name, at: now };
+    // A place with no end and no source needs no record, unless it replaces one that had them.
+    const write: TaskWrite | null =
+      next.queued && (placed.until !== null || placed.source !== null || place !== null)
+        ? {
+            expectedVersion: current.version,
+            ...planned,
+            metadata: { ...planned?.metadata, [NEXT_METADATA]: placed as unknown as Json },
+          }
+        : planned;
     const { note } = next;
     if (note === undefined) return write;
     await engineChecked(async () => keepOpenWorkInTasks('comment', note));
     return { expectedVersion: current.version, ...write, comment: note };
   });
+}
+
+/** Who set a place in Next, for a refusal: its source, a person, or someone who added the label. */
+function placeSetter(place: NextPlacement | null): string {
+  if (place === null) return 'Someone else';
+  return place.source ?? place.by;
 }
 
 // ─── Moving tasks ─────────────────────────────────────────────────────────────

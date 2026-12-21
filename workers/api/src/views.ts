@@ -9,6 +9,9 @@ import {
   activityOf,
   isStalled,
   lacksProof,
+  NEXT_LABEL,
+  NEXT_METADATA,
+  nextPlacementOf,
   PAUSE_METADATA,
   pauseReplies,
   pauseRequestOf,
@@ -17,6 +20,7 @@ import {
   type CustomField,
   type Json,
   type JsonObject,
+  type NextPlacement,
   type ParentContext,
   type Task,
   type TaskComment,
@@ -122,9 +126,20 @@ export function answerOf(task: Pick<Task, 'type' | 'metadata' | 'steps'>) {
   };
 }
 
-// The task detail exposes service results once, under continuation, and a pause request as `pause`. Boards stay compact.
-function publicMetadata({ ntasks_verification: _verification, [PAUSE_METADATA]: _pause, ...metadata }: JsonObject) {
+// The task detail exposes service results once, under continuation, a pause request as `pause` and a place in
+// Next as `nextPlace`. Boards stay compact.
+function publicMetadata({
+  ntasks_verification: _verification,
+  [PAUSE_METADATA]: _pause,
+  [NEXT_METADATA]: _next,
+  ...metadata
+}: JsonObject) {
   return metadata;
+}
+
+/** A task's place in Next with an end or a source, while it is in Next; null for none, or a place with neither. */
+export function nextPlaceView(task: Task): NextPlacement | null {
+  return task.labels.includes(NEXT_LABEL) ? nextPlacementOf(task) : null;
 }
 
 /** A task's pause request for its current hold, as a read shows it: where it
@@ -171,6 +186,8 @@ export function webTask(task: Task, now: string) {
     assignment: task.assignment,
     /** A person's request that the holder pause, and the holder's reply; null when there is none. */
     pause: pauseView(task),
+    /** Its place in Next: when it ends and the plan that set it; null when it has neither, or it is not in Next. */
+    nextPlace: nextPlaceView(task),
     /** When the assignee last changed or commented on the task. */
     lastActivityAt: task.lastActivityAt,
     /** In progress, and its holder has done nothing on it for a day or ever (isStalled). Shown only. */
@@ -277,6 +294,7 @@ export function mcpTask(task: Task, now: string) {
     stalled: web.stalled,
     activity: web.activity,
     labels: task.labels,
+    ...(web.nextPlace === null ? {} : { nextPlace: web.nextPlace }),
     parent: task.parentId,
     ready: task.ready,
     awaitingHuman: waitsOnPerson(task),
@@ -338,6 +356,8 @@ export function mcpSummary(task: Task, now: string): Record<string, unknown> {
     stalled: full.stalled || null,
     activity: full.activity,
     labels: full.labels,
+    // When its place in Next ends, read in full with get_task.
+    nextUntil: full.nextPlace?.until ?? null,
     parent: full.parent,
     ready: full.ready,
     awaitingHuman: full.awaitingHuman,
