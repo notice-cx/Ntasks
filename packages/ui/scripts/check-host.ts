@@ -65,8 +65,20 @@ try {
       2,
     )}\n`,
   );
-  // Outside the repository's workspace, with no lockfile of its own.
-  run(project, 'pnpm', ['install', '--ignore-workspace', '--no-lockfile', '--prefer-offline']);
+  // Outside the repository's workspace, with no lockfile of its own, and with
+  // a store of its own inside `work`. Outside the workspace pnpm drops its
+  // `virtualStoreType: global` yet still writes a folder under the store's
+  // links/ for each package, without linking that folder's dependencies: in
+  // the shared store, a workspace that reused one would get a package that
+  // cannot load what it imports.
+  run(project, 'pnpm', [
+    'install',
+    '--ignore-workspace',
+    '--no-lockfile',
+    '--prefer-offline',
+    '--store-dir',
+    path.join(work, 'store'),
+  ]);
   run(project, 'pnpm', ['exec', 'tsc', '-p', '.']);
   run(project, 'pnpm', ['exec', 'vite', 'build']);
   run(project, 'pnpm', ['exec', 'vitest', 'run']);
