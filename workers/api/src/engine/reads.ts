@@ -796,7 +796,7 @@ export class Reads {
     if (areaIds.length === 0) return [];
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.await_type, t.status, t.priority, t.assignee, t.assignee_model,
-      t.started_at, t.updated_at, t.closed_at, t.closed_by, t.closed_model, t.delivery_pull_request,
+      t.created_at, t.started_at, t.updated_at, t.closed_at, t.closed_by, t.closed_model, t.delivery_pull_request,
       t.delivery_commit, t.delivery_merge_commit, t.delivery_stage, t.merged_at, t.live_at`;
     const { results } = await this.#db
       .prepare(

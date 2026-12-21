@@ -1053,7 +1053,7 @@ request, at the time it merged, or went live where no merge was recorded.
 | Field of `stats` | Holds |
 |---|---|
 | `workers` | One row for each model with work this week, in hand, or shipped this week, in name order: `inHand`, `blocked`, closes on each of the last 7 days (`days`), this week's (`week`) and the week before's (`lastWeek`), the median hours from claim to close (`medianHours`), and the changes shipped in the last 7 days with one of its tasks (`shipped`) |
-| `velocity` | Closes in each of the last eight weeks, from Monday, by the three models that closed the most |
+| `velocity` | Closes in each of the last eight weeks, from Monday, by the three models that closed the most (`counts`), and of those the closes of tasks created the same day, in UTC (`sameDay`) |
 | `shipped`, `shippedLastWeek` | The changes shipped in the last 7 days and the 7 before. A change with tasks of two models counts once here and once in each model's row |
 | `race` | The last 7 days, as `from` and `to`; its `players` is always empty |
 | `trophies` | Always empty |
