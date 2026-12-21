@@ -15,6 +15,7 @@ import { Menu, MenuContent, MenuItem, MenuTrigger } from '../../components/ui/me
 import { GroupHeader } from '../../components/ui/row';
 import { useNow } from '../../hooks/useNow';
 import { operationAvailable, useCapabilities, useReviewLater } from '../../hooks/useTasks';
+import { useWorkspace } from '../../hooks/useWorkspace';
 import { useTimeZone } from '../../lib/dates';
 import { usePaths } from '../../lib/paths';
 import { backLabel, laterChoices, REVIEW_LATER_DAYS, typedTime } from '../../lib/review-later';
@@ -32,6 +33,7 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
   const api = useTasksApi();
   const allowed = operationAvailable(useCapabilities(task.project), 'reviewLater') && api.reviewLater !== undefined;
   const set = useReviewLater();
+  const { openNow } = useWorkspace();
   const nowMs = useNow();
   const zone = useTimeZone();
   const [typed, setTyped] = useState('');
@@ -41,10 +43,14 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
 
   function choose(at: string) {
     const scope = { id: task.id, project: task.project };
+    // An Undo is sent in the workspace open when it is clicked, so none is offered once another has opened.
+    const startedIn = openNow.current;
+    const here = () => openNow.current === startedIn;
     // Awaited rather than given to mutate: the refresh that moves the request to Later can unmount this menu
     // before the success callbacks of mutate would run.
     void set.mutateAsync({ ...scope, at, proposalVersion: task.proposalVersion ?? null }).then(
       (until) => {
+        if (!here()) return;
         // The server answers its own time: the due time when that comes first, or none when it is already due.
         if (until === null) {
           toast(`${task.id} is already due, so it stays in your list`);
@@ -54,6 +60,7 @@ export function ReviewLaterMenu({ task, onSet }: { task: BoardTask; onSet?: () =
           action: {
             label: 'Undo',
             onClick: () => {
+              if (!here()) return;
               void set
                 .mutateAsync({ ...scope, at: null })
                 .catch((cause: unknown) => toast.error(failure(cause, `${task.id} could not be brought back`)));

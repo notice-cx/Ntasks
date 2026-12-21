@@ -41,6 +41,40 @@ describe('review later', () => {
     await waitFor(() => expect(screen.getByText('1 of 3')).toBeTruthy());
   });
 
+  it('offers no Undo for a save that ends after another workspace opened', async () => {
+    const api = createFixtureTasksApi();
+    const save = api.reviewLater!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const undone = vi.fn();
+    // Sent at once, in the workspace open then; only its answer waits.
+    api.reviewLater = (id, project, at, options) => {
+      const answer = save(id, project, at, options);
+      if (at === null) undone(id);
+      return at === null ? answer : held.then(() => answer);
+    };
+    renderApp('/tasks/focus', api);
+    expect(await screen.findByText('1 of 4')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /^Tomorrow morning/ }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Example' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Example Labs' }));
+    await screen.findByRole('link', { name: /Example research/ });
+    await act(async () => {
+      release();
+      await held;
+    });
+    await act(async () => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.queryByText(/comes back to your list/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(undone).not.toHaveBeenCalled();
+  });
+
   it('keeps it in Later until its time, and Review now brings it back early', async () => {
     const api = createFixtureTasksApi();
     await api.reviewLater!('web-d4x1', 'web', new Date(Date.now() + 2 * 3_600_000).toISOString());

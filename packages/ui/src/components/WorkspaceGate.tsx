@@ -42,6 +42,7 @@ export function WorkspaceGate() {
   const id = workspace?.workspaceId ?? null;
   /** The workspace every API call and every cached read is in. */
   const [ready, setReady] = useState<string | null>(null);
+  const openNow = useRef<string | null>(null);
 
   // Before a page draws in another workspace, an answer still in its Undo
   // window goes in the workspace it was given in, the toasts raised there
@@ -56,6 +57,7 @@ export function WorkspaceGate() {
       client.removeQueries({ predicate: inWorkspace });
     }
     api.selectWorkspace(id);
+    openNow.current = id;
     if (remember) storeWorkspace(id);
     setReady(id);
   }, [id, ready, api, answers, client, remember]);
@@ -70,7 +72,7 @@ export function WorkspaceGate() {
     (account.data.session === undefined || account.data.session === 'browser');
   const paths = usePaths();
   const open = useMemo<OpenWorkspace | null>(
-    () => (workspace && list.data ? { workspace, workspaces: list.data, switchTo } : null),
+    () => (workspace && list.data ? { workspace, workspaces: list.data, switchTo, openNow } : null),
     [workspace, list.data, switchTo],
   );
   // The creation belongs to the gate, not to its form, so a form opened again while one is on its way shows
