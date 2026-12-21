@@ -115,7 +115,11 @@ export class ReviewTimes implements ReviewTimeEngine {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       const refusal = guardRefusalOf(message);
-      if (refusal !== null) throw new TaskRefused(refusal, `${taskId} changed after it was read; read it again.`);
+      if (refusal !== null) {
+        // The same request sent twice at once may have landed first and changed nothing since it was read.
+        if (retry !== undefined && (await this.#replays(retry, cutoff))) return { replayed: true };
+        throw new TaskRefused(refusal, `${taskId} changed after it was read; read it again.`);
+      }
       // The same request sent twice at once: the one that landed first answers both.
       if (retry !== undefined && message.includes('UNIQUE constraint failed: write_receipts')) {
         if (await this.#replays(retry, cutoff)) return { replayed: true };

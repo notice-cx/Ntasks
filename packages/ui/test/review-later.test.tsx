@@ -107,6 +107,17 @@ describe('review later', () => {
     );
   });
 
+  it('drops the time of an approval answered and then disputed', async () => {
+    const api = createFixtureTasksApi();
+    const gate = api.state.tasks.find((task) => task.issueType === 'gate' && task.status === 'open' && !task.steps)!;
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString();
+    await api.reviewLater!(gate.id, gate.project, tomorrow);
+    expect((await api.board(gate.project)).reviewLater).toHaveProperty(gate.id);
+    await api.resolveGate(gate.id, gate.project);
+    await api.dispute(gate.id, gate.project);
+    expect((await api.board(gate.project)).reviewLater).not.toHaveProperty(gate.id);
+  });
+
   it('answers until when, leaves it off Home meanwhile, and brings it back once its wording is edited', async () => {
     const api = createFixtureTasksApi({ seed: { ...fixtureSeed(Date.now()), home: {} } });
     const tomorrow = new Date(Date.now() + 86_400_000).toISOString();

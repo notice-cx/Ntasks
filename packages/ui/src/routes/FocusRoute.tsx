@@ -66,6 +66,14 @@ export function FocusRoute() {
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
+  // A set-aside resolves after its press, by when the person may have left Focus for another page.
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
   const paths = usePaths();
   const homeName = useHomeName();
   const scope = areaFilter(params);
@@ -264,7 +272,7 @@ export function FocusRoute() {
         }}
         onLater={() => {
           // In the queue the next read moves it to Later, so it is not counted among the skipped.
-          if (direct) void navigate(leave, { replace: true, state: backState });
+          if (direct && shown.current) void navigate(leave, { replace: true, state: backState });
         }}
         onSent={() => remember(null)}
         onConfirmed={() => remember(current)}

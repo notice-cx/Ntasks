@@ -493,18 +493,18 @@ export function createFixtureTasksApi({
   }
 
   /** As the server's triggers do on each write: a request whose proposal, status or due date changed, whose
-   * priority rose or that was handed back loses its time, so undoing the change does not set it aside again. */
+   * priority rose or that was handed back loses its time, so undoing the change does not set it aside again. Only
+   * the selected workspace's, whose task this is. */
   function returnChanged(task: FixtureTask): void {
-    for (const times of reviewTimes.values()) {
-      const time = times.get(task.id);
-      if (time === undefined) continue;
-      if (
-        time.proposalVersion !== proposalOf(task) ||
-        time.standing !== standingOf(task) ||
-        task.priority < time.priority
-      )
-        times.delete(task.id);
-    }
+    const times = reviewTimesHere();
+    const time = times.get(task.id);
+    if (time === undefined) return;
+    if (
+      time.proposalVersion !== proposalOf(task) ||
+      time.standing !== standingOf(task) ||
+      task.priority < time.priority
+    )
+      times.delete(task.id);
   }
 
   /** Until when a request stays in the person's Later list, as the server reads it; null once it is back. */
@@ -656,6 +656,8 @@ export function createFixtureTasksApi({
     const at = touch(task, 'closed', { status: 'closed' });
     endWork(task, true);
     task.status = 'closed';
+    // touch ran before the status changed, so the close is what drops a review time here.
+    returnChanged(task);
     leaveNext(task);
     task.closedAt = at;
     task.closeReason = reason;
@@ -701,6 +703,7 @@ export function createFixtureTasksApi({
         waiting.assignee = null;
         waiting.status = 'open';
         handBack(waiting);
+        returnChanged(waiting);
       }
     }
   }
