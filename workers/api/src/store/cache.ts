@@ -57,6 +57,9 @@ export function cachedReads(engine: TaskEngine, now: () => string, limits: Cache
     until ??= engine.nextDeferralAfter(now());
     const expires = await until;
     if (expires !== null && now() >= expires) forget();
+    // An answer read now holds until the next deferral after now. A forget, here or by a write meanwhile, left
+    // none armed, and the next call would arm one from its own later time, past a deferral that falls between.
+    until ??= engine.nextDeferralAfter(now());
     // A write meanwhile starts a new generation; this answer then belongs to none.
     const current = generation;
     const found = current.answers.get(key);

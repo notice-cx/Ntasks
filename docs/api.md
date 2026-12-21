@@ -2573,10 +2573,11 @@ query:
   tasks on the page they return, in one statement after the board, and no
   other task's;
 - a board read with `externalLinks=none` reads no external links but an
-  approval's pull-request links, so its answer's size does not grow with them: a project of 200 tasks with 32
-  links of 2,048 characters each answers a board that the store keeps in
-  memory, where the same board with its links passes 8 MB and is read
-  afresh each time;
+  approval's pull-request links, so its answer's size does not grow with any
+  other link: a project of 200 tasks that are not approvals, with 32 links of
+  2,048 characters each, answers a board that the store keeps in memory,
+  where the same board with its links passes 8 MB and is read afresh each
+  time;
 - a label read reads about fifteen rows for each task carrying the label in
   that project, however many tasks the project has;
 - a task's custom field values are part of its row, so they cost no row of

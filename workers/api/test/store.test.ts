@@ -228,6 +228,27 @@ describe('reads from memory', () => {
     expect(await childReady()).toBe(true);
   });
 
+  it('reads again at the next deferral after one that refreshed it, with no read between', async () => {
+    // A start no other test's deferral shares: the next deferral is read across the whole store.
+    const time = clock('2031-01-01T00:00:00.000Z');
+    const tasks = cachedReads(createEngine(storeDatabase(), { now: time.now }), time.now);
+    const project = await newProject(tasks);
+    const at = (minutes: number) => new Date(Date.parse(time.now()) + minutes * 60_000).toISOString();
+    await tasks.createTask(project.id, { title: 'First', deferUntil: at(60) }, AGENT);
+    await tasks.createTask(project.id, { title: 'Second', deferUntil: at(120) }, AGENT);
+    const ready = async () =>
+      (await tasks.listBoard(project.id, { statuses: ['open'] }))
+        .filter((task) => task.ready)
+        .map((task) => task.title)
+        .sort();
+
+    expect(await ready()).toEqual([]);
+    time.advance(61);
+    expect(await ready()).toEqual(['First']);
+    time.advance(60);
+    expect(await ready()).toEqual(['First', 'Second']);
+  });
+
   it('keeps answers within its byte budget, and serves an oversized answer without keeping it', async () => {
     const meter = newMeter();
     const engine = createEngine(storeDatabase(meter));
