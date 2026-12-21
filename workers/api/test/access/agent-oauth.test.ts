@@ -11,6 +11,7 @@ import {
   createProject,
   locationOf,
   McpClient,
+  type ClientAuth,
   MCP_RESOURCE,
   meWithToken,
   ORIGIN,
@@ -21,6 +22,36 @@ import {
 import { standInForGitHub } from './github.ts';
 
 standInForGitHub();
+
+/** Calls an Ntasks tool over MCP with a bearer token, as an MCP client does after signing in. */
+function callTool(token: string, name: string): Promise<Response> {
+  return call('/api/mcp', {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }),
+  });
+}
+
+/** The Areas `list_areas` lists for this token, which fails the test unless the call succeeds. */
+async function listedAreas(token: string): Promise<string[]> {
+  const response = await callTool(token, 'list_areas');
+  expect(response.status).toBe(200);
+  const reply = await response.json<{ result?: { isError?: boolean; content: { text: string }[] } }>();
+  if (!reply.result || reply.result.isError) throw new Error(`list_areas failed: ${JSON.stringify(reply)}`);
+  const answer = JSON.parse(reply.result.content[0]?.text ?? '{}') as { areas: { areaId: string }[] };
+  return answer.areas.map((area) => area.areaId);
+}
+
+/** Ends every access token the client holds, as an hour passing does. */
+async function expireAccess(clientId: string): Promise<void> {
+  await env.DB.prepare('UPDATE auth_oauth_access_token SET expires_at = ? WHERE client_id = ?')
+    .bind('2000-01-01T00:00:00.000Z', clientId)
+    .run();
+}
 
 describe('OAuth discovery for MCP clients', () => {
   it('describes the MCP endpoint as a protected resource', async () => {
@@ -237,6 +268,78 @@ describe('an agent connecting over OAuth', () => {
       error: 'owner_only',
       detail: 'only a person signed in in their browser may manage access, not an agent, a service or a connected app',
     });
+  });
+});
+
+describe('an agent staying connected through renewals', () => {
+  it.each<[ClientAuth, string]>([
+    ['none', 'a public client with PKCE alone'],
+    ['client_secret_post', 'a client with a secret in the form'],
+    ['client_secret_basic', 'a client with a secret in a Basic header'],
+  ])('keeps %s connected through renewal after renewal, using a tool each time (%s)', async (auth) => {
+    const challenge = await call('/api/mcp', { method: 'POST', body: '{}' });
+    const scope = challenge.headers.get('www-authenticate')?.match(/scope="([^"]+)"/u)?.[1] ?? '';
+    expect(scope.split(' ')).toContain('offline_access');
+    const project = await createProject(`Renewed ${auth}`);
+    await createProject(`Not shared ${auth}`);
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project], scope, 'Example Agent', new McpClient(auth));
+    expect(tokens.expires_in).toBe(3600);
+    expect(await listedAreas(tokens.access_token)).toEqual([project]);
+
+    let current = { access: tokens.access_token, refresh: tokens.refresh_token ?? '' };
+    // Some clients name the resource again when they renew (RFC 8707) and some do not.
+    for (const resource of [true, false, true]) {
+      await expireAccess(client.clientId);
+      const expired = await callTool(current.access, 'list_areas');
+      expect(expired.status).toBe(401);
+      expect(expired.headers.get('www-authenticate')).toContain('error="invalid_token"');
+
+      const renewed = resource
+        ? await client.refresh(current.refresh)
+        : await client.token({ grant_type: 'refresh_token', refresh_token: current.refresh });
+      expect(renewed.status).toBe(200);
+      const next = await renewed.json<{ access_token: string; refresh_token?: string; scope: string }>();
+      expect(next.refresh_token).toBeTruthy();
+      expect(next.scope.split(' ')).toContain('offline_access');
+      expect(await listedAreas(next.access_token)).toEqual([project]);
+      current = { access: next.access_token, refresh: next.refresh_token ?? '' };
+    }
+  });
+
+  it('lets a client registered before renewal was advertised ask for it when it signs in again', async () => {
+    const project = await createProject('Registered earlier');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const earlier = new McpClient();
+    await earlier.register('Earlier Agent', 'tasks:read tasks:write');
+
+    // A client that keeps asking for only the scopes it first asked for gets an hour and no renewal.
+    const unchanged = await connectAgent(browser, [project], 'tasks:read tasks:write', 'Earlier Agent', earlier);
+    expect(unchanged.tokens.refresh_token).toBeUndefined();
+
+    const renewing = await connectAgent(browser, [project], 'tasks:read tasks:write offline_access', '', earlier);
+    expect(renewing.tokens.refresh_token).toBeTruthy();
+    await expireAccess(earlier.clientId);
+    const renewed = await earlier.refresh(renewing.tokens.refresh_token ?? '');
+    expect(renewed.status).toBe(200);
+    expect(await listedAreas((await renewed.json<{ access_token: string }>()).access_token)).toEqual([project]);
+  });
+
+  it('ends the sign-in when a renewal token that was already used is sent again', async () => {
+    const project = await createProject('Replayed');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project]);
+    const renewed = await client.refresh(tokens.refresh_token ?? '');
+    expect(renewed.status).toBe(200);
+    const next = await renewed.json<{ access_token: string; refresh_token: string }>();
+
+    // A stolen copy and the real client cannot both renew: the reuse revokes the newer tokens too.
+    expect((await client.refresh(tokens.refresh_token ?? '')).status).toBe(400);
+    expect((await callTool(next.access_token, 'list_areas')).status).toBe(401);
+    expect((await client.refresh(next.refresh_token)).status).toBe(400);
   });
 });
 
