@@ -1,0 +1,16 @@
+{
+  "assignee": "agent:Codex",
+  "assignment": 12,
+  "for": null,
+  "work": {},
+  "lastActivityAt": "2026-11-02T11:20:00.000Z",
+  "pause": {
+    "state": "paused",
+    "code": "k3m9p",
+    "requestedBy": "Ada Example",
+    "requestedAt": "2026-11-02T11:00:00.000Z",
+    "holder": "agent:Codex",
+    "assignment": 12,
+    "reply": null
+  }
+}

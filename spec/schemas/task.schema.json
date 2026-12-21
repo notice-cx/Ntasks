@@ -28,9 +28,11 @@
     "ready": { "description": "Whether someone can start the task now, as the server worked it out.", "type": "boolean" },
     "awaitingHuman": { "description": "Whether the task waits on a person's answer now.", "type": "boolean" },
     "assignee": { "$ref": "claim.schema.json#/properties/assignee" },
+    "assignment": { "$ref": "claim.schema.json#/properties/assignment" },
     "for": { "$ref": "claim.schema.json#/properties/for" },
     "work": { "$ref": "claim.schema.json#/$defs/workDetails" },
     "lastActivityAt": { "$ref": "claim.schema.json#/properties/lastActivityAt" },
+    "pause": { "$ref": "claim.schema.json#/properties/pause" },
     "stalled": {
       "description": "In progress and held, with no holder activity for the period the server states, or none recorded (STATE-16).",
       "type": "boolean"
@@ -180,14 +182,19 @@
       "then": { "properties": { "resolution": { "const": "duplicate" } } }
     },
     {
-      "description": "Work details and a helper exist only while someone holds a task that is not closed.",
+      "description": "Work details, a helper and a pause request exist only while someone holds a task that is not closed.",
       "if": {
         "anyOf": [
           { "properties": { "status": { "const": "closed" } }, "required": ["status"] },
           { "properties": { "assignee": { "type": "null" } }, "required": ["assignee"] }
         ]
       },
-      "then": { "properties": { "for": { "type": "null" }, "work": { "maxProperties": 0 } } }
+      "then": { "properties": { "for": { "type": "null" }, "work": { "maxProperties": 0 }, "pause": { "type": "null" } } }
+    },
+    {
+      "description": "Only a task someone holds has an assignment (STATE-26).",
+      "if": { "properties": { "assignee": { "type": "null" } }, "required": ["assignee"] },
+      "then": { "properties": { "assignment": { "type": "null" } } }
     },
     {
       "description": "Only a task in progress has an activity (STATE-20).",

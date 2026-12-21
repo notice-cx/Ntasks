@@ -38,14 +38,16 @@ every parameter, body and answer in full. The route paths and the
 | What the sender may do | `GET /api/tasks/capabilities` | none |
 | File | `POST /api/tasks` | `projectId`, `title`, and the task's fields |
 | Change, release, hand over, reopen | `PATCH /api/tasks/:id` | `projectId` and the fields to change. `assignee: ""` releases; a `status` on a closed task reopens it |
-| Claim | `PATCH /api/tasks/:id` | `projectId` and `claim: true`, optionally `for` and `work` |
+| Claim | `PATCH /api/tasks/:id` | `projectId` and `claim: true`, optionally `for` and `work`. The task it answers names the claim's `assignment` ([STATE-26](protocol.md#state-26)) |
 | Comment | `POST /api/tasks/:id/comments` | `projectId`, `text` |
 | Close | `POST /api/tasks/:id/close` | `projectId`, `reason`, and optionally `resolution`, `duplicateOf`, `commit`, `pullRequest` and `link`. A server that checks acceptance can require `checks` with `criterion` text and `evidence` for each unchecked criterion in order |
 | Move | `POST /api/tasks/move` | `tasks`, and `projectId`, `parent` or both, and optionally `withChildren` ([STATE-24](protocol.md#state-24)). A route under `/api/tasks/:id` whose path names a former id answers for the task in its project now |
 
 Ntasks has no HTTP route that links two tasks, asks for an approval,
 records a relayed answer or releases another holder's task; those are MCP
-tools only ([OQ-23](open-questions.md#oq-23)).
+tools only ([OQ-23](open-questions.md#oq-23)). Its change, comment and close
+routes take no `assignment`, so a write naming the one its sender saw
+([STATE-26](protocol.md#state-26)) is MCP only too.
 
 ### Human decisions and approvals
 
@@ -69,7 +71,7 @@ since, the answer is refused with `409`, `task_refused` and
 | Report that the person achieved the requested outcome themselves, on an approval or a request to do steps | `POST /api/gates/:id/performed` | `projectId`, optionally `note` and `proposalVersion` ([STATE-10](protocol.md#state-10), [STATE-14](protocol.md#state-14)) |
 | Mark a step of a request to do steps | `POST /api/gates/:id/steps` | `projectId`, `step` (its place, from 1), and at least one of `done`, `note` and `stuck` ([STATE-14](protocol.md#state-14)) |
 | Accept as done | `POST /api/tasks/:id/accept` | `projectId`, `met` (the numbers of the criteria the person found met, `[]` when none is), `proposalVersion`, optionally `reason` ([STATE-15](protocol.md#state-15)) |
-| Free a held task on the person's call | `POST /api/tasks/:id/release` | `projectId`, optionally `holder`, the holder the person's page showed ([AUTH-9](protocol.md#auth-9)) |
+| Free a held task on the person's call | `POST /api/tasks/:id/release` | `projectId`, optionally `holder` and `assignment`, the holder and the assignment the person's page showed ([AUTH-9](protocol.md#auth-9)) |
 | Dispute a relayed approval or acceptance | `POST /api/tasks/:id/dispute` | `projectId` |
 
 Each answers `{ task }`, the task as the decision left it. An answer, a
@@ -102,9 +104,12 @@ as deploying, once for each project, before it moves them.
 | Record work in hand on a claim | `PATCH /api/tasks/:id` | `claim: true`, `for`, and `work` with the details `claim_task` takes |
 | List by activity | `GET /api/tasks` with `activity` | `project`, and `activity`: one or more of `active`, `quiet` and `stalled`, separated by commas. The answer counts each group in `activities` ([STATE-21](protocol.md#state-21)) |
 | Pin and unpin a comment | `POST /api/tasks/:id/comments` | `projectId`, `text`, and either or both of `pin: true`, which pins the new comment, and `unpin`, the ids of the task's pinned comments to unpin |
+| Ask the holder to pause, or withdraw it | `POST /api/tasks/:id/pause` | `projectId`, optionally `holder` and `assignment`, the hold the person's page showed, and `withdraw: true` to withdraw. Only a person signed in to the server's own interface; any other sender gets `403` ([STATE-27](protocol.md#state-27)) |
+| Reply to a pause request | `POST /api/tasks/:id/comments` | `projectId`, and `text` whose first line starts with `Paused <code>` or `Cannot pause <code>` |
 
 A task read answers its `for`, `work`, `lastActivityAt` and `activity`, as
-of the answer's `readAt` ([STATE-20](protocol.md#state-20)), `pinned` on
+of the answer's `readAt` ([STATE-20](protocol.md#state-20)), `pause`
+([STATE-27](protocol.md#state-27)), `pinned` on
 each comment, and `parent`, its parent context, or null when it has no
 parent ([STATE-17](protocol.md#state-17)). A claim answers the task alone, so a
 claim's `overlaps` ([STATE-19](protocol.md#state-19)), recording work details

@@ -29,6 +29,8 @@ export const DEFECTS = {
   'activity-miscounted':
     'counts one quiet task more than a list by activity holds, leaving its tasks as they are (STATE-21)',
   'epics-left-open': 'answers an epic the server closed on its own, with a reason no sender sent, as open (STATE-22)',
+  'ended-assignments-accepted':
+    'drops the assignment each write names, so a write made under a claim that has ended applies (STATE-26)',
 } as const;
 export type Defect = keyof typeof DEFECTS;
 
@@ -138,6 +140,7 @@ export async function startBrokenServer(backend: Target, defect: Defect): Promis
       if (defect === 'retries-repeat' && typeof args.idempotency_key === 'string')
         args.idempotency_key = `broken-${randomBytes(8).toString('hex')}`;
       if (defect === 'models-dropped') delete args.model;
+      if (defect === 'ended-assignments-accepted') delete args.assignment;
       if (defect === 'proof-dropped' && tool === 'close_task' && (args.resolution ?? 'done') === 'done')
         for (const proof of ['commit', 'pr', 'link']) delete args[proof];
       if (defect === 'stale-answers-accepted' && tool === 'reconcile_task')
