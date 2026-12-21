@@ -981,7 +981,7 @@ preserves the selection.
 **Open tasks** comes first and is always shown: its heading, Last 8 weeks,
 the open count now and its change since the first recorded day, a key that
 names the line and each bar's mark in a word or two, such as Same day and
-Older done, then the chart. The [burn-down data](api.md#burn-down) supplies
+Older done, and Taller than shown while a bar is cut, then the chart. The [burn-down data](api.md#burn-down) supplies
 both panels of `BurndownChart.tsx`. Each has its own scale. Under the dates,
 a readout shows one day's counts as stat chips: a caret under its bar, the
 day (Today for today), its open count with an arrow and how far it moved
@@ -1005,7 +1005,7 @@ outcomes.
 | Panel | Draws |
 |---|---|
 | Open, 112 px | The open count at each day's end as a 2 px line in Text, over a wash of it at 8%, on hairline gridlines at 0, half and the top of a whole-number scale; a dot at today |
-| Created and closed, 129 px | Rising from a middle line in Border strong, each day's new tasks not closed that day as a bar in Text 3, then, 1 px above, the tasks created and closed that day as a hollow bar outlined in Text 3. Below the line, the older tasks closed as done in green (Done), then those closed any other way in Text 3 at 60%, 1 px apart. Both halves share one scale, 64 px each, whose top is the busiest day rounded up to a whole 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten, and the solid bars add up to the day's change in the open line. A part that holds any task is at least 4 px tall, so one task shows beside a hundred; when that would outgrow the half, the tallest part gives up the difference. A server that sends no same-day counts draws created above the line and done and other closes below, with the key's words to match |
+| Created and closed, 129 px | Rising from a middle line in Border strong, each day's new tasks not closed that day as a bar in Text 3, then, 1 px above, the tasks created and closed that day as a hollow bar outlined in Text 3. Below the line, the older tasks closed as done in green (Done), then those closed any other way in Text 3 at 60%, 1 px apart. Each side ends at its own tallest bar, rounded up to a whole 1, 1.5, 2, 2.5, 3, 4, 5, 6 or 8 times a power of ten. When that would leave a typical day, the median of the days with a bar on that side, under half the side, the side ends at its 90th percentile, rounded up the same way; a taller bar then fills the side, its tallest part crossed by a slanted 2 px gap 7 px from its end, the key adds Taller than shown, and the readout keeps the day's true counts. Both sides draw the same pixels per task, so the solid bars add up to the day's change in the open line: the middle line divides the 128 px between the sides as their tops do, and a side's top is at least a third of the other's, so it keeps a quarter of the height. A part that holds any task is at least 4 px tall, so one task shows beside a hundred; when that would outgrow the side, the tallest part gives up the difference. A server that sends no same-day counts draws created above the line and done and other closes below, with the key's words to match |
 
 The dates under the panels are today and each day a week before it, every
 other one on a phone. A day that ended before anything was recorded is a band

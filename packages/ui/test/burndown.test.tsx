@@ -5,6 +5,7 @@ import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed } from '@/api/fixture-data';
 import type { BurndownDay, BurndownPage } from '@/api/types';
 import {
+  barScale,
   dayChange,
   dayCounts,
   dayFlow,
@@ -19,6 +20,7 @@ import {
   weekTicks,
 } from '@/lib/burndown';
 import { dayLabel } from '@/lib/dates';
+import { formatInt } from '@/lib/format';
 import { renderApp } from './render';
 
 const day = (date: string, open: number | null, created = 0, done = 0, closedNotDone = 0): BurndownDay =>
@@ -84,11 +86,23 @@ describe('the scale and words of the burn-down', () => {
   it('draws every part of a stack that holds a task, however small beside the rest', () => {
     const scale = { max: 100, room: 64, least: 4, gap: 1 };
     // On scale: 50 of 100 fills half of 64 px.
-    expect(stackHeights([50, 0], scale)).toEqual([32, 0]);
-    // One task beside a hundred still shows, and the tallest gives up the room it needs.
-    expect(stackHeights([100, 1], scale)).toEqual([59, 4]);
-    expect(stackHeights([1, 1], scale)).toEqual([4, 4]);
-    expect(stackHeights([0, 0], scale)).toEqual([0, 0]);
+    expect(stackHeights([50, 0], scale)).toEqual({ heights: [32, 0], cut: null });
+    // One task beside 99 still shows, and the tallest gives up the room it needs; all 100 fit the scale.
+    expect(stackHeights([99, 1], scale)).toEqual({ heights: [59, 4], cut: null });
+    expect(stackHeights([1, 1], scale)).toEqual({ heights: [4, 4], cut: null });
+    expect(stackHeights([0, 0], scale)).toEqual({ heights: [0, 0], cut: null });
+    // 130 tasks on a scale of 80 fill the side, the tallest part cut to fit.
+    expect(stackHeights([120, 10], { ...scale, max: 80 })).toEqual({ heights: [55, 8], cut: 0 });
+  });
+
+  it('fits each side of the bars to its own days, and cuts an outlier rather than flatten the rest', () => {
+    // Each side ends at its tallest bar, rounded up, when a typical day fills at least half of it.
+    expect(barScale([30, 40, 50, 60], [20, 30, 40])).toEqual({ up: 60, down: 40 });
+    // One day of 200 beside days of 40 would leave them a fifth of the side: the 90th percentile, 56, sets it.
+    expect(barScale([...Array<number>(9).fill(40), 200], Array<number>(10).fill(40))).toEqual({ up: 60, down: 40 });
+    // Both sides draw the same pixels per task, so the quieter one keeps at least a third of the other's top.
+    expect(barScale([5, 5, 5], [100, 100])).toEqual({ up: 40, down: 100 });
+    expect(barScale([0, 0], [10])).toEqual({ up: 4, down: 10 });
   });
 });
 
@@ -139,12 +153,15 @@ describe('work trends in Recent activity', () => {
     // The invented history reaches past the eight weeks, so every day is recorded, and holds work logged as it started.
     expect(section.querySelector('[data-burndown-gap]')).toBeNull();
     expect(page.days.some((entry) => isRecorded(entry) && dayFlow(entry)!.sameDay > 0)).toBe(true);
+    // The key names the break only when a bar is cut.
+    const cut = section.querySelector('[data-burndown-cut]') !== null;
     expect([...section.querySelectorAll('[aria-label="Key"] li')].map((item) => item.textContent)).toEqual([
       'Open',
       'New',
       'Same day',
       'Older done',
       'Closed, not done',
+      ...(cut ? ['Taller than shown'] : []),
     ]);
     // The table keeps each kind's whole words for a screen reader.
     expect(
@@ -159,7 +176,7 @@ describe('work trends in Recent activity', () => {
       'Older tasks done',
       'Older tasks closed, not done',
     ]);
-    // Every part of a bar that holds a task is drawn at least 4 px tall, and a stack never outgrows its 64 px half.
+    // Every part of a bar that holds a task is drawn at least 4 px tall, and a stack never leaves the 129 px panel.
     const parts = [...section.querySelectorAll<HTMLElement>('[data-burndown-part]')];
     expect(parts.length).toBeGreaterThan(0);
     expect(parts.every((part) => Number.parseFloat(part.style.height) >= 4)).toBe(true);
@@ -241,6 +258,7 @@ describe('work trends in Recent activity', () => {
       'Created',
       'Done',
       'Closed, not done',
+      ...(section.querySelector('[data-burndown-cut]') !== null ? ['Taller than shown'] : []),
     ]);
     const page = await fixture.burndown({ timeZone: 'UTC' });
     const today = page.days.at(-1)!;
@@ -251,6 +269,42 @@ describe('work trends in Recent activity', () => {
       dayLabel(today.day),
       ...[today.open, today.created, today.done, today.closedNotDone].map(String),
     ]);
+  });
+
+  it('fits each side to its own bars, and cuts a spike at the edge with its true count in the readout', async () => {
+    const fixture = createFixtureTasksApi();
+    const spikeAt = 40;
+    const spiked = (page: BurndownPage): BurndownPage => ({
+      ...page,
+      days: page.days.map((entry, index) =>
+        index === spikeAt && isRecorded(entry) ? { ...entry, created: entry.created + 1_000 } : entry,
+      ),
+    });
+    const api: TasksApi = { ...fixture, burndown: async (...args) => spiked(await fixture.burndown(...args)) };
+    const page = spiked(await fixture.burndown({ timeZone: 'UTC' }));
+    renderApp('/tasks/productivity', api, undefined, 'UTC');
+    const section = await openTasks();
+    await waitFor(() => expect(section.querySelector('[data-burndown-plot]')).not.toBeNull());
+
+    const flows = page.days.filter(isRecorded).map((entry) => dayFlow(entry)!);
+    const scale = barScale(
+      flows.map((flow) => flow.newOpen + flow.sameDay),
+      flows.map((flow) => flow.olderDone + flow.olderNotDone),
+    );
+    // A thousand new tasks on one day leave the rest of the scale to the other days.
+    expect(scale.up).toBeLessThan(1_000);
+    expect(section.querySelector('[data-burndown-scale]')?.textContent).toBe(`+${scale.up}0−${scale.down}`);
+    const spike = page.days[spikeAt]!;
+    const cut = section.querySelector(`[data-burndown-day="${spike.day}"] [data-burndown-cut]`);
+    expect(cut?.getAttribute('data-burndown-part')).toBe('New');
+    expect([...section.querySelectorAll('[aria-label="Key"] li')].at(-1)?.textContent).toBe('Taller than shown');
+
+    const plot = within(section).getByRole('group', { name: 'Open tasks' });
+    plot.getBoundingClientRect = () => DOMRect.fromRect({ x: 100, y: 0, width: 560, height: 200 });
+    fireEvent.pointerMove(plot, { clientX: 100 + 10 * spikeAt + 4, pointerType: 'mouse' });
+    if (!isRecorded(spike)) throw new Error('The invented history records every day.');
+    expect(readout(section)).toBe(`${dayLabel(spike.day)}: ${dayParts(spike).join(', ')}`);
+    expect(readout(section)).toContain(`${formatInt(dayFlow(spike)!.newOpen)} new not closed that day`);
   });
 
   it('shows the days before a project was first recorded as not recorded, never as zero', async () => {
