@@ -122,6 +122,8 @@ const EVIDENCE = {
 
 /** An answer the owner gave in a local session, relayed by the agent. */
 const RELAY = { action: 'answer', source: 'claude-code:session/synthetic-session' };
+/** The owner's approval of an approval, relayed by the agent: the decision named as the action. */
+const APPROVE = { ...RELAY, action: 'approved' };
 
 const SCOPE = 'Upload 12 new photos to production bucket example-images; add files only and read one back';
 
@@ -178,7 +180,7 @@ describe('an owner answer an agent relays', () => {
     const proposalVersion = await versionOf(project, gate.id);
     const quote = `Approve ${gate.id}`;
 
-    const done = await answered(project, gate.id, { ...RELAY, quote });
+    const done = await answered(project, gate.id, { ...APPROVE, quote });
 
     const answer = {
       option: 'approve',
@@ -200,6 +202,82 @@ describe('an owner answer an agent relays', () => {
       idempotency_key: key(),
     });
     expect(closed.refused).toBeNull();
+  });
+
+  it('refuses an answer that names no decision on a production approval, leaving it and its waiting task as they were', async () => {
+    const { project, photos, gate } = await relayGate();
+    const before = { gate: await current(project, gate.id), photos: await current(project, photos.id) };
+
+    const refused = await refusedWith(project, gate.id, { ...RELAY, quote: 'Wait for the scheduled backup.' });
+
+    expect(refused).toMatch(/^refused: action: /u);
+    for (const action of ['approved', 'declined', 'owner_performed']) expect(refused).toContain(action);
+    expect(await current(project, gate.id)).toEqual(before.gate);
+    expect(await current(project, photos.id)).toEqual(before.photos);
+    expect(await comments(project, gate.id)).toEqual([]);
+    const shown = await read<{ task: McpTask }>(agent, 'get_task', { project: project.id, task: gate.id });
+    expect(shown.task).toMatchObject({ status: 'open', awaitingHuman: true, answer: null });
+  });
+
+  it('records an explicit approval and an explicit decline with their own outcome, quote and source', async () => {
+    for (const [action, quote, expected] of [
+      ['approved', 'Yes, upload them now.', { status: 'closed', resolution: 'done', option: 'approve' }],
+      ['declined', 'No, not before the backup.', { status: 'closed', resolution: 'wont-do', option: 'decline' }],
+    ] as const) {
+      const { project, gate } = await relayGate();
+      const source = `claude-code:session/${action}`;
+      const done = await answered(project, gate.id, { ...RELAY, action, quote, source });
+      expect(done, action).toMatchObject({
+        status: expected.status,
+        resolution: expected.resolution,
+        answer: { option: expected.option, quote, source, relayed: true, recordedBy: AGENT.name },
+      });
+      expect(done.metadata.noticeos_maintenance, action).toMatchObject({
+        action,
+        response: quote,
+        source,
+        approved: action === 'approved',
+        permission: action === 'approved' ? 'approved-scope-only' : 'none',
+      });
+    }
+  });
+
+  it('reads an approval recorded before approved existed as it was recorded, changing nothing stored', async () => {
+    const { project, gate } = await relayGate();
+    const record = {
+      action: 'answer',
+      taskId: gate.id,
+      proposalVersion: await versionOf(project, gate.id),
+      response: 'Yes',
+      question: SCOPE,
+      scope: SCOPE,
+      source: RELAY.source,
+      by: AGENT.name,
+      at: '2026-11-01T12:00:00.000Z',
+      verification: 'agent-recorded',
+      answerMode: 'relayed',
+      outcome: 'approved',
+      approved: true,
+      permission: 'approved-scope-only',
+      events: [],
+    };
+    await engine.writeTask(
+      project.id,
+      gate.id,
+      {
+        expectedVersion: gate.version,
+        metadata: { [MAINTENANCE]: record },
+        close: { reason: 'Owner approved the recorded scope', resolution: 'done' },
+      },
+      { name: AGENT.name },
+    );
+    const stored = await current(project, gate.id);
+
+    const shown = await read<{ task: McpTask }>(agent, 'get_task', { project: project.id, task: gate.id });
+
+    expect(shown.task.answer).toMatchObject({ option: 'approve', quote: 'Yes', relayed: true, disputedBy: null });
+    expect(await current(project, gate.id)).toEqual(stored);
+    expect(stored.metadata[MAINTENANCE]).toEqual(record);
   });
 
   it('records the option the agent names and the quote as given, whatever the quote says', async () => {
@@ -328,7 +406,9 @@ describe('an owner answer an agent relays', () => {
       ['source', asked.id, { option: 'a', quote: 'A', source: undefined }],
       ['option', asked.id, { option: 'c', quote: 'C' }],
       ['option', plain.id, { option: 'a', quote: 'A' }],
-      ['option', gate!.id, { option: 'a', quote: 'Yes' }],
+      ['option', gate!.id, { action: 'approved', option: 'a', quote: 'Yes' }],
+      ['action', gate!.id, { quote: 'Wait for the scheduled backup.' }],
+      ['action', asked.id, { action: 'approved', quote: 'Yes' }],
       ['option', gate!.id, { action: 'declined', option: 'a', quote: 'No' }],
       ['action', asked.id, { action: 'declined', quote: 'No' }],
       ['action', asked.id, { action: 'owner_performed', quote: 'I did it' }],
@@ -715,7 +795,7 @@ describe('approvals', () => {
       waiting.push(task);
     }
 
-    const done = await answered(project, gate!.id, { ...RELAY, quote: 'yes' });
+    const done = await answered(project, gate!.id, { ...APPROVE, quote: 'yes' });
 
     expect(done.status).toBe('closed');
     expect(done.metadata.noticeos_maintenance).toMatchObject({ permission: 'approved-scope-only' });
@@ -741,7 +821,7 @@ describe('approvals', () => {
 });
 
 describe('relayed approvals and their disputes', () => {
-  const relay = { ...RELAY, quote: 'Yes' };
+  const relay = { ...APPROVE, quote: 'Yes' };
 
   it('keeps the record NoticeOS reads: who relayed it, the owner’s words, the question, the scope and the source', async () => {
     const { project, gate } = await relayGate();
@@ -994,7 +1074,7 @@ describe('relayed approvals and their disputes', () => {
       quote: 'UPLOAD DONE: all 12 files are sent, and the file read back matches.',
     });
     expect(done.resolution).toBe('done');
-    expect(done.metadata.noticeos_maintenance!.events!.map((event) => event.action)).toEqual(['obsolete', 'answer']);
+    expect(done.metadata.noticeos_maintenance!.events!.map((event) => event.action)).toEqual(['obsolete', 'approved']);
   });
 });
 

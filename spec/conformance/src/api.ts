@@ -285,6 +285,7 @@ export type LinkType = 'blocks' | 'related' | 'discovered-from' | 'duplicates' |
 export interface Relay {
   readonly action:
     | 'answer'
+    | 'approved'
     | 'declined'
     | 'owner_performed'
     | 'completed'
