@@ -1,4 +1,10 @@
-import type { ProjectActivity, ProjectChild, ProjectPage, ProjectProgress } from '@ntasks/domain';
+import {
+  PROVED_TYPES,
+  type ProjectActivity,
+  type ProjectChild,
+  type ProjectPage,
+  type ProjectProgress,
+} from '@ntasks/domain';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, Plus, Target } from 'lucide-react';
 import { useId, useMemo, useState } from 'react';
@@ -48,6 +54,11 @@ function useProjectPage(scope: Scope, parent?: string, enabled = true) {
   });
 }
 
+/** A delivery task set aside, which Project progress counts as parked whether or not it has tasks under it. */
+function isParked(row: Pick<ProjectChild, 'type' | 'status'>): boolean {
+  return row.status === 'deferred' && (PROVED_TYPES as readonly string[]).includes(row.type);
+}
+
 function ProgressCount({ progress }: { progress: ProjectProgress }) {
   return (
     <span className="project-work-count nums">
@@ -79,7 +90,6 @@ function TaskChildren({
   const children = result.data?.pages.flatMap((page) => page.children) ?? [];
   // Requests are listed under Waiting for you instead, and parked tasks, which progress leaves out, after open work.
   const unfinished = children.filter((row) => row.status !== 'closed' && (row.hasChildren || !decisions.has(row.id)));
-  const isParked = (row: ProjectChild) => !row.hasChildren && row.status === 'deferred';
   const active = unfinished.filter((row) => !isParked(row));
   const parked = unfinished.filter(isParked);
   const closed = children.filter((row) => row.status === 'closed').sort(closedTaskOrder);
@@ -195,7 +205,7 @@ function WorkRow({
       ? row.resolution === null
         ? 'Closed'
         : RESOLUTION_LABELS[row.resolution]
-      : !row.hasChildren && row.status === 'deferred'
+      : isParked(row)
         ? 'Parked'
         : null;
   let status = statusMarkOfStored(row.status);

@@ -9,12 +9,18 @@ import { HOME_POLL_MS } from '@/hooks/useOperatorHome';
 import { UNDO_WINDOW_MS } from '@/lib/answer-queue';
 import { enabledButton, renderApp } from './render';
 
-function planningFixture() {
+function planningFixture({ parkedInOpenPhase = false } = {}) {
   const now = Date.now();
   const seed = fixtureSeed(now);
   const root = seed.tasks.find((task) => task.id === 'web-k3m9')!;
   const decision = seed.tasks.find((task) => task.id === 'web-d4x1')!;
-  const phase = { ...root, id: 'web-k3m9.9', title: 'Build sign-in', parent: root.id, status: 'closed' };
+  const phase = {
+    ...root,
+    id: 'web-k3m9.9',
+    title: 'Build sign-in',
+    parent: root.id,
+    status: parkedInOpenPhase ? 'open' : 'closed',
+  };
   const independent = {
     ...root,
     id: 'web-timing',
@@ -31,7 +37,14 @@ function planningFixture() {
   };
   decision.parent = root.id;
   const built = { ...seed.tasks.find((task) => task.id === 'web-k3m9.1')!, parent: phase.id };
-  seed.tasks = [root, decision, phase, built, independent, waiting];
+  const parked = {
+    ...independent,
+    id: 'web-translate',
+    title: 'Translate sign-in',
+    parent: phase.id,
+    status: 'deferred',
+  };
+  seed.tasks = [root, decision, phase, built, independent, waiting, ...(parkedInOpenPhase ? [parked] : [])];
   const areaId = seed.projects[0]!.projectId as AreaId;
   if (!isProjectId(root.id)) throw new Error('Expected a Project fixture ID');
   const goalId = goalIdOf('c3333333-0000-4000-8000-000000000001')!;
@@ -165,6 +178,15 @@ it('opens the named decision and keeps measurement, Project delivery, and record
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('marks a phase complete only once it closes, even when parked work is all it has left', async () => {
+  const { api } = planningFixture({ parkedInOpenPhase: true });
+  renderApp('/tasks', api);
+  const areas = await screen.findByRole('region', { name: 'Across your areas' });
+  // Its only open task is parked, which progress leaves out.
+  expect(within(areas).getByText('1 of 1 done')).toBeTruthy();
+  expect(within(areas).queryByRole('img', { name: 'Phase complete' })).toBeNull();
 });
 
 it('says which tasks an answer alone leaves waiting, because they also wait on other work', async () => {

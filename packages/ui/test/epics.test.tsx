@@ -895,6 +895,8 @@ it('shows the tasks waiting for you in amber and lists parked tasks apart from t
   const filing: ProjectChild = { ...row, id: 'web-b2', title: 'File the certificate', awaitingHuman: true };
   const photos: ProjectChild = { ...filing, id: 'web-b3', title: 'Decide when to retire the photos' };
   const sheet: ProjectChild = { ...row, id: 'web-b4', title: 'Make the tax sheet', status: 'deferred', ready: false };
+  // Progress counts a parked delivery task with tasks under it as parked too.
+  const papers: ProjectChild = { ...sheet, id: 'web-b5', title: 'Collect the board papers', hasChildren: true };
   const api = {
     ...base,
     capabilities: async () => ({ ...(await base.capabilities()), boundedProjects: true }),
@@ -905,10 +907,10 @@ it('shows the tasks waiting for you in amber and lists parked tasks apart from t
         title: 'Close the old company',
         status: 'open',
         goal: null,
-        progress: { done: 5, total: 8, retired: 1, waiting: 2, parked: 1 },
+        progress: { done: 5, total: 8, retired: 1, waiting: 2, parked: 2 },
         description: '',
       },
-      children: [row, filing, photos, sheet],
+      children: [row, filing, photos, sheet, papers],
       nextCursor: null,
       decisions: [
         { id: filing.id, title: filing.title, kind: 'request' },
@@ -922,16 +924,17 @@ it('shows the tasks waiting for you in amber and lists parked tasks apart from t
   expect(bar.getAttribute('aria-valuetext')).toBe('5 of 8 done, 2 waiting for you, 1 remaining');
   expect(bar.querySelector('.bg-wait')).not.toBeNull();
   const progress = within(screen.getByRole('region', { name: 'Task progress' }));
-  // The open count is the waiting and remaining tasks; the parked one is counted beside the retired one.
+  // The open count is the waiting and remaining tasks; the parked ones are counted beside the retired one.
   expect(progress.getByText('3 open')).toBeTruthy();
   expect(progress.getByText('2 waiting for you')).toBeTruthy();
   expect(progress.getByText('1 remaining')).toBeTruthy();
-  expect(progress.getByText('1 retired · 1 parked')).toBeTruthy();
+  expect(progress.getByText('1 retired · 2 parked')).toBeTruthy();
   const open = within(progress.getByRole('list', { name: 'Open tasks' }));
   expect(open.getAllByRole('link').map((link) => link.textContent)).toEqual([row.title]);
   const parked = within(progress.getByRole('list', { name: 'Parked tasks' }));
-  expect(parked.getAllByRole('link').map((link) => link.textContent)).toEqual([sheet.title]);
-  expect(parked.getByText('Parked')).toBeTruthy();
+  expect(parked.getAllByRole('link').map((link) => link.textContent)).toEqual([sheet.title, papers.title]);
+  expect(parked.getAllByText('Parked')).toHaveLength(2);
+  expect(parked.getByRole('button', { name: `Expand ${papers.title}` })).toBeTruthy();
   const waiting = within(screen.getByRole('region', { name: 'Waiting for you' }));
   expect(waiting.getByRole('heading', { name: filing.title })).toBeTruthy();
   expect(waiting.getByRole('heading', { name: photos.title })).toBeTruthy();

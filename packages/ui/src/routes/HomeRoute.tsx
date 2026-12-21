@@ -399,7 +399,9 @@ function ProjectSummary({
         {project.phases.length > 0 ? (
           <ul className="mt-2 mb-0 grid list-none gap-1 p-0">
             {project.phases.map((phase) => {
-              const complete = phase.progress.total > 0 && phase.progress.done === phase.progress.total;
+              // Progress leaves parked tasks out, so a phase with only parked work left is still open, not complete.
+              const complete =
+                phase.status === 'closed' && phase.progress.total > 0 && phase.progress.done === phase.progress.total;
               return (
                 <li key={phase.id} className="flex min-w-0 items-baseline justify-between gap-2 text-meta text-ink-2">
                   <Link
