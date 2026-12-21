@@ -254,6 +254,20 @@ describe('an agent connecting over OAuth', () => {
     expect(await response.text()).toContain('This link has expired');
   });
 
+  it('refuses a token request sent as JSON, so only a form needs its fields rewritten', async () => {
+    const response = await call('/api/auth/oauth2/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        grant_type: 'authorization_code',
+        client_id: 'example-client',
+        code: 'example-code',
+        redirect_uri: 'http://127.0.0.1:8976/callback',
+      }),
+    });
+    expect(response.status).toBe(415);
+  });
+
   it('may not manage access: that is the owner’s own act', async () => {
     const project = await createProject('Managed');
     const browser = new Browser();
