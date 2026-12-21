@@ -47,6 +47,7 @@ import {
   NO_FILTERS,
   type BoardFilters,
 } from '../lib/board-read';
+import { useReviewFirst } from '../lib/decisions';
 import { readEpics } from '../lib/epics';
 import { fieldMatches, filterValueText, isKnownFieldType } from '../lib/custom-fields';
 import { ageMs, fieldKeyName, formatAge, formatInt } from '../lib/format';
@@ -139,6 +140,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const location = useLocation();
   const paths = usePaths();
   const hasHome = useTasksApi().home !== undefined;
+  const reviewFirst = useReviewFirst();
   const canManageRules = useCanManageRules();
   const navigate = useNavigate();
   const capabilities = useCapabilities(project?.key ?? areaFilter(params) ?? undefined);
@@ -345,8 +347,14 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
           <Button asChild variant="ghost" size="sm">
             <Link to={focus} state={{ returnTo }} aria-keyshortcuts="F" data-focus-link="">
               <Target aria-hidden />
-              <span className="max-sm:hidden">Review one at a time</span>
-              <span className="sm:hidden">Focus</span>
+              {reviewFirst ? (
+                'Review decisions'
+              ) : (
+                <>
+                  <span className="max-sm:hidden">Review one at a time</span>
+                  <span className="sm:hidden">Focus</span>
+                </>
+              )}
               <Kbd className="max-sm:hidden">F</Kbd>
             </Link>
           </Button>
@@ -508,7 +516,8 @@ function Groups({
   const location = useLocation();
   const groupsRef = useRef<HTMLDivElement>(null);
   const restored = useRef<string | null>(null);
-  const returnIds = view === 'waiting' ? queueReturnIds(location.state) : [];
+  // Focus's way back names the rows it showed, from whichever view opened it.
+  const returnIds = queueReturnIds(location.state);
   useLayoutEffect(() => {
     const region = groupsRef.current;
     if (!region || returnIds.length === 0 || restored.current === location.key) return;

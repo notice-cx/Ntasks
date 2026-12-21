@@ -7,6 +7,7 @@ import { connect, originOf, sessionCookie, type TokenSource } from './api/connec
 import { ThemeScope } from './components/ui/popover';
 import type { SidebarPlace } from './components/ui/shell';
 import { AppToaster } from './components/ui/toaster';
+import type { DecisionsMode } from './lib/decisions';
 import { appPaths } from './lib/paths';
 import { useResolvedTheme, type Theme } from './lib/theme';
 
@@ -57,6 +58,13 @@ export interface NtasksAppProps {
    * width, for a host page that has its own navigation beside the app.
    */
   sidebar?: SidebarPlace;
+  /**
+   * `quick` (the default) puts the answers of each request waiting for a
+   * person on its row on a wide board. `review` shows each row as its Area
+   * and question at every width, and a row opens the request with its
+   * evidence and choices before any answer is offered.
+   */
+  decisions?: DecisionsMode;
 }
 
 /**
@@ -85,6 +93,7 @@ function Placed({
   api,
   onTitle,
   sidebar,
+  decisions,
 }: NtasksAppProps) {
   const customAreaBase = areaBasePath ?? projectBasePath;
   const paths = useMemo(
@@ -118,6 +127,7 @@ function Placed({
         signIn={current.signIn}
         onTitle={onTitle}
         sidebar={sidebar}
+        decisions={decisions}
       />
     </Root>
   );
