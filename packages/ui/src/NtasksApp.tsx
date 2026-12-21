@@ -52,6 +52,11 @@ export interface NtasksAppProps {
    */
   onTitle?: (title: string) => void;
   /**
+   * What the front page is called in its heading, its title and the links
+   * to it. `Home` by default; a host with a Home of its own can pass `Tasks`.
+   */
+  homeName?: string;
+  /**
    * `beside` (the default) draws the sidebar beside the pages, and on a phone
    * behind the Sidebar button. `sheet` keeps it behind that button at every
    * width, for a host page that has its own navigation beside the app.
@@ -84,6 +89,7 @@ function Placed({
   theme = 'system',
   api,
   onTitle,
+  homeName,
   sidebar,
 }: NtasksAppProps) {
   const customAreaBase = areaBasePath ?? projectBasePath;
@@ -117,6 +123,7 @@ function Placed({
         homeAtRoot={homeAtRoot}
         signIn={current.signIn}
         onTitle={onTitle}
+        homeName={homeName}
         sidebar={sidebar}
       />
     </Root>

@@ -10,6 +10,7 @@ import { useOperatorHome, useVisibleHomeAsks } from '../hooks/useOperatorHome';
 import { useCapabilities, useTaskAreas } from '../hooks/useTasks';
 import { useAccount, useWorkspace } from '../hooks/useWorkspace';
 import { NEW_WORKSPACE_STATE, SEARCH_STATE, SOURCE_URL } from '../lib/page-state';
+import { useHomeName } from '../lib/page-title';
 import { appPathname, areaFilter, isHomeLocation, usePaths } from '../lib/paths';
 
 /** Switches workspaces while keeping pages that have the same meaning in each. */
@@ -68,6 +69,7 @@ export function AppSidebar() {
   const areas = (useTaskAreas().data ?? []).filter((area) => area.disabled !== true);
   const navigate = useNavigate();
   const paths = usePaths();
+  const homeName = useHomeName();
   const location = useLocation();
   const { search } = location;
   const pathname = appPathname(location.pathname);
@@ -126,7 +128,7 @@ export function AppSidebar() {
       </SidebarHeader>
       {hasHome ? (
         <NavItem asChild icon={<House aria-hidden />} active={onHome}>
-          <Link to={paths.home}>Home</Link>
+          <Link to={paths.home}>{homeName}</Link>
         </NavItem>
       ) : null}
       <NavItem

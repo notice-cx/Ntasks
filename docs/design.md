@@ -870,9 +870,16 @@ Text 3.
 ### Home
 
 Home puts **Waiting for you** first. A single primary action opens the first request in the queue. The request shows its effect, the relevant pull request or recommendation
-when available, and a link to review it. **Across your areas** links to each Area’s overview.
+when available, and a link to review it. Its effect names the tasks that are
+ready after the answer, and counts the tasks that also wait on other work, so
+the answer alone does not start them. **Across your areas** links to each Area’s overview.
 The measured result precedes the target and the Project's progress uses
-the same labels as its overview. **Handled by agents** links to each task and
+the same labels as its overview. On a wide screen an Area with a Goal and a
+Project shows them in two columns beside the Area's name. An Area with only
+one of a Goal, a Project or a task in progress spreads it across both: its
+heading in the first column, and its result, progress or status in the second.
+A host that has a Home of its own names this page, such as **Tasks**
+(`homeName`). **Handled by agents** links to each task and
 any recorded evidence. Empty sections take no space.
 In the standalone dark app a decorative Yosemite image sits at the far
 end of the Home heading. The title and navigation sit on a solid background.

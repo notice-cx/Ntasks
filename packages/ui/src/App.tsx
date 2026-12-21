@@ -63,6 +63,7 @@ export function App({
   signIn,
   queryClient,
   onTitle,
+  homeName,
   timeZone,
   sidebar = 'beside',
 }: {
@@ -74,6 +75,8 @@ export function App({
   queryClient?: QueryClient;
   /** Receives each page's title in place of the document's title (`TitleProvider`). */
   onTitle?: (title: string) => void;
+  /** What the front page is called (`TitleProvider`). */
+  homeName?: string;
   /** The IANA time zone dates are shown in; the browser's when left out (`lib/dates.ts`). */
   timeZone?: string;
   /** Where the sidebar sits (`AppShell`). */
@@ -89,7 +92,7 @@ export function App({
       {/* Every icon is drawn at 16 px with a 1.75 stroke unless its control sizes it (docs/design.md). */}
       <LucideProvider size={16} strokeWidth={1.75}>
         <PathsProvider paths={paths}>
-          <TitleProvider onTitle={onTitle}>
+          <TitleProvider onTitle={onTitle} homeName={homeName}>
             <TasksApiProvider api={api} signIn={signIn}>
               <GivenTimeZone zone={timeZone}>
                 <Routes>
