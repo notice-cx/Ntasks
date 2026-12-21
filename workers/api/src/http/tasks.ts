@@ -198,8 +198,9 @@ async function labelRoute(context: ReadContext, query: Readonly<Record<string, s
  * progress whose holders worked on them that recently, and counts each group
  * in `activities`, as a read with `status` naming in_progress does.
  * `externalLinks=none` leaves every task's external links unread and empty,
- * which keeps a board of tasks carrying many long links small enough for the
- * store to keep in memory; the task page reads them. With `label` it is the
+ * but an approval's, whose pull request is part of what it asks; that keeps a
+ * board of tasks carrying many long links small enough for the store to keep
+ * in memory, and the task page reads them. With `label` it is the
  * label read above instead.
  */
 export async function boardRoute(context: ReadContext, url: URL): Promise<Response> {

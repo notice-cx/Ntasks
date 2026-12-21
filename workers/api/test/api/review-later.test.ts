@@ -273,6 +273,37 @@ describe('POST /api/tasks/:id/review-later', () => {
     expect(await engine.reviewTimes('person:alex', [asked.id])).toEqual([]);
   });
 
+  it('sets a pull-request approval aside from the board the web app reads, with the version it names', async () => {
+    const { created } = await engine.createTask(
+      project.id,
+      {
+        title: 'Merge the site',
+        requestApproval: { reason: 'It deploys the site.', pullRequest: 'https://github.com/example/site/pull/4' },
+      },
+      OWNER,
+    );
+    const gate = created[0]!.id;
+    const read = await get(alex, `/api/tasks?project=${project.id}&externalLinks=none`);
+    const rows = read.body.tasks as { id: string; proposalVersion: string | null; externalLinks: unknown[] }[];
+    const shown = rows.find((row) => row.id === gate)!;
+    expect(shown.proposalVersion).toBe(
+      (await get(alex, `/api/tasks/${gate}?project=${project.id}`)).body.proposalVersion,
+    );
+    // Only the approval keeps its links on a board read without them.
+    expect(rows.filter((row) => row.id !== gate).every((row) => row.externalLinks.length === 0)).toBe(true);
+
+    const at = new Date(Date.parse(time.now()) + 3_600_000).toISOString();
+    const set = await send(alex, 'POST', `/api/tasks/${gate}/review-later`, {
+      projectId: project.id,
+      at,
+      proposalVersion: shown.proposalVersion,
+    });
+    expect(set).toMatchObject({ status: 200, body: { reviewLater: at } });
+    const board = await get(alex, `/api/tasks?project=${project.id}&externalLinks=none`);
+    expect((board.body.reviewLater as Record<string, string>)[gate]).toBe(at);
+    await later(alex, (await engine.getTask(project.id, gate))!, null);
+  });
+
   it('never brings an answered request back as one waiting', async () => {
     const asked = await request({ title: 'Name the release' });
     const at = new Date(Date.parse(time.now()) + 3_600_000).toISOString();
