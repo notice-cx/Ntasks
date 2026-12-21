@@ -323,55 +323,88 @@ describe('the Epics tab', () => {
   });
 });
 
+/**
+ * The epic fixture with seven closed tasks under web-k3m9, the newest first:
+ * one retired and one done within the hour, then web-k3m9.1 as the fixture
+ * has it, then four closed a month or more ago.
+ */
+function closedHistorySeed() {
+  const seed = epicSeed();
+  const completed = seed.tasks.find((task) => task.id === 'web-k3m9.1')!;
+  const closedAt = new Date(Date.now() - HOUR).toISOString();
+  const history: FixtureTask[] = [
+    {
+      ...completed,
+      id: 'web-k3m9.6',
+      title: 'Retire the temporary redirect',
+      closedAt,
+      resolution: 'no-longer-needed',
+    },
+    { ...completed, id: 'web-k3m9.5', title: 'Verify the new route', closedAt },
+    completed,
+    {
+      ...completed,
+      id: 'web-k3m9.7',
+      title: 'Draft the sign-in checklist',
+      closedAt: new Date(Date.now() - 30 * DAY).toISOString(),
+    },
+    {
+      ...completed,
+      id: 'web-k3m9.8',
+      title: 'Review the old password rules',
+      closedAt: new Date(Date.now() - 45 * DAY).toISOString(),
+    },
+    {
+      ...completed,
+      id: 'web-k3m9.9',
+      title: 'Record the first pilot notes',
+      closedAt: new Date(Date.now() - 50 * DAY).toISOString(),
+    },
+    {
+      ...completed,
+      id: 'web-k3m9.10',
+      title: 'Read the old sign-in test results',
+      closedAt: new Date(Date.now() - 60 * DAY).toISOString(),
+    },
+  ];
+  seed.tasks.push(...history.filter((row) => row.id !== completed.id));
+  const closed = history.map(({ id, title, issueType, resolution, closedAt }) => ({
+    id,
+    title,
+    issueType,
+    resolution: resolution ?? null,
+    closedAt: closedAt!,
+  }));
+  return { seed, closed };
+}
+
+// Each test opens one page and follows at most one link: a test that starts
+// on the board and walks through every page in turn can take longer than the
+// five-second test timeout on a busy CI runner.
 describe('the project overview', () => {
-  it('opens from the sidebar and links to epic detail with progress and child task statuses', async () => {
-    const seed = epicSeed();
-    const completed = seed.tasks.find((task) => task.id === 'web-k3m9.1')!;
-    const closedAt = new Date(Date.now() - HOUR).toISOString();
-    const history: FixtureTask[] = [
-      {
-        ...completed,
-        id: 'web-k3m9.6',
-        title: 'Retire the temporary redirect',
-        closedAt,
-        resolution: 'no-longer-needed',
-      },
-      { ...completed, id: 'web-k3m9.5', title: 'Verify the new route', closedAt },
-      completed,
-      {
-        ...completed,
-        id: 'web-k3m9.7',
-        title: 'Draft the sign-in checklist',
-        closedAt: new Date(Date.now() - 30 * DAY).toISOString(),
-      },
-      {
-        ...completed,
-        id: 'web-k3m9.8',
-        title: 'Review the old password rules',
-        closedAt: new Date(Date.now() - 45 * DAY).toISOString(),
-      },
-      {
-        ...completed,
-        id: 'web-k3m9.9',
-        title: 'Record the first pilot notes',
-        closedAt: new Date(Date.now() - 50 * DAY).toISOString(),
-      },
-      {
-        ...completed,
-        id: 'web-k3m9.10',
-        title: 'Read the old sign-in test results',
-        closedAt: new Date(Date.now() - 60 * DAY).toISOString(),
-      },
-    ];
-    seed.tasks.push(...history.filter((row) => row.id !== completed.id));
+  it('opens from the sidebar and links to epic detail with its progress', async () => {
+    renderApp('/areas/docs', createFixtureTasksApi({ seed: closedHistorySeed().seed }));
+    const sidebar = await screen.findByRole('navigation', { name: 'Ntasks' });
+    fireEvent.click(await within(sidebar).findByRole('link', { name: /Example web app/ }));
+    await screen.findByRole('heading', { level: 1, name: 'Example web app' });
+    const epics = await screen.findByRole('region', { name: 'Open epics' });
+    expect(epics.querySelector('[data-project-epic="web-k3m9"] [data-project-epic-progress]')?.textContent).toBe(
+      '7 of 10 done',
+    );
+    const waiting = screen.getByRole('region', { name: 'Waiting for you' });
+    expect(within(waiting).getByRole('link', { name: /Approve sending the new sign-in page/ })).toBeTruthy();
+    expect(within(waiting).queryByRole('link', { name: /Remove the old sign-in page/ })).toBeNull();
+    // The next test opens the page this link names.
+    expect(
+      within(epics)
+        .getByRole('link', { name: /Ship the new sign-in page/ })
+        .getAttribute('href'),
+    ).toBe('/tasks/web-k3m9');
+  });
+
+  it('shows an epic’s child task statuses and reads its closed tasks a page at a time', async () => {
+    const { seed, closed } = closedHistorySeed();
     const base = createFixtureTasksApi({ seed });
-    const closed = history.map(({ id, title, issueType, resolution, closedAt }) => ({
-      id,
-      title,
-      issueType,
-      resolution: resolution ?? null,
-      closedAt: closedAt!,
-    }));
     let retryLast = false;
     const closedChildren = vi.fn(async (_id: string, _area: string, cursor: string) => {
       if (cursor === 'fifth') return { items: closed.slice(4, 5), nextCursor: 'sixth' };
@@ -383,7 +416,7 @@ describe('the project overview', () => {
       }
       return { items: closed.slice(6), nextCursor: null };
     });
-    renderApp('/tasks', {
+    renderApp('/tasks/web-k3m9', {
       ...base,
       task: async (...args) => {
         const detail = await base.task(...args);
@@ -393,16 +426,6 @@ describe('the project overview', () => {
       },
       closedChildren,
     });
-    const sidebar = await screen.findByRole('navigation', { name: 'Ntasks' });
-    fireEvent.click(await within(sidebar).findByRole('link', { name: /Example web app/ }));
-    const epics = await screen.findByRole('region', { name: 'Open epics' });
-    expect(epics.querySelector('[data-project-epic="web-k3m9"] [data-project-epic-progress]')?.textContent).toBe(
-      '7 of 10 done',
-    );
-    const waiting = screen.getByRole('region', { name: 'Waiting for you' });
-    expect(within(waiting).getByRole('link', { name: /Approve sending the new sign-in page/ })).toBeTruthy();
-    expect(within(waiting).queryByRole('link', { name: /Remove the old sign-in page/ })).toBeNull();
-    fireEvent.click(within(epics).getByRole('link', { name: /Ship the new sign-in page/ }));
     await screen.findByRole('heading', { level: 1, name: 'Ship the new sign-in page' });
     const children = await screen.findByRole('region', { name: 'Tasks' });
     expect(within(children).getByRole('img', { name: '7 of 10 done, 1 in progress, 2 blocked' })).toBeTruthy();
