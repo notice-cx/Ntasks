@@ -35,7 +35,7 @@ import { cardOptions, DecisionAnswer } from './tasks/decision-card';
 import { DecisionImpact } from './tasks/decision-impact';
 import { StepList } from './tasks/step-list';
 import { MarkdownText } from './tasks/task-markdown';
-import { usePageTitle } from '../lib/page-title';
+import { useHomeName, usePageTitle } from '../lib/page-title';
 
 const UNAVAILABLE = 'This sign-in cannot answer it.';
 
@@ -65,6 +65,7 @@ export function FocusRoute() {
   const location = useLocation();
   const navigate = useNavigate();
   const paths = usePaths();
+  const homeName = useHomeName();
   const scope = areaFilter(params);
   const areas = useTaskAreas();
   const area = areas.data?.find((entry) => entry.key === scope || entry.areaId === scope)?.key ?? scope;
@@ -76,7 +77,7 @@ export function FocusRoute() {
   const leave = origin || `${paths.board}?${queueParams}`;
   const backLabel =
     origin === paths.home
-      ? 'Back to Home'
+      ? `Back to ${homeName}`
       : origin === '' || origin === paths.waiting
         ? 'Back to queue'
         : origin.startsWith(`${paths.board}/`)

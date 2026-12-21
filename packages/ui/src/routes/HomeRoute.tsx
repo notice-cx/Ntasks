@@ -25,7 +25,7 @@ import { calendarDay, dayIn, useTimeZone } from '../lib/dates';
 import { formatInt, pullRequestName } from '../lib/format';
 import { markdownFirstParagraph, markdownPlainText } from '../lib/markdown-preview';
 import { NEW_AREA_STATE } from '../lib/page-state';
-import { usePageTitle } from '../lib/page-title';
+import { useHomeName, usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { statusMarkOfStored, STATUS_MARK_LABELS } from '../lib/symbols';
 import { actorLabel, modelLabel, RESOLUTION_LABELS } from '../lib/task-model';
@@ -35,6 +35,10 @@ import { GoalAssessment, GoalReading, goalTarget } from './GoalOutcome';
 const CARD = 'min-w-0 rounded-xl bg-surface inset-ring inset-ring-border';
 const LINK =
   'rounded-sm text-ink no-underline hover:underline hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-accent';
+/** An Area row's only item, laid across the two columns beside the Area on a wide screen. */
+const ITEM_WIDE = 'min-w-0 lg:col-span-2 lg:grid lg:grid-cols-subgrid lg:items-start';
+/** Its result, progress or status, in the second of those columns, level with its heading. */
+const FACTS_WIDE = 'min-w-0 lg:*:first:mt-0';
 const PROOF =
   'inline-flex min-h-11 w-fit items-center gap-1 rounded-sm text-label font-medium text-accent-text no-underline hover:underline hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-accent';
 const CONNECT_AGENT = 'https://ntasks.notice.cx/docs/agents#set-up-with-one-command';
@@ -56,7 +60,8 @@ export default function HomeRoute() {
   const read = useOperatorHome();
   const catalog = useTaskAreas().data;
   const asks = useVisibleHomeAsks(read.data, read.dataUpdatedAt || null);
-  usePageTitle('Home');
+  const name = useHomeName();
+  usePageTitle(name);
 
   if (!read.supported) return <Navigate replace to={paths.allTasks} />;
   const page = read.data;
@@ -71,11 +76,11 @@ export default function HomeRoute() {
     page.areas.every(({ goal }) => goal === null);
   return (
     <>
-      <TopBar title="Home" className="home-heading" />
+      <TopBar title={name} className="home-heading" />
       <div className="mx-auto w-full max-w-[1200px] min-w-0 px-4 pt-4 pb-10 sm:px-7 sm:pt-6 xl:px-12">
         {read.isError ? (
           <ReadFailed
-            title="Couldn't load Home"
+            title={`Couldn't load ${name}`}
             error={read.error}
             retrying={read.isFetching}
             onRetry={() => void read.refetch()}
@@ -264,7 +269,8 @@ function RequestCard({ ask }: { ask: HomeAsk }) {
         )}
         {stillWaiting.length > 0 && (
           <p className="mt-1 mb-0 text-sm text-ink-2 [overflow-wrap:anywhere]">
-            Still waiting after your answer · {stillWaiting.map((task) => task.title).join(', ')}
+            {formatInt(stillWaiting.length)} {stillWaiting.length === 1 ? 'task also waits' : 'tasks also wait'} on
+            other work · {stillWaiting.map((task) => task.title).join(', ')}
           </p>
         )}
         {ready.length > 0 ? (
@@ -292,6 +298,12 @@ function AreaRow({ area }: { area: HomeArea }) {
   const project = area.project?.status === 'closed' ? null : area.project;
   const work = standalone && !project ? standalone : null;
   const mark = work && statusMarkOfStored(work.status);
+  // A row with one item lays it across both columns beside the Area, its
+  // heading in the first and its result, progress or status in the second,
+  // so the row's right half is not left empty on a wide screen.
+  const wide = [goal, project, work].filter(Boolean).length === 1;
+  const item = wide ? ITEM_WIDE : 'min-w-0';
+  const facts = wide ? FACTS_WIDE : 'min-w-0';
   return (
     <article className="grid min-w-0 items-start gap-3 py-4 [overflow-wrap:anywhere] sm:gap-5 sm:py-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)_minmax(0,1.7fr)]">
       <h3 className="m-0 min-w-0 text-base font-semibold">
@@ -302,7 +314,7 @@ function AreaRow({ area }: { area: HomeArea }) {
         </Link>
       </h3>
       {goal && (
-        <div className="min-w-0">
+        <div className={item}>
           <h4 className="m-0 flex items-baseline gap-1.5 text-[15px]/snug font-semibold">
             <Target aria-hidden size={14} className="shrink-0 self-start mt-1 text-ink-3" />
             <Link to={paths.areaGoal(area.key, goal.id)} className={LINK}>
@@ -310,37 +322,41 @@ function AreaRow({ area }: { area: HomeArea }) {
               {goal.title}
             </Link>
           </h4>
-          <p className="mt-2 mb-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-ink-2">
-            {latest ? <GoalReading goal={goal} className="text-heading" /> : <GoalAssessment goal={goal} />}
-            <span>Target {goalTarget(goal.criterion, true)}</span>
-          </p>
-          <p className="mt-1 mb-0 text-meta text-ink-2">
-            {goal.criterion.measure} · {latest?.population ?? goal.criterion.population}
-            {latest && (
-              <>
-                {' '}
-                ·{' '}
-                <time dateTime={latest.observedAt}>
-                  {calendarDay(dayIn(Date.parse(latest.observedAt), zone), now, zone)}
-                </time>
-              </>
-            )}
-          </p>
+          <div className={facts}>
+            <p className="mt-2 mb-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm text-ink-2">
+              {latest ? <GoalReading goal={goal} className="text-heading" /> : <GoalAssessment goal={goal} />}
+              <span>Target {goalTarget(goal.criterion, true)}</span>
+            </p>
+            <p className="mt-1 mb-0 text-meta text-ink-2">
+              {goal.criterion.measure} · {latest?.population ?? goal.criterion.population}
+              {latest && (
+                <>
+                  {' '}
+                  ·{' '}
+                  <time dateTime={latest.observedAt}>
+                    {calendarDay(dayIn(Date.parse(latest.observedAt), zone), now, zone)}
+                  </time>
+                </>
+              )}
+            </p>
+          </div>
         </div>
       )}
-      {project && <ProjectSummary areaKey={area.key} project={project} />}
+      {project && <ProjectSummary areaKey={area.key} project={project} item={item} facts={facts} />}
       {work && mark ? (
-        <div className="min-w-0">
+        <div className={item}>
           <h4 className="m-0 text-[15px]/snug font-semibold">
             <Link to={paths.task(work.id)} className={LINK}>
               {work.title}
             </Link>
           </h4>
-          <p className="mt-1.5 mb-0 flex items-center gap-1.5 text-label text-ink-2">
-            <StatusMark status={mark} label={null} />
-            {STATUS_MARK_LABELS[mark]}
-            {work.assignee && <> · {actorLabel(work.assignee)}</>}
-          </p>
+          <div className={facts}>
+            <p className="mt-1.5 mb-0 flex items-center gap-1.5 text-label text-ink-2">
+              <StatusMark status={mark} label={null} />
+              {STATUS_MARK_LABELS[mark]}
+              {work.assignee && <> · {actorLabel(work.assignee)}</>}
+            </p>
+          </div>
         </div>
       ) : !goal && !project ? (
         <p className="m-0 text-sm text-ink-2">No current work to show.</p>
@@ -349,11 +365,21 @@ function AreaRow({ area }: { area: HomeArea }) {
   );
 }
 
-function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: string }) {
+function ProjectSummary({
+  project,
+  areaKey,
+  item,
+  facts,
+}: {
+  project: HomeProject;
+  areaKey: string;
+  item: string;
+  facts: string;
+}) {
   const paths = usePaths();
   const { total } = project.progress;
   return (
-    <div className="min-w-0">
+    <div className={item}>
       <h4 className="m-0 flex items-baseline gap-1.5 text-[15px]/snug font-semibold">
         <FolderKanban size={14} aria-hidden className="mt-1 shrink-0 self-start text-ink-3" />
         <Link to={paths.boundedProject(areaKey, project.id)} className={LINK}>
@@ -361,37 +387,39 @@ function ProjectSummary({ project, areaKey }: { project: HomeProject; areaKey: s
           {project.title}
         </Link>
       </h4>
-      {total > 0 ? (
-        <>
-          <SegmentedProgress progress={project.progress} className="my-2.5" />
-          <ProjectProgressLabels progress={project.progress} />
-        </>
-      ) : (
-        <p className="mt-1 mb-0 text-meta text-ink-2">No delivery tasks</p>
-      )}
-      {project.phases.length > 0 ? (
-        <ul className="mt-2 mb-0 grid list-none gap-1 p-0">
-          {project.phases.map((phase) => {
-            const complete = phase.progress.total > 0 && phase.progress.done === phase.progress.total;
-            return (
-              <li key={phase.id} className="flex min-w-0 items-baseline justify-between gap-2 text-meta text-ink-2">
-                <Link
-                  to={paths.task(phase.id)}
-                  className="flex min-w-0 items-center gap-1.5 text-inherit hover:underline focus-visible:outline-2 focus-visible:outline-accent"
-                >
-                  <span className="w-3 shrink-0">
-                    {complete ? <StatusMark status="done" label="Phase complete" size={12} /> : null}
+      <div className={facts}>
+        {total > 0 ? (
+          <>
+            <SegmentedProgress progress={project.progress} className="my-2.5" />
+            <ProjectProgressLabels progress={project.progress} />
+          </>
+        ) : (
+          <p className="mt-1 mb-0 text-meta text-ink-2">No delivery tasks</p>
+        )}
+        {project.phases.length > 0 ? (
+          <ul className="mt-2 mb-0 grid list-none gap-1 p-0">
+            {project.phases.map((phase) => {
+              const complete = phase.progress.total > 0 && phase.progress.done === phase.progress.total;
+              return (
+                <li key={phase.id} className="flex min-w-0 items-baseline justify-between gap-2 text-meta text-ink-2">
+                  <Link
+                    to={paths.task(phase.id)}
+                    className="flex min-w-0 items-center gap-1.5 text-inherit hover:underline focus-visible:outline-2 focus-visible:outline-accent"
+                  >
+                    <span className="w-3 shrink-0">
+                      {complete ? <StatusMark status="done" label="Phase complete" size={12} /> : null}
+                    </span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{phase.title}</span>
+                  </Link>
+                  <span className="nums whitespace-nowrap">
+                    {formatInt(phase.progress.done)} of {formatInt(phase.progress.total)} done
                   </span>
-                  <span className="min-w-0 [overflow-wrap:anywhere]">{phase.title}</span>
-                </Link>
-                <span className="nums whitespace-nowrap">
-                  {formatInt(phase.progress.done)} of {formatInt(phase.progress.total)} done
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
+      </div>
     </div>
   );
 }

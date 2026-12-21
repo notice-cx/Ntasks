@@ -3,6 +3,7 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { fixtureSeed } from '../src/api/fixture-data';
 import { createFixtureTasksApi } from '../src/fixture';
 import { NtasksApp } from '../src/index';
 import { pageTitle, TITLE_LENGTH, TITLE_SUFFIX } from '../src/lib/page-title';
@@ -88,5 +89,36 @@ describe('the pages’ titles', () => {
     );
     await waitFor(() => expect(titles.at(-1)).toBe('Settings — Ntasks'));
     expect(document.title).toBe('Example Tower');
+  });
+
+  it('call Home what a host with a Home of its own names it, in its heading, its title and the link to it', async () => {
+    const titles: string[] = [];
+    render(
+      <MemoryRouter initialEntries={['/tasks']}>
+        <Routes>
+          <Route
+            path="/tasks/*"
+            element={
+              <NtasksApp
+                api={createFixtureTasksApi({ seed: fixtureSeed(Date.now(), true) })}
+                homeName="Tasks"
+                onTitle={(title) => titles.push(title)}
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tasks' })).toBeTruthy();
+    await waitFor(() => expect(titles.at(-1)).toBe('Tasks — Ntasks'));
+    expect(screen.getByRole('link', { name: 'Tasks' }).getAttribute('href')).toBe('/tasks');
+    expect(screen.queryByRole('link', { name: 'Home' })).toBeNull();
+  });
+
+  it('call Home Home when the host names it nothing', async () => {
+    renderApp('/tasks', createFixtureTasksApi({ seed: fixtureSeed(Date.now(), true) }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeTruthy();
+    await titled('Home — Ntasks');
+    expect(screen.getByRole('link', { name: 'Home' }).getAttribute('href')).toBe('/tasks');
   });
 });

@@ -39,6 +39,7 @@ const person: TokenSource = {
 | `theme` | `system` | `light`, `dark`, or `system`, which follows the system's preference while the page is open |
 | `api` | none | Calls to read and write through in place of `apiOrigin` and `tokenSource`, such as `createFixtureTasksApi()` ([Invented tasks](#invented-tasks)) |
 | `onTitle` | none | Receives each page's title, such as `web-b2r6 · Fix the reset link — Ntasks`, in place of the app setting the document's title, so the host keeps its own tab title |
+| `homeName` | `Home` | What the front page is called in its heading, its page title and the sidebar link to it, so a host with a Home of its own can call this one `Tasks` |
 | `sidebar` | `beside` | `beside` draws the app's sidebar beside its pages, where its own Sidebar button hides it until the one at the start of each page's top bar shows it again, and on a phone behind that top-bar button. `sheet` keeps it behind that button at every width, for a host page with its own navigation beside the app; the pages then fill the host's area |
 
 ### Addresses
