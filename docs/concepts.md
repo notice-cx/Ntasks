@@ -227,6 +227,11 @@ stay standalone with a **discovered from** link and the `independent` label.
 Use **related** for other connections and a blocking link only when one
 task must wait for the other.
 
+Not every finding becomes a task. A small one is fixed in the change that
+found it, and a minor one waits as a line on its Area's Small fixes list, one
+open task with the `small-fixes` label
+([Findings along the way](agents.md#findings-along-the-way)).
+
 An open finding still needs a scope decision when it has a **discovered
 from** link, no parent and no `independent` label. Even one such finding
 keeps the source work from closing as done. If the source is an epic, it

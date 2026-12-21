@@ -2,9 +2,10 @@
 type: bug
 ---
 
-<!-- Set parent for a bug the original task must fix. For a separate bug
-discovered during that work, use discovered_from and give a standalone
-bug the independent label. -->
+<!-- Set parent for a bug the original task must fix. Fix a small separate
+bug in the current change, or put a minor one (priority 3 or 4) on its Area's
+Small fixes list, as Findings along the way in get_task_guide says. File any
+other separate bug with discovered_from and the independent label. -->
 
 <!-- Replace bracketed prompts and omit optional sections the bug does not need. Use the frontmatter as task fields, the first heading as title, the body as description and the Acceptance checklist as the separate acceptance field. -->
 

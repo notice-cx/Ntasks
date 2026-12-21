@@ -365,19 +365,13 @@ close_task       { "task": "web-a1b2", "reason": "Fixed the redirect; the test p
 
 For each call in a multi-workspace connection, pass the `workspaceId` from `list_workspaces` as `workspace`.
 
-Give each independent outcome a task ID, including new requests during
-a session. Search with `list_tasks` first. Reuse a task only when it covers
-that outcome. Otherwise use `create_task` or `create_tasks` before starting,
+Give each request a task ID, including new requests during a session.
+Search with `list_tasks` first. Reuse a task only when it covers that
+outcome. Otherwise use `create_task` or `create_tasks` before starting,
 delegating or reporting the work. Check every returned ID and `parent`
 and resolve individual failures. Standalone work returns `parent: null`.
-Several tasks can share a pull request.
-
-- When a finding is required to finish the current task, file it with that
-  task as `parent`. Omit `discovered_from` for that same task.
-- When a finding can finish separately, file it without a parent, set
-  `discovered_from` to the source task and add the `independent` label.
-- Use `related` for other connections and `depends_on` only when work
-  actually has to wait.
+Several tasks can share a pull request. Something found along the way gets
+a task only when [Findings along the way](#findings-along-the-way) says so.
 
 If an open task grows into several pieces of work, use `update_task` with
 `promote_to_epic: true` and file or move the pieces under the same ID.
@@ -424,5 +418,42 @@ link_tasks  { "task": "web-a1b2.4", "to": "web-a1b2.2", "type": "merges-after" }
 
 The claim's answer lists `web-a1b2.2` in `overlaps` when its holder recorded
 the same file; the link then shows on both tasks.
+
+## Findings along the way
+
+A finding is something an agent notices while working on a task that the
+task does not ask for, such as a broken link in a file it is editing. A
+finding takes the first of three paths that fits:
+
+1. **Fix it in the current change** when it takes under about 15 minutes,
+   belongs in the same repository and needs no production access and no
+   owner decision. No task is filed; the close reason names the fix.
+2. **Add it to the Area's Small fixes list** when it would be priority 3 or
+   4, the agent cannot fix it now, and it needs no production access, owner
+   decision or spending. No task is filed.
+3. **File it as its own task** in every other case: a bug that matters
+   (priority 0 to 2), or anything that needs the owner, production access or
+   spending. Give it the current task as `parent` when that task needs it,
+   or `discovered_from` and the `independent` label when it can finish
+   separately.
+
+The Small fixes list is one open task per Area titled "Clear the small fixes
+list", with the `small-fixes` label and priority 3. Each unchecked line of its
+acceptance criteria is one fix, with the repository, the path and the task it
+was found in:
+
+```text
+list_tasks   { "area": "web", "labels": ["small-fixes"] }
+update_task  { "task": "web-c3d4", "acceptance": "- [ ] Fix the broken Pricing link in the footer (example/web, src/footer.tsx; found in web-a1b2)\n- [ ] Correct the sign-in page's tab title (example/web, src/sign-in.tsx; found in web-a1b2.4)" }
+```
+
+To add a line, an agent reads the list, sends every line it had with the new
+one at the end, and reads it back to confirm the line is there. When the Area
+has no open list, it files one with `create_task`. An agent checks the list
+when it starts work in an Area. If the list has lines, the agent finishes its
+own task, then claims the list in the same session,
+fixes its lines and closes it with a check for each line: the commit that
+fixed it, or the ID of the task a larger line became. The next finding after
+that starts a new list.
 
 Read `get_task_guide` for the current workflow, including how to write tasks and ask for decisions, approvals or steps. [Writing a task](concepts.md#writing-a-task)

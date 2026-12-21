@@ -307,7 +307,7 @@ maintainer, connected to that deployment, follows these rules:
   Before drafting, call `get_task_template` for the matching
   [task template](docs/agents.md#task-templates), including `human_action`
   for steps that unblock separate work.
-- Give each distinct request or discovery a task ID before starting, delegating or reporting it. Search first and verify every creation result. Several tasks may share a pull request. Define work in the title, description and acceptance. Comments, notes, handovers and `next` are for context, evidence and pointers to work already filed.
+- Give each distinct request a task ID before starting, delegating or reporting it. A finding takes the first path that fits: fix it in your current change when it takes under about 15 minutes, stays in this repository and needs no production access or owner decision; put it on the `nt` Area's Small fixes list when it would be priority 3 or 4; otherwise file it as its own task ([Findings along the way](docs/agents.md#findings-along-the-way)). Search first and verify every creation result. Several tasks may share a pull request. Define work in the title, description and acceptance. Comments, notes, handovers and `next` are for context, evidence and pointers to work already filed.
 - When you recommend a concrete change, act on existing authorization.
   If the owner must decide whether to proceed, ask alongside the recommendation
   and keep the decision on a linked task until answered. When the owner asks

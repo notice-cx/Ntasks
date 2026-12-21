@@ -634,8 +634,9 @@ together are refused.
 
 ### Filing discovered work
 
-For work required to finish the current task, set `parent` to its ID and omit
-`discovered_from` for that same task. For a separate standalone finding, set
+[Findings along the way](agents.md#findings-along-the-way) says which
+findings get a task. For work required to finish the current task, set
+`parent` to its ID and omit `discovered_from` for that same task. For a separate standalone finding, set
 `discovered_from` to the source and include `independent` in `labels`. Use
 `related` for other connections and `depends_on` for a task that must wait.
 
