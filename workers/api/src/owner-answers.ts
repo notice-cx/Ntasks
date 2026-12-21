@@ -68,6 +68,7 @@ export const MAINTENANCE = NOTICEOS_METADATA.maintenance;
 export const MAINTENANCE_ACTIONS = Object.freeze([
   'answer',
   'revise',
+  'approved',
   'declined',
   'owner_performed',
   'accepted',
@@ -82,7 +83,23 @@ export type MaintenanceAction = (typeof MAINTENANCE_ACTIONS)[number];
 
 /** The actions that record an answer the owner gave; the others maintain a request with evidence. */
 function isOwnerAnswer(action: MaintenanceAction): boolean {
-  return action === 'answer' || action === 'declined' || action === 'owner_performed' || action === 'accepted';
+  return (
+    action === 'answer' ||
+    action === 'approved' ||
+    action === 'declined' ||
+    action === 'owner_performed' ||
+    action === 'accepted'
+  );
+}
+
+/** The refusal of a relayed answer to an approval that names no decision. An
+ * approval grants permission only when the sender names it approved, so an
+ * answer such as "wait for the backup" never reads as one. */
+function undecidedApproval(task: Task): never {
+  return refuseAnswer(
+    'action',
+    `${task.id} is an approval, and answer names no decision on it. Send approved when the owner approved its request, declined when they refused it, or owner_performed when they did it themselves. An answer that is none of these, such as asking you to wait, leaves the approval open: record nothing.`,
+  );
 }
 
 /**
@@ -1106,7 +1123,7 @@ export function checkMaintenance(op: TaskMaintenance): void {
     }
     if ([op.quote, op.source, op.option].some((value) => value !== undefined))
       refuse(
-        'Use quote and source with revise, answer, declined, accepted or owner_performed. Only answer takes an option.',
+        'Use quote and source with revise, answer, approved, declined, accepted or owner_performed. Only answer takes an option.',
       );
   }
   if (op.action === 'release') {
@@ -1248,8 +1265,9 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       'source',
       'The owner disputed the answer recorded from this source; record their new answer with its own source.',
     );
-  if (declined && !gate)
-    return refuseAnswer('action', `declined is for an approval, and ${task.id} is not one; send action answer.`);
+  if ((declined || op.action === 'approved') && !gate)
+    return refuseAnswer('action', `${op.action} is for an approval, and ${task.id} is not one; send action answer.`);
+  if (op.action === 'answer' && gate && task.steps === null) return undecidedApproval(task);
   if (performed && !gate)
     return refuseAnswer(
       'action',
@@ -1260,7 +1278,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       'action',
       `accepted closes a task as done, and ${task.id} is a request to the owner; send answer, owner_performed or declined.`,
     );
-  if (op.action === 'answer' && task.steps !== null)
+  if ((op.action === 'answer' || op.action === 'approved') && task.steps !== null)
     return refuseAnswer(
       'action',
       `${task.id} asks the owner to do steps, not to approve; record their report that they did them with owner_performed, or declined.`,
@@ -1415,7 +1433,7 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
       // force rather than standing as one: a dispute looks past it.
       ...(performed && closed ? { follows: true } : {}),
       ...(correcting ? { correctedClose: true } : {}),
-      permission: op.action === 'answer' && gate ? 'approved-scope-only' : 'none',
+      permission: op.action === 'approved' && gate ? 'approved-scope-only' : 'none',
     };
   }
   const disposition = ownerAnswer
@@ -1521,9 +1539,10 @@ function landedAnswer(
   const pullRequest = gatedPullRequest(gate);
   if (pullRequest === null) return null;
   // A dispute keeps the record it withdraws, marked disputed.
+  // A person's own approval is recorded as answer, an approval an agent relays as approved.
   const answer = isRecord(record.disputed)
     ? 'withdrawn'
-    : record.action === 'answer'
+    : record.action === 'answer' || record.action === 'approved'
       ? 'approved'
       : record.action === 'owner_performed'
         ? 'performed'

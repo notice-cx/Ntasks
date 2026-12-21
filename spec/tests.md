@@ -16,6 +16,9 @@ protocol appears in neither table.
 | STATE-1 | `workers/api/test/schema.test.ts` › "refuses a status the model does not have" |
 | STATE-1 | `workers/api/test/schema.test.ts` › "refuses a closed task that does not record its close" |
 | STATE-2 | `workers/api/test/engine/ready.test.ts` › "keeps an existing task open when a new link makes it wait" |
+| STATE-2 | `workers/api/test/parked-return.test.ts` › "returns to open once the date passes, in its history and the change feed, ready and waiting for its person" |
+| STATE-2 | `workers/api/test/parked-return.test.ts` › "waits for a date still ahead, and leaves a task parked with no date parked" |
+| STATE-2 | `workers/api/test/parked-return.test.ts` › "comes back after a restart that found it overdue with no alarm set" |
 | STATE-3 | `workers/api/test/engine/ready.test.ts` › "holds a task until every task blocking it is closed" |
 | STATE-3 | `workers/api/test/engine/ready.test.ts` › "holds every descendant of a blocked parent, at any depth, and only while the parent is open" |
 | STATE-3 | `workers/api/test/engine/ready.test.ts` › "holds a task labelled human only by its own links, not by a waiting parent, and holds the tasks under it" |
@@ -57,6 +60,7 @@ protocol appears in neither table.
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "decides again when the epic’s criteria change between its read and its batch" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes the epics above the 70 tasks one write closes together" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes an epic, naming the closed task that moved into it" |
+| STATE-22 | `workers/api/test/engine/epics.test.ts` › "leaves an ordinary epic open while a task under it is parked" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes the epic above when a close by a person replaces its own close of an epic under it" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "with no task under it, even once its only task moves out" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "labelled keep-open" |

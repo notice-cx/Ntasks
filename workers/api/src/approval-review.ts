@@ -5,8 +5,10 @@ export function objectOrNull(value: Json | undefined): JsonObject | null {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as JsonObject) : null;
 }
 
-/** The actions that record an owner's answer, as the answer record names them. */
-export const OWNER_ANSWERS: readonly Json[] = ['answer', 'declined', 'owner_performed'];
+/** The actions that record an owner's answer, as the answer record names them. An approval is
+ * recorded as approved when an agent relays it, and as answer when a person gives it or in a
+ * record kept from before approved existed. */
+export const OWNER_ANSWERS: readonly Json[] = ['answer', 'approved', 'declined', 'owner_performed'];
 
 export function approvalReviewReason(task: Pick<Task, 'type' | 'status' | 'close' | 'metadata'>): string | undefined {
   if (task.type !== 'gate' || task.status !== 'closed' || task.close?.resolution !== 'wont-do') return;

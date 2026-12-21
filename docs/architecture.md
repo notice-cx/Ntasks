@@ -55,7 +55,7 @@ flowchart LR
 | Part | Code | Built |
 |---|---|---|
 | Worker | [`workers/api/src/worker.ts`](../workers/api/src/worker.ts), [`index.ts`](../workers/api/src/index.ts), [`workspaces.ts`](../workers/api/src/workspaces.ts) | The health check at `/healthz`, sign-in, the MCP endpoint and the GitHub receiver ([`github.ts`](../workers/api/src/github.ts)); signs each API request in, picks the workspace it reaches, and hands it to that workspace's task store with its sender |
-| Task store | [`workers/api/src/store/`](../workers/api/src/store/), [`github-check.ts`](../workers/api/src/github-check.ts), [`approval-github.ts`](../workers/api/src/approval-github.ts) | The Durable Object that holds one workspace's tasks, applies its schema and answers repeated reads from memory; as the workspace's GitHub App, it asks GitHub about work waiting for a merge or a deploy, and posts each answer to an approval that gates a pull request on it, turning on its auto-merge for a person's approval |
+| Task store | [`workers/api/src/store/`](../workers/api/src/store/), [`parked.ts`](../workers/api/src/parked.ts), [`github-check.ts`](../workers/api/src/github-check.ts), [`approval-github.ts`](../workers/api/src/approval-github.ts) | The Durable Object that holds one workspace's tasks, applies its schema and answers repeated reads from memory; on its alarm, it returns tasks parked until a date to open once the date passes; as the workspace's GitHub App, it asks GitHub about work waiting for a merge or a deploy, and posts each answer to an approval that gates a pull request on it, turning on its auto-merge for a person's approval |
 | Task store schema | [`workers/api/src/store/migrations/`](../workers/api/src/store/migrations/) | The tables and the rules the database enforces ([The task store](task-store.md)) |
 | Sign-in schema | [`workers/api/migrations/`](../workers/api/migrations/) | The tables of sign-in and of workspaces, their members and invitations, in D1 ([Sign-in](sign-in.md#tables)) |
 | Task model | [`packages/domain/src/`](../packages/domain/src/) | The task id format, the vocabulary and the engine contract |
@@ -221,12 +221,15 @@ They are what lets many agents work on one graph without corrupting it.
 5. **The server decides readiness and epic completion.** Dependencies,
    statuses and pending approvals are evaluated by the Worker, never by a
    client. The last child can close its Project when every descendant is
-   closed, or an ordinary epic when every child is closed and the epic
-   has no unchecked criteria. A `keep-open` label or a finding that still
-   needs a scope decision keeps the source Project or epic open. Such a
-   finding also keeps its source work from closing as done. Open work
-   returning to a closed Project reopens it. Other epics reopen with a
-   child if Ntasks closed them. [Epics](concepts.md#epics) and [discovered
+   closed or parked (status `deferred`) and at least one is closed, or an
+   ordinary epic when every child is closed and the epic has no unchecked
+   criteria. A `keep-open` label or a finding that still needs a scope
+   decision keeps the source Project or epic open. Such a finding also
+   keeps its source work from closing as done. Open work returning to a
+   closed Project reopens it, including a parked task that someone opens
+   again or whose date passes. Other epics reopen with a child if Ntasks
+   closed them. A task parked with a date returns to open when that date
+   passes, as a change Ntasks records. [Epics](concepts.md#epics) and [discovered
    work](concepts.md#discovered-work) describe these rules.
 6. **Reopening keeps history.** A reopened task keeps its earlier closes and
    their evidence.

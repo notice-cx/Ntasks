@@ -35,18 +35,41 @@ const setDocumentTitle = (title: string) => {
 
 const TitleSetter = createContext<(title: string) => void>(setDocumentTitle);
 
+/** The front page's name when the host gives none. */
+export const HOME_NAME = 'Home';
+const HomeName = createContext(HOME_NAME);
+
 /**
  * Where the pages' titles go: to `onTitle` when the host passes one, in place
- * of the document's title, and otherwise to the document's title.
+ * of the document's title, and otherwise to the document's title. `homeName`
+ * is what the front page is called, in its heading, its title and the links
+ * to it, so a host with a Home of its own can call this one Tasks.
  */
-export function TitleProvider({ onTitle, children }: { onTitle?: (title: string) => void; children: ReactNode }) {
+export function TitleProvider({
+  onTitle,
+  homeName = HOME_NAME,
+  children,
+}: {
+  onTitle?: (title: string) => void;
+  homeName?: string;
+  children: ReactNode;
+}) {
   // A host may pass a new function on every render; the pages keep one setter.
   const latest = useRef(onTitle);
   useLayoutEffect(() => {
     latest.current = onTitle;
   });
   const set = useRef((title: string) => (latest.current ?? setDocumentTitle)(title)).current;
-  return <TitleSetter.Provider value={set}>{children}</TitleSetter.Provider>;
+  return (
+    <TitleSetter.Provider value={set}>
+      <HomeName.Provider value={homeName.trim() || HOME_NAME}>{children}</HomeName.Provider>
+    </TitleSetter.Provider>
+  );
+}
+
+/** What the front page is called: `Home`, or the name the host gave it. */
+export function useHomeName(): string {
+  return useContext(HomeName);
 }
 
 /** Sets the page's title, as `pageTitle` writes it, while the page shows. */

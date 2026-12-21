@@ -69,8 +69,9 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
   description:
     'Record an answer the owner gave you in conversation, or maintain a human request with evidence. Read get_task first. ' +
     'For a change to existing agent work, use revise with proposal_version, quote, source, the updated description and complete acceptance including the new unchecked outcome. This grants no permission. ' +
-    'An answer: action answer (declined or owner_performed on an approval), proposal_version (the proposalVersion get_task returned for the proposal you showed the owner), quote (their exact words), source (where they said it) and, on a task with choices, the option they chose. ' +
-    'Nothing reads the quote: name the option yourself. It is recorded as relayed by you; the owner can dispute a relayed approval, which reopens it. A refusal names the argument at fault. ' +
+    'An answer: action answer, proposal_version (the proposalVersion get_task returned for the proposal you showed the owner), quote (their exact words), source (where they said it) and, on a task with choices, the option they chose. ' +
+    'On an approval, name the owner’s decision as the action: approved when they approved its request, declined when they refused it, owner_performed when they did it themselves. answer is refused on an approval. When they said anything else, such as to wait, record nothing and leave the approval open. ' +
+    'Nothing reads the quote: name the option or decision yourself. It is recorded as relayed by you; the owner can dispute a relayed approval, which reopens it. A refusal names the argument at fault. ' +
     'When the owner calls a task done although some of its criteria are unmet: action accepted, with met, the criteria they found met; it closes as done, accepted by them over the rest, and they can dispute it. Only the owner waives a criterion. ' +
     'Maintenance, with explanation and evidence: obsolete, superseded or duplicate (with duplicate_of) retires a request, and completed one that other work did, unless it is an approval, a request to do steps or a decision; routine takes off the human label; release frees an assignment whose holder stopped. ' +
     'For a closed approval with reviewReason, correct in place using obsolete, superseded or declined with explanation and evidence. A decline also needs the exact quote and source. Never reopen it to correct history. ' +
@@ -118,13 +119,13 @@ export const RECONCILE_TASK: TaskTool = Object.freeze({
         type: 'string',
         maxLength: 1000,
         description:
-          'For revise, answer, declined, owner_performed or accepted: the owner’s exact words, recorded as given.',
+          'For revise, answer, approved, declined, owner_performed or accepted: the owner’s exact words, recorded as given.',
       },
       source: {
         type: 'string',
         maxLength: 512,
         description:
-          'For revise, answer, declined, owner_performed or accepted: where the owner said it, such as a conversation URL, claude-code:session/<session id> or comment:<id>.',
+          'For revise, answer, approved, declined, owner_performed or accepted: where the owner said it, such as a conversation URL, claude-code:session/<session id> or comment:<id>.',
       },
       explanation: {
         type: 'string',

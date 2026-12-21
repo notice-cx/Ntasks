@@ -41,7 +41,7 @@ async function withApproval(context: Context, labels: readonly string[] = []): P
 async function relayApproval(context: Context, gate: string, from = source()): Promise<void> {
   answered(
     await context.setup().relay(gate, {
-      action: 'answer',
+      action: 'approved',
       proposalVersion: await proposalOf(context, gate),
       quote: 'Yes, deploy it.',
       source: from,
@@ -54,7 +54,7 @@ async function relayApproval(context: Context, gate: string, from = source()): P
 async function approveUnderTest(context: Context, gate: string): Promise<Outcome<unknown>> {
   if (context.binding === 'http') return asPerson(context).decide(gate, { kind: 'approve' });
   return context.api().relay(gate, {
-    action: 'answer',
+    action: 'approved',
     proposalVersion: await proposalOf(context, gate),
     quote: 'Approved.',
     source: source(),
@@ -212,7 +212,7 @@ export const human: readonly Check[] = [
       const api = context.api();
       const before = await snapshot(api, gate);
       const proposalVersion = await proposalOf(context, gate);
-      for (const action of ['answer', 'declined'] as const)
+      for (const action of ['approved', 'declined'] as const)
         refused(
           await api.relay(gate, { action, proposalVersion, quote: 'Changed my mind.', source: source() }),
           `relaying ${action} on the closed approval ${gate}`,
@@ -396,7 +396,7 @@ export const human: readonly Check[] = [
       } else {
         const proposalVersion = await proposalOf(context, request);
         refused(
-          await api.relay(request, { action: 'answer', proposalVersion, quote: 'Yes.', source: source() }),
+          await api.relay(request, { action: 'approved', proposalVersion, quote: 'Yes.', source: source() }),
           `relaying an approval of ${request}`,
         );
         refused(
@@ -826,6 +826,52 @@ export const human: readonly Check[] = [
     },
   },
   {
+    id: 'auth-4-approval-needs-a-named-decision',
+    rule: 'AUTH-4',
+    level: 'human',
+    title:
+      'A relayed answer on an approval that names no decision is refused and leaves it open; approved and declined each record their own outcome',
+    async run(context) {
+      const api = context.api();
+      const { gate } = await withApproval(context);
+      const before = await snapshot(api, gate);
+      refused(
+        await api.relay(gate, {
+          action: 'answer',
+          proposalVersion: await proposalOf(context, gate),
+          quote: 'Wait for the scheduled backup.',
+          source: source(),
+        }),
+        `relaying an answer that names no decision on the approval ${gate}`,
+      );
+      await unchanged(api, gate, before, 'the refused answer');
+      same((await taskOf(api, gate)).status, 'open', `${gate}'s status after the refused answer`);
+      for (const [action, option, status] of [
+        ['approved', 'approve', 'closed'],
+        ['declined', 'decline', 'closed'],
+      ] as const) {
+        const asked = await withApproval(context);
+        const quote = action === 'approved' ? 'Yes, deploy it.' : 'No, not this week.';
+        const from = source();
+        answered(
+          await api.relay(asked.gate, {
+            action,
+            proposalVersion: await proposalOf(context, asked.gate),
+            quote,
+            source: from,
+          }),
+          `relaying ${action} on ${asked.gate}`,
+        );
+        const read = await taskOf(api, asked.gate);
+        same(
+          [read.status, read.answer?.option, read.answer?.quote, read.answer?.source],
+          [status, option, quote, from],
+          `${asked.gate}'s status, recorded decision, quote and source after ${action}`,
+        );
+      }
+    },
+  },
+  {
     id: 'auth-5-dispute-reopens-a-relayed-approval',
     rule: 'AUTH-5',
     level: 'human',
@@ -846,7 +892,7 @@ export const human: readonly Check[] = [
       expect(told.comments.length > comments, `${task} was not told to stop`);
       refused(
         await context.setup().relay(gate, {
-          action: 'answer',
+          action: 'approved',
           proposalVersion: await proposalOf(context, gate),
           quote: 'Yes, deploy it.',
           source: from,

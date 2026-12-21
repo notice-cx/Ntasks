@@ -189,6 +189,23 @@ it('marks a phase complete only once it closes, even when parked work is all it 
   expect(within(areas).queryByRole('img', { name: 'Phase complete' })).toBeNull();
 });
 
+it('says which tasks an answer alone leaves waiting, because they also wait on other work', async () => {
+  const { api, decision, independent, waiting } = planningFixture();
+  api.state.tasks.push({
+    ...waiting,
+    id: 'web-trail',
+    title: 'Bring back interactive trail maps',
+    dependencies: [
+      { id: decision.id, type: 'blocks', title: null, status: null },
+      { id: independent.id, type: 'blocks', title: null, status: null },
+    ],
+  });
+  renderApp('/tasks', api);
+  const asks = await screen.findByRole('region', { name: 'Waiting for you' });
+  expect(within(asks).getByText('1 task also waits on other work · Bring back interactive trail maps')).toBeTruthy();
+  expect(within(asks).getByText('Ready after answering · Schedule the pilot sessions')).toBeTruthy();
+});
+
 it('refreshes Home and the sidebar together for remote changes while the tab is visible', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {

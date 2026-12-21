@@ -535,8 +535,14 @@ and MUST leave it only through a reopen.
 **STATE-2.** <a id="state-2"></a>A task that waits on another through a
 `blocks` link keeps the status `open`. A server MUST NOT set `blocked`
 because of a link; `blocked` records a reason outside the task graph, such
-as a missing credential ([OQ-5](open-questions.md#oq-5)). `deferred` sets a
-task aside until a time ([OQ-4](open-questions.md#oq-4)).
+as a missing credential ([OQ-5](open-questions.md#oq-5)). `deferred` parks
+a task, which is then not ready work ([STATE-3](#state-3)). When a parked
+task's `deferUntil` time passes, the server SHOULD set its status to
+`open` itself, as a change recorded in its history like any other, under
+the actor the server records its own changes under ([AUTH-2](#auth-2));
+Ntasks does. A parked task with no `deferUntil` MUST stay `deferred` until
+a sender changes its status. A `deferUntil` time on a task that is not parked only keeps it
+out of ready work until then ([OQ-4](open-questions.md#oq-4)).
 
 ### 4.2 Ready work
 
@@ -647,8 +653,10 @@ rule before closing the epic. The close:
 - carries no proof ([INV-7](#inv-7)), clears the epic's work in hand
   ([STATE-13](#state-13)), and goes through even when someone holds the epic.
 
-An epic with no children, and an epic labelled `keep-open`, MUST NOT close
-this way. When the epic is a child of another epic, the server MUST then
+A child with status `deferred` is not closed, so it keeps the epic open;
+the [planning extension](#84-optional-area-planning) counts parked work as
+finished in a bounded Project. An epic with no children, and an epic
+labelled `keep-open`, MUST NOT close this way. When the epic is a child of another epic, the server MUST then
 apply this rule to that epic in the same transaction. When a change leaves
 an epic the server closed this way with a child that is not closed, such
 as a reopened child or a new one, the server MUST reopen the epic in the
@@ -1141,11 +1149,17 @@ the project list and its progress or promote an existing top-level epic
 through the Area's write permission. Promotion preserves task identity,
 history and dependencies. A Project's description records its outcome.
 Any separate verification belongs on a child task, with its evidence.
-When the last open child closes and every descendant is closed, Ntasks
+When the last unfinished child closes or is parked and every descendant
+is closed or parked ([STATE-2](#state-2)), with at least one closed, Ntasks
 closes the Project unless it is labelled `keep-open` or has a pending
-[scope decision on discovered work](#ext-5). A Project reopens
-when open work returns under it, including after a manual close. Other
-epics follow the [core epic rules](#state-22). Ordinary
+[scope decision on discovered work](#ext-5). The epics under a Project
+close the same way. A Project reopens when open work returns under it,
+including a parked task whose date passes, and including after a manual
+close. The reference implementation verifies closing with parked work
+through its [epic cases](../workers/api/test/engine/epics.test.ts) and the
+return of a parked task through its
+[parked-return cases](../workers/api/test/parked-return.test.ts). Other epics follow the [core epic rules](#state-22), in which a
+parked child is not closed. Ordinary
 tasks can still be filed directly in the Area.
 
 The reference implementation verifies promotion, access and progress

@@ -358,19 +358,19 @@ ORDER BY id`;
 /** The most times one write checks an epic as it climbs from the tasks it changes, so a parent chain that loops, as an import could leave, still ends. */
 const EPIC_CHECKS = 8;
 
-/** The open work in a Project, accounting for the placements a batch has yet to write. */
+/** The open work in a Project, accounting for the placements a batch has yet to write. A parked task is not open work here. */
 const OPEN_PROJECT_DESCENDANT = `EXISTS (
-  WITH RECURSIVE under(id, closed) AS (
+  WITH RECURSIVE under(id, settled) AS (
     VALUES (?1, 1)
     UNION
-    SELECT child.id, child.status = 'closed'
+    SELECT child.id, child.status IN ('closed', 'deferred')
     FROM under CROSS JOIN tasks child INDEXED BY tasks_by_parent ON child.parent_id = under.id
     WHERE child.area_id = ?2 AND child.id NOT IN (SELECT value FROM json_each(?3))
     UNION
-    SELECT json_extract(placed.value, '$.id'), json_extract(placed.value, '$.closed')
+    SELECT json_extract(placed.value, '$.id'), json_extract(placed.value, '$.settled')
     FROM under CROSS JOIN json_each(?4) placed WHERE json_extract(placed.value, '$.parentId') = under.id
   )
-  SELECT 1 FROM under WHERE id <> ?1 AND NOT closed
+  SELECT 1 FROM under WHERE id <> ?1 AND NOT settled
 )`;
 
 /** A task as a write leaves it, as far as the epic above it reads it. */
@@ -378,6 +378,8 @@ interface Placed {
   readonly parentId: string | null;
   readonly closed: boolean;
   readonly resolution: TaskResolution | null;
+  /** Left with status `deferred`. */
+  readonly parked: boolean;
 }
 
 /** A task a write changes or files: where it stood, null for a new task, and where the write leaves it. */
@@ -385,7 +387,7 @@ interface Moved extends Placed {
   readonly id: string;
   /** The id it had before the write, when a move gave it a new one. */
   readonly formerId?: string;
-  readonly before: { readonly parentId: string | null; readonly closed: boolean } | null;
+  readonly before: { readonly parentId: string | null; readonly closed: boolean; readonly parked: boolean } | null;
   /** Closed before and closed by this write too: a close that replaces Ntasks's own close of an epic. */
   readonly closedAgain?: boolean;
 }
@@ -405,14 +407,16 @@ function unkeptBy(current: Task, write: check.CheckedWrite): boolean {
 function movedBy(current: Task, write: check.CheckedWrite): Moved {
   const wasClosed = current.status === 'closed';
   const closed = write.close !== null || (wasClosed && !write.reopen);
+  const status = closed ? 'closed' : (write.set.status ?? (wasClosed ? 'open' : current.status));
   return {
     id: current.id,
-    before: { parentId: current.parentId, closed: wasClosed },
+    before: { parentId: current.parentId, closed: wasClosed, parked: current.status === 'deferred' },
     parentId: write.set.parentId !== undefined ? write.set.parentId : current.parentId,
     closed,
     resolution: closed
       ? (write.close?.resolution ?? write.correctApprovalClose?.resolution ?? current.close?.resolution ?? null)
       : null,
+    parked: status === 'deferred',
     closedAgain: wasClosed && write.close !== null,
   };
 }
@@ -1171,30 +1175,42 @@ export class Writes {
       if (epicId !== null && (!written.has(epicId) || left.get(epicId)?.closed) && !queue.has(epicId))
         queue.set(epicId, cause);
     };
+    /** The Project the task `parentId` names is in, itself included; null when it is in none. */
+    const projectAbove = async (parentId: string) =>
+      (
+        await this.#db
+          .prepare(
+            `WITH RECURSIVE above(id, parent_id, area_id) AS (
+               SELECT id, parent_id, area_id FROM tasks WHERE id = ?1
+               UNION
+               SELECT p.id, p.parent_id, p.area_id FROM above
+               CROSS JOIN tasks p ON p.id = above.parent_id AND p.area_id = above.area_id
+             )
+             SELECT above.id FROM above CROSS JOIN projects p ON p.root_task_id = above.id LIMIT 1`,
+          )
+          .bind(parentId)
+          .first<{ id: string }>()
+      )?.id ?? null;
     // A closed phase can stay closed while its own work changes. Recheck its Project without reopening the phase.
     const visitProjectAbove = async (parentId: string | null, cause: EpicCause) => {
       if (parentId === null) return;
-      const root = await this.#db
-        .prepare(
-          `WITH RECURSIVE above(id, parent_id, area_id) AS (
-             SELECT id, parent_id, area_id FROM tasks WHERE id = ?1
-             UNION
-             SELECT p.id, p.parent_id, p.area_id FROM above
-             CROSS JOIN tasks p ON p.id = above.parent_id AND p.area_id = above.area_id
-           )
-           SELECT above.id FROM above CROSS JOIN projects p ON p.root_task_id = above.id LIMIT 1`,
-        )
-        .bind(parentId)
-        .first<{ id: string }>();
-      if (root !== null && !written.has(root.id)) visit(root.id, cause);
+      const root = await projectAbove(parentId);
+      if (root !== null && !written.has(root)) visit(root, cause);
     };
     for (const task of moved) {
       const { before } = task;
       const movedOut = before !== null && before.parentId !== task.parentId;
-      if (before !== null && !movedOut && before.closed === task.closed && task.closedAgain !== true) continue;
+      if (
+        before !== null &&
+        !movedOut &&
+        before.closed === task.closed &&
+        before.parked === task.parked &&
+        task.closedAgain !== true
+      )
+        continue;
       if (movedOut) visit(before.parentId, { kind: 'moved-out', child: task.id });
       // A task already closed that moves in closes nothing itself; it only completes the epic.
-      const kind = movedOut && before.closed && task.closed ? 'moved-in' : 'closed';
+      const kind = movedOut && before.closed && task.closed ? 'moved-in' : task.parked ? 'parked' : 'closed';
       visit(task.parentId, { kind, child: task.id });
     }
     const checks = new Map<string, number>();
@@ -1271,7 +1287,8 @@ export class Writes {
                AND EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?5) = ?6
                AND EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?1) = ?9
                AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND (?9 OR acceptance = ?8)
-                 AND (?10 IS NULL OR status = ?10)), 'version_conflict'
+                 AND (?10 IS NULL OR status = ?10))
+               AND coalesce(sum(status = 'deferred'), 0) = ?11, 'version_conflict'
              FROM tasks INDEXED BY tasks_by_parent WHERE parent_id = ?1 AND id NOT IN (SELECT value FROM json_each(?2))`,
           )
           .bind(
@@ -1287,12 +1304,20 @@ export class Writes {
             acceptance,
             project ? 1 : 0,
             project && !written.has(epicId) ? epic.status : null,
+            results.filter((row) => row.status === 'deferred').length,
           ),
       );
       const children = [
-        ...results.map((row) => ({ closed: row.status === 'closed', resolution: row.resolution })),
+        ...results.map((row) => ({
+          closed: row.status === 'closed',
+          resolution: row.resolution,
+          parked: row.status === 'deferred',
+        })),
         ...[...left.values()].filter((task) => task.parentId === epicId),
       ];
+      const parked = children.some((child) => child.parked);
+      // A parked task leaves the work of a Project, and of each epic in one, as complete as its other tasks.
+      const inProject = project || (parked && parentId !== null && (await projectAbove(parentId)) !== null);
       const standing = decided.get(epicId);
       const status = standing === undefined ? epic.status : standing.closed ? 'closed' : 'open';
       const closedBy = standing === undefined ? epic.closed_by : standing.closed ? NTASKS_ACTOR : null;
@@ -1304,12 +1329,17 @@ export class Writes {
           closedBy,
           acceptance,
           project,
+          inProject,
         },
         children,
       );
       projectGuards.delete(epicId);
       if (project && change !== 'reopen' && (change !== null || status === 'closed')) {
-        const placements = [...left].map(([id, { parentId, closed }]) => ({ id, parentId, closed }));
+        const placements = [...left].map(([id, task]) => ({
+          id,
+          parentId: task.parentId,
+          settled: task.closed || task.parked,
+        }));
         const open = await this.#db
           .prepare(`SELECT ${OPEN_PROJECT_DESCENDANT} AS open`)
           .bind(epicId, epic.area_id, excluded, JSON.stringify(placements))
@@ -1340,7 +1370,8 @@ export class Writes {
         parentId,
         closed: change !== 'reopen',
         resolution: change === 'reopen' ? null : change.close,
-        reason: change === 'reopen' ? null : epicCloseReason(cause),
+        parked: false,
+        reason: change === 'reopen' ? null : epicCloseReason(cause, inProject && parked),
       };
       decided.set(epicId, placed);
       left.set(epicId, placed);
@@ -2034,6 +2065,7 @@ export class Writes {
         parentId: fields.parentId,
         closed: filed.close !== null,
         resolution: filed.close === null ? null : 'done',
+        parked: false,
       };
       const epicsAfter = fields.parentId === null ? null : await this.#epicsAfter([placed], at);
       const epics = epicsAfter?.epics ?? [];
@@ -2659,13 +2691,15 @@ export class Writes {
         );
         if (parent !== null) loops.push(this.#noParentLoop(parent, id));
         const closed = row.status === 'closed';
+        const parked = row.status === 'deferred';
         moved.push({
           id,
           ...(id === taskId ? {} : { formerId: taskId }),
-          before: { parentId: row.parent_id, closed },
+          before: { parentId: row.parent_id, closed, parked },
           parentId: parent,
           closed,
           resolution: row.resolution,
+          parked,
         });
       }
       const placedIds = JSON.stringify(ordered.map(({ taskId }) => after(taskId)));

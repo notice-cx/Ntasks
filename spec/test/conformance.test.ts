@@ -36,6 +36,7 @@ const FAILS: Readonly<Record<Defect, readonly string[]>> = {
   ],
   'agents-decide': ['auth-1-only-a-person-answers', 'auth-11-only-a-person-accepts'],
   'relays-unmarked': ['auth-3-relayed-answer-recorded-as-relayed'],
+  'undecided-approvals-granted': ['auth-4-approval-needs-a-named-decision'],
   'disputes-refused': [
     'auth-5-dispute-reopens-a-relayed-approval',
     'state-14-relayed-report-can-be-disputed',

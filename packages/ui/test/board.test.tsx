@@ -800,6 +800,48 @@ describe('a row waiting for you', () => {
     expect(api.state.comments.get('web-k3m9.3')).toHaveLength(1);
   });
 
+  it('refuses an approval or a pick for a proposal that changed, and answers a retried one once', async () => {
+    const api = createFixtureTasksApi();
+    const [stale, current, other] = ['1', '2', '3'].map((digit) => digit.repeat(32)) as [string, string, string];
+    const cases = [
+      {
+        id: 'web-g7p2',
+        answer: (proposalVersion: string, idempotencyKey: string) =>
+          api.resolveGate('web-g7p2', 'web', undefined, { idempotencyKey, proposalVersion }),
+        answered: { status: 'closed', answer: { option: 'approve', proposalVersion: current } },
+      },
+      {
+        id: 'docs-r4s9',
+        answer: (proposalVersion: string, idempotencyKey: string) =>
+          api.choose('docs-r4s9', 'docs', 'a', undefined, { idempotencyKey, proposalVersion }),
+        answered: { status: 'closed', choice: { option: 'a' } },
+      },
+    ];
+    for (const { id, answer, answered } of cases) {
+      const task = api.state.tasks.find((entry) => entry.id === id)!;
+      task.proposalVersion = current;
+      const before = structuredClone(task);
+      const comments = structuredClone(api.state.comments.get(id) ?? []);
+
+      await expect(answer(stale, `${id}-stale`), id).rejects.toMatchObject({ status: 409, field: 'proposalVersion' });
+      expect(task, id).toEqual(before);
+      expect(api.state.comments.get(id) ?? [], id).toEqual(comments);
+
+      await answer(current, `${id}-once`);
+      expect(task, id).toMatchObject(answered);
+      const once = structuredClone(task);
+      const commented = structuredClone(api.state.comments.get(id) ?? []);
+      await answer(current, `${id}-once`);
+      expect(task, `${id} after the retry`).toEqual(once);
+      expect(api.state.comments.get(id) ?? [], `${id} after the retry`).toEqual(commented);
+      await expect(answer(other, `${id}-once`), id).rejects.toMatchObject({
+        status: 409,
+        code: 'idempotency_conflict',
+      });
+      expect(task, `${id} after the reused key`).toEqual(once);
+    }
+  });
+
   it('closes an approval whose action the person did themselves, with their note, after the Undo window', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks', api);

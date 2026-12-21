@@ -1588,7 +1588,7 @@ describe('an answer to an approval that gates a pull request', () => {
   }
 
   /** The owner's answer, relayed by the waiting agent through reconcile_task. */
-  async function relay(projectId: AreaId, gate: string, action: 'answer' | 'declined' | 'owner_performed') {
+  async function relay(projectId: AreaId, gate: string, action: 'approved' | 'declined' | 'owner_performed') {
     const answer = await runInDurableObject(store(), async (instance: TaskStore) => {
       const current = await instance.tasks.getTask(projectId, gate);
       const args = {
@@ -1642,7 +1642,7 @@ describe('an answer to an approval that gates a pull request', () => {
   });
 
   it.each([
-    ['a relayed approval', 'answer'],
+    ['a relayed approval', 'approved'],
     ['a relayed decline', 'declined'],
     ['a relayed report that the owner did it', 'owner_performed'],
   ] as const)(

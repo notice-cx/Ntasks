@@ -873,10 +873,11 @@ and hand-backs of the tasks waiting on an approval.
 | `action` | What it does |
 |---|---|
 | `revise` | Updates an open agent task, feature, bug or chore in response to the owner’s direction. Send the full new `description` and `acceptance`, `quote` and `source`. Include a new unchecked outcome and preserve verified criteria in order. Supply `checks` in the original order for each unchecked criterion removed or replaced, as for `update_task`. The task keeps its holder, status, earlier answers and permissions. Use a separate task for a distinct outcome. |
-| `answer` | Records the owner's answer. On an approval it approves it: the approval closes as `done` and records `permission: approved-scope-only`. Each task waiting on it that is labelled `human` without `you-do`, is neither a decision nor an approval, and offers no options goes back to agents: open, unassigned, without the label, with a comment to keep within the approval. Other waiting tasks keep their labels. On any other task it records the `option` the owner chose, if any, takes off the `human` label and returns the task to agents, unassigned; an agent then closes it with implementation evidence. |
-| `declined` | On an approval or a request to do steps only: closes it as `wont-do`, tells each task waiting on it that the action must not happen, or that the steps are not done, and hands back the same waiting tasks as `answer`. |
+| `answer` | Records the owner's answer on a task that is not an approval: the `option` the owner chose, if any. It takes off the `human` label and returns the task to agents, unassigned; an agent then closes it with implementation evidence. On an approval it is refused, since it names no decision: send `approved`, `declined` or `owner_performed`. |
+| `approved` | On an approval only: the owner approved its request. The approval closes as `done` and records `permission: approved-scope-only`. Each task waiting on it that is labelled `human` without `you-do`, is neither a decision nor an approval, and offers no options goes back to agents: open, unassigned, without the label, with a comment to keep within the approval. Other waiting tasks keep their labels. |
+| `declined` | On an approval or a request to do steps only: closes it as `wont-do`, tells each task waiting on it that the action must not happen, or that the steps are not done, and hands back the same waiting tasks as `approved`. |
 | `accepted` | On any open task but an approval or a request to do steps, from a sender that acts for a person (a service, which acts for nobody, is refused): the owner accepts it as done on their own call. `met` lists the numbers of the criteria they found met, counting each line or list item of `acceptance` from 1, `[]` when none is; the rest are recorded as waived. The task closes as `done` with the reason `explanation`, or `Accepted as done`, and its `closeAcceptance` names the owner as `by` and the sender in `relayed`, with the quote and the source ([Done on a person's call](#done-on-a-persons-call)). |
-| `owner_performed` | On an approval or a request to do steps only: the owner did the action, or the steps, themselves. On an open one it closes it as `done` with the reason `Done by the owner`, tells each task waiting on it that the owner did it and to check the result, and hands back the same waiting tasks as `answer`; on a closed approval it records the report. Either way it records `permission: none`, and the answer reads `option: "done"`: the same answer a person gives with Did it myself in the web app (`POST /api/gates/:id/performed`). A request's steps stay as the person left them: ticks come only from the person. |
+| `owner_performed` | On an approval or a request to do steps only: the owner did the action, or the steps, themselves. On an open one it closes it as `done` with the reason `Done by the owner`, tells each task waiting on it that the owner did it and to check the result, and hands back the same waiting tasks as `approved`; on a closed approval it records the report. Either way it records `permission: none`, and the answer reads `option: "done"`: the same answer a person gives with Did it myself in the web app (`POST /api/gates/:id/performed`). A request's steps stay as the person left them: ticks come only from the person. |
 | `completed`, `obsolete`, `superseded`, `duplicate` | Retires the request with evidence: `already-handled`, `no-longer-needed` or `duplicate`. A duplicate approval must ask exactly what the one it names asks, and a duplicate request to do steps must have the same context and steps; the tasks waiting on it wait on that one instead. An approval, a request to do steps and a decision are never retired as `completed`. |
 | `routine` | Takes the `human` label off a task that needs no person, returning it to agents. |
 | `release` | Releases a task whose holder stopped working on it: `holder` names the holder, `assignment` the assignment `get_task` showed (null when it showed none), `inactive: true`, `activity_check` how that was checked, and `progress` what they left. With `assignment`, a task claimed again since, even under the same name, is refused. A task in progress becomes open; a blocked or deferred one keeps its status. |
@@ -891,7 +892,7 @@ the action it asks for, with its environment, scope and verification. A call who
 current one is refused, so a task edited after the owner saw it cannot borrow
 the answer.
 
-An owner answer (`answer`, `declined`, `owner_performed` or `accepted`) names the owner's
+An owner answer (`answer`, `approved`, `declined`, `owner_performed` or `accepted`) names the owner's
 exact words in `quote`, where they said it in `source`, such as
 `claude-code:session/<id>`, a conversation URL or `comment:<id>`, and on a
 task with choices the `option` they chose; it leaves `option` out when they
@@ -928,8 +929,14 @@ disputed source cannot approve it again. A relayed acceptance is disputed the
 same way: the task opens again, and an answer from the disputed source cannot
 close it again.
 
-A request to do steps takes no `answer`: the owner's report that they did
-the steps is `owner_performed`.
+A request to do steps takes no `answer` or `approved`: the owner's report
+that they did the steps is `owner_performed`.
+
+On an approval the action names the owner's decision, so a relayed answer
+grants permission only when the sender names it `approved`. `answer` is
+refused on an approval and writes nothing, so an answer such as "wait for
+the scheduled backup" cannot be recorded as an approval by mistake: the
+approval stays open until the owner approves or declines it.
 
 A closed approval with an existing answer takes only `owner_performed`, and that
 only while the approval it follows is in force and covers the approval's
@@ -986,7 +993,7 @@ workspace's [GitHub App](github.md), right after the answer is recorded:
 | Answer | On the pull request |
 |---|---|
 | A person's Approve in the web app or a connected app (`POST /api/gates/:id/resolve`) | Turns on its auto-merge, or merges it at once when GitHub can merge it already, then posts one comment |
-| An approval an agent relays (`reconcile_task` `answer`) | Posts one comment; turns on no auto-merge, since the owner can dispute it |
+| An approval an agent relays (`reconcile_task` `approved`) | Posts one comment; turns on no auto-merge, since the owner can dispute it |
 | A decline on an open approval (`reconcile_task` `declined`) | Posts one comment and leaves auto-merge off |
 | The person's report that they did it themselves (Did it myself, or `reconcile_task` `owner_performed`) | Posts one comment; turns on no auto-merge |
 | A dispute of a relayed approval | Posts one comment |
