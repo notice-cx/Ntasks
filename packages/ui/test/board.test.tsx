@@ -205,6 +205,29 @@ describe('the board', () => {
     expect(screen.queryByRole('combobox', { name: 'Customer facing' })).toBeNull();
   });
 
+  it('keeps an approval with the task it is part of on a board filtered by a value only the task holds', async () => {
+    const api = createFixtureTasksApi();
+    // The approval web-g7p2 holds no field value; the task it is part of does.
+    api.state.tasks.find((task) => task.id === 'web-k3m9.3')!.fields = { area: 'Sign-in' };
+    renderApp('/tasks?project=web&field.area=Sign-in', api);
+    const waiting = await group('Waiting for you');
+    expect(rowIds(waiting)).toEqual(['web-g7p2']);
+    const approval = waiting.querySelector<HTMLElement>('[data-inbox-row="web-g7p2"]')!;
+    expect(
+      within(approval).getByRole('link', { name: 'Send the new sign-in page to every visitor' }).getAttribute('href'),
+    ).toBe('/tasks/web-k3m9.3');
+    // The pair is that one row: no other group lists the task.
+    expect([...document.querySelectorAll('[data-group]:not([data-group="waiting"])')]).toEqual([]);
+  });
+
+  it('leaves out an approval and its task on a board filtered by a value the task does not hold', async () => {
+    const api = createFixtureTasksApi();
+    api.state.tasks.find((task) => task.id === 'web-k3m9.3')!.fields = { area: 'Sign-in' };
+    renderApp('/tasks?project=web&field.area=Email', api);
+    await waitFor(() => expect(rowIds(document.body)).toEqual(['web-b2r6']));
+    expect(document.querySelector('[data-inbox-row="web-g7p2"]')).toBeNull();
+  });
+
   it('offers no custom field to filter by while several projects are in view', async () => {
     renderApp('/tasks?field.area=Email');
     await group('Open');
