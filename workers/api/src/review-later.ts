@@ -81,7 +81,9 @@ export async function setReviewLater(
   const person = reviewerOf(reader.principal);
   if (person === null)
     throw new Refused('forbidden', 'Only a person can set a request aside for later, for themselves.');
-  const area = await areaOf(reader, areaId, 'id', 'read', true);
+  // The access every decision needs, which capabilities advertise Later under: a sender who may only read an Area
+  // cannot hide its requests even from their own lists.
+  const area = await areaOf(reader, areaId, 'id', 'write', true);
   const retry = await retryOf(reader.principal, retryRequest);
   const keyed = { keyed: retry !== undefined };
   const replay = async () => {

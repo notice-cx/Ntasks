@@ -2202,11 +2202,14 @@ is `409` with
 A person sets a request aside in their own list until a time with
 `POST /api/tasks/:id/review-later`
 ([Review later](concepts.md#review-later)). It changes no task, its version
-or its history, and no other person's reads. Only a person may send it, with
-`tasks:decide`, in the web app or through a connected app; any other sender
-gets `403`. It takes the optional `Idempotency-Key` header, as the other
-writes do; a retry answers before any of the checks below, even once the
-request is answered.
+or its history, and no other person's reads. Only a person may send it, in
+the web app or through a connected app, with `tasks:write` and
+`tasks:decide` in an Area they may change, as for the other decisions; any
+other sender gets `403`. It takes the optional `Idempotency-Key` header, as
+the other writes do; a retry answers before any of the checks below, even
+once the request is answered. A retry answers `reviewLater` as it stands
+now, so after a restore, which leaves review times out, it answers `null`:
+set the time again with a new key.
 
 | Body field | What it holds |
 |---|---|

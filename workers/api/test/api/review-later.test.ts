@@ -289,6 +289,9 @@ describe('POST /api/tasks/:id/review-later', () => {
   it('refuses an agent, a task that waits on nobody, and a time that is not ahead or is too far ahead', async () => {
     const asked = await request({ title: 'Approve the copy' });
     expect((await later(api({ principal: WRITER, engine, now: time.now }), asked, MORNING)).status).toBe(403);
+    // A person who may only read the Area, such as through an app granted no tasks:write.
+    const readOnly: Principal = { ...person('alex'), areas: new Map([[project.id, 'read' as const]]) };
+    expect((await later(api({ principal: readOnly, engine, now: time.now }), asked, MORNING)).status).toBe(403);
     const work = (await engine.createTask(project.id, { title: 'Fix the build' }, OWNER)).task;
     expect(await later(alex, work, new Date(Date.parse(time.now()) + 3_600_000).toISOString())).toMatchObject({
       status: 409,
