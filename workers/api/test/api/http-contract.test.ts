@@ -385,7 +385,7 @@ async function drive(): Promise<readonly Sample[]> {
   const { proposalVersion } = await tool(owner, 'get_task', { task: relayed });
   await tool(owner, 'reconcile_task', {
     task: relayed,
-    action: 'answer',
+    action: 'approved',
     proposal_version: proposalVersion,
     quote: 'Send it.',
     source: 'comment:example',

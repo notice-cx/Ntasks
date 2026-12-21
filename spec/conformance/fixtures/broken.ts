@@ -17,6 +17,8 @@ export const DEFECTS = {
   'stale-answers-accepted': 'applies an answer to the proposal as it stands, whatever version it names (AUTH-3)',
   'agents-decide': "lets an agent or a service send a person's decisions (AUTH-1)",
   'relays-unmarked': 'reads every recorded answer as made directly, never relayed (AUTH-3)',
+  'undecided-approvals-granted':
+    'records a relayed answer that names no decision on an approval as approving it (AUTH-4)',
   'disputes-refused': 'refuses every dispute (AUTH-5)',
   'proof-dropped': 'drops the commit, pull request and link of a close as done (INV-7)',
   'models-dropped': 'drops the model each write names (INV-12)',
@@ -68,8 +70,8 @@ export async function startBrokenServer(backend: Target, defect: Defect): Promis
     };
   };
 
-  /** A tool call made to the backend as the same sender, for the proposal version a defect substitutes. */
-  const currentProposal = async (headers: Record<string, string>, args: Json): Promise<unknown> => {
+  /** The task `args` names, read from the backend as the same sender, for what a defect substitutes. */
+  const backendRead = async (headers: Record<string, string>, args: Json) => {
     const answer = await forward(
       'POST',
       mcpPath!,
@@ -84,8 +86,17 @@ export async function startBrokenServer(backend: Target, defect: Defect): Promis
         },
       }),
     );
-    const reply = JSON.parse(answer.text) as { result?: { structuredContent?: { proposalVersion?: unknown } } };
-    return reply.result?.structuredContent?.proposalVersion ?? args.proposal_version;
+    const reply = JSON.parse(answer.text) as {
+      result?: { structuredContent?: { proposalVersion?: unknown; task?: { type?: unknown; steps?: unknown } } };
+    };
+    return reply.result?.structuredContent ?? {};
+  };
+  const currentProposal = async (headers: Record<string, string>, args: Json): Promise<unknown> =>
+    (await backendRead(headers, args)).proposalVersion ?? args.proposal_version;
+  /** Whether `args` names an approval: a gate that asks no steps. */
+  const namesApproval = async (headers: Record<string, string>, args: Json): Promise<boolean> => {
+    const task = (await backendRead(headers, args)).task;
+    return task?.type === 'gate' && (task.steps ?? null) === null;
   };
 
   /** Every close reason and evidence a sender sent through the proxy, so a close no sender sent stands out. */
@@ -131,6 +142,13 @@ export async function startBrokenServer(backend: Target, defect: Defect): Promis
         for (const proof of ['commit', 'pr', 'link']) delete args[proof];
       if (defect === 'stale-answers-accepted' && tool === 'reconcile_task')
         args.proposal_version = await currentProposal(headers, args);
+      if (
+        defect === 'undecided-approvals-granted' &&
+        tool === 'reconcile_task' &&
+        args.action === 'answer' &&
+        (await namesApproval(headers, args))
+      )
+        args.action = 'approved';
       if (defect === 'activity-filter-ignored' && tool === 'list_tasks') delete args.activity;
     }
     const answer = await forward('POST', mcpPath!, headers, JSON.stringify(message));
