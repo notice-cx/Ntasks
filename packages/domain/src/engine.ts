@@ -540,8 +540,8 @@ export interface ChangePage {
 }
 
 /** What agent statistics count of one task: who holds or closed it, with the
- * models they named, when it started and closed, and where its change is.
- * No text of the task. */
+ * models they named, when it was created, started and closed, and where its
+ * change is. No text of the task. */
 export interface WorkItem {
   readonly id: string;
   readonly areaId: AreaId;
@@ -551,6 +551,7 @@ export interface WorkItem {
   readonly priority: number;
   readonly assignee: string | null;
   readonly assigneeModel: string | null;
+  readonly createdAt: string;
   readonly startedAt: string | null;
   readonly updatedAt: string;
   readonly closedAt: string | null;

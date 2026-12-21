@@ -1,0 +1,8 @@
+{
+  "added": "`sameDay` on each week of `velocity` in `GET /api/tasks/agent-stats`: of the week's closes, by the same keys as `counts`, those of tasks created the same day, in UTC",
+  "routes": {
+    "GET /api/tasks/agent-stats": {
+      "stats.velocity.weeks[].sameDay": "map"
+    }
+  }
+}

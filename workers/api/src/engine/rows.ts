@@ -421,6 +421,7 @@ export type WorkRow = Pick<
   | 'priority'
   | 'assignee'
   | 'assignee_model'
+  | 'created_at'
   | 'started_at'
   | 'updated_at'
   | 'closed_at'
@@ -444,6 +445,7 @@ export function toWork(row: WorkRow): WorkItem {
     priority: row.priority,
     assignee: row.assignee,
     assigneeModel: row.assignee_model,
+    createdAt: row.created_at,
     startedAt: row.started_at,
     updatedAt: row.updated_at,
     closedAt: row.closed_at,

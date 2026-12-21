@@ -43,6 +43,8 @@ export interface VelocityWeek {
   current: boolean;
   counts: Record<string, number>;
   total: number;
+  /** Of `counts`, by the same keys, the closes of tasks created the same day, in UTC. */
+  sameDay: Record<string, number>;
 }
 export interface AgentStats {
   workers: ModelStats[];
@@ -182,18 +184,22 @@ export function readAgentStats(work: readonly WorkItem[], nowMs: number): AgentS
     .map(([name]) => name);
   const weeks = starts.map((start) => {
     const counts: Record<string, number> = {};
+    const sameDay: Record<string, number> = {};
     for (const task of closed) {
       const at = Date.parse(task.closedAt!);
       if (at < start || at >= start + 7 * DAY) continue;
       const name = modelOf(task);
       const key = named.includes(name) ? name : '';
       counts[key] = (counts[key] ?? 0) + 1;
+      sameDay[key] =
+        (sameDay[key] ?? 0) + Number(Math.floor(Date.parse(task.createdAt) / DAY) === Math.floor(at / DAY));
     }
     return {
       start: new Date(start).toISOString().slice(0, 10),
       current: start === current,
       counts,
       total: Object.values(counts).reduce((sum, count) => sum + count, 0),
+      sameDay,
     };
   });
   return {

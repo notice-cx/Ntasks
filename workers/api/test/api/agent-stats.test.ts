@@ -21,6 +21,7 @@ function work(id: string, model: string | null, over: Partial<WorkItem> = {}): W
     priority: 2,
     assignee: 'random-worker',
     assigneeModel: model,
+    createdAt: at(6),
     startedAt: at(4),
     updatedAt: at(2),
     closedAt: at(2),
@@ -121,6 +122,24 @@ describe('aggregate agent statistics', () => {
     ]);
     expect(counted.week).toBe(1);
     expect(counted.medianHours).toBeNull();
+  });
+
+  it('counts apart, in each week and by model, the closes of tasks created the same day in UTC', () => {
+    // NOW is noon UTC on a Thursday: at(6) is 06:00 that day, at(13) is 23:00 the day before.
+    const counted = stats([
+      work('ex-today', 'Opus 5.5'),
+      work('ex-yesterday', 'Opus 5.5', { createdAt: at(13) }),
+      work('ex-other', null),
+      work('ex-earlier', 'Opus 5.5', { createdAt: at(8 * 24), closedAt: at(7 * 24) }),
+    ]);
+    const [previous, current] = counted.velocity.weeks.slice(-2);
+    expect(current).toMatchObject({
+      counts: { 'Claude Opus 5.5': 2, '': 1 },
+      total: 3,
+      sameDay: { 'Claude Opus 5.5': 1, '': 1 },
+    });
+    expect(previous).toMatchObject({ counts: { 'Claude Opus 5.5': 1 }, sameDay: { 'Claude Opus 5.5': 0 } });
+    expect(counted.velocity.weeks[0]).toMatchObject({ counts: {}, sameDay: {} });
   });
 
   it('uses disjoint seven-day windows', () => {
@@ -352,7 +371,13 @@ describe('get_agent_stats and GET /api/tasks/agent-stats', () => {
     });
     const velocity = answer.stats.velocity as { weeks: { start: string; current: boolean; total: number }[] };
     expect(velocity.weeks).toHaveLength(8);
-    expect(velocity.weeks.at(-1)).toMatchObject({ start: '2026-11-02', current: true, total: 1 });
+    // The urgent task was created and closed that morning.
+    expect(velocity.weeks.at(-1)).toMatchObject({
+      start: '2026-11-02',
+      current: true,
+      total: 1,
+      sameDay: { 'Claude Opus 5.5': 1 },
+    });
   });
 
   it('counts every project the sender reaches when it names none, and refuses one it cannot reach', async () => {
