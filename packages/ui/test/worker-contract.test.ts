@@ -38,6 +38,7 @@ function task(fields: Partial<Task> & Pick<Task, 'id' | 'title'>): Task {
     assignee: null,
     assigneeModel: null,
     assigneeFor: null,
+    assignment: null,
     work: {},
     lastActivityAt: null,
     labels: [],

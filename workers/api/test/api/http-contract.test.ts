@@ -1156,8 +1156,21 @@ async function drive(): Promise<readonly Sample[]> {
   );
   // A task the owner held and frees on their own call.
   const freed = (await tool(owner, 'create_task', { project: projectId, title: 'Rebuild the home page' })).id as string;
-  await tool(owner, 'claim_task', { task: freed, next: 'Write the hero copy' });
-  await as('POST /api/tasks/:id/release', task(freed, '/release'), inProject());
+  await tool(owner, 'claim_task', { task: freed, next: 'Write the hero copy', session: 'session-1' });
+  // The person asks the holder to pause, the holder replies, and the person withdraws the request.
+  const asked = (await as('POST /api/tasks/:id/pause', task(freed, '/pause'), inProject())) as {
+    task: { assignment: number; pause: { code: string } };
+  };
+  await as(
+    'POST /api/tasks/:id/comments',
+    task(freed, '/comments'),
+    inProject({ text: `Paused ${asked.task.pause.code} after the hero copy.` }),
+  );
+  expect(await as('GET /api/tasks/:id', `${task(freed)}?area=${projectId}`)).toMatchObject({
+    task: { pause: { state: 'paused', reply: { note: 'after the hero copy.' } } },
+  });
+  await as('POST /api/tasks/:id/pause', task(freed, '/pause'), inProject({ withdraw: true }));
+  await as('POST /api/tasks/:id/release', task(freed, '/release'), inProject({ assignment: asked.task.assignment }));
   // The last open task of an epic moves to a project that does not define its field, so the epic closes.
   const archive = (
     (await as('POST /api/tasks/projects', '/api/tasks/projects', {

@@ -96,6 +96,13 @@ export interface WriteOptions {
   idempotencyKey?: string;
 }
 
+/** The hold a page showed, which a free or a pause request names so it never acts on a later claim. */
+export interface ShownHold {
+  holder: string;
+  /** Absent when the server sent no assignment. */
+  assignment?: number | null;
+}
+
 export interface AnswerOptions {
   /** The proposal version the page showed. The server refuses the answer once
    * the task's proposal has changed from it; null sends none. */
@@ -209,8 +216,11 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** Say that a closed task's change went live, for a deploy no signal reports to Ntasks. Answers the stage it
    * moved to (Merged in a project that does not deploy), or null when it was already there. */
   markLive(id: string): Promise<'merged' | 'live' | null>;
-  /** Free a task someone holds, on the person's own call: nobody holds it then, and a comment keeps where it stopped. Refused when someone other than `holder`, the holder the page showed, holds it now. */
-  release(id: string, project: string, holder: string): Promise<void>;
+  /** Free a task someone holds, on the person's own call: nobody holds it then, and a comment keeps where it stopped. Refused when the hold the page showed, its holder and assignment, has ended. */
+  release(id: string, project: string, shown: ShownHold): Promise<void>;
+  /** Ask a task's holder to pause, or with `withdraw` withdraw that request. Ntasks records the request and the
+   * holder's reply; it stops nothing. Refused when the hold the page showed has ended. */
+  pause?(id: string, project: string, shown: ShownHold, withdraw?: boolean): Promise<void>;
   /** Approve the action an approval names. */
   resolveGate(id: string, project: string, reason?: string, options?: WriteOptions & AnswerOptions): Promise<void>;
   declineGate?(id: string, project: string, options?: WriteOptions & AnswerOptions): Promise<void>;
@@ -275,7 +285,7 @@ type WorkspaceCalls = Omit<
   AreaCalls &
   PlanningCalls &
   WorkspaceOptionalReads &
-  RuleWrites & { declineGate: NonNullable<TasksApi['declineGate']> };
+  RuleWrites & { declineGate: NonNullable<TasksApi['declineGate']>; pause: NonNullable<TasksApi['pause']> };
 
 /** Where the owner signs in: the Worker's own page, outside this app. */
 export const SIGN_IN_PATH = '/sign-in';
@@ -807,7 +817,8 @@ export function createHttpTasksApi(
     accept: (id, project, met, options) => scope().accept(id, project, met, options),
     dispute: (id, project) => scope().dispute(id, project),
     markLive: (id) => scope().markLive(id),
-    release: (id, project, holder) => scope().release(id, project, holder),
+    release: (id, project, shown) => scope().release(id, project, shown),
+    pause: (id, project, shown, withdraw) => scope().pause(id, project, shown, withdraw),
     resolveGate: (id, project, reason, options) => scope().resolveGate(id, project, reason, options),
     declineGate: (id, project, options) => scope().declineGate(id, project, options),
     reportPerformed: (id, project, note, options) => scope().reportPerformed(id, project, note, options),
@@ -996,6 +1007,11 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     options?: WriteOptions,
   ): Promise<void> {
     await write('POST', taskPath(id, action), { ...payload, ...(await bodyScope(project)) }, `Task ${id}`, options);
+  }
+
+  /** The body fields naming the hold a page showed: its holder, and its assignment when the server sent one. */
+  function heldAs({ holder, assignment }: ShownHold) {
+    return { holder, ...(typeof assignment === 'number' ? { assignment } : {}) };
   }
 
   /** The body field naming the proposal version an answer's page showed, when it names one. */
@@ -1267,8 +1283,11 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     async dispute(id, project) {
       await act(id, project, 'dispute', {});
     },
-    async release(id, project, holder) {
-      await act(id, project, 'release', { holder });
+    async release(id, project, shown) {
+      await act(id, project, 'release', heldAs(shown));
+    },
+    async pause(id, project, shown, withdraw = false) {
+      await act(id, project, 'pause', { ...heldAs(shown), ...(withdraw ? { withdraw: true } : {}) });
     },
     async resolveGate(id, project, reason, sending = {}) {
       const path = `/api/gates/${encodeURIComponent(id)}/resolve`;

@@ -512,13 +512,14 @@ export type TaskPart =
   | 'dismiss'
   | 'dispute'
   | 'accept'
-  | 'release';
+  | 'release'
+  | 'pause';
 
 /** The task id in /api/tasks/:id and the part of the task a path under it
  * names, or null for another path. */
 export function taskPath(pathname: string): { readonly taskId: string; readonly part: TaskPart | null } | null {
   const match =
-    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|verification|results|comments|close|respond|choose|dismiss|dispute|accept|release|decision-impact))?$/u.exec(
+    /^\/api\/tasks\/([^/]+)(?:\/(history|closed-children|verification|results|comments|close|respond|choose|dismiss|dispute|accept|release|pause|decision-impact))?$/u.exec(
       pathname,
     );
   if (!match || !isTaskId(match[1])) return null;

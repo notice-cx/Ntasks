@@ -406,6 +406,11 @@ export interface Task {
   readonly assigneeFor: string | null;
   /** What the assignee recorded about the work in hand. Empty while nobody holds the task, and once it closes. */
   readonly work: TaskWork;
+  /** Which assignment is in effect: the task's version when its assignee took it, from its history.
+   * A later claim under the same name has a new one, and ordinary activity leaves it. A release,
+   * handoff or report that names an earlier one is refused. Null while nobody holds the task, or
+   * when its history records no claim, such as for some imported tasks. */
+  readonly assignment: number | null;
   /** When the assignee last changed or commented on the task: its latest event in the task's history. Null
    * while nobody holds it, or before the assignee has written to it. It is shown, and never releases a claim. */
   readonly lastActivityAt: string | null;
@@ -631,6 +636,8 @@ export interface HeldTask {
   readonly assigneeFor: string | null;
   readonly work: TaskWork;
   readonly lastActivityAt: string | null;
+  /** A person asked the holder to pause it, and the holder has not replied. */
+  readonly pauseRequested: boolean;
 }
 
 function isOneOf<T extends string>(values: readonly T[]) {

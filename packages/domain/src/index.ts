@@ -23,6 +23,19 @@ export type { EpicCause, EpicChild, EpicFacts } from './epics.ts';
 export { releaseComment } from './release.ts';
 export type { FreedTask } from './release.ts';
 export {
+  PAUSE_CODE,
+  PAUSE_METADATA,
+  PAUSE_NOTE_MOST,
+  PAUSE_STATES,
+  pauseAnswerOf,
+  pauseReplies,
+  pauseRequestComment,
+  pauseRequestOf,
+  pauseStateOf,
+  pauseWithdrawnComment,
+} from './pause.ts';
+export type { PauseAnswer, PauseReply, PauseRequest, PauseState } from './pause.ts';
+export {
   changedOutstandingCriteria,
   criteriaOf,
   outstandingCriteria,

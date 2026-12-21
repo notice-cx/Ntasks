@@ -94,6 +94,8 @@ Open **Activity → Live**. **Delivery** shows work in progress, changes waiting
 
 **Agent activity** groups current work as **Active**, **Quiet** or **Stalled**. Open a stalled task to check where work stopped. If its holder has stopped, **Free it** records the handoff and makes it available for another agent. [Claiming a task](concepts.md#claiming-a-task)
 
+To interrupt work in progress, open the task and choose **More → Ask to pause**. The task shows **Pause requested** until the holder replies, then **Paused** or **Can’t pause** with who replied, when, and what they said. No reply means the work may still be running: Ntasks can’t stop an agent, so stop it in the app running it, whose session the task’s **Work details** show. **Free it** then hands the work on, and **Withdraw request** lets the holder continue.
+
 ## Recent activity
 
 Open **Activity → Recent activity** for deliveries, decisions, finished Projects and epics, and approvals. Filter by Area to narrow the results, or choose **Show the 7 days before** to go back a week. **Workload** charts how many tasks were open, created and closed.

@@ -744,6 +744,19 @@ holder's last comment, each on its own line; then Free it, a primary button,
 beside one line saying what freeing does. A board row of a stalled task says
 Stalled, with the holder's last activity, in place of Active.
 
+### Pause request
+
+More → Ask to pause, on a task in progress that someone holds, asks the
+holder to pause. While the task has a pause request, its page shows, under
+its title and in place of Where it stopped, a block in the same surface: a
+mark and heading for its state (an hourglass and Pause requested, a pause
+mark and Paused, an alert mark and Can’t pause), then who asked or replied
+and how long ago. A reply's note follows on its own line. Until the holder
+reports the work paused, a To stop it now line says that Ntasks can't stop
+a running agent and links the holder's session when it is a URL. Then Free
+it, primary once the work is paused and secondary before, Withdraw request,
+a ghost button, and one line saying what each does.
+
 ### Live
 
 Live under Activity at `/tasks/live` also opens at `/tasks/activity`.

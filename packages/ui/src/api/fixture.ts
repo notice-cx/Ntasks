@@ -25,6 +25,8 @@ import {
   markedStep,
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
+  pauseRequestComment,
+  pauseWithdrawnComment,
   PROVED_TYPES,
   releaseComment,
   returnsToAgentsAfterGate,
@@ -133,6 +135,7 @@ const FIXTURE_OPERATIONS: readonly string[] = Object.freeze([
   'step',
   'accept',
   'release',
+  'pause',
 ]);
 const ID_CHARACTERS = 'abcdefghijklmnopqrstuvwxyz0123456789';
 
@@ -458,11 +461,35 @@ export function createFixtureTasksApi({
     return at;
   }
 
-  /** A release or a hand-on ends the holder's work: its helper, details and last activity go. A close keeps the activity. */
+  /** A release or a hand-on ends the holder's work: its helper, details, assignment and any pause request go. A
+   * close keeps the activity. */
   function endWork(task: FixtureTask, closing = false): void {
     task.for = null;
     task.work = {};
-    if (!closing) task.lastActivityAt = null;
+    task.pause = null;
+    if (!closing) {
+      task.lastActivityAt = null;
+      task.assignment = null;
+    }
+  }
+
+  /** The fixture's assignments count up across tasks; the Worker's are the task's version at the claim. */
+  let assignments = 100;
+
+  /** Refuses a write that names a hold other than the one the task has now, as the Worker refuses it. */
+  function sameHold(task: FixtureTask, holder: string, shown: { holder: string; assignment?: number | null }): void {
+    if (holder !== shown.holder)
+      throw new ApiError(
+        `${holder} took ${task.id} after this page showed it. Read it again; nothing changed.`,
+        409,
+        'task_refused',
+      );
+    if (typeof shown.assignment === 'number' && shown.assignment !== (task.assignment ?? null))
+      throw new ApiError(
+        `${holder} took ${task.id} again after this page showed it. Read it again; nothing changed.`,
+        409,
+        'task_refused',
+      );
   }
 
   /** What the task's parent holds for it, as the Worker answers it (PARENT_CONTEXT_LIMITS). */
@@ -1572,7 +1599,10 @@ export function createFixtureTasksApi({
           if (task.assignee !== null && task.assignee !== FIXTURE_ACTOR) {
             throw new ApiError(`Task ${id} is held by ${task.assignee}.`, 409, 'task_refused');
           }
-          if (task.assignee !== FIXTURE_ACTOR) endWork(task);
+          if (task.assignee !== FIXTURE_ACTOR) {
+            endWork(task);
+            task.assignment = ++assignments;
+          }
           task.assignee = FIXTURE_ACTOR;
           task.status = 'in_progress';
           task.startedAt ??= new Date(now()).toISOString();
@@ -1586,7 +1616,10 @@ export function createFixtureTasksApi({
         if (edit.priority !== undefined) task.priority = edit.priority;
         if (edit.assignee !== undefined) {
           const next = edit.assignee === '' ? null : edit.assignee;
-          if (next !== task.assignee) endWork(task);
+          if (next !== task.assignee) {
+            endWork(task);
+            if (next !== null) task.assignment = ++assignments;
+          }
           task.assignee = next;
         }
         if (edit.parent !== undefined) task.parent = edit.parent === '' ? null : edit.parent;
@@ -1717,12 +1750,7 @@ export function createFixtureTasksApi({
       const task = find(id, key);
       const holder = task.assignee;
       if (task.status === 'closed' || holder === null) throw new ApiError(`Nobody holds ${id}.`, 409, 'task_refused');
-      if (holder !== shown)
-        throw new ApiError(
-          `${holder} took ${id} after this page showed it. Read it again; nothing was freed.`,
-          409,
-          'task_refused',
-        );
+      sameHold(task, holder, shown);
       // Written before the work details go, as the Worker writes it.
       const comment = releaseComment(
         {
@@ -1740,6 +1768,38 @@ export function createFixtureTasksApi({
       task.assignee = null;
       if (task.status === 'in_progress') task.status = 'open';
       touch(task, 'updated', { assignee: null });
+    },
+    async pause(id, key, shown, withdraw = false) {
+      reach();
+      const task = find(id, key);
+      const holder = task.assignee;
+      if (task.status === 'closed' || holder === null)
+        throw new ApiError(`Nobody holds ${id}, so there is no one to ask to pause.`, 409, 'task_refused');
+      sameHold(task, holder, shown);
+      const asked = task.pause ?? null;
+      if (withdraw) {
+        if (asked === null) throw new ApiError(`Nobody asked ${holder} to pause ${id}.`, 409, 'task_refused');
+        addComment(task, pauseWithdrawnComment(id, FIXTURE_ACTOR, holder, asked.code));
+        task.pause = null;
+        return;
+      }
+      if (asked?.state === 'requested')
+        throw new ApiError(
+          `${holder} was already asked to pause ${id} and has not replied. Wait for the reply, or withdraw the request.`,
+          409,
+          'task_refused',
+        );
+      const code = randomKey(5);
+      addComment(task, pauseRequestComment(id, FIXTURE_ACTOR, holder, code));
+      task.pause = {
+        state: 'requested',
+        code,
+        requestedBy: FIXTURE_ACTOR,
+        requestedAt: new Date(now()).toISOString(),
+        holder,
+        assignment: task.assignment ?? null,
+        reply: null,
+      };
     },
     async resolveGate(id, key, reason, options) {
       reach();

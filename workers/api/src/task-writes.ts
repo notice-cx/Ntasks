@@ -19,6 +19,9 @@ import {
   verifiedChecklist,
   KEEP_OPEN,
   NEXT_LABEL,
+  PAUSE_METADATA,
+  pauseAnswerOf,
+  pauseRequestOf,
   TASK_LIMITS,
   TASK_STATUSES,
   TaskRefused,
@@ -512,6 +515,8 @@ export interface TaskChange extends WorkArgs {
   /** Take the task: the sender becomes its assignee and it moves to in progress.
    * Its helper and work details, if given, are the claim's. */
   readonly claim?: true;
+  /** The assignment the sender saw (Task.assignment): the change is refused once it has ended. */
+  readonly assignment?: number;
   readonly promoteToEpic?: true;
   /** On a closed task, any status opens it again. */
   readonly status?: Exclude<TaskStatus, 'closed'>;
@@ -553,8 +558,49 @@ export interface TaskChange extends WorkArgs {
   readonly changeClass?: string | null;
 }
 
+/**
+ * The refusal a write meets when the assignment its sender saw has ended:
+ * the task was freed or taken again since, even under the same name, so the
+ * write would act on a claim the sender never saw. Null while it is current,
+ * or when the write names none.
+ */
+export function endedAssignment(task: Task, assignment: number | undefined): Refused | null {
+  if (assignment === undefined || assignment === task.assignment) return null;
+  const now =
+    task.assignee === null
+      ? 'nobody holds it now'
+      : `${task.assignee} holds it under assignment ${task.assignment ?? 'unrecorded'}`;
+  return refused(
+    `refused: assignment ${assignment} of ${task.id} has ended; ${now}. Nothing changed. Read get_task and continue from its handoff, or reach the holder with comment_on_task.`,
+    `${task.id} was taken again after assignment ${assignment}; ${now}. Nothing changed.`,
+  );
+}
+
+/**
+ * Whether a write by the holder's own name comes from outside the hold in
+ * effect: it names an assignment that has ended, or, naming none, a helper
+ * or session other than the ones the hold records while the task is in
+ * progress. A name and a session are labels the sender gives, so they never
+ * prove that a write is the holder's; a mismatch only shows that it is not.
+ */
+function outsideHold(
+  task: Task,
+  actor: Actor,
+  named: { readonly assignment?: number; readonly assigneeFor?: string; readonly session?: string },
+): boolean {
+  if (named.assignment !== undefined) return named.assignment !== task.assignment;
+  return (
+    task.assignee === actor.name &&
+    task.status === 'in_progress' &&
+    ((named.assigneeFor !== undefined && task.assigneeFor !== null && named.assigneeFor !== task.assigneeFor) ||
+      (named.session !== undefined && task.work.session !== undefined && named.session !== task.work.session))
+  );
+}
+
 /** The refusals a claim or a change of assignee meets, from the task's state. */
 function assignment(task: Task, change: TaskChange, actor: Actor): void {
+  const ended = endedAssignment(task, change.assignment);
+  if (ended !== null) throw ended;
   const holder = task.assignee;
   const held = holder !== null && holder !== actor.name;
   if (change.claim) {
@@ -569,14 +615,7 @@ function assignment(task: Task, change: TaskChange, actor: Actor): void {
         `${task.id} is held by ${holder}.`,
       );
     // Helpers can share a signed-in actor. Changing an active assignment is an explicit handoff, not a second claim.
-    if (
-      task.status === 'in_progress' &&
-      holder === actor.name &&
-      ((change.assigneeFor !== undefined && task.assigneeFor !== null && change.assigneeFor !== task.assigneeFor) ||
-        (change.work?.session !== undefined &&
-          task.work.session !== undefined &&
-          change.work.session !== task.work.session))
-    ) {
+    if (outsideHold(task, actor, { assigneeFor: change.assigneeFor, session: change.work?.session })) {
       throw refused(
         `refused: ${task.id} is in progress for another helper or session under ${holder}. Check get_task and coordinate a handoff with the holder before changing its work details.`,
         `Another helper or session is working on ${task.id}.`,
@@ -1083,6 +1122,8 @@ export interface TaskClosing {
   readonly test?: TaskTestResult;
   /** What verifies each outstanding criterion, in the order it appears on the task. */
   readonly checks?: readonly AcceptanceCheck[];
+  /** The assignment the sender saw (Task.assignment): the close is refused once it has ended. */
+  readonly assignment?: number;
 }
 
 /** A new task's close as done, its evidence and proof, as the engine takes them (closeProof). */
@@ -1186,6 +1227,8 @@ export async function closeTask(
   const actor = actorOf(context.principal, model);
   const result = await changing(context, project, task, actor, retry, async (current) => {
     const id = current.id;
+    const ended = endedAssignment(current, closing.assignment);
+    if (ended !== null) throw ended;
     if (isDecision(current)) throw decisionRefusal(id);
     // An epic Ntasks closed when its last task closed takes this close, with its reason and proof, in place of Ntasks's.
     if (current.status === 'closed' && !closedByNtasks(current)) throw closedRefusal(id);
@@ -1565,8 +1608,26 @@ function notHolding(task: Task, actor: Actor): Refused | null {
   return null;
 }
 
-/** Adds a comment. With `update`, the holder also records its helper and
- * work details, in the same change. */
+/** The refusal a report from outside the hold in effect meets when it carries work details or a test run. */
+function reportOutsideHold(task: Task): Refused {
+  const holder = task.assignee ?? 'nobody';
+  const session = task.work.session === undefined ? '' : ` in session ${task.work.session}`;
+  return refused(
+    `refused: this report comes from outside the current assignment of ${task.id}: ${holder} holds it under assignment ${task.assignment ?? 'unrecorded'}${session}. ` +
+      'Its work details and test results belong to that assignment, so a late report never becomes its evidence. ' +
+      'Send the words alone to keep them as a comment, or read get_task and continue from its handoff.',
+    `This report comes from an earlier assignment or another session of ${task.id}. Nothing changed.`,
+  );
+}
+
+/**
+ * Adds a comment. With `update`, the holder also records its helper and work
+ * details, in the same change. A comment from outside the hold in effect
+ * (outsideHold) keeps only its words, recorded through the helper and session
+ * it names, and work details or a test run with it are refused. A comment by
+ * the holder that answers the task's pause request (pauseAnswerOf) records
+ * the reply in the same change.
+ */
 export async function commentOnTask(
   context: WriteContext,
   namedArea: string,
@@ -1577,42 +1638,87 @@ export async function commentOnTask(
   model?: string,
   pins?: CommentPins,
   test?: TaskTestResult,
-): Promise<{ readonly project: Area; readonly comment: TaskComment; readonly replayed: boolean }> {
+  assignment?: number,
+): Promise<{
+  readonly project: Area;
+  readonly comment: TaskComment;
+  readonly replayed: boolean;
+  /** The comment came from outside the hold in effect and was kept as words alone. */
+  readonly outsideHold: boolean;
+}> {
   const project = await namedAreaOf(context, namedArea, 'write');
   const task = await taskOf(context, project, taskId);
   const retry = await retryOf(context.principal, retryRequest);
-  if (update !== undefined) {
+  const actor = actorOf(context.principal, model);
+  const named = { assignment, assigneeFor: update?.assigneeFor, session: update?.work?.session };
+  const answering = (current: Task) => {
+    const request = pauseRequestOf(current);
+    if (request === null || current.assignee !== actor.name || outsideHold(current, actor, named)) return null;
+    const answer = pauseAnswerOf(text, request.code);
+    return answer === null ? null : { request, answer };
+  };
+  if (update !== undefined || assignment !== undefined || answering(task) !== null) {
     const replay = await recorded(context, project, retry);
-    if (replay?.comment !== undefined) return { project, comment: replay.comment, replayed: true };
+    if (replay?.comment !== undefined)
+      return { project, comment: replay.comment, replayed: true, outsideHold: outsideHold(task, actor, named) };
     // A stored owner answer or GitHub handover can repeat historical text. Check the submitted comment here.
     await engineChecked(async () => keepOpenWorkInTasks('comment', text));
-    const actor = actorOf(context.principal, model);
+    const kept = { outside: false };
     const result = await changing(context, project, task, actor, retry, async (current) => {
-      const refusal = notHolding(current, actor);
-      if (refusal !== null) throw refusal;
+      kept.outside = outsideHold(current, actor, named);
+      const said = { comment: text, ...(pins === undefined ? {} : { pins }) };
+      if (kept.outside) {
+        if (test !== undefined || Object.keys(update?.work ?? {}).some((detail) => detail !== 'session'))
+          throw reportOutsideHold(current);
+        return {
+          expectedVersion: current.version,
+          ...said,
+          commentThrough: { actorFor: update?.assigneeFor ?? null, session: update?.work?.session ?? null },
+        };
+      }
+      if (update !== undefined) {
+        const refusal = notHolding(current, actor);
+        if (refusal !== null) throw refusal;
+      }
+      const reply = answering(current);
+      const holds = current.assignee === actor.name;
       // Details that change nothing leave the version as a plain comment does.
       return {
         expectedVersion: current.version,
-        set: update,
-        comment: text,
-        ...(pins === undefined ? {} : { pins }),
+        ...said,
+        ...(update === undefined
+          ? {
+              commentThrough: {
+                actorFor: holds ? current.assigneeFor : null,
+                session: holds ? (current.work.session ?? null) : null,
+              },
+            }
+          : { set: update }),
         ...(test === undefined ? {} : { test }),
+        ...(reply === null
+          ? {}
+          : {
+              metadata: {
+                [PAUSE_METADATA]: {
+                  ...reply.request,
+                  reply: {
+                    state: reply.answer.state,
+                    by: actor.name,
+                    session: update?.work?.session ?? current.work.session ?? null,
+                    at: context.now(),
+                    note: reply.answer.note,
+                  },
+                },
+              },
+            }),
       };
     });
     if (result.comment === undefined) throw unavailable(retry !== undefined);
-    return { project, comment: result.comment, replayed: result.replayed };
+    return { project, comment: result.comment, replayed: result.replayed, outsideHold: kept.outside };
   }
   try {
-    const { comment, replayed } = await context.engine.addComment(
-      project.id,
-      taskId,
-      text,
-      actorOf(context.principal, model),
-      retry,
-      pins,
-      test,
-    );
-    return { project, comment, replayed };
+    const { comment, replayed } = await context.engine.addComment(project.id, taskId, text, actor, retry, pins, test);
+    return { project, comment, replayed, outsideHold: false };
   } catch (error) {
     throw fromEngine(error);
   }

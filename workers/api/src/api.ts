@@ -41,6 +41,7 @@ import {
   dismissRoute,
   disputeRoute,
   performedRoute,
+  pauseRoute,
   releaseRoute,
   resolveRoute,
   respondRoute,
@@ -263,6 +264,8 @@ function routesOf(pathname: string): Routes | null {
       return { POST: (context, url, request) => acceptRoute(context, url, request, taskId), scope: SCOPES.decide };
     case 'release':
       return { POST: (context, url, request) => releaseRoute(context, url, request, taskId), scope: SCOPES.decide };
+    case 'pause':
+      return { POST: (context, url, request) => pauseRoute(context, url, request, taskId), scope: SCOPES.decide };
     default:
       return {
         GET: (context, url) => taskRoute(context, url, taskId),

@@ -24,7 +24,8 @@ function Line({ label, children }: { label: string; children: ReactNode }) {
  * pull request and their last comment), then Free it, which a person
  * presses to hand the task back on their own call. The comment the free adds
  * keeps the same lines, since the holder's work details go with the claim.
- * The free names the holder shown here, so it never frees a later claim.
+ * The free names the hold shown here, its holder and assignment, so it never
+ * frees a later claim, even one under the same name.
  */
 export function WhereItStopped({
   task,
@@ -35,7 +36,7 @@ export function WhereItStopped({
   nowMs,
   disabledReason,
 }: {
-  task: Pick<LiveTask, 'id' | 'lastActivityAt' | 'work'>;
+  task: Pick<LiveTask, 'id' | 'lastActivityAt' | 'work' | 'assignment'>;
   /** The holder as the task names it. */
   heldBy: string;
   /** The holder's name as the page shows it. */
@@ -90,7 +91,14 @@ export function WhereItStopped({
           data-task-action="free"
           onClick={() =>
             release.mutate(
-              { id: task.id, project, holder: heldBy },
+              {
+                id: task.id,
+                project,
+                shown: {
+                  holder: heldBy,
+                  ...(typeof task.assignment === 'number' ? { assignment: task.assignment } : {}),
+                },
+              },
               {
                 onSuccess: () => toast.success(`Freed ${task.id}`),
                 onError: (error) => toast.error(error.message),

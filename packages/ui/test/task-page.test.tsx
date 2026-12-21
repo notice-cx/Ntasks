@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { FIXTURE_ACTOR } from '@/api/fixture-data';
-import type { LiveTask, TaskEdit } from '@/api/types';
+import type { LiveTask, TaskEdit, TaskPause } from '@/api/types';
 import { linkGroups } from '@/routes/TaskRoute';
 import { enabledButton, renderApp } from './render';
 
@@ -1239,6 +1239,111 @@ describe('a task page', () => {
       await waitFor(() =>
         expect((within(block).getByRole('button', { name: 'Free it' }) as HTMLButtonElement).disabled).toBe(true),
       );
+    });
+  });
+
+  describe('a pause request', () => {
+    const asked = (reply: TaskPause['reply']): TaskPause => ({
+      state: reply?.state ?? 'requested',
+      code: 'k4p2q',
+      requestedBy: FIXTURE_ACTOR,
+      requestedAt: '2026-11-05T12:00:00.000Z',
+      holder: 'agent:codex',
+      assignment: 12,
+      reply,
+    });
+
+    it('asks the holder from More, then shows that no reply came and where to stop the agent', async () => {
+      const api = createFixtureTasksApi();
+      renderApp('/tasks/web-k3m9.2', api);
+      await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' });
+      fireEvent.click(await enabledButton('More'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Ask to pause' }));
+
+      const block = await screen.findByRole('region', { name: 'Pause request' });
+      expect(block.dataset.taskPause).toBe('requested');
+      expect(within(block).getByRole('heading', { name: 'Pause requested' })).toBeTruthy();
+      expect(block.textContent).toContain('No reply yet');
+      expect(block.textContent).toContain('Ntasks can’t stop a running agent');
+      const { code } = task(api, 'web-k3m9.2')!.pause!;
+      expect(api.state.comments.get('web-k3m9.2')?.at(-1)?.text).toContain(`starts "Paused ${code}"`);
+      // The task stays with its holder, and nobody can ask twice before a reply.
+      expect(task(api, 'web-k3m9.2')).toMatchObject({ status: 'in_progress', assignee: 'agent:codex' });
+      fireEvent.click(await enabledButton('More'));
+      await screen.findByRole('menuitem', { name: 'Copy id' });
+      expect(screen.queryByRole('menuitem', { name: 'Ask to pause' })).toBeNull();
+    });
+
+    it('shows a reported pause and a refusal to pause differently, each with who replied', async () => {
+      const api = createFixtureTasksApi();
+      const held = task(api, 'web-k3m9.2')!;
+      Object.assign(held, {
+        assignment: 12,
+        pause: asked({
+          state: 'paused',
+          by: 'agent:codex',
+          session: null,
+          at: '2026-11-05T12:05:00.000Z',
+          note: 'Stopped after the tab order fix.',
+        }),
+      } satisfies Partial<LiveTask>);
+      const { unmount } = renderApp('/tasks/web-k3m9.2', api);
+      const paused = await screen.findByRole('region', { name: 'Pause request' });
+      expect(paused.dataset.taskPause).toBe('paused');
+      expect(within(paused).getByRole('heading', { name: 'Paused' })).toBeTruthy();
+      expect(paused.textContent).toContain('reported the work paused');
+      expect(paused.textContent).toContain('Stopped after the tab order fix.');
+      expect(paused.textContent).not.toContain('can’t stop a running agent');
+      unmount();
+
+      held.pause = asked({
+        state: 'cannot_pause',
+        by: 'agent:codex',
+        session: null,
+        at: '2026-11-05T12:05:00.000Z',
+        note: 'A migration is halfway through.',
+      });
+      renderApp('/tasks/web-k3m9.2', api);
+      const refused = await screen.findByRole('region', { name: 'Pause request' });
+      expect(refused.dataset.taskPause).toBe('cannot_pause');
+      expect(within(refused).getByRole('heading', { name: 'Can’t pause' })).toBeTruthy();
+      expect(refused.textContent).toContain('replied that it can’t pause');
+      expect(refused.textContent).toContain('Ntasks can’t stop a running agent');
+    });
+
+    it('withdraws the request, which leaves the task with its holder', async () => {
+      const api = createFixtureTasksApi();
+      Object.assign(task(api, 'web-k3m9.2')!, { assignment: 12, pause: asked(null) } satisfies Partial<LiveTask>);
+      renderApp('/tasks/web-k3m9.2', api);
+      const block = await screen.findByRole('region', { name: 'Pause request' });
+
+      fireEvent.click(await enabledButton('Withdraw request', block));
+
+      await waitFor(() => expect(task(api, 'web-k3m9.2')?.pause).toBeNull());
+      expect(api.state.comments.get('web-k3m9.2')?.at(-1)?.text).toContain('withdrew pause request k4p2q');
+      expect(task(api, 'web-k3m9.2')).toMatchObject({ status: 'in_progress', assignee: 'agent:codex' });
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Pause request' })).toBeNull());
+    });
+
+    it('frees only the assignment it showed: a later claim under the same name stays held', async () => {
+      const fixture = createFixtureTasksApi();
+      let freeing: Promise<void> | undefined;
+      const api = {
+        ...fixture,
+        release: (...args: Parameters<typeof fixture.release>) => (freeing = fixture.release(...args)),
+      };
+      Object.assign(task(fixture, 'web-k3m9.2')!, { assignment: 12, pause: asked(null) } satisfies Partial<LiveTask>);
+      renderApp('/tasks/web-k3m9.2', api);
+      const block = await screen.findByRole('region', { name: 'Pause request' });
+      const free = await enabledButton('Free it', block);
+      // The same agent's new session takes the task again after the page drew.
+      Object.assign(task(fixture, 'web-k3m9.2')!, { assignment: 13, pause: null });
+
+      fireEvent.click(free);
+
+      await waitFor(() => expect(freeing).toBeDefined());
+      await expect(freeing).rejects.toBeInstanceOf(ApiError);
+      expect(task(fixture, 'web-k3m9.2')).toMatchObject({ status: 'in_progress', assignee: 'agent:codex' });
     });
   });
 

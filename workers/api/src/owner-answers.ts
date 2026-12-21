@@ -12,6 +12,11 @@ import {
   changedOutstandingCriteria,
   criteriaOf,
   markedStep,
+  PAUSE_METADATA,
+  pauseRequestComment,
+  pauseRequestOf,
+  pauseStateOf,
+  pauseWithdrawnComment,
   releaseComment,
   returnsToAgentsAfterGate,
   sameActor,
@@ -108,6 +113,9 @@ export interface TaskMaintenance {
   readonly duplicateOf?: string;
   /** Checked inactivity and kept progress: age alone never releases a task. */
   readonly holder?: string;
+  /** The assignment whose holder was checked (Task.assignment), when sent, so a later claim under the same name is
+   * never freed. */
+  readonly assignment?: number | null;
   readonly inactive?: boolean;
   readonly activityCheck?: string;
   readonly progress?: string;
@@ -945,16 +953,50 @@ function acceptanceDisputeWrite(
   return draft.write();
 }
 
+/** The hold a person's page showed: its holder and its assignment, each when the page sent it. */
+export interface ShownHold {
+  readonly holder?: string;
+  readonly assignment?: number;
+}
+
+/** Refuses an action on a hold other than the one the person's page showed:
+ * another holder, or a later claim under the same name. */
+function takenSinceShown(task: Task, holder: string, shown: ShownHold | undefined, unchanged: string): void {
+  const field =
+    shown?.holder !== undefined && shown.holder !== holder
+      ? 'holder'
+      : shown?.assignment !== undefined && shown.assignment !== task.assignment
+        ? 'assignment'
+        : null;
+  if (field === null) return;
+  throw new Refused(
+    'state',
+    field === 'holder'
+      ? `refused: holder: ${holder} holds ${task.id} now, not ${shown!.holder}; read it again.`
+      : `refused: assignment: ${holder} took ${task.id} again after assignment ${shown!.assignment}; it holds assignment ${task.assignment ?? 'unrecorded'} now. Read it again.`,
+    field === 'holder'
+      ? `${holder} took ${task.id} after this page showed it. Read it again; ${unchanged}.`
+      : `${holder} took ${task.id} again after this page showed it. Read it again; ${unchanged}.`,
+    field,
+  );
+}
+
 /**
  * A person freeing a task someone holds, on their own call: nobody holds it
  * then, a task in progress is open again, and a blocked or deferred one keeps
  * its status, as after an agent's release. A comment keeps who freed it and
  * where the work stopped. An agent frees a task only with reconcile_task's
  * release, naming the holder and how it checked the holder stopped. `shown`
- * is the holder the person's page showed: a task someone else took since is
- * refused, so the press never frees a claim the person did not see.
+ * is the hold the person's page showed: a task someone else took since, or
+ * the same name claimed again, is refused, so the press never frees a claim
+ * the person did not see.
  */
-export function releaseWrite(task: Task, around: Surroundings, deciding: Deciding, shown?: string): TaskWrite | null {
+export function releaseWrite(
+  task: Task,
+  around: Surroundings,
+  deciding: Deciding,
+  shown?: ShownHold,
+): TaskWrite | null {
   if (task.status === 'closed') refuseState(task.id, { kind: 'closed' });
   const holder = task.assignee;
   if (holder === null)
@@ -963,13 +1005,7 @@ export function releaseWrite(task: Task, around: Surroundings, deciding: Decidin
       `refused: nobody holds ${task.id}, so there is no claim to free.`,
       `Nobody holds ${task.id}.`,
     );
-  if (shown !== undefined && shown !== holder)
-    throw new Refused(
-      'state',
-      `refused: holder: ${holder} holds ${task.id} now, not ${shown}; read it again.`,
-      `${holder} took ${task.id} after this page showed it. Read it again; nothing was freed.`,
-      'holder',
-    );
+  takenSinceShown(task, holder, shown, 'nothing was freed');
   const draft = new Draft(task);
   draft.comment = releaseComment(
     { id: task.id, holder, helper: task.assigneeFor, lastActivityAt: task.lastActivityAt, work: task.work },
@@ -977,6 +1013,66 @@ export function releaseWrite(task: Task, around: Surroundings, deciding: Decidin
     deciding.actor,
   );
   draft.handBack(false, task.status !== 'in_progress');
+  return draft.write();
+}
+
+/** A new pause request's code: five lowercase letters and digits (PAUSE_CODE). */
+export function pauseCode(): string {
+  const alphabet = '0123456789abcdefghijklmnopqrstuvwxyz';
+  return Array.from(crypto.getRandomValues(new Uint8Array(5)), (byte) => alphabet[byte % alphabet.length]).join('');
+}
+
+/**
+ * A person asking a task's holder to pause, or withdrawing that request. The
+ * request is kept on the task for the hold in effect, under `code`, which the
+ * holder's reply names, and a comment tells the holder how to reply. It
+ * changes nothing else: the holder keeps the claim, and no reply or silence
+ * frees it or says a process stopped. `shown` is the hold the person's page
+ * showed: a task taken since, even under the same name, is refused.
+ */
+export function pauseWrite(
+  task: Task,
+  deciding: Deciding,
+  pausing: { readonly code: string; readonly withdraw: boolean },
+  shown?: ShownHold,
+): TaskWrite | null {
+  if (task.status === 'closed') refuseState(task.id, { kind: 'closed' });
+  const holder = task.assignee;
+  if (holder === null)
+    throw new Refused(
+      'state',
+      `refused: nobody holds ${task.id}, so there is no one to ask to pause.`,
+      `Nobody holds ${task.id}, so there is no one to ask to pause.`,
+    );
+  takenSinceShown(task, holder, shown, 'nothing was asked');
+  const asked = pauseRequestOf(task);
+  const draft = new Draft(task);
+  if (pausing.withdraw) {
+    if (asked === null)
+      throw new Refused(
+        'state',
+        `refused: ${task.id} has no pause request to withdraw.`,
+        `${task.id} has no pause request to withdraw.`,
+      );
+    draft.metadata[PAUSE_METADATA] = null;
+    draft.comment = pauseWithdrawnComment(task.id, deciding.actor, holder, asked.code);
+    return draft.write();
+  }
+  if (asked !== null && pauseStateOf(asked) === 'requested')
+    throw new Refused(
+      'state',
+      `refused: ${asked.by} already asked ${holder} to pause ${task.id} at ${asked.at}, with no reply yet. Wait for the reply, or withdraw the request first.`,
+      `${holder} was already asked to pause ${task.id} and has not replied. Wait for the reply, or withdraw the request.`,
+    );
+  draft.metadata[PAUSE_METADATA] = {
+    code: pausing.code,
+    by: deciding.actor,
+    at: deciding.at,
+    holder,
+    assignment: task.assignment,
+    reply: null,
+  };
+  draft.comment = pauseRequestComment(task.id, deciding.actor, holder, pausing.code);
   return draft.write();
 }
 
@@ -1026,10 +1122,12 @@ export function checkMaintenance(op: TaskMaintenance): void {
     }
     if (op.inactive !== true)
       refuse(
-        'Assignment release requires inactive: true after checking the holder stopped, with holder, activity_check and preserved progress. Send that evidence; age alone is insufficient.',
+        'Assignment release requires inactive: true after checking the holder stopped, with holder, assignment, activity_check and preserved progress. Send that evidence; age alone is insufficient.',
       );
-  } else if ([op.holder, op.inactive, op.activityCheck, op.progress].some((value) => value !== undefined)) {
-    refuse('holder, inactive, activityCheck and progress require action release.');
+  } else if (
+    [op.holder, op.assignment, op.inactive, op.activityCheck, op.progress].some((value) => value !== undefined)
+  ) {
+    refuse('holder, assignment, inactive, activityCheck and progress require action release.');
   }
   if (op.met !== undefined && op.action !== 'accepted') refuse('met requires action accepted.');
   if (op.action === 'duplicate') {
@@ -1209,8 +1307,14 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
   if (!correcting && !ownerAnswer && op.action !== 'release' && holder && !sameActor(holder, actor)) {
     return refuse(`Check ${holder}’s activity and release its abandoned assignment before maintaining this task.`);
   }
-  if (op.action === 'release' && holder !== op.holder && !(same && holder === '')) {
-    return refuse('The assignment changed. Check its current holder before releasing it.');
+  if (
+    op.action === 'release' &&
+    (holder !== op.holder || (op.assignment !== undefined && op.assignment !== task.assignment)) &&
+    !(same && holder === '')
+  ) {
+    return refuse(
+      `The assignment changed: ${holder || 'nobody'} holds ${task.id} under assignment ${task.assignment ?? 'none'}. Nothing was freed. Check the current holder before releasing it.`,
+    );
   }
 
   const draft = new Draft(task);
@@ -1520,8 +1624,8 @@ async function decide(
 export function notAPerson(): Refused {
   return new Refused(
     'forbidden',
-    'refused: only a person signed in to the web app answers a decision, approves an approval, ticks a step, accepts a task as done or frees a task on their own call, or disputes an answer relayed for them. Record an existing owner answer, or release a holder that stopped with its evidence, with reconcile_task.',
-    'Only a person signed in to Ntasks answers a decision, approves an approval, ticks a step, accepts a task as done or frees a task on their own call, or disputes an answer relayed for them. Answer it in the Ntasks web app.',
+    'refused: only a person signed in to the web app answers a decision, approves an approval, ticks a step, accepts a task as done, frees a task or asks its holder to pause on their own call, or disputes an answer relayed for them. Record an existing owner answer, or release a holder that stopped with its evidence, with reconcile_task.',
+    'Only a person signed in to Ntasks answers a decision, approves an approval, ticks a step, accepts a task as done, frees a task or asks its holder to pause on their own call, or disputes an answer relayed for them. Answer it in the Ntasks web app.',
   );
 }
 
@@ -1649,13 +1753,32 @@ export function release(
   projectId: string,
   taskId: string,
   retry?: RetryRequest,
-  shown?: string,
+  shown?: ShownHold,
 ): Promise<Written> {
   return decide(
     context,
     projectId,
     taskId,
     (task, around, deciding) => releaseWrite(task, around, deciding, shown),
+    retry,
+  );
+}
+
+/** A person asking a task's holder to pause, or withdrawing that request (pauseWrite). */
+export function pause(
+  context: WriteContext,
+  projectId: string,
+  taskId: string,
+  withdraw: boolean,
+  retry?: RetryRequest,
+  shown?: ShownHold,
+): Promise<Written> {
+  const code = pauseCode();
+  return decide(
+    context,
+    projectId,
+    taskId,
+    (task, _around, deciding) => pauseWrite(task, deciding, { code, withdraw }, shown),
     retry,
   );
 }

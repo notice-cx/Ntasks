@@ -35,6 +35,7 @@ import {
 } from '@ntasks/domain';
 import {
   acceptanceChecksArg,
+  assignmentArg,
   addsOrRemoves,
   assigneeArg,
   booleanArg,
@@ -114,7 +115,7 @@ import {
 } from '../task-writes.ts';
 import { reachable } from '../auth.ts';
 import { linksSeenBy, namedAreaOf } from '../lookup.ts';
-import { commentView, mcpTask, parentView, writtenView, type McpTaskField } from '../views.ts';
+import { commentView, mcpTask, parentView, pauseView, writtenView, type McpTaskField } from '../views.ts';
 import { continuation } from '../continuation.ts';
 import { overlapsOf } from '../overlaps.ts';
 import { gatedPullRequest, githubPullOf, pullRequestUrl, shippedArgs, type ProofNames } from '../delivery.ts';
@@ -206,6 +207,13 @@ const WORK = Object.freeze({
       'The files or other things this work changes, such as a path, a folder or a migration number. Replaces the list before it; [] takes it off. ' +
       'The answer lists in overlaps the other tasks in progress whose touches meet these.',
   },
+});
+/** The assignment the sender saw: a write that names one is refused once it has ended. */
+const ASSIGNMENT = Object.freeze({
+  type: 'integer',
+  minimum: 1,
+  description:
+    'The assignment your claim returned, or get_task shows, for the hold you are working under. Once the task was freed or taken again, even under your name, a write naming it is refused and changes nothing, and a comment keeps only its words.',
 });
 /** A test run a comment or a close reports, beside its words. */
 const TEST = Object.freeze({
@@ -1011,6 +1019,7 @@ const SHOWN_CHANGES: Readonly<Record<string, McpTaskField | null>> = Object.free
   title: 'title',
   description: null,
   assignee: 'assignee',
+  assignment: 'assignment',
   parent: 'parent',
   defer: 'deferUntil',
   acceptance: null,
@@ -1082,6 +1091,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       title: { type: 'string', maxLength: TASK_LIMITS.title },
       description: { type: 'string', maxLength: TASK_LIMITS.description },
       assignee: { type: 'string' },
+      assignment: ASSIGNMENT,
       parent: { type: 'string', description: 'A parent task id, or "" for none.' },
       defer: { type: 'string', description: 'YYYY-MM-DD to hide it until then, or "" to clear.' },
       acceptance: { type: 'string', maxLength: TASK_LIMITS.acceptance },
@@ -1191,6 +1201,8 @@ const UPDATE_TASK: TaskTool = Object.freeze({
     };
     const change = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as TaskChange;
     if (Object.keys(change).length === 0) refuse('invalid arguments: name at least one field to change');
+    const assignment = assignmentArg(args);
+    if (assignment !== undefined) Object.assign(change, { assignment });
     setOrTakeOff(args, ['choices', 'card', 'change_class']);
     const model = modelArg(args);
     const detail = detailArg(args);
@@ -1631,6 +1643,11 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       task: { ...TASK, description: 'The task id, such as abc-1x2. Leave it out to claim by pr.' },
       model: MODEL,
       ...WORK,
+      assignment: {
+        ...ASSIGNMENT,
+        description:
+          'When resuming, such as after reconnecting: the assignment your earlier claim returned. Refused if the task was freed or taken again since, so you never carry on over a newer claim.',
+      },
       idempotency_key: IDEMPOTENCY,
       detail: DETAIL,
     }),
@@ -1646,9 +1663,13 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const taskId = args.task === undefined ? await taskOfPullRequest(context, args, pr!) : taskArg(args);
       const retry = await retryRequest(context, 'claim_task', args);
       const namedArea = await projectFor(context, args, taskId);
-      const { result } = await updateTask(context, namedArea, taskId, { claim: true, ...work }, model, retry);
+      const assignment = assignmentArg(args);
+      const claim: TaskChange = { claim: true, ...work, ...(assignment === undefined ? {} : { assignment }) };
+      const { result } = await updateTask(context, namedArea, taskId, claim, model, retry);
+      const shown: McpTaskField[] = ['status', 'assignee', 'assignment', ...workShown(work)];
+      if (pauseView(result.task) !== null) shown.push('pause');
       const [answer, parent, overlaps] = await Promise.all([
-        written(context, detail, result.task, ['status', 'assignee', ...workShown(work)], result.replayed),
+        written(context, detail, result.task, shown, result.replayed),
         result.task.parentId === null ? null : context.engine.parentContext(result.task.areaId, result.task.id),
         overlapsOf(context, result.task),
       ]);
@@ -1689,6 +1710,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
         test: TEST,
         model: MODEL,
         ...WORK,
+        assignment: ASSIGNMENT,
         idempotency_key: IDEMPOTENCY,
         detail: { ...DETAIL, description: 'full returns the whole comment. Left out, the reply has its id.' },
       },
@@ -1704,11 +1726,14 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       const detail = detailArg(args);
       const pins = pinsArg(args);
       const test = testArg(args);
+      const assignment = assignmentArg(args);
       if (!one && pins?.unpin !== undefined)
         refuse('invalid arguments: unpin (a comment id names a comment of one task: name it with task)');
+      if (!one && assignment !== undefined)
+        refuse('invalid arguments: assignment (it names one task’s assignment: name the task with task)');
       const comment = async (taskId: string, retry: RetryRequest) => {
         const namedArea = await projectFor(context, args, taskId);
-        const { project, comment, replayed } = await commentOnTask(
+        const { project, comment, replayed, outsideHold } = await commentOnTask(
           context,
           namedArea,
           taskId,
@@ -1718,17 +1743,26 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           model,
           pins,
           test,
+          assignment,
         );
         // Only a comment that records touches is checked against the other work in progress.
         const latest =
           one || work?.work?.touches !== undefined ? await context.engine.getTask(project.id, taskId) : null;
         const touched = work?.work?.touches === undefined ? null : latest;
         const overlaps = touched === null ? [] : await overlapsOf(context, touched);
+        const pause = latest === null ? undefined : mcpTask(latest, context.now()).pause;
         return {
           ...(one && latest ? await continuation(context, latest) : {}),
           ...(detail === 'full'
             ? { comment: commentView(comment), replayed }
             : { task: taskId, commentId: comment.id, ...(comment.pinned ? { pinned: true } : {}), replayed }),
+          ...(pause === undefined ? {} : { pause }),
+          ...(outsideHold
+            ? {
+                outsideHold:
+                  'This comes from outside the current assignment, so it was kept as words alone: it changed no work details and answered no pause request. Read get_task before continuing.',
+              }
+            : {}),
           ...(overlaps.length === 0 ? {} : { overlaps }),
         };
       };
@@ -1842,6 +1876,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           description: 'true closes every open task under each one named first, with the same reason and proof.',
         },
         test: TEST,
+        assignment: ASSIGNMENT,
         model: MODEL,
         idempotency_key: IDEMPOTENCY,
         detail: DETAIL,
@@ -1857,10 +1892,14 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
       if (given.duplicateOf !== undefined && ids.includes(given.duplicateOf))
         refuse('invalid arguments: duplicate_of (another task than the ones closing)');
       const test = testArg(args);
+      const assignment = assignmentArg(args);
+      if (assignment !== undefined && (!one || booleanArg(args, 'with_children') === true))
+        refuse('invalid arguments: assignment (it names one task’s assignment: close that task on its own)');
       const closing = {
         ...given,
         ...shippedArgs(args, PROOF, given.resolution),
         ...(test === undefined ? {} : { test }),
+        ...(assignment === undefined ? {} : { assignment }),
       };
       const withChildren = booleanArg(args, 'with_children') === true;
       if (given.checks !== undefined && (!one || withChildren))
