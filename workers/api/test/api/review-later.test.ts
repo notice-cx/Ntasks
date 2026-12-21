@@ -3,20 +3,20 @@
 // person's reads, and the task itself, stay as they were. It comes back at
 // its time, its due time, or once its proposal changes or its priority
 // rises, and an answered request never comes back.
-import { type Area, type Task, type TaskEngine } from '@ntasks/domain';
+import { type Area, type AreaId, type Task, type TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
 import { api, get, ORIGIN, send, WRITER, type TestApi } from './helpers.ts';
 
-/** Two people who both review the workspace's requests. */
-const person = (name: string): Principal =>
+/** Two people who both review the workspace's requests, in every Area or only those named. */
+const person = (name: string, only?: readonly AreaId[]): Principal =>
   Object.freeze({
     kind: 'person',
     id: `person:${name}`,
     name,
     scopes: [SCOPES.read, SCOPES.write, SCOPES.decide],
-    areas: 'all',
+    areas: only === undefined ? 'all' : new Map(only.map((areaId) => [areaId, 'write'] as const)),
     person: name,
   });
 
@@ -140,30 +140,35 @@ describe('POST /api/tasks/:id/review-later', () => {
   });
 
   it('leaves the requests a person set aside off their home page before it picks the top three', async () => {
+    // Both read only an Area of its own, so its four requests are the only ones Home can pick.
     const own = await newProject(engine);
-    const asks: Task[] = [];
+    const mine = api({ principal: person('alex', [own.id]), engine, now: time.now });
+    const theirs = api({ principal: person('sam', [own.id]), engine, now: time.now });
+    const ids: string[] = [];
     for (const title of ['First', 'Second', 'Third', 'Fourth'])
-      asks.push((await engine.createTask(own.id, { title, labels: ['human'], priority: 0 }, OWNER)).task);
+      ids.push((await engine.createTask(own.id, { title, labels: ['human'] }, OWNER)).task.id);
     const at = new Date(Date.parse(time.now()) + 3_600_000).toISOString();
+    const setAside = async (id: string) =>
+      expect((await send(mine, 'POST', `/api/tasks/${id}/review-later`, { projectId: own.id, at })).status).toBe(200);
     const shown = async (target: TestApi) => {
       const home = (await get(target, '/api/home')).body as { asks: { taskId: string }[]; moreAsks: boolean };
-      return {
-        ids: home.asks.map((ask) => ask.taskId).filter((id) => asks.some((task) => task.id === id)),
-        more: home.moreAsks,
-      };
+      return { ids: home.asks.map((ask) => ask.taskId), more: home.moreAsks };
     };
-    const before = await shown(alex);
-    expect(before.ids).toHaveLength(3);
-    for (const id of before.ids) {
-      const answer = await send(alex, 'POST', `/api/tasks/${id}/review-later`, { projectId: own.id, at });
-      expect(answer.status).toBe(200);
-    }
-    // The fourth takes their place, and Sam still sees the first three.
-    const after = await shown(alex);
-    expect(after.ids).toEqual(asks.map((task) => task.id).filter((id) => !before.ids.includes(id)));
-    expect(await shown(sam)).toEqual(before);
+    const top = await shown(mine);
+    expect(top).toMatchObject({ more: true });
+    expect(top.ids).toHaveLength(3);
+    // Home's order, which the clock held still here leaves to the task ids.
+    const order = [...top.ids, ...ids.filter((id) => !top.ids.includes(id))];
+
+    for (const id of order.slice(0, 2)) await setAside(id);
+    expect(await shown(mine)).toEqual({ ids: order.slice(2), more: false });
+    expect(await shown(theirs)).toEqual(top);
+
+    for (const id of order.slice(2)) await setAside(id);
+    expect(await shown(mine)).toEqual({ ids: [], more: false });
+    expect(await shown(theirs)).toEqual(top);
     time.advance(61);
-    expect((await shown(alex)).ids).toEqual(before.ids);
+    expect(await shown(mine)).toEqual(top);
   });
 
   it('answers a retry with the same key once, and refuses the key for another time', async () => {
