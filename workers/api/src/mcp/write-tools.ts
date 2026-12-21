@@ -362,7 +362,7 @@ const CARD = Object.freeze({
 const NOTES = Object.freeze({
   type: 'string',
   maxLength: TASK_LIMITS.notes,
-  description: 'Context and evidence in Markdown. File each new outcome separately and link its task ID.',
+  description: 'Context and evidence in Markdown. File work that needs its own task separately and link its task ID.',
 });
 const DESIGN = Object.freeze({
   type: 'string',
@@ -1528,7 +1528,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
   {
     name: 'create_task',
     description:
-      'Create one task per distinct outcome, even when several share a pull request. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. ' +
+      "Create one task per distinct outcome, even when several share a pull request. A small finding goes in your current change or on its Area's Small fixes list instead, as Findings along the way in get_task_guide says. Before drafting, read get_task_guide and call get_task_template for the matching Markdown template. " +
       BEFORE_ASK +
       'claim: true files it claimed by you, and done files finished work closed. ' +
       "The answer's possibleDuplicates names open tasks whose titles share most words with it, and lint the sections it still lacks. " +
@@ -1912,7 +1912,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
     name: 'close_task',
     description:
       'Close a task with the reason it is done, citing evidence, and pass commit, pr or link as its proof. ' +
-      'Put required findings under their source before completion. Mark separate standalone discoveries with the independent label. ' +
+      'Name the small findings you fixed in this change in the reason. Put required findings filed as tasks under their source before completion, and mark separate standalone ones with the independent label. ' +
       'For a task with unchecked acceptance criteria, close it on its own and send evidence for each one in checks. ' +
       `tasks closes several with the same evidence, and with_children closes an epic's open tasks first; one call closes at most ${MANY} tasks in all. ` +
       'The answer lists unblocked: tasks these closes made ready, and closedEpics: the epics that closed themselves because their last open task closed. ' +
