@@ -283,9 +283,19 @@ describe('POST /api/tasks/:id/review-later', () => {
       OWNER,
     );
     const gate = created[0]!.id;
+    const plan = { url: 'https://docs.example.com/site', title: 'Release plan', kind: 'document' };
+    expect(
+      (await send(alex, 'PATCH', `/api/tasks/${gate}`, { projectId: project.id, addExternalLinks: [plan] })).status,
+    ).toBe(200);
     const read = await get(alex, `/api/tasks?project=${project.id}&externalLinks=none`);
-    const rows = read.body.tasks as { id: string; proposalVersion: string | null; externalLinks: unknown[] }[];
+    const rows = read.body.tasks as {
+      id: string;
+      proposalVersion: string | null;
+      externalLinks: { url: string }[];
+    }[];
     const shown = rows.find((row) => row.id === gate)!;
+    // The board keeps the pull request the approval gates and no other link.
+    expect(shown.externalLinks.map((link) => link.url)).toEqual(['https://github.com/example/site/pull/4']);
     expect(shown.proposalVersion).toBe(
       (await get(alex, `/api/tasks/${gate}?project=${project.id}`)).body.proposalVersion,
     );
