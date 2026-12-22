@@ -137,6 +137,20 @@ Sign in with `/mcp auth ntasks` in a Gemini CLI session. Copy [`skills/ntasks`](
 
 Use the server name `ntasks` so the skill can refer to its tools.
 
+## See your tasks in Orca
+
+[Orca](https://orca.dev/) is a desktop app for running coding agents side by side, each in its own workspace. The [Ntasks plugin for Orca](https://github.com/notice-cx/orca-ntasks) shows your ready tasks and the requests waiting on you in Orca's sidebar.
+
+```sh
+orca plugin install notice-cx/orca-ntasks
+```
+
+1. Review the access Orca lists, then run the command it prints to approve it.
+2. Open **Ntasks** in Orca's right sidebar, enter your Ntasks address and press **Continue**.
+3. Press **Open** and [choose the Areas](#choose-areas-when-connecting) the plugin can access.
+
+To start work, open a task, pick the Orca project and press **Start**. Orca creates a workspace and starts your agent with the task's ID. The agent claims and reads the task through its own connection, so [set up that agent](#set-up-with-one-command) first.
+
 ## The skill
 
 The [Ntasks skill](../skills/ntasks/SKILL.md) tells the agent what to read at the start of a session and when choosing, starting, finding or finishing work. Clients that support [Agent Skills](https://agentskills.io/specification) load the whole `skills/ntasks` folder. For another client, copy the body of `SKILL.md` after the frontmatter into its instructions. Examples include [`~/.claude/CLAUDE.md`](https://code.claude.com/docs/en/memory), [`~/.codex/AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) or a repository’s instructions.
