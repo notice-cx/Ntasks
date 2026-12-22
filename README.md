@@ -180,6 +180,17 @@ agent keeps its work in Ntasks. Other MCP clients connect to
 `https://<your address>/api/mcp`, as [Connect an agent](docs/agents.md)
 describes.
 
+### See your tasks in Orca
+
+[Orca](https://orca.dev/) is a desktop app for running coding agents side by
+side. The [Ntasks plugin](https://github.com/notice-cx/orca-ntasks) shows your
+ready tasks and the requests waiting on you in Orca's sidebar. Press **Start**
+on a task to open a workspace with an agent working on it.
+
+```sh
+orca plugin install notice-cx/orca-ntasks
+```
+
 ### Try a handoff across two sessions
 
 Ask your first agent to plan a check in a local project.
