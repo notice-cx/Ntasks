@@ -10,10 +10,11 @@
  *
  * Every call but the four about the sign-in and its workspaces (`workspaces`,
  * `account`, `createWorkspace` and `renameWorkspace`, which names its
- * workspace in its body) is made in the workspace `selectWorkspace` chose,
- * and names it in the `x-ntasks-workspace` header. A call takes the workspace
- * selected when it starts, so a call still running after a switch finishes
- * in the workspace it began in.
+ * workspace in its body) and `workspaceOfTask`, which looks in the workspaces
+ * it is given, is made in the workspace `selectWorkspace` chose, and names it
+ * in the `x-ntasks-workspace` header. A call takes the workspace selected when
+ * it starts, so a call still running after a switch finishes in the workspace
+ * it began in.
  */
 import type {
   AreaOverview,
@@ -29,6 +30,7 @@ import type {
 } from '@ntasks/domain';
 import { RULE_ID } from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
+import { taskPrefix } from '../lib/task-path';
 import type { GoalDetail, PlanningCalls } from './planning';
 import {
   areaFromProject,
@@ -150,6 +152,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   closedChildren?(id: string, project: string, after: string, signal?: AbortSignal): Promise<ClosedChildrenPage>;
   /** A task link whose original Area is absent from the caller's catalog. */
   formerTask?(id: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
+  /** The first of these workspaces that holds the task and lets the caller read it, or null. */
+  workspaceOfTask?(id: string, workspaceIds: readonly string[], signal?: AbortSignal): Promise<string | null>;
   listProjects?(area: string, cursor?: string, signal?: AbortSignal): Promise<ProjectsPage>;
   getProject?(
     area: string,
@@ -747,15 +751,17 @@ export function createHttpTasksApi(
   /** Each workspace's calls, made once, so each keeps its own project list. */
   const scopes = new Map<string | null, WorkspaceCalls>();
 
-  /** The calls in the workspace selected now. */
-  function scope(): WorkspaceCalls {
-    let calls = scopes.get(selected);
+  function callsIn(workspaceId: string | null): WorkspaceCalls {
+    let calls = scopes.get(workspaceId);
     if (calls === undefined) {
-      calls = workspaceCalls(inWorkspace(fetch, selected));
-      scopes.set(selected, calls);
+      calls = workspaceCalls(inWorkspace(fetch, workspaceId));
+      scopes.set(workspaceId, calls);
     }
     return calls;
   }
+
+  /** The calls in the workspace selected now. */
+  const scope = () => callsIn(selected);
 
   return {
     selectWorkspace(workspaceId) {
@@ -805,6 +811,10 @@ export function createHttpTasksApi(
     requireChecks: (id, input) => scope().requireChecks!(id, input),
     task: (id, project, signal) => scope().task(id, project, signal),
     formerTask: (id, signal) => scope().formerTask(id, signal),
+    async workspaceOfTask(id, workspaceIds, signal) {
+      const holds = await Promise.all(workspaceIds.map((workspaceId) => holdsTask(callsIn(workspaceId), id, signal)));
+      return workspaceIds.find((_, index) => holds[index]) ?? null;
+    },
     listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
     getProject: (area, id, page, signal) => scope().getProject!(area, id, page, signal),
     closedChildren: (id, project, after, signal) => scope().closedChildren!(id, project, after, signal),
@@ -855,6 +865,18 @@ export function createHttpTasksApi(
     repositories: (signal) => scope().repositories(signal),
     setRepository: (repository, mergesLive) => scope().setRepository(repository, mergesLive),
   };
+}
+
+/** Whether the task's page opens in a workspace: its task, or one moved from this id, is read as that page reads it. */
+async function holdsTask(calls: WorkspaceCalls, id: string, signal?: AbortSignal): Promise<boolean> {
+  try {
+    const area = (await calls.areas(signal)).find((row) => row.prefix === taskPrefix(id));
+    await (area === undefined ? calls.formerTask(id, signal) : calls.task(id, area.key, signal));
+    return true;
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return false;
+    throw error;
+  }
 }
 
 /** The calls in one workspace, each request made through `fetch`, which names it. */

@@ -13,6 +13,7 @@ import {
   useNavigate,
   useParams,
 } from 'react-router-dom';
+import { isTaskId } from '@ntasks/domain';
 import { retryRead, type TasksApi } from './api/client';
 import type { TokenSource } from './api/connection';
 import { TasksApiProvider, useTasksApi } from './api/context';
@@ -135,7 +136,7 @@ export function App({
                       <Route path={`${routeBase(base)}/:area/tasks`} element={<MovedArea tasks />} />
                     </Route>
                   ))}
-                  {atSiteRoot ? <Route path="*" element={<Navigate to={paths.home} replace />} /> : null}
+                  {atSiteRoot ? <Route path="*" element={<UnknownAddress />} /> : null}
                 </Routes>
                 <AppToaster />
               </GivenTimeZone>
@@ -265,6 +266,15 @@ function MovedArea({ tasks = false }: { tasks?: boolean }) {
   const { search, hash, state } = useLocation();
   const pathname = tasks ? paths.areaTasks(area) : paths.area(area);
   return <Navigate to={{ pathname, search, hash }} state={state} replace />;
+}
+
+/** At the site's root, a task's id alone opens the task; any other address opens Home. */
+function UnknownAddress() {
+  const paths = usePaths();
+  const { pathname, search, hash, state } = useLocation();
+  const id = appPathname(pathname).slice(1);
+  if (!isTaskId(id)) return <Navigate to={paths.home} replace />;
+  return <Navigate to={{ pathname: paths.task(id), search, hash }} state={state} replace />;
 }
 
 function NoPage() {

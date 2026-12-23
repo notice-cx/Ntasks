@@ -4,7 +4,7 @@
  * provides it; every task read below it is made in that workspace.
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { useAreaApi, useTasksApi } from '../api/context';
 import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
@@ -53,6 +53,28 @@ export function useWorkspace(): OpenWorkspace {
   const open = useContext(WorkspaceContext);
   if (!open) throw new Error('useWorkspace needs a WorkspaceGate around it.');
   return open;
+}
+
+/**
+ * Opens the workspace that holds a task the open one does not have, so a
+ * link to a task works whichever workspace was open last. `looking` lasts
+ * until that workspace opens or none is found.
+ */
+export function useOpenTaskWorkspace(id: string, missing: boolean) {
+  const api = useTasksApi();
+  const { workspace, workspaces, switchTo } = useWorkspace();
+  const others = workspaces.map((row) => row.workspaceId).filter((other) => other !== workspace.workspaceId);
+  const enabled = missing && others.length > 0 && api.workspaceOfTask !== undefined;
+  const read = useQuery({
+    queryKey: ['task-workspace', id, others],
+    queryFn: ({ signal }) => api.workspaceOfTask!(id, others, signal),
+    enabled,
+  });
+  const holder = enabled ? (read.data ?? null) : null;
+  useEffect(() => {
+    if (holder !== null) switchTo(holder);
+  }, [holder, switchTo]);
+  return { ...read, looking: enabled && (read.isPending || holder !== null) };
 }
 
 /** Whether the sign-in owns the open workspace, and so manages its members and projects. */

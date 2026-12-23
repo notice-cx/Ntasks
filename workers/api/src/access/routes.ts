@@ -85,6 +85,7 @@ import {
   AUTH_SECRET_FIELD,
   expiredPage,
   manifestPage,
+  RETURN_FIELD,
   SETUP_ACTION,
   setupEndPage,
   setupPage,
@@ -657,17 +658,32 @@ async function startGitHubSignIn(
   env: AccessEnv,
   config: SignInConfig,
   oauthQuery: string | null,
-  callbackURL = '/',
+  returnTo: string | null = null,
 ): Promise<Response> {
   const response = await callLibrary(createAuth(env.DB, config), config, request, `${AUTH_BASE_PATH}/sign-in/social`, {
     provider: 'github',
-    callbackURL,
-    errorCallbackURL: SIGN_IN_PAGE,
+    callbackURL: returnTo ?? '/',
+    // A sign-in that did not finish keeps the page the person was opening, so trying again still opens it.
+    errorCallbackURL:
+      returnTo === null
+        ? SIGN_IN_PAGE
+        : `${config.origin}${SIGN_IN_PAGE}?${new URLSearchParams({ [RETURN_FIELD]: returnTo })}`,
     ...(oauthQuery === null ? {} : { oauth_query: oauthQuery }),
   });
   const location = await nextUrl(response);
   if (location === null) return json({ error: 'sign_in_failed' }, 502);
   return redirectWithCookies(location, response);
+}
+
+/**
+ * The page to open after signing in, as an address on this origin, or null
+ * when none was asked for or the one asked for is somewhere else. It is
+ * always compared and used as a whole address: a path alone, such as
+ * `//example.com`, can name another site.
+ */
+function returnAddress(value: string | null, config: SignInConfig): string | null {
+  const url = value === null ? null : URL.parse(value, config.origin);
+  return url?.origin === config.origin ? url.href : null;
 }
 
 /** The sign-in page. A changed or expired OAuth query shows the expired page. */
@@ -685,6 +701,7 @@ async function signInGet(request: Request, env: AccessEnv, config: SignInConfig,
     oauthQuery,
     error: url.searchParams.get('error'),
     app: client?.app ? client.name : null,
+    returnTo: returnAddress(url.searchParams.get(RETURN_FIELD), config),
   });
 }
 
@@ -703,7 +720,7 @@ async function signInPost(
   const rawQuery = form.get('oauth_query');
   const oauthQuery = rawQuery === null ? null : await signedQuery(rawQuery, config);
   if (rawQuery !== null && oauthQuery === null) return expiredPage();
-  return startGitHubSignIn(request, env, config, oauthQuery);
+  return startGitHubSignIn(request, env, config, oauthQuery, returnAddress(form.get(RETURN_FIELD), config));
 }
 
 /** An existing agent can share this link. Only the approving person's own session can use it. */

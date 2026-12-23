@@ -1598,6 +1598,12 @@ export function createFixtureTasksApi({
       const events = changes.filter((change) => change.seq > after).slice(0, 100);
       return copy({ events, lastSeq: events.at(-1)?.seq ?? after });
     },
+    async workspaceOfTask(id, workspaceIds) {
+      reachServer();
+      const holds = ({ seed: held }: FixtureWorkspace) =>
+        held.tasks.some((row) => row.id === id) || held.aliases?.has(id) === true;
+      return workspaceIds.find((given) => spaces.some((row) => row.workspaceId === given && holds(row))) ?? null;
+    },
     async task(id, key) {
       reach();
       const task = find(id, key);

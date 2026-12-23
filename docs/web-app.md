@@ -73,6 +73,7 @@ To prioritize a task, choose **Add to Next** on its row or task page. The task p
 
 ## Task details
 
+- **Open a task from a link.** `/tasks/<id>` opens the task in whichever of your workspaces holds it, after you sign in if you need to. Add `#request` to open it at the options or steps waiting for you.
 - **See what blocks a task.** Follow the dependency or choose **Review request**. Expand **Related work and links** for the other connections. A warning about a dropped dependency links to the dropped task and its resolution.
 - **See what’s next.** Look below the title for the next step or an outstanding check. Expand the check count to see results and evidence. Workspace owners can choose **More → Require independent checks** on eligible tasks to set the service and items to verify.
 - **Update the task.** On phones, open **Details**. Select a value to change it or **Add field** to set a missing value, such as a due date or assignee.

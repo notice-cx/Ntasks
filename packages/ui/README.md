@@ -101,10 +101,10 @@ answers 401. A `signIn` string is opened as an address, and a function is called
 
 The default, `sessionCookie(apiOrigin)`, sends no token: the browser sends
 the Ntasks session cookie to the Ntasks origin, and Sign in opens
-`<apiOrigin>/sign-in`. Only a page served from the Ntasks origin has that
-cookie. A host on another origin is a connected app of that Ntasks: an owner
-registers it, and the person signs in to the Ntasks from the host's page and
-the host gets their token
+`<apiOrigin>/sign-in`, which returns to the page the person was on. Only a
+page served from the Ntasks origin has that cookie. A host on another origin
+is a connected app of that Ntasks: an owner registers it, and the person signs
+in to the Ntasks from the host's page and the host gets their token
 ([Connected apps](../../docs/sign-in.md#connected-apps)).
 
 Every request goes to `apiOrigin` with `credentials: 'same-origin'`, so the

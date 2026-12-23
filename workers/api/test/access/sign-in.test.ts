@@ -133,6 +133,55 @@ describe('owner sign-in with GitHub', () => {
   });
 });
 
+describe('signing in on the way to a page', () => {
+  const TASK = '/tasks/web-a1b2?from=mail#request';
+  const page = (returnTo: string) => `/sign-in?${new URLSearchParams({ return: returnTo })}`;
+  /** The page the sign-in form carries to its next step, or undefined when it carries none. */
+  const carried = (html: string) => /name="return" value="([^"]*)"/u.exec(html)?.[1];
+
+  it('opens the page the person was opening, with its query and fragment', async () => {
+    const browser = new Browser();
+    const form = await (await browser.fetch(page(TASK))).text();
+    expect(carried(form)).toBe(ORIGIN + TASK);
+
+    const next = await browser.signInWithGitHub(OWNER_GITHUB_ID, undefined, undefined, carried(form));
+    expect(next.href).toBe(ORIGIN + TASK);
+    expect(await (await browser.fetch(page(TASK))).text()).toContain(`<a href="${ORIGIN}${TASK}"`);
+  });
+
+  it('keeps the page through a sign-in that was refused', async () => {
+    const browser = new Browser();
+    const next = await browser.signInWithGitHub(2002, undefined, undefined, TASK);
+    expect(next.pathname).toBe('/sign-in');
+    expect(next.searchParams.get('error')).toBe('not_invited');
+    expect(carried(await (await browser.fetch(next.pathname + next.search)).text())).toBe(ORIGIN + TASK);
+  });
+
+  it.each([
+    'https://elsewhere.example.com/tasks',
+    '//elsewhere.example.com/tasks',
+    '/\\elsewhere.example.com/tasks',
+    'javascript:alert(1)',
+    'http://',
+  ])('opens Ntasks, never %s', async (elsewhere) => {
+    const browser = new Browser();
+    expect(carried(await (await browser.fetch(page(elsewhere))).text())).toBeUndefined();
+    const next = await browser.signInWithGitHub(OWNER_GITHUB_ID, undefined, undefined, elsewhere);
+    expect(next.href).toBe(`${ORIGIN}/`);
+    expect(await (await browser.fetch(page(elsewhere))).text()).toContain('<a href="/" class="button primary">');
+  });
+
+  it('keeps a path that looks like another site on this one', async () => {
+    const next = await new Browser().signInWithGitHub(
+      OWNER_GITHUB_ID,
+      undefined,
+      undefined,
+      '/.//elsewhere.example.com/tasks',
+    );
+    expect(next.origin).toBe(ORIGIN);
+  });
+});
+
 describe('a request with no credential', () => {
   it('gets a bearer challenge naming the resource metadata', async () => {
     const response = await call('/api/access/me');
