@@ -1,11 +1,15 @@
 // A link to a task opens that task with what the person answers in view,
 // whichever workspace was open last and whichever form of the link was used.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { focusManager, QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { App } from '@/App';
 import { createHttpTasksApi, WORKSPACE_HEADER } from '@/api/client';
 import { signInAddress } from '@/api/connection';
 import { createFixtureTasksApi } from '@/api/fixture';
-import { fixtureWorkspaces } from '@/api/fixture-data';
+import { fixtureWorkspaces, type FixtureWorkspace } from '@/api/fixture-data';
+import { appPaths } from '@/lib/paths';
 import { renderApp } from './render';
 
 const [EXAMPLE, LABS] = fixtureWorkspaces(Date.now()).map((row) => row.workspaceId) as [string, string];
@@ -134,20 +138,54 @@ describe('a task the open workspace does not have', () => {
     await expect(api.workspacesOfTask!('lab-a1b2', [LABS])).rejects.toMatchObject({ status: 503 });
   });
 
-  it('asks which workspace to open when several have a task with the id, and opens that one', async () => {
-    renderApp(
-      '/tasks/lab-a1b2',
-      server((workspace) =>
-        workspace === EXAMPLE
-          ? Response.json({ error: 'not_found' }, { status: 404 })
-          : Response.json({ task: { id: 'lab-a1b2' } }),
-      ),
-    );
+  it('asks which workspace to open when several have a task with the id, and opens its task', async () => {
+    const [example, labs] = fixtureWorkspaces(Date.now()) as [FixtureWorkspace, FixtureWorkspace];
+    const copy = { ...structuredClone(labs), workspaceId: COPY, name: 'Example copy' };
+    copy.seed.tasks.find((task) => task.id === 'lab-r2k8')!.title = 'Compare search ranking, as restored';
+    renderApp('/tasks/lab-r2k8', createFixtureTasksApi({ workspaces: [example, labs, copy] }));
     expect(await screen.findByText('More than one workspace has this task')).toBeTruthy();
     expect(window.localStorage.getItem('ntasks.workspace')).toBe(EXAMPLE);
     expect(screen.getByRole('button', { name: 'Open in Example Labs' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Open in Example copy' }));
-    await waitFor(() => expect(window.localStorage.getItem('ntasks.workspace')).toBe(COPY));
+    expect(await screen.findByRole('heading', { name: 'Compare search ranking, as restored' })).toBeTruthy();
+    expect(window.localStorage.getItem('ntasks.workspace')).toBe(COPY);
+  });
+
+  it('looks again before it says there is no such task when the link is opened again', async () => {
+    let answer: (workspaces: string[]) => void = () => {};
+    const looked = vi.fn(async (): Promise<readonly string[]> => []);
+    render(
+      <MemoryRouter initialEntries={['/tasks/lab-r2k8']}>
+        <Link to="/tasks/lab-r2k8">The same link</Link>
+        <div data-ntasks="">
+          <App
+            api={{ ...createFixtureTasksApi(), workspacesOfTask: looked }}
+            paths={appPaths('/tasks', '/areas')}
+            atSiteRoot
+            queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+          />
+        </div>
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText('No task with this id')).toBeTruthy();
+
+    // A later look while the page is open leaves its answer there until the new one arrives.
+    looked.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(looked).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('No task with this id')).toBeTruthy();
+    await act(async () => answer([]));
+
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Tasks' }));
+    await waitFor(() => expect(screen.queryByText('No task with this id')).toBeNull());
+    fireEvent.click(screen.getByRole('link', { name: 'The same link' }));
+    await waitFor(() => expect(looked).toHaveBeenCalledTimes(3));
+    expect(screen.queryByText('No task with this id')).toBeNull();
+    await act(async () => answer([LABS]));
+    expect(await screen.findByRole('heading', { name: 'Compare search ranking on the sample queries' })).toBeTruthy();
   });
 
   it.each([403, 404])('stays in the open workspace and says so when the others answer %i', async (status) => {

@@ -215,9 +215,10 @@ one chosen last in this browser, kept in local storage, else the first
 `GET /api/workspaces` lists. A sign-in that reaches none sees one step
 instead: a deployment admin (`deploymentAdmin` in `GET /api/access/me`)
 creates a workspace and goes on to Settings's Areas tab; anyone else sees No
-workspace. Opening another workspace sends an answer still in its Undo window
-in the workspace it was given in, drops every read of the last workspace, and
-draws the pages again.
+workspace. Opening another workspace, from the menu or through a link to a task
+there, sends every answer that has not gone yet, one still in its Undo window
+included, in the workspace it was given in. It drops every read of the last
+workspace and draws the pages again.
 
 Every page sits in one frame (`src/App.tsx`): the sidebar
 (`src/components/AppSidebar.tsx`) with the workspace's icon and name, Home, Waiting

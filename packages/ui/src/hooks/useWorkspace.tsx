@@ -71,6 +71,9 @@ export function useOpenTaskWorkspace(id: string, missing: boolean) {
     queryKey: ['task-workspace', id, others],
     queryFn: ({ signal }) => api.workspacesOfTask!(id, others, signal),
     enabled,
+    // Forgotten with the page, so opening the link again looks again before it says there is no such task. While the
+    // page is open the answer stays on it as a later read, such as one when the window is focused, checks it.
+    gcTime: 0,
   });
   const holders = enabled ? (read.data ?? []) : [];
   const holder = holders.length === 1 ? holders[0]! : null;

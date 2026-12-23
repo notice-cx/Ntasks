@@ -280,6 +280,37 @@ describe('the Undo window', () => {
     expect(sent).toEqual([true]);
   });
 
+  it('sends an answer that waits for the one before it when flushed, once', async () => {
+    const queue = createAnswerQueue();
+    const sent: string[] = [];
+    const settled: string[] = [];
+    let finish = () => {};
+    const answer = (id: string, send: () => Promise<void>) =>
+      queue.schedule({
+        id,
+        send: (keepalive) => {
+          sent.push(`${id} ${keepalive}`);
+          return send();
+        },
+        onSent: () => settled.push(`${id} sent`),
+        onFailed: () => settled.push(`${id} failed`),
+      });
+    answer('web-a1', () => new Promise((resolve) => (finish = resolve)));
+    answer('web-a2', () => Promise.resolve());
+    answer('web-a3', () => Promise.reject(new Error('refused')));
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+    expect(sent).toEqual(['web-a1 false']);
+
+    queue.flush(true);
+    expect(sent).toEqual(['web-a1 false', 'web-a2 true', 'web-a3 true']);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(settled).toEqual(['web-a2 sent', 'web-a3 failed']);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveLength(3);
+    expect(settled).toEqual(['web-a2 sent', 'web-a3 failed', 'web-a1 sent']);
+  });
+
   it('sends what is waiting at once when the page is leaving', () => {
     const queue = createAnswerQueue();
     const sent: boolean[] = [];
