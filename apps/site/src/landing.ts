@@ -1,8 +1,21 @@
 import './appearance.ts';
+import './climb.css';
 import './copy.ts';
 import { handoffDemo } from './handoff.ts';
 
 if (new Date().getMonth() === 11) document.querySelector('.sky')?.classList.add('december');
+
+// The other theme's mountain loads when someone reaches for the switch, so it is there when the theme changes.
+const themeSwitch = document.querySelector('[data-theme-switch]');
+for (const reach of ['pointerenter', 'focus']) {
+  themeSwitch?.addEventListener(
+    reach,
+    () => {
+      for (const image of document.querySelectorAll<HTMLImageElement>('.climb img')) image.loading = 'eager';
+    },
+    { once: true },
+  );
+}
 
 const watch = document.querySelector<HTMLAnchorElement>('[data-watch]');
 const dialog = document.querySelector('dialog');

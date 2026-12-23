@@ -8,6 +8,7 @@ import {
   CLAUDE_PATH,
   CLAUDE_VIEWBOX,
 } from '../../packages/ui/src/components/ui/brand-marks.ts';
+import { climbPictures, climbPreload } from './lib/climb.ts';
 import { docsList } from './lib/landing-docs.ts';
 import { withWordmarks, wordmark } from './lib/mark.ts';
 import { DESCRIPTION, DOCS_BASE, PRODUCT_TITLE, SITE_TITLE } from './lib/site.ts';
@@ -114,11 +115,26 @@ function landing(): Plugin {
   };
 }
 
+/** The mountain and its trail, placed before Vite reads the page so that it bundles their pictures. */
+function climb(): Plugin {
+  return {
+    name: 'ntasks-climb',
+    transformIndexHtml: {
+      order: 'pre',
+      handler: (html) =>
+        html
+          .replace('<!--climb-preload-->', climbPreload)
+          .replace('<!--climb-->', read('apps/site/partials/climb.html').toString().trim())
+          .replace('<!--climb-pictures-->', climbPictures),
+    },
+  };
+}
+
 export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
     rolldownOptions: { input: ['index.html', ...guides.map(({ file }) => file), '404.html'] },
   },
-  plugins: [landing()],
+  plugins: [climb(), landing()],
 });
