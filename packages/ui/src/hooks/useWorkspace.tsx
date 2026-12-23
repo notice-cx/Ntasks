@@ -58,23 +58,31 @@ export function useWorkspace(): OpenWorkspace {
 /**
  * Opens the workspace that holds a task the open one does not have, so a
  * link to a task works whichever workspace was open last. `looking` lasts
- * until that workspace opens or none is found.
+ * until that workspace opens or none is found. An id names a task within its
+ * workspace alone, so when several hold one, `choices` lists them for the
+ * person to pick from and none opens by itself.
  */
 export function useOpenTaskWorkspace(id: string, missing: boolean) {
   const api = useTasksApi();
   const { workspace, workspaces, switchTo } = useWorkspace();
   const others = workspaces.map((row) => row.workspaceId).filter((other) => other !== workspace.workspaceId);
-  const enabled = missing && others.length > 0 && api.workspaceOfTask !== undefined;
+  const enabled = missing && others.length > 0 && api.workspacesOfTask !== undefined;
   const read = useQuery({
     queryKey: ['task-workspace', id, others],
-    queryFn: ({ signal }) => api.workspaceOfTask!(id, others, signal),
+    queryFn: ({ signal }) => api.workspacesOfTask!(id, others, signal),
     enabled,
   });
-  const holder = enabled ? (read.data ?? null) : null;
+  const holders = enabled ? (read.data ?? []) : [];
+  const holder = holders.length === 1 ? holders[0]! : null;
   useEffect(() => {
     if (holder !== null) switchTo(holder);
   }, [holder, switchTo]);
-  return { ...read, looking: enabled && (read.isPending || holder !== null) };
+  return {
+    ...read,
+    looking: enabled && (read.isPending || holder !== null),
+    choices: holders.length > 1 ? workspaces.filter((row) => holders.includes(row.workspaceId)) : [],
+    switchTo,
+  };
 }
 
 /** Whether the sign-in owns the open workspace, and so manages its members and projects. */

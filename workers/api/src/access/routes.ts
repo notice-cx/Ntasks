@@ -675,15 +675,19 @@ async function startGitHubSignIn(
   return redirectWithCookies(location, response);
 }
 
+/** The paths this Worker answers itself, as `run_worker_first` in wrangler.jsonc lists them. None is a page of the web app. */
+const WORKER_PATHS = /^\/(?:api|healthz|sign-in|agent-access|\.well-known)(?:\/|$)/u;
+
 /**
- * The page to open after signing in, as an address on this origin, or null
- * when none was asked for or the one asked for is somewhere else. It is
- * always compared and used as a whole address: a path alone, such as
- * `//example.com`, can name another site.
+ * The page of the web app to open after signing in, as an address on this
+ * origin, or null when none was asked for or the one asked for is somewhere
+ * else. It is always compared and used as a whole address: a path alone, such
+ * as `//example.com`, can name another site. An address the Worker answers is
+ * refused too, since one of them can send the browser on to another site.
  */
 function returnAddress(value: string | null, config: SignInConfig): string | null {
   const url = value === null ? null : URL.parse(value, config.origin);
-  return url?.origin === config.origin ? url.href : null;
+  return url?.origin === config.origin && !WORKER_PATHS.test(url.pathname) ? url.href : null;
 }
 
 /** The sign-in page. A changed or expired OAuth query shows the expired page. */

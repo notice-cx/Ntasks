@@ -65,6 +65,18 @@ describe('a link to a request', () => {
     expect(shown.map((element) => below !== null && element.hasAttribute(below))).toEqual(below === null ? [] : [true]);
   });
 
+  it('opens a moved task’s request from a link with its old id', async () => {
+    const shown: Element[] = [];
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function (this: Element) {
+      shown.push(this);
+    });
+    const api = requests();
+    api.state.aliases = new Map([['web-old1', 'web-d4x1']]);
+    renderApp('/tasks/web-old1#request', api);
+    expect(await screen.findByRole('radio', { name: /Email link only/u })).toBeTruthy();
+    await waitFor(() => expect(shown.some((element) => element.hasAttribute('data-task-decision'))).toBe(true));
+  });
+
   it('opens a task at its top when the link does not ask for the request', async () => {
     const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
     renderApp('/tasks/web-d4x1', requests());
@@ -74,11 +86,15 @@ describe('a link to a request', () => {
 });
 
 describe('a task the open workspace does not have', () => {
-  /** Two workspaces with one Area each; `task` answers every read of one task. */
+  const COPY = 'copy';
+  const lab = { projectId: 'p-lab', logicalKey: 'lab', displayName: 'Example research', prefix: 'lab' };
+
+  /** The open workspace and two others that both have the Area `lab`; `task` answers every read of one task. */
   function server(task: (workspace: string | null) => Response) {
     const areas: Record<string, unknown[]> = {
       [EXAMPLE]: [{ projectId: 'p-web', logicalKey: 'web', displayName: 'Example web app', prefix: 'web' }],
-      [LABS]: [{ projectId: 'p-lab', logicalKey: 'lab', displayName: 'Example research', prefix: 'lab' }],
+      [LABS]: [lab],
+      [COPY]: [lab],
     };
     return createHttpTasksApi(async (url, init) => {
       const workspace = new Headers(init?.headers).get(WORKSPACE_HEADER);
@@ -88,6 +104,7 @@ describe('a task the open workspace does not have', () => {
           workspaces: [
             { workspaceId: EXAMPLE, name: 'Example', role: 'owner' },
             { workspaceId: LABS, name: 'Example Labs', role: 'member' },
+            { workspaceId: COPY, name: 'Example copy', role: 'member' },
           ],
         });
       if (path === '/api/tasks/capabilities') return Response.json({ live: true, writable: true });
@@ -103,8 +120,34 @@ describe('a task the open workspace does not have', () => {
       asked.push(workspace);
       return Response.json({ task: { id: 'lab-a1b2' } });
     });
-    expect(await api.workspaceOfTask!('lab-a1b2', [LABS])).toBe(LABS);
+    expect(await api.workspacesOfTask!('lab-a1b2', [LABS])).toEqual([LABS]);
     expect(asked).toEqual([LABS]);
+  });
+
+  it('is found although another workspace could not be read', async () => {
+    const api = server((workspace) =>
+      workspace === COPY
+        ? Response.json({ task: { id: 'lab-a1b2' } })
+        : Response.json({ error: 'unavailable' }, { status: 503 }),
+    );
+    expect(await api.workspacesOfTask!('lab-a1b2', [LABS, COPY])).toEqual([COPY]);
+    await expect(api.workspacesOfTask!('lab-a1b2', [LABS])).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('asks which workspace to open when several have a task with the id, and opens that one', async () => {
+    renderApp(
+      '/tasks/lab-a1b2',
+      server((workspace) =>
+        workspace === EXAMPLE
+          ? Response.json({ error: 'not_found' }, { status: 404 })
+          : Response.json({ task: { id: 'lab-a1b2' } }),
+      ),
+    );
+    expect(await screen.findByText('More than one workspace has this task')).toBeTruthy();
+    expect(window.localStorage.getItem('ntasks.workspace')).toBe(EXAMPLE);
+    expect(screen.getByRole('button', { name: 'Open in Example Labs' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Example copy' }));
+    await waitFor(() => expect(window.localStorage.getItem('ntasks.workspace')).toBe(COPY));
   });
 
   it.each([403, 404])('stays in the open workspace and says so when the others answer %i', async (status) => {
@@ -135,8 +178,8 @@ describe('a task the open workspace does not have', () => {
 describe('choosing another workspace on a task page', () => {
   it('opens Home there, and does not go back to the task’s workspace', async () => {
     const api = requests();
-    const looked = vi.fn(api.workspaceOfTask);
-    renderApp('/tasks/web-g7p2', { ...api, workspaceOfTask: looked });
+    const looked = vi.fn(api.workspacesOfTask);
+    renderApp('/tasks/web-g7p2', { ...api, workspacesOfTask: looked });
     expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Example' }));
     fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Example Labs' }));
@@ -157,6 +200,13 @@ describe('the address Sign in opens', () => {
   ])('names the page at $from, which opens after signing in', ({ from, to }) => {
     expect(signInAddress('/sign-in', from)).toBe(to);
     expect(signInAddress(`${here}/sign-in`, from)).toBe(`${here}${to}`);
+  });
+
+  it.each([
+    ['/sign-in#github', '/sign-in?return=%2Ftasks%2Fweb-a1b2#github'],
+    ['/sign-in?', '/sign-in?return=%2Ftasks%2Fweb-a1b2'],
+  ])('puts the page in the query of %s', (signIn, to) => {
+    expect(signInAddress(signIn, '/tasks/web-a1b2')).toBe(to);
   });
 
   it.each(['https://accounts.example.com/sign-in', '/login', '/sign-in?team=example'])(

@@ -10,7 +10,7 @@
  *
  * Every call but the four about the sign-in and its workspaces (`workspaces`,
  * `account`, `createWorkspace` and `renameWorkspace`, which names its
- * workspace in its body) and `workspaceOfTask`, which looks in the workspaces
+ * workspace in its body) and `workspacesOfTask`, which looks in the workspaces
  * it is given, is made in the workspace `selectWorkspace` chose, and names it
  * in the `x-ntasks-workspace` header. A call takes the workspace selected when
  * it starts, so a call still running after a switch finishes in the workspace
@@ -152,8 +152,11 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   closedChildren?(id: string, project: string, after: string, signal?: AbortSignal): Promise<ClosedChildrenPage>;
   /** A task link whose original Area is absent from the caller's catalog. */
   formerTask?(id: string, signal?: AbortSignal): Promise<LiveTaskDetail>;
-  /** The first of these workspaces that holds the task and lets the caller read it, or null. */
-  workspaceOfTask?(id: string, workspaceIds: readonly string[], signal?: AbortSignal): Promise<string | null>;
+  /**
+   * Those of these workspaces that hold a task with this id and let the caller read it. A workspace that could not
+   * be read is left out when another holds one; when none does, its error is thrown.
+   */
+  workspacesOfTask?(id: string, workspaceIds: readonly string[], signal?: AbortSignal): Promise<readonly string[]>;
   listProjects?(area: string, cursor?: string, signal?: AbortSignal): Promise<ProjectsPage>;
   getProject?(
     area: string,
@@ -811,9 +814,17 @@ export function createHttpTasksApi(
     requireChecks: (id, input) => scope().requireChecks!(id, input),
     task: (id, project, signal) => scope().task(id, project, signal),
     formerTask: (id, signal) => scope().formerTask(id, signal),
-    async workspaceOfTask(id, workspaceIds, signal) {
-      const holds = await Promise.all(workspaceIds.map((workspaceId) => holdsTask(callsIn(workspaceId), id, signal)));
-      return workspaceIds.find((_, index) => holds[index]) ?? null;
+    async workspacesOfTask(id, workspaceIds, signal) {
+      const reads = await Promise.allSettled(
+        workspaceIds.map((workspaceId) => holdsTask(callsIn(workspaceId), id, signal)),
+      );
+      const holders = workspaceIds.filter((_, index) => {
+        const read = reads[index];
+        return read?.status === 'fulfilled' && read.value;
+      });
+      const failed = reads.find((read) => read.status === 'rejected');
+      if (holders.length === 0 && failed !== undefined) throw failed.reason;
+      return holders;
     },
     listProjects: (area, cursor, signal) => scope().listProjects!(area, cursor, signal),
     getProject: (area, id, page, signal) => scope().getProject!(area, id, page, signal),

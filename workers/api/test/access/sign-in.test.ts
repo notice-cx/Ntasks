@@ -163,6 +163,13 @@ describe('signing in on the way to a page', () => {
     '/\\elsewhere.example.com/tasks',
     'javascript:alert(1)',
     'http://',
+    // What the Worker answers itself: the relay to a connected app's address, and every other path of its own.
+    '/api/access/return?to=http%3A%2F%2Fboard.example.test%2F',
+    '/healthz',
+    '/sign-in?return=%2Ftasks',
+    '/agent-access?review=a',
+    '/.well-known/oauth-authorization-server',
+    '/tasks/../api/access/return',
   ])('opens Ntasks, never %s', async (elsewhere) => {
     const browser = new Browser();
     expect(carried(await (await browser.fetch(page(elsewhere))).text())).toBeUndefined();

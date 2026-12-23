@@ -49,7 +49,8 @@ export function signInAddress(signIn: string, pageHref: string): string {
   const home = here.pathname === '/' && here.search === '' && here.hash === '';
   if (address.origin !== here.origin || address.pathname !== SIGN_IN_PATH || address.search !== '' || home)
     return signIn;
-  return `${signIn}?${new URLSearchParams({ return: `${here.pathname}${here.search}${here.hash}` })}`;
+  const page = new URLSearchParams({ return: `${here.pathname}${here.search}${here.hash}` });
+  return `${signIn.replace(/[?#].*$/u, '')}?${page}${address.hash}`;
 }
 
 const USE_SESSION_COOKIE = Symbol('use session cookie');

@@ -163,6 +163,7 @@ const STATUS_TINT: Readonly<Record<StatusTint, string>> = {
 /** A task's page, `<base>/<id>`: one task, whole. Its project is the one whose prefix starts the id. */
 export function TaskRoute() {
   const { id = '' } = useParams<{ id: string }>();
+  const { hash } = useLocation();
   const paths = usePaths();
   const now = useNow();
   const catalog = useTaskAreas();
@@ -178,11 +179,12 @@ export function TaskRoute() {
     (catalog.data !== undefined && project === null && !detail.supported) ||
     (detail.error instanceof ApiError && detail.error.status === 404);
   const elsewhere = useOpenTaskWorkspace(id, missing && isTaskId(id));
-  const notFound = missing && !elsewhere.looking && !elsewhere.isError;
+  const notFound = missing && !elsewhere.looking && !elsewhere.isError && elsewhere.choices.length === 0;
   // The id leads: people find a tab, a bookmark or a page in their history by it.
   usePageTitle(id, notFound ? 'Not found' : task?.title);
   // The id was a moved task's old id, which the server answers with the task as it is now.
-  if (task !== null && task.id !== id && !detail.isError) return <Navigate to={paths.task(task.id)} replace />;
+  if (task !== null && task.id !== id && !detail.isError)
+    return <Navigate to={`${paths.task(task.id)}${hash}`} replace />;
   const path = (parent: { id: string; title: string | null } | null, title?: string) => (
     <TaskPath
       id={id}
@@ -267,6 +269,24 @@ export function TaskRoute() {
             <Button asChild>
               <Link to={paths.board}>Back to Tasks</Link>
             </Button>
+          }
+        />
+      </div>
+    );
+  } else if (missing && elsewhere.choices.length > 0) {
+    body = (
+      <div className="py-10" data-task-workspaces="">
+        <EmptyState
+          icon={<List />}
+          title="More than one workspace has this task"
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {elsewhere.choices.map((row) => (
+                <Button key={row.workspaceId} onClick={() => elsewhere.switchTo(row.workspaceId)}>
+                  Open in {row.name}
+                </Button>
+              ))}
+            </div>
           }
         />
       </div>
