@@ -7,7 +7,8 @@ the Markdown in [`docs/`](../../docs/) rendered as the docs at
 `/docs/`, and the Shared Work Protocol in [`spec/`](../../spec/) at
 `/spec/`, the last two with search, a sidebar and light and dark themes.
 The landing page and docs share the theme preference, Inter text and a
-Stack Sans Notch wordmark. The illustration follows the visitor’s theme.
+Stack Sans Notch wordmark. The mountain at the top of the landing page has a night
+and a day version, and the trail up it is drawn in the page.
 
 | Path | Holds |
 |---|---|
@@ -15,6 +16,7 @@ Stack Sans Notch wordmark. The illustration follows the visitor’s theme.
 | `index.html`, `how-it-works/`, `ntasks-vs-paperclip/`, `build/`, `404.html`, `partials/`, `src/` | The product and error pages built with Vite, with shared navigation and theme. The homepage’s handoff uses the domain’s `nextCheck` rule with simulated link checker results. The offline map decision on How it works runs in the browser with example data |
 | `.vitepress/` | The docs: [VitePress](https://vitepress.dev) reads `docs/` in place, with its default theme in those colours and fonts |
 | `lib/` | The rules both builds share: how the docs' Markdown renders, the sidebar, the link check |
+| `partials/climb.html`, `src/climb.css`, `lib/climb.ts` | The mountain and the trail at the top of the landing page, which the social cards show too: the trail, its stops and the agents’ names, their styles, and the pictures under them ([notes](design/README.md#the-climb)) |
 | `src/tokens.css` | The colours and fonts both builds use, taken from www.notice.cx |
 | `public/` | Headers, robots rules, intro video, social cards and favicon fallbacks, copied into the build as they are |
 | `design/` | The editable video and social card layouts and [image/export notes](design/README.md) |

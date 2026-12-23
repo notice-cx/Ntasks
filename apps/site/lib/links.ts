@@ -109,10 +109,16 @@ export function checkLinks(options: LinkCheckOptions): DeadLink[] {
     const pagePath = `/${page}`;
     const targets = [
       ...[...html.matchAll(/<a\b[^>]*?\shref="([^"]*)"/g)].map((match) => ({ href: match[1] ?? '', image: false })),
-      ...[...html.matchAll(/<(?:img|source)\b[^>]*?\s(?:src|srcset)="([^"]*)"/g)].map((match) => ({
+      ...[...html.matchAll(/<(?:img|source)\b[^>]*?\ssrc="([^"]*)"/g)].map((match) => ({
         href: match[1] ?? '',
         image: true,
       })),
+      // A list of candidates, each an address and, after a space, its width or density.
+      ...[...html.matchAll(/<(?:img|source|link)\b[^>]*?\s(?:srcset|imagesrcset)="([^"]*)"/g)].flatMap((match) =>
+        (match[1] ?? '')
+          .split(/,\s+/)
+          .map((candidate) => ({ href: candidate.trim().split(/\s+/)[0] ?? '', image: true })),
+      ),
       ...[...html.matchAll(/<meta\b[^>]*>/g)].flatMap(([tag]) => {
         if (!/\b(?:property|name)="(?:og:image|twitter:image)"/.test(tag)) return [];
         const href = /\bcontent="([^"]*)"/.exec(tag)?.[1];
