@@ -1,5 +1,4 @@
 import { Activity, History, House, List, Plus, Search, Settings, ShieldCheck } from 'lucide-react';
-import { startTransition } from 'react';
 import { Link, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import { AreaIcon } from './AreaIcon';
 import { Count } from './ui/badge';
@@ -39,11 +38,8 @@ function WorkspaceSwitcher({ admin }: { admin: boolean }) {
             checked={option.workspaceId === workspace.workspaceId}
             onSelect={() => {
               if (option.workspaceId === workspace.workspaceId) return;
-              // One transition, so the page being left is never drawn in the workspace being opened.
-              startTransition(() => {
-                switchTo(option.workspaceId);
-                if (!sameInEvery) void navigate(paths.home);
-              });
+              switchTo(option.workspaceId);
+              if (!sameInEvery) void navigate(paths.home);
             }}
           >
             {option.name}

@@ -67,7 +67,7 @@ import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
 import { useMedia } from '../hooks/useMedia';
 import { useShortcut } from '../hooks/useShortcut';
-import { useAccount, useOpenTaskWorkspace } from '../hooks/useWorkspace';
+import { useAccount, useOtherTaskWorkspaces, useWorkspace } from '../hooks/useWorkspace';
 import {
   fieldAvailable,
   operationAvailable,
@@ -178,8 +178,9 @@ export function TaskRoute() {
   const missing =
     (catalog.data !== undefined && project === null && !detail.supported) ||
     (detail.error instanceof ApiError && detail.error.status === 404);
-  const elsewhere = useOpenTaskWorkspace(id, missing && isTaskId(id));
-  const notFound = missing && !elsewhere.looking && !elsewhere.isError && elsewhere.choices.length === 0;
+  const { switchTo } = useWorkspace();
+  const elsewhere = useOtherTaskWorkspaces(id, missing && isTaskId(id));
+  const notFound = missing && !elsewhere.looking && !elsewhere.isError && elsewhere.holders.length === 0;
   // The id leads: people find a tab, a bookmark or a page in their history by it.
   usePageTitle(id, notFound ? 'Not found' : task?.title);
   // The id was a moved task's old id, which the server answers with the task as it is now.
@@ -273,16 +274,20 @@ export function TaskRoute() {
         />
       </div>
     );
-  } else if (missing && elsewhere.choices.length > 0) {
+  } else if (missing && elsewhere.holders.length > 0) {
     body = (
       <div className="py-10" data-task-workspaces="">
         <EmptyState
           icon={<List />}
-          title="More than one workspace has this task"
+          title={
+            elsewhere.holders.length === 1
+              ? 'This task is in another workspace'
+              : 'More than one workspace has this task'
+          }
           action={
             <div className="flex flex-wrap justify-center gap-2">
-              {elsewhere.choices.map((row) => (
-                <Button key={row.workspaceId} onClick={() => elsewhere.switchTo(row.workspaceId)}>
+              {elsewhere.holders.map((row) => (
+                <Button key={row.workspaceId} onClick={() => switchTo(row.workspaceId)}>
                   Open in {row.name}
                 </Button>
               ))}

@@ -4,7 +4,7 @@
  * provides it; every task read below it is made in that workspace.
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
-import { createContext, useContext, useEffect } from 'react';
+import { createContext, useContext } from 'react';
 import { useAreaApi, useTasksApi } from '../api/context';
 import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
@@ -56,15 +56,13 @@ export function useWorkspace(): OpenWorkspace {
 }
 
 /**
- * Opens the workspace that holds a task the open one does not have, so a
- * link to a task works whichever workspace was open last. `looking` lasts
- * until that workspace opens or none is found. An id names a task within its
- * workspace alone, so when several hold one, `choices` lists them for the
- * person to pick from and none opens by itself.
+ * The person's other workspaces that hold a task the open one does not have.
+ * None opens by itself: the person opens one, as they do from the workspace
+ * menu. `looking` lasts until the first answer.
  */
-export function useOpenTaskWorkspace(id: string, missing: boolean) {
+export function useOtherTaskWorkspaces(id: string, missing: boolean) {
   const api = useTasksApi();
-  const { workspace, workspaces, switchTo } = useWorkspace();
+  const { workspace, workspaces } = useWorkspace();
   const others = workspaces.map((row) => row.workspaceId).filter((other) => other !== workspace.workspaceId);
   const enabled = missing && others.length > 0 && api.workspacesOfTask !== undefined;
   const read = useQuery({
@@ -76,15 +74,10 @@ export function useOpenTaskWorkspace(id: string, missing: boolean) {
     gcTime: 0,
   });
   const holders = enabled ? (read.data ?? []) : [];
-  const holder = holders.length === 1 ? holders[0]! : null;
-  useEffect(() => {
-    if (holder !== null) switchTo(holder);
-  }, [holder, switchTo]);
   return {
     ...read,
-    looking: enabled && (read.isPending || holder !== null),
-    choices: holders.length > 1 ? workspaces.filter((row) => holders.includes(row.workspaceId)) : [],
-    switchTo,
+    looking: enabled && read.isPending,
+    holders: workspaces.filter((row) => holders.includes(row.workspaceId)),
   };
 }
 

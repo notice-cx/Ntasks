@@ -1,5 +1,6 @@
 // A link to a task opens that task with what the person answers in view,
-// whichever workspace was open last and whichever form of the link was used.
+// whichever form of the link was used. A task in another of the person's
+// workspaces is one press away.
 import { focusManager, QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter } from 'react-router-dom';
@@ -63,6 +64,12 @@ describe('a link to a request', () => {
     });
     renderApp(address, requests());
 
+    if (open === LABS) {
+      expect(await screen.findByText('This task is in another workspace')).toBeTruthy();
+      expect(window.localStorage.getItem('ntasks.workspace')).toBe(LABS);
+      expect(shown).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Open in Example' }));
+    }
     expect(await answer()).toBeTruthy();
     expect(window.localStorage.getItem('ntasks.workspace')).toBe(EXAMPLE);
     // Approve and Answer are at the top of the page already.
@@ -185,7 +192,7 @@ describe('a task the open workspace does not have', () => {
     await waitFor(() => expect(looked).toHaveBeenCalledTimes(3));
     expect(screen.queryByText('No task with this id')).toBeNull();
     await act(async () => answer([LABS]));
-    expect(await screen.findByRole('heading', { name: 'Compare search ranking on the sample queries' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Open in Example Labs' })).toBeTruthy();
   });
 
   it.each([403, 404])('stays in the open workspace and says so when the others answer %i', async (status) => {
@@ -210,21 +217,6 @@ describe('a task the open workspace does not have', () => {
     expect(within(failed).getByText("Couldn't look in your other workspaces")).toBeTruthy();
     await waitFor(() => expect(within(failed).getByRole('button', { name: 'Retry' })).toBeTruthy());
     expect(screen.queryByText('No task with this id')).toBeNull();
-  });
-});
-
-describe('choosing another workspace on a task page', () => {
-  it('opens Home there, and does not go back to the task’s workspace', async () => {
-    const api = requests();
-    const looked = vi.fn(api.workspacesOfTask);
-    renderApp('/tasks/web-g7p2', { ...api, workspacesOfTask: looked });
-    expect(await screen.findByRole('button', { name: 'Approve' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Example' }));
-    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'Example Labs' }));
-    await screen.findByRole('button', { name: 'Example Labs' });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull());
-    expect(window.localStorage.getItem('ntasks.workspace')).toBe(LABS);
-    expect(looked).not.toHaveBeenCalled();
   });
 });
 

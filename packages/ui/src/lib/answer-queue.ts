@@ -2,7 +2,7 @@
  * A person's answer to a decision is sent after an Undo window. An answer has
  * no inverse the API can run, so Undo cancels an answer not yet sent rather
  * than reversing one. Answers go one at a time; leaving the page sends what
- * has not gone yet at once. Answers given in one action share a `group`,
+ * is still waiting at once. Answers given in one action share a `group`,
  * which Undo cancels whole.
  */
 export const UNDO_WINDOW_MS = 5_000;
@@ -25,7 +25,7 @@ export interface AnswerQueue {
   schedule(answer: ScheduledAnswer): void;
   undo(id: string): boolean;
   undoGroup(group: string): number;
-  /** Send every answer that has not gone yet now: those in their Undo window, and those waiting for one before them. */
+  /** Send every waiting answer now. */
   flush(keepalive?: boolean): void;
   /**
    * Whether a task's row should stay hidden: its answer is waiting or on its
@@ -50,8 +50,6 @@ interface Waiting {
 
 export function createAnswerQueue(): AnswerQueue {
   const waiting = new Map<string, Waiting>();
-  /** Starts each answer whose window has ended and that waits for the one before it to settle. */
-  const queued = new Set<(keepalive: boolean) => void>();
   const inFlight = new Map<string, number>();
   const sentAt = new Map<string, number>();
   const listeners = new Set<() => void>();
@@ -63,18 +61,8 @@ export function createAnswerQueue(): AnswerQueue {
     for (const listener of listeners) listener();
   }
 
-  /** Sends once the answers before it have settled, or as soon as a flush starts it. */
-  function inTurn(send: (keepalive: boolean) => Promise<void>): Promise<void> {
-    const next = new Promise<void>((resolve, reject) => {
-      const start = (keepalive: boolean) => {
-        if (!queued.delete(start)) return;
-        // Async, so a send that throws at once is a refusal like any other.
-        void (async () => send(keepalive))().then(resolve, reject);
-      };
-      queued.add(start);
-      if (tail === null) start(false);
-      else void tail.then(() => start(false));
-    });
+  function inTurn(work: () => Promise<void>): Promise<void> {
+    const next = tail === null ? work() : tail.then(work);
     const settled = next.then(
       () => undefined,
       () => undefined,
@@ -107,7 +95,7 @@ export function createAnswerQueue(): AnswerQueue {
         else inFlight.set(id, left);
       };
       try {
-        await (keepalive ? send(true) : inTurn(send));
+        await (keepalive ? send(true) : inTurn(() => send(false)));
       } catch (error) {
         settle();
         emit();
@@ -147,7 +135,6 @@ export function createAnswerQueue(): AnswerQueue {
   }
 
   function flush(keepalive = false) {
-    for (const start of [...queued]) start(keepalive);
     for (const entry of [...waiting.values()]) void entry.run(keepalive);
   }
 
