@@ -266,11 +266,10 @@ describe('answers given right before the page is closed', () => {
     return { ...made, api: { ...made.api, ...answers } };
   }
 
-  it('sends both, in the order they were given, when the person comes back', async () => {
-    const { api, inExample } = await closeWithTwoAnswers();
-    expect(inExample('web-g7p2')?.status).not.toBe('closed');
+  /** The API, and the tasks each answer it is asked to send is for. */
+  function counted(api: TasksApi) {
     const sent: string[] = [];
-    const page = open('/tasks', {
+    const counting: TasksApi = {
       ...api,
       resolveGate: (...args) => {
         sent.push(args[0]);
@@ -280,7 +279,16 @@ describe('answers given right before the page is closed', () => {
         sent.push(args[0]);
         return api.choose(...args);
       },
-    });
+    };
+    return { api: counting, sent };
+  }
+
+  it('sends both, in the order they were given, when the person comes back', async () => {
+    const made = await closeWithTwoAnswers();
+    const { inExample } = made;
+    expect(inExample('web-g7p2')?.status).not.toBe('closed');
+    const { api, sent } = counted(made.api);
+    const page = open('/tasks', api);
     await waitFor(() => expect(inExample('web-d4x1')?.choice?.option).toBe('b'));
     expect(inExample('web-g7p2')?.status).toBe('closed');
     page.unmount();
@@ -290,6 +298,42 @@ describe('answers given right before the page is closed', () => {
     await screen.findByRole('region', { name: 'Waiting for you' });
     await pass(100);
     expect(sent).toEqual(['web-g7p2', 'web-d4x1']);
+  });
+
+  it('keeps an answer given before the page knew who is signed in', async () => {
+    const lost = held();
+    const account = held();
+    const made = sample();
+    const page = open('/tasks', {
+      ...made.api,
+      account: () => account.promise.then(() => made.api.account()),
+      resolveGate: () => lost.promise,
+      choose: () => lost.promise,
+    });
+    await answerTwo();
+    account.resolve();
+    await pass(100);
+    window.dispatchEvent(new Event('pagehide'));
+    page.unmount();
+
+    const { api, sent } = counted(made.api);
+    open('/tasks', api);
+    await waitFor(() => expect(made.inExample('web-d4x1')?.choice?.option).toBe('b'));
+    expect(sent).toEqual(['web-g7p2', 'web-d4x1']);
+  });
+
+  it('leaves them for the real app when the page shows sample data', async () => {
+    const made = await closeWithTwoAnswers();
+    const shown = counted(made.api);
+    const page = open('/tasks', { ...shown.api, rememberWorkspace: false });
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    await pass(100);
+    expect(shown.sent).toEqual([]);
+    page.unmount();
+
+    const { api, sent } = counted(made.api);
+    open('/tasks', api);
+    await waitFor(() => expect(sent).toEqual(['web-g7p2', 'web-d4x1']));
   });
 
   it('says which answer was refused, with a way to its task', async () => {

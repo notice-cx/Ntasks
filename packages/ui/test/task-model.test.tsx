@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFixtureTasksApi } from '@/api/fixture';
 import type { LiveTask } from '@/api/types';
 import { createAnswerQueue, HIDE_AFTER_SEND_MS, UNDO_WINDOW_MS, type AnswerQueue } from '@/lib/answer-queue';
-import { takeAnswers } from '@/lib/kept-answers';
+import { keepAnswers, takeAnswers, type KeptAnswer } from '@/lib/kept-answers';
 import {
   boardRows,
   claimedModel,
@@ -320,12 +320,20 @@ describe('the Undo window', () => {
   describe('when the page is left', () => {
     const leave = () => window.dispatchEvent(new Event('pagehide'));
 
+    const answered = (id: string, words: string, givenAt: number): KeptAnswer => ({
+      person: 'Jordan Lee',
+      workspace: { workspaceId: 'one', name: 'Example' },
+      answer: { id, title: id, project: 'web', kind: 'answer', text: words },
+      retryKey: `key-${words}`,
+      givenAt,
+    });
+
     /** Gives answers to one queue; each send is held until the test lets it finish. */
     function visit() {
       const queue: AnswerQueue = createAnswerQueue();
       const sent: string[] = [];
       const finish = new Map<string, () => void>();
-      const give = (id: string, words: string) =>
+      const give = (id: string, words: string, { givenAt = Date.now(), delayMs = UNDO_WINDOW_MS } = {}) =>
         queue.schedule({
           workspace: 'one',
           id,
@@ -333,18 +341,43 @@ describe('the Undo window', () => {
             sent.push(words);
             return new Promise((resolve) => finish.set(words, resolve));
           },
-          keep: {
-            person: 'Jordan Lee',
-            workspace: { workspaceId: 'one', name: 'Example' },
-            answer: { id, title: id, project: 'web', kind: 'answer', text: words },
-            retryKey: `key-${words}`,
-            givenAt: Date.now(),
-          },
+          givenAt,
+          delayMs,
+          keep: () => answered(id, words, givenAt),
         });
       return { give, sent, finish, detach: queue.attach(window) };
     }
     const keptWords = () =>
       takeAnswers('Jordan Lee').map(({ answer }) => (answer.kind === 'answer' ? answer.text : answer.kind));
+
+    it('sends an answer an earlier page kept before a newer one to its task, and drops neither', async () => {
+      const { give, sent, finish, detach } = visit();
+      const earlier = Date.now() - 60_000;
+      give('web-a1', 'newer');
+      give('web-a1', 'older', { givenAt: earlier, delayMs: 0 });
+      expect(sent).toEqual(['older']);
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 10);
+      expect(sent).toEqual(['older']);
+      finish.get('older')!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(['older', 'newer']);
+      finish.get('newer')!();
+      await vi.advanceTimersByTimeAsync(0);
+      detach();
+    });
+
+    it('keeps the answers of two pages that close at once, in the order they were given', () => {
+      const setItem = Storage.prototype.setItem;
+      // The other page keeps its answer after this one has begun, and before this one's first is stored.
+      const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(function (this: Storage, key, value) {
+        keepAnswers([answered('web-a2', 'second', 2)]);
+        setItem.call(this, key, value);
+      });
+      keepAnswers([answered('web-a1', 'first', 1), answered('web-a3', 'third', 3)]);
+      spy.mockRestore();
+      expect(keptWords()).toEqual(['first', 'second', 'third']);
+      expect(keptWords()).toEqual([]);
+    });
 
     it('sends the second of two answers while the first is still on its way, and keeps both', async () => {
       const { give, sent, detach } = visit();

@@ -38,8 +38,10 @@ export interface ScheduledAnswer {
   onUndo?: () => void;
   /** Its Undo window. 0 sends it in its turn, with no Undo. */
   delayMs?: number;
-  /** What the browser keeps when the page closes before the server confirms the answer. Left out, it is not kept. */
-  keep?: KeptAnswer;
+  /** When it was given, now unless an earlier page kept it. Its turn follows this, not when it was scheduled. */
+  givenAt?: number;
+  /** What the browser keeps when the page closes before the server confirms the answer, asked for as it closes. Without one, it is not kept. */
+  keep?: () => KeptAnswer | undefined;
 }
 
 export interface AnswerQueue {
@@ -68,7 +70,8 @@ interface Entry {
   timer?: ReturnType<typeof setTimeout>;
   start: (keepalive: boolean) => Promise<void>;
   onUndo: () => void;
-  keep: KeptAnswer | undefined;
+  givenAt: number;
+  keep: () => KeptAnswer | undefined;
 }
 
 /** Two workspaces can hold a task with the same id, so an id alone does not name an answer's task. */
@@ -119,17 +122,19 @@ export function createAnswerQueue(): AnswerQueue {
     onFailed,
     onUndo,
     delayMs = UNDO_WINDOW_MS,
+    givenAt = Date.now(),
     keep,
   }: ScheduledAnswer) {
     const key = keyOf(workspace, id);
-    const replaced = entries.find((entry) => entry.key === key && entry.stage === 'undo');
+    const replaced = entries.find((entry) => entry.key === key && entry.stage === 'undo' && entry.givenAt <= givenAt);
     if (replaced) remove(replaced);
     const entry: Entry = {
       key,
       group: group ?? null,
       stage: 'undo',
       onUndo: onUndo ?? (() => {}),
-      keep,
+      givenAt,
+      keep: keep ?? (() => undefined),
       async start(keepalive) {
         clearTimeout(entry.timer);
         entry.stage = 'sending';
@@ -156,7 +161,8 @@ export function createAnswerQueue(): AnswerQueue {
         onSent?.();
       },
     };
-    entries.push(entry);
+    const later = entries.findIndex((other) => other.givenAt > givenAt);
+    entries.splice(later === -1 ? entries.length : later, 0, entry);
     if (delayMs > 0) entry.timer = setTimeout(() => queue(entry), delayMs);
     else queue(entry);
     emit();
@@ -205,7 +211,7 @@ export function createAnswerQueue(): AnswerQueue {
     attach(page) {
       let kept: KeptAnswer[] = [];
       const leaving = () => {
-        kept = entries.flatMap(({ keep }) => keep ?? []);
+        kept = entries.flatMap(({ keep }) => keep() ?? []);
         keepAnswers(kept);
         for (const entry of [...entries]) sendNow(entry);
       };

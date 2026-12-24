@@ -2,10 +2,14 @@
  * The answers a closing page had not heard back about, kept in this browser so
  * the next visit sends them again. A closing page can't tell whether the server
  * got an answer, so each keeps its retry key: one that arrived is recorded once.
+ *
+ * Each answer has a storage entry of its own. Nothing reads a list and writes it
+ * back, so two pages closing at once can't drop each other's answers.
  */
 import type { InboxAnswer } from '../hooks/useTasks';
 
-const STORAGE_KEY = 'ntasks.answers';
+/** An answer's entry is this and its retry key. */
+const STORAGE_PREFIX = 'ntasks.answer.';
 
 /**
  * How long a kept answer may still be sent: a day less than the seven the server
@@ -41,39 +45,48 @@ function isKept(row: unknown): row is KeptAnswer {
   );
 }
 
-function read(): KeptAnswer[] {
+/** An answer as stored, with its place among those its page kept: two can be given in the same millisecond. */
+type StoredAnswer = KeptAnswer & { turn: number };
+
+/** Storage can be missing, full or refused. The page still sends what it can as it closes. */
+function withStorage<T>(use: (storage: Storage) => T): T | undefined {
   try {
-    const rows: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '[]');
-    return Array.isArray(rows) ? rows.filter(isKept) : [];
+    return use(window.localStorage);
   } catch {
-    return [];
+    return undefined;
   }
 }
 
-function write(rows: readonly KeptAnswer[]): void {
+function readAnswer(storage: Storage, key: string): StoredAnswer | null {
   try {
-    if (rows.length === 0) window.localStorage.removeItem(STORAGE_KEY);
-    else window.localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
+    const row: unknown = JSON.parse(storage.getItem(key) ?? 'null');
+    return isKept(row) ? { turn: 0, ...row } : null;
   } catch {
-    // Storage can be missing or full. The page still sends what it can as it closes.
+    return null;
   }
 }
 
-/** Keeps answers, in the order they were given, after those another page kept. */
+/** Keeps answers, in the order they were given. */
 export function keepAnswers(answers: readonly KeptAnswer[]): void {
-  if (answers.length > 0) write([...read(), ...answers]);
+  answers.forEach((row, turn) =>
+    withStorage((storage) => storage.setItem(STORAGE_PREFIX + row.retryKey, JSON.stringify({ ...row, turn }))),
+  );
 }
 
 /** Forgets answers whose page is open again and sends them itself. */
 export function forgetAnswers(answers: readonly KeptAnswer[]): void {
-  const keys = new Set(answers.map((row) => row.retryKey));
-  if (keys.size > 0) write(read().filter((row) => !keys.has(row.retryKey)));
+  for (const { retryKey } of answers) withStorage((storage) => storage.removeItem(STORAGE_PREFIX + retryKey));
 }
 
 /** Takes this person's kept answers out of the browser, in the order they were given. */
 export function takeAnswers(person: string): KeptAnswer[] {
-  const rows = read();
-  const theirs = rows.filter((row) => row.person === person);
-  if (theirs.length > 0) write(rows.filter((row) => row.person !== person));
-  return theirs;
+  const theirs = withStorage((storage) =>
+    Object.keys(storage)
+      .filter((key) => key.startsWith(STORAGE_PREFIX))
+      .flatMap((key) => readAnswer(storage, key) ?? [])
+      .filter((row) => row.person === person)
+      .sort((a, b) => a.givenAt - b.givenAt || a.turn - b.turn),
+  );
+  forgetAnswers(theirs ?? []);
+  return theirs ?? [];
 }

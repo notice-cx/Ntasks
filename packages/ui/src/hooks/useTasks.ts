@@ -668,7 +668,10 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
       const captured = Object.freeze({ ...answer });
       const place = { workspaceId, name };
       const retryKey = newRequestId();
-      const person = rememberWorkspace === false ? undefined : client.getQueryData<Account>(ACCOUNT_KEY)?.name;
+      const givenAt = Date.now();
+      const signedIn = () =>
+        rememberWorkspace === false ? undefined : client.getQueryData<Account>(ACCOUNT_KEY)?.name;
+      const giver = signedIn();
       toastCount += 1;
       const toastId = `answer-${toastCount}`;
       toast.success(answeredAs(answer), {
@@ -682,7 +685,12 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
         id: answer.id,
         group: toastId,
         send: send(captured, retryKey),
-        ...(person ? { keep: { person, workspace: place, answer: captured, retryKey, givenAt: Date.now() } } : {}),
+        givenAt,
+        // An answer can be given before the account is read, so who gave it is asked again as the page closes.
+        keep: () => {
+          const person = giver ?? signedIn();
+          return person ? { person, workspace: place, answer: captured, retryKey, givenAt } : undefined;
+        },
         onSent: () => {
           toast.dismiss(toastId);
           if (!isOpen(place)) {
@@ -713,7 +721,10 @@ export function useKeptAnswers(): void {
   const queue = useAnswerQueue();
   const refresh = useTaskRefresh();
   const { isOpen, send, failed } = useAnswerSending();
-  const person = useAccount(rememberWorkspace !== false).data?.name;
+  // Sample data can share this browser's storage with a real sign-in, and its account is read elsewhere on the page.
+  const remember = rememberWorkspace !== false;
+  const account = useAccount(remember).data;
+  const person = remember ? account?.name : undefined;
   useEffect(() => {
     if (!person) return;
     const resend = (kept: KeptAnswer) => {
@@ -727,7 +738,8 @@ export function useKeptAnswers(): void {
         id: answer.id,
         send: send(answer, retryKey),
         delayMs: 0,
-        keep: kept,
+        givenAt,
+        keep: () => kept,
         onSent: () => {
           if (isOpen(workspace)) void refresh();
         },
