@@ -15,8 +15,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
-import type { ShownHold, TasksApi } from '../api/client';
+import type { ShownHold, TasksApi, WriteOptions } from '../api/client';
 import type {
+  Account,
   CloseOptions,
   FieldFilters,
   LiveTaskDetail,
@@ -30,12 +31,14 @@ import type {
   TaskArea,
   TaskSearch,
   TasksCapabilities,
+  Workspace,
 } from '../api/types';
-import { UNDO_WINDOW_MS } from '../lib/answer-queue';
+import { UNDO_WINDOW_MS, type AnswerSend } from '../lib/answer-queue';
+import { KEEP_ANSWER_MS, takeAnswers, type KeptAnswer } from '../lib/kept-answers';
 import { choiceName, closeAsReason, RESOLUTION_LABELS, type NotDone } from '../lib/task-model';
 import { usePaths } from '../lib/paths';
 import { newRequestId } from '../lib/request-id';
-import { useCallIn, useWorkspace, WORKSPACES_KEY } from './useWorkspace';
+import { ACCOUNT_KEY, useAccount, useCallIn, useWorkspace, WORKSPACES_KEY } from './useWorkspace';
 
 /** Until the answer arrives, nothing is offered as writable: a button that
  * appears and then cannot work is a write the person believes happened. */
@@ -542,8 +545,7 @@ export type InboxAnswer = {
 );
 
 /** The API call for one answer. */
-function sendInboxAnswer(api: TasksApi, answer: InboxAnswer, keepalive: boolean): Promise<void> {
-  const write = keepalive ? { keepalive: true } : {};
+function sendInboxAnswer(api: TasksApi, answer: InboxAnswer, write: WriteOptions): Promise<void> {
   const shown = { ...write, proposalVersion: answer.proposalVersion ?? null };
   switch (answer.kind) {
     case 'approve':
@@ -593,6 +595,59 @@ function answeredAs(answer: InboxAnswer): string {
 
 let toastCount = 0;
 
+type AnswerPlace = Pick<Workspace, 'workspaceId' | 'name'>;
+
+/** How an answer is sent and what the person reads when it was not, whichever workspace is open by then. */
+function useAnswerSending() {
+  const api = useTasksApi();
+  const client = useQueryClient();
+  const callIn = useCallIn();
+  const navigate = useNavigate();
+  const paths = usePaths();
+  const { switchTo, openNow } = useWorkspace();
+  return useMemo(() => {
+    const isOpen = ({ workspaceId }: AnswerPlace) => openNow.current === workspaceId;
+    // The task opens in its own workspace or not at all: when the person can't open that one any more, the gate opens
+    // another, which can hold a task with the same id.
+    const openTask = async (answer: InboxAnswer, place: AnswerPlace) => {
+      if (!isOpen(place)) {
+        const reached = await api.workspaces().catch(() => null);
+        if (reached !== null) client.setQueryData(WORKSPACES_KEY, reached);
+        if (!reached?.some((row) => row.workspaceId === place.workspaceId)) {
+          const problem = reached === null ? `Could not open ${place.name}` : `${place.name} is not available any more`;
+          toast.error(problem, { description: answer.title });
+          return;
+        }
+        switchTo(place.workspaceId);
+      }
+      void navigate(paths.task(answer.id));
+    };
+    return {
+      isOpen,
+      send:
+        (answer: InboxAnswer, idempotencyKey: string) =>
+        ({ workspace, keepalive }: AnswerSend) =>
+          callIn(workspace, () =>
+            sendInboxAnswer(api, answer, { idempotencyKey, ...(keepalive ? { keepalive: true } : {}) }),
+          ),
+      /** `named` adds the task's title, for an answer the person did not give on this page. */
+      failed(answer: InboxAnswer, place: AnswerPlace, words: string, named = false) {
+        const here = isOpen(place);
+        toast.error(words, {
+          ...(here && !named ? {} : { description: answer.title }),
+          // It stays until it is closed: the next answer's toast can cover it.
+          duration: Infinity,
+          action: { label: here ? 'Open' : `Open in ${place.name}`, onClick: () => void openTask(answer, place) },
+        });
+      },
+    };
+  }, [api, client, callIn, navigate, paths, switchTo, openNow]);
+}
+
+/** What a refusal says: the server's words, or that the answer was not sent. */
+const failureWords = (error: unknown, id: string) =>
+  error instanceof Error && error.message !== '' ? error.message : `Could not send ${id}`;
+
 /**
  * Answer one decision. The toast names the task and carries Undo for the
  * window; the call follows; a refusal comes back in the server's words with
@@ -600,37 +655,23 @@ let toastCount = 0;
  * answer that arrives after it says so there, with the name of its own.
  */
 export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void) => void {
-  const api = useTasksApi();
+  const { rememberWorkspace } = useTasksApi();
   const client = useQueryClient();
-  const callIn = useCallIn();
   const queue = useAnswerQueue();
   const refresh = useTaskRefresh();
-  const navigate = useNavigate();
-  const paths = usePaths();
+  const { isOpen, send, failed } = useAnswerSending();
   const {
     workspace: { workspaceId, name },
-    switchTo,
-    openNow,
   } = useWorkspace();
   return useCallback(
     (answer: InboxAnswer, onConfirmed?: () => void) => {
       const captured = Object.freeze({ ...answer });
-      const here = () => openNow.current === workspaceId;
-      // The task opens in its own workspace or not at all: when the person can't open that one any more, the gate opens
-      // another, which can hold a task with the same id.
-      const openTask = async () => {
-        if (!here()) {
-          const reached = await api.workspaces().catch(() => null);
-          if (reached !== null) client.setQueryData(WORKSPACES_KEY, reached);
-          if (!reached?.some((row) => row.workspaceId === workspaceId)) {
-            const problem = reached === null ? `Could not open ${name}` : `${name} is not available any more`;
-            toast.error(problem, { description: answer.title });
-            return;
-          }
-          switchTo(workspaceId);
-        }
-        void navigate(paths.task(answer.id));
-      };
+      const place = { workspaceId, name };
+      const retryKey = newRequestId();
+      const givenAt = Date.now();
+      const signedIn = () =>
+        rememberWorkspace === false ? undefined : client.getQueryData<Account>(ACCOUNT_KEY)?.name;
+      const giver = signedIn();
       toastCount += 1;
       const toastId = `answer-${toastCount}`;
       toast.success(answeredAs(answer), {
@@ -643,10 +684,16 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
         workspace: workspaceId,
         id: answer.id,
         group: toastId,
-        send: ({ workspace, keepalive }) => callIn(workspace, () => sendInboxAnswer(api, captured, keepalive)),
+        send: send(captured, retryKey),
+        givenAt,
+        // An answer can be given before the account is read, so who gave it is asked again as the page closes.
+        keep: () => {
+          const person = giver ?? signedIn();
+          return person ? { person, workspace: place, answer: captured, retryKey, givenAt } : undefined;
+        },
         onSent: () => {
           toast.dismiss(toastId);
-          if (!here()) {
+          if (!isOpen(place)) {
             toast.success(`${answeredAs(answer)} in ${name}`, { description: answer.title });
             return;
           }
@@ -655,18 +702,52 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
         },
         onFailed: (error) => {
           toast.dismiss(toastId);
-          toast.error(error instanceof Error && error.message !== '' ? error.message : `Could not send ${answer.id}`, {
-            ...(here() ? {} : { description: answer.title }),
-            // It stays until it is closed: the next answer's toast can cover it.
-            duration: Infinity,
-            action: { label: here() ? 'Open' : `Open in ${name}`, onClick: () => void openTask() },
-          });
+          failed(captured, place, failureWords(error, answer.id));
         },
         onUndo: () => toast.dismiss(toastId),
       });
     },
-    [api, client, callIn, queue, refresh, navigate, paths, workspaceId, name, switchTo, openNow],
+    [rememberWorkspace, client, queue, refresh, isOpen, send, failed, workspaceId, name],
   );
+}
+
+/**
+ * Sends the answers the last page kept as it closed (`lib/kept-answers.ts`),
+ * once it is known who is signed in. One that arrives says nothing: its toast
+ * showed when it was given. One that does not says so, with its task.
+ */
+export function useKeptAnswers(): void {
+  const { rememberWorkspace } = useTasksApi();
+  const queue = useAnswerQueue();
+  const refresh = useTaskRefresh();
+  const { isOpen, send, failed } = useAnswerSending();
+  // Sample data can share this browser's storage with a real sign-in, and its account is read elsewhere on the page.
+  const remember = rememberWorkspace !== false;
+  const account = useAccount(remember).data;
+  const person = remember ? account?.name : undefined;
+  useEffect(() => {
+    if (!person) return;
+    const resend = (kept: KeptAnswer) => {
+      const { answer, workspace, retryKey, givenAt } = kept;
+      if (Date.now() - givenAt > KEEP_ANSWER_MS) {
+        failed(answer, workspace, 'Answer not sent', true);
+        return;
+      }
+      queue.schedule({
+        workspace: workspace.workspaceId,
+        id: answer.id,
+        send: send(answer, retryKey),
+        delayMs: 0,
+        givenAt,
+        keep: () => kept,
+        onSent: () => {
+          if (isOpen(workspace)) void refresh();
+        },
+        onFailed: (error) => failed(answer, workspace, failureWords(error, answer.id), true),
+      });
+    };
+    for (const kept of takeAnswers(person)) resend(kept);
+  }, [person, queue, refresh, isOpen, send, failed]);
 }
 
 /**

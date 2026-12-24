@@ -52,7 +52,7 @@ With `basePath="/tasks"`:
 | Home | `/tasks` |
 | All tasks | `/tasks?view=all` |
 | Waiting for you | `/tasks?view=waiting` |
-| A task | `/tasks/<id>`, such as `/tasks/web-b2r6` |
+| A task | `/tasks/<id>`, such as `/tasks/web-b2r6`; `?workspace=<workspace id>` names the workspace it is in |
 | Focus | `/tasks/focus` |
 | Live | `/tasks/live`; `/tasks/activity` also opens the Live board |
 | Recent activity | `/tasks/activity/recent` (also accepts `/tasks/productivity` and preserves its filters) |
@@ -247,8 +247,17 @@ against `src/index.css`).
 
 An answer to a decision waits five seconds before it is sent, with Undo in the
 toast, because an answer cannot be reversed once the server records it. Answers
-go one at a time, except that opening another workspace or leaving the page
-sends the ones still in their Undo window at once (`src/lib/answer-queue.ts`).
+go one at a time, in the order they were given, except that opening another
+workspace sends the ones still in their Undo window at once, and leaving the
+page sends every one not sent yet (`src/lib/answer-queue.ts`). An answer never
+goes before an earlier one to the same task. The browser keeps each answer the
+server had not confirmed when the page closed, for up to six days, and the next
+visit by the same person sends it again with the same retry key, so one that
+had arrived is recorded once (`src/lib/kept-answers.ts`). An API with
+`rememberWorkspace: false` keeps none.
+
+A write made offline fails at once and the form keeps what was typed. None
+waits for the connection, since another workspace could be open by then.
 
 ## Task text
 

@@ -158,6 +158,52 @@ describe('a task the open workspace does not have', () => {
     expect(window.localStorage.getItem('ntasks.workspace')).toBe(COPY);
   });
 
+  /** Example Labs and a restored copy of it, each with its own lab-r2k8, with Example Labs open. */
+  function restored() {
+    const [example, labs] = fixtureWorkspaces(Date.now()) as [FixtureWorkspace, FixtureWorkspace];
+    const copy = { ...structuredClone(labs), workspaceId: COPY, name: 'Example copy' };
+    copy.seed.tasks.find((task) => task.id === 'lab-r2k8')!.title = 'Compare search ranking, as restored';
+    window.localStorage.setItem('ntasks.workspace', LABS);
+    return createFixtureTasksApi({ workspaces: [example, labs, copy] });
+  }
+
+  it.each(['/tasks/lab-r2k8', '/lab-r2k8'])(
+    'is offered in the workspace its link %s names, although the open one has a task with its id',
+    async (path) => {
+      renderApp(`${path}?workspace=${COPY}`, restored());
+      expect(await screen.findByText('This task is in another workspace')).toBeTruthy();
+      expect(screen.queryByRole('heading', { name: 'Compare search ranking on the sample queries' })).toBeNull();
+      expect(window.localStorage.getItem('ntasks.workspace')).toBe(LABS);
+      fireEvent.click(screen.getByRole('button', { name: 'Open in Example copy' }));
+      expect(await screen.findByRole('heading', { name: 'Compare search ranking, as restored' })).toBeTruthy();
+    },
+  );
+
+  it('opens in the open workspace when the link names none, or that one', async () => {
+    const plain = renderApp('/tasks/lab-r2k8', restored());
+    expect(await screen.findByRole('heading', { name: 'Compare search ranking on the sample queries' })).toBeTruthy();
+    plain.unmount();
+    renderApp(`/tasks/lab-r2k8?workspace=${LABS}`, restored());
+    expect(await screen.findByRole('heading', { name: 'Compare search ranking on the sample queries' })).toBeTruthy();
+  });
+
+  it('opens nothing when the link names a workspace the person cannot open', async () => {
+    renderApp('/tasks/lab-r2k8?workspace=ws-gone', restored());
+    expect(await screen.findByText('This task is in a workspace you can’t open')).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Tasks' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Compare search ranking on the sample queries' })).toBeNull();
+  });
+
+  it('is copied as a link that names the open workspace', async () => {
+    const writeText = vi.fn(async (_text: string) => {});
+    vi.stubGlobal('navigator', Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
+    renderApp('/tasks/lab-r2k8', restored());
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy link' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledOnce());
+    expect(new URL(writeText.mock.calls[0]![0]).searchParams.get('workspace')).toBe(LABS);
+    vi.unstubAllGlobals();
+  });
+
   it('looks again before it says there is no such task when the link is opened again', async () => {
     let answer: (workspaces: string[]) => void = () => {};
     const looked = vi.fn(async (): Promise<readonly string[]> => []);
@@ -226,6 +272,10 @@ describe('the address Sign in opens', () => {
   it.each([
     { from: '/', to: '/sign-in' },
     { from: '/tasks/web-a1b2#request', to: '/sign-in?return=%2Ftasks%2Fweb-a1b2%23request' },
+    {
+      from: '/tasks/web-a1b2?workspace=ws-1#request',
+      to: '/sign-in?return=%2Ftasks%2Fweb-a1b2%3Fworkspace%3Dws-1%23request',
+    },
     { from: '/tasks?view=waiting', to: '/sign-in?return=%2Ftasks%3Fview%3Dwaiting' },
   ])('names the page at $from, which opens after signing in', ({ from, to }) => {
     expect(signInAddress('/sign-in', from)).toBe(to);

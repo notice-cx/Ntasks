@@ -1,14 +1,16 @@
-// What a person answered or edited stays in the workspace they did it in when they open another one right after, by
-// the workspace menu or by the button on a linked task's page.
-import { QueryClient } from '@tanstack/react-query';
+// What a person answered, edited or wrote stays in the workspace they did it in when they open another one right after,
+// by the workspace menu or by the button on a linked task's page, or when they close the page.
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Link, MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from '@/App';
+import { App, newQueryClient } from '@/App';
 import { ApiError, type TasksApi } from '@/api/client';
+import { connect, sessionCookie } from '@/api/connection';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureWorkspaces, type FixtureWorkspace } from '@/api/fixture-data';
 import { UNDO_WINDOW_MS } from '@/lib/answer-queue';
+import { KEEP_ANSWER_MS } from '@/lib/kept-answers';
 import { appPaths } from '@/lib/paths';
 import { enabledButton } from './render';
 
@@ -43,17 +45,16 @@ function held() {
   return { promise, resolve, reject };
 }
 
-function open(path: string, api: TasksApi) {
-  render(
+function open(
+  path: string,
+  api: TasksApi,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } }),
+) {
+  return render(
     <MemoryRouter initialEntries={[path]}>
       <Link to="/tasks/lab-r2k8">A task in Example Labs</Link>
       <div data-ntasks="">
-        <App
-          api={api}
-          paths={appPaths('/tasks', '/areas')}
-          atSiteRoot
-          queryClient={new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })}
-        />
+        <App api={api} paths={appPaths('/tasks', '/areas')} atSiteRoot queryClient={client} />
       </div>
     </MemoryRouter>,
   );
@@ -238,5 +239,209 @@ describe.each(SWITCHES)('edits made right before opening another workspace by $b
     // The newest toast comes first: the second save's.
     fireEvent.click(undo[0]!);
     await waitFor(() => expect(platforms()).toEqual(['Web', 'iOS', 'Android']));
+  });
+});
+
+describe('answers given right before the page is closed', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Gives two answers over a connection that never answers, past both Undo times, and closes the page. */
+  async function closeWithTwoAnswers(answers: Partial<TasksApi> = {}) {
+    const lost = held();
+    const made = sample();
+    const page = open('/tasks', {
+      ...made.api,
+      resolveGate: () => lost.promise,
+      choose: () => lost.promise,
+    });
+    await answerTwo();
+    await pass(UNDO_WINDOW_MS + 10);
+    window.dispatchEvent(new Event('pagehide'));
+    page.unmount();
+    return { ...made, api: { ...made.api, ...answers } };
+  }
+
+  /** The API, and the tasks each answer it is asked to send is for. */
+  function counted(api: TasksApi) {
+    const sent: string[] = [];
+    const counting: TasksApi = {
+      ...api,
+      resolveGate: (...args) => {
+        sent.push(args[0]);
+        return api.resolveGate(...args);
+      },
+      choose: (...args) => {
+        sent.push(args[0]);
+        return api.choose(...args);
+      },
+    };
+    return { api: counting, sent };
+  }
+
+  it('sends both, in the order they were given, when the person comes back', async () => {
+    const made = await closeWithTwoAnswers();
+    const { inExample } = made;
+    expect(inExample('web-g7p2')?.status).not.toBe('closed');
+    const { api, sent } = counted(made.api);
+    const page = open('/tasks', api);
+    await waitFor(() => expect(inExample('web-d4x1')?.choice?.option).toBe('b'));
+    expect(inExample('web-g7p2')?.status).toBe('closed');
+    page.unmount();
+
+    // Sent once: the next visit has none left.
+    open('/tasks', api);
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    await pass(100);
+    expect(sent).toEqual(['web-g7p2', 'web-d4x1']);
+  });
+
+  it('keeps an answer given before the page knew who is signed in', async () => {
+    const lost = held();
+    const account = held();
+    const made = sample();
+    const page = open('/tasks', {
+      ...made.api,
+      account: () => account.promise.then(() => made.api.account()),
+      resolveGate: () => lost.promise,
+      choose: () => lost.promise,
+    });
+    await answerTwo();
+    account.resolve();
+    await pass(100);
+    window.dispatchEvent(new Event('pagehide'));
+    page.unmount();
+
+    const { api, sent } = counted(made.api);
+    open('/tasks', api);
+    await waitFor(() => expect(made.inExample('web-d4x1')?.choice?.option).toBe('b'));
+    expect(sent).toEqual(['web-g7p2', 'web-d4x1']);
+  });
+
+  it('leaves them for the real app when the page shows sample data', async () => {
+    const made = await closeWithTwoAnswers();
+    const shown = counted(made.api);
+    const page = open('/tasks', { ...shown.api, rememberWorkspace: false });
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    await pass(100);
+    expect(shown.sent).toEqual([]);
+    page.unmount();
+
+    const { api, sent } = counted(made.api);
+    open('/tasks', api);
+    await waitFor(() => expect(sent).toEqual(['web-g7p2', 'web-d4x1']));
+  });
+
+  it('says which answer was refused, with a way to its task', async () => {
+    const { api, inExample } = await closeWithTwoAnswers();
+    open('/tasks', {
+      ...api,
+      resolveGate: () => Promise.reject(new ApiError('The approval changed.', 409, 'proposal_changed')),
+    });
+    const failed = await toastOf('The approval changed.');
+    const title = inExample('web-g7p2')!.title;
+    expect(failed.textContent).toContain(title);
+    fireEvent.click(within(failed).getByRole('button', { name: 'Open' }));
+    expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
+  });
+
+  it('sends neither for another person, and still sends both for the one who gave them', async () => {
+    const { api, inExample } = await closeWithTwoAnswers();
+    const account = async () => ({ ...(await api.account()), name: 'Sam Rivera' });
+    const page = open('/tasks', { ...api, account });
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    await pass(100);
+    expect(inExample('web-g7p2')?.status).not.toBe('closed');
+    page.unmount();
+
+    open('/tasks', api);
+    await waitFor(() => expect(inExample('web-d4x1')?.choice?.option).toBe('b'));
+    expect(inExample('web-g7p2')?.status).toBe('closed');
+  });
+
+  it('says they were not sent once the server may have forgotten them', async () => {
+    const { api, inExample } = await closeWithTwoAnswers();
+    vi.setSystemTime(Date.now() + KEEP_ANSWER_MS);
+    open('/tasks', api);
+    await waitFor(() => expect(screen.getAllByText('Answer not sent')).toHaveLength(2));
+    expect(inExample('web-g7p2')?.status).not.toBe('closed');
+    expect(inExample('web-d4x1')?.choice ?? null).toBeNull();
+  });
+});
+
+describe('a change made while the browser is offline', () => {
+  const OFFLINE = 'Could not reach Ntasks. Check your connection and try again.';
+  afterEach(() => onlineManager.setOnline(true));
+
+  it.each([
+    {
+      change: 'a comment',
+      path: '/tasks/web-b2r6',
+      fill: async () => {
+        const box = await screen.findByRole('textbox', { name: 'Comment' });
+        await waitFor(() => expect((box as HTMLTextAreaElement).disabled).toBe(false));
+        fireEvent.change(box, { target: { value: 'Seen on staging too.' } });
+        const button = await enabledButton('Comment');
+        return { field: box, press: () => fireEvent.click(button) };
+      },
+    },
+    {
+      change: 'a close',
+      path: '/tasks/web-b2r6',
+      fill: async () => {
+        fireEvent.click(await enabledButton('Close'));
+        fireEvent.click(await screen.findByRole('menuitem', { name: 'Done' }));
+        const evidence = screen.getByLabelText(/Evidence/);
+        fireEvent.change(evidence, { target: { value: 'Landed in 4d5e6f7.' } });
+        const button = await enabledButton('Close task');
+        return { field: evidence, press: () => fireEvent.click(button) };
+      },
+    },
+    {
+      change: 'a new task',
+      path: '/tasks',
+      fill: async () => {
+        fireEvent.click(await enabledButton('New task', await screen.findByRole('main')));
+        const dialog = await screen.findByRole('dialog', { name: 'File a task' });
+        const title = within(dialog).getByLabelText(/Title/);
+        fireEvent.change(title, { target: { value: 'Add a dark logo' } });
+        fireEvent.change(within(dialog).getByLabelText(/Area/), { target: { value: 'web' } });
+        return { field: title, press: () => fireEvent.keyDown(title, { key: 'Enter' }) };
+      },
+    },
+  ])('says at once that $change was not sent, and never sends it in the workspace opened since', async (row) => {
+    const { api } = sample();
+    const started: string[] = [];
+    const write = (name: string) => () => {
+      started.push(name);
+      return Promise.reject(new Error(OFFLINE));
+    };
+    const writes = { comment: write('comment'), closeTask: write('close'), createTask: write('create') };
+    open(row.path, { ...api, ...writes }, newQueryClient());
+    const { field, press } = await row.fill();
+    const written = (field as HTMLInputElement).value;
+    onlineManager.setOnline(false);
+    press();
+    expect(await screen.findByText(OFFLINE)).toBeTruthy();
+    // What the person wrote is still there to send again.
+    expect((field as HTMLInputElement).value).toBe(written);
+    expect(field.isConnected).toBe(true);
+
+    await SWITCHES[0]!.openLabs();
+    await act(async () => {
+      onlineManager.setOnline(true);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(started).toHaveLength(1);
+  });
+
+  it('gives a lost connection one name, whatever the browser calls it', async () => {
+    vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+    await expect(connect(undefined, () => sessionCookie()).workspaces()).rejects.toThrow(OFFLINE);
+    vi.unstubAllGlobals();
   });
 });
