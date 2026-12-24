@@ -1,0 +1,10 @@
+{
+  "added": "`GET /api/areas/:areaId/repositories`, the repositories an Area's changes merged or went live in, for a caller who can read the Area",
+  "routes": {
+    "GET /api/areas/:areaId/repositories": {
+      "repositories": "array",
+      "repositories[]": "object",
+      "repositories[].repository": "string"
+    }
+  }
+}

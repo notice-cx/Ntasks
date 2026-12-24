@@ -17,7 +17,7 @@ import {
 import { AREAS_PATH, areaView, iconVersion, legacyProjectView } from '../area-view.ts';
 import { only, projectArg, refuse } from '../args.ts';
 import { movedView, reportDelivery, signalArgs } from '../delivery.ts';
-import { namedAreaOf } from '../lookup.ts';
+import { areaOf, namedAreaOf } from '../lookup.ts';
 import { readAreaIcons, websiteAddress } from '../area-icons.ts';
 import { ICON_SECURITY_POLICY } from '../svg-icon.ts';
 import { actorOf } from '../task-writes.ts';
@@ -93,6 +93,19 @@ function repositoryView(repository: Repository) {
 export async function repositoriesRoute(context: ReadContext, url: URL): Promise<Response> {
   queryOf(url, []);
   return json({ repositories: (await context.engine.listRepositories()).map(repositoryView) });
+}
+
+/**
+ * GET /api/areas/:areaId/repositories: `{ repositories: [{ repository }] }`,
+ * the repositories the Area's changes merged or went live in, by name. It
+ * needs only read access to the Area, so an app can match the Area to its
+ * code, and leaves out `mergesLive`, an owner's setting.
+ */
+export async function areaRepositoriesRoute(context: ReadContext, url: URL, areaId: string): Promise<Response> {
+  queryOf(url, []);
+  const area = await areaOf(context, areaId, 'id');
+  const repositories = await context.engine.listRepositories(area.id);
+  return json({ repositories: repositories.map(({ name }) => ({ repository: name })) });
 }
 
 /**

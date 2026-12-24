@@ -16,6 +16,7 @@ import { createGoalRoute, getGoalRoute, listGoalsRoute, observeGoalRoute, update
 import {
   deliveryRoute,
   areaIconRoute,
+  areaRepositoriesRoute,
   areaSettingsRoute,
   repositoriesRoute,
   repositorySettingsRoute,
@@ -164,6 +165,7 @@ const RETIRE_PATH = /^\/api\/fields\/([a-z][a-z0-9_-]{0,63})\/retire$/u;
 /** GET /api/tasks/projects/:projectId/icon. */
 const ICON_PATH = /^\/api\/(?:areas|tasks\/projects)\/([A-Za-z0-9_.-]{1,64})\/icon$/u;
 
+const AREA_REPOSITORIES_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/repositories$/u;
 const AREA_OVERVIEW_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/overview$/u;
 const GOAL_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/goals(?:\/([^/]+)(\/observations)?)?$/u;
 const AREA_PROJECTS_PATH = /^\/api\/areas\/([A-Za-z0-9_.-]{1,64})\/projects(?:\/([A-Za-z0-9_.-]{1,255}))?$/u;
@@ -192,6 +194,8 @@ function routesOf(pathname: string): Routes | null {
       PATCH: (context, url, request) => goalPlacementRoute(context, url, request, areaId),
     };
   }
+  const repositories = AREA_REPOSITORIES_PATH.exec(pathname);
+  if (repositories) return { GET: (context, url) => areaRepositoriesRoute(context, url, repositories[1]!) };
   const goal = GOAL_PATH.exec(pathname);
   if (goal) {
     const areaId = goal[1]!;

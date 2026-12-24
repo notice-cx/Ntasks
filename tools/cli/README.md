@@ -134,6 +134,12 @@ The owner's steps:
 When more changes reach `main` before the pull request merges, release-please
 rebuilds it, and the new CI run waits for approval again: repeat step 1.
 
+If the Release PRs run fails at **Check that every released version has its
+tag**, release-please skipped a package the pull request released, and the
+error names the missing tag. Under **Releases**, click **Draft a new release**,
+create that tag on the release pull request's merge commit and publish the
+release, then start the package's publish workflow on the tag as below.
+
 To run a failed or rejected publish again, open **Actions**, choose
 **Release**, click **Run workflow**, pick the tag `ntasks-v<version>` under **Use
 workflow from** and click **Run workflow**. Releases up to 0.3.0 use the tag

@@ -350,7 +350,7 @@ describe('an agent staying connected through renewals', () => {
     expect(await listedAreas(fourth.access_token)).toEqual([project]);
   });
 
-  it('gives a renewal for fewer task scopes an access token with only those, and still renews', async () => {
+  it('gives a renewal for fewer task scopes an access token with only those, and the next renewal every scope again', async () => {
     const project = await createProject('Renewed to read');
     const browser = new Browser();
     await browser.signInAsOwner();
@@ -370,9 +370,30 @@ describe('an agent staying connected through renewals', () => {
     expect(reading.scope.split(' ').sort()).toEqual(['offline_access', 'tasks:read']);
     expect(await (await meWithToken(reading.access_token)).json()).toMatchObject(access('read'));
 
-    const renewed = await client.token({ grant_type: 'refresh_token', refresh_token: reading.refresh_token ?? '' });
+    const widened = await client.token({
+      grant_type: 'refresh_token',
+      refresh_token: reading.refresh_token ?? '',
+      scope: 'tasks:read tasks:write',
+    });
+    expect(widened.status).toBe(200);
+    const writing = await widened.json<{ access_token: string; refresh_token?: string }>();
+    expect(await (await meWithToken(writing.access_token)).json()).toMatchObject(access('write'));
+
+    // A renewal that names no scope gets every scope the person allowed.
+    const renewed = await client.token({ grant_type: 'refresh_token', refresh_token: writing.refresh_token ?? '' });
     expect(renewed.status).toBe(200);
-    expect((await renewed.json<{ refresh_token?: string }>()).refresh_token).toBeTruthy();
+    const last = await renewed.json<{ refresh_token?: string; scope: string }>();
+    expect(last.refresh_token).toBeTruthy();
+    expect(last.scope.split(' ').sort()).toEqual(['offline_access', 'tasks:read', 'tasks:write']);
+
+    // A scope the person never allowed stays out of reach.
+    const beyond = await client.token({
+      grant_type: 'refresh_token',
+      refresh_token: last.refresh_token ?? '',
+      scope: 'tasks:read workspace:manage',
+    });
+    expect(beyond.status).toBe(400);
+    expect(await beyond.json()).toMatchObject({ error: 'invalid_scope' });
   });
 
   it('lets a client registered before renewal was advertised ask for it when it signs in again', async () => {
