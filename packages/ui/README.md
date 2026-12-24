@@ -215,9 +215,10 @@ one chosen last in this browser, kept in local storage, else the first
 `GET /api/workspaces` lists. A sign-in that reaches none sees one step
 instead: a deployment admin (`deploymentAdmin` in `GET /api/access/me`)
 creates a workspace and goes on to Settings's Areas tab; anyone else sees No
-workspace. Opening another workspace sends an answer still in its Undo window
-in the workspace it was given in, drops every read of the last workspace, and
-draws the pages again.
+workspace. Opening another workspace sends an answer still in its Undo window,
+drops every read of the last workspace, and draws the pages again. An answer
+goes to the workspace it was given in, whenever it is sent, and a toast in the
+one open by then says that it arrived, or why not with a way back to the task.
 
 Every page sits in one frame (`src/App.tsx`): the sidebar
 (`src/components/AppSidebar.tsx`) with the workspace's icon and name, Home, Waiting
@@ -243,8 +244,9 @@ so they carry their own copy of the tokens
 against `src/index.css`).
 
 An answer to a decision waits five seconds before it is sent, with Undo in the
-toast, because an answer cannot be reversed once the server records it
-(`src/lib/answer-queue.ts`).
+toast, because an answer cannot be reversed once the server records it. Answers
+go one at a time, except that opening another workspace or leaving the page
+sends the ones still in their Undo window at once (`src/lib/answer-queue.ts`).
 
 ## Task text
 
@@ -278,7 +280,8 @@ Only a person may send them; anyone else gets `403` with
 
 Every call in a workspace names it in the `x-ntasks-workspace` header, and
 takes the workspace selected when the call starts, so a write still running
-after a switch lands where it began. The calls about the sign-in itself,
+after a switch lands where it began. An answer or an edit can start after a
+switch, so it names the workspace its task is in. The calls about the sign-in itself,
 `GET /api/workspaces`, `POST /api/workspaces` and `GET /api/access/me`, name
 none, and `PATCH /api/workspaces` names its workspace in its body. A refused
 form shows the server's words under the field it is about: the refusal's
