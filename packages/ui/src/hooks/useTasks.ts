@@ -15,7 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
-import type { ShownHold, TasksApi, TaskWriteOptions } from '../api/client';
+import type { ShownHold, TasksApi } from '../api/client';
 import type {
   CloseOptions,
   FieldFilters,
@@ -35,7 +35,7 @@ import { UNDO_WINDOW_MS } from '../lib/answer-queue';
 import { choiceName, closeAsReason, RESOLUTION_LABELS, type NotDone } from '../lib/task-model';
 import { usePaths } from '../lib/paths';
 import { newRequestId } from '../lib/request-id';
-import { useWorkspace } from './useWorkspace';
+import { useCallIn, useWorkspace, WORKSPACES_KEY } from './useWorkspace';
 
 /** Until the answer arrives, nothing is offered as writable: a button that
  * appears and then cannot work is a write the person believes happened. */
@@ -329,6 +329,7 @@ export function useCreateTask() {
 export function useUpdateTask() {
   const api = useTasksApi();
   const { workspaceId } = useWorkspace().workspace;
+  const callIn = useCallIn();
   const refresh = useTaskRefresh();
   return useMutation({
     mutationFn: ({
@@ -342,10 +343,9 @@ export function useUpdateTask() {
       edit: TaskEdit;
       idempotencyKey?: string;
     }) =>
-      api.updateTask(id, project, edit, {
-        workspace: workspaceId,
-        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
-      }),
+      callIn(workspaceId, () =>
+        api.updateTask(id, project, edit, idempotencyKey === undefined ? undefined : { idempotencyKey }),
+      ),
     onSuccess: () => refresh(),
   });
 }
@@ -542,7 +542,8 @@ export type InboxAnswer = {
 );
 
 /** The API call for one answer. */
-function sendInboxAnswer(api: TasksApi, answer: InboxAnswer, write: TaskWriteOptions): Promise<void> {
+function sendInboxAnswer(api: TasksApi, answer: InboxAnswer, keepalive: boolean): Promise<void> {
+  const write = keepalive ? { keepalive: true } : {};
   const shown = { ...write, proposalVersion: answer.proposalVersion ?? null };
   switch (answer.kind) {
     case 'approve':
@@ -600,6 +601,8 @@ let toastCount = 0;
  */
 export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void) => void {
   const api = useTasksApi();
+  const client = useQueryClient();
+  const callIn = useCallIn();
   const queue = useAnswerQueue();
   const refresh = useTaskRefresh();
   const navigate = useNavigate();
@@ -613,6 +616,21 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
     (answer: InboxAnswer, onConfirmed?: () => void) => {
       const captured = Object.freeze({ ...answer });
       const here = () => openNow.current === workspaceId;
+      // The task opens in its own workspace or not at all: when the person can't open that one any more, the gate opens
+      // another, which can hold a task with the same id.
+      const openTask = async () => {
+        if (!here()) {
+          const reached = await api.workspaces().catch(() => null);
+          if (reached !== null) client.setQueryData(WORKSPACES_KEY, reached);
+          if (!reached?.some((row) => row.workspaceId === workspaceId)) {
+            const problem = reached === null ? `Could not open ${name}` : `${name} is not available any more`;
+            toast.error(problem, { description: answer.title });
+            return;
+          }
+          switchTo(workspaceId);
+        }
+        void navigate(paths.task(answer.id));
+      };
       toastCount += 1;
       const toastId = `answer-${toastCount}`;
       toast.success(answeredAs(answer), {
@@ -625,8 +643,7 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
         workspace: workspaceId,
         id: answer.id,
         group: toastId,
-        send: ({ workspace, keepalive }) =>
-          sendInboxAnswer(api, captured, { workspace, ...(keepalive ? { keepalive } : {}) }),
+        send: ({ workspace, keepalive }) => callIn(workspace, () => sendInboxAnswer(api, captured, keepalive)),
         onSent: () => {
           toast.dismiss(toastId);
           if (!here()) {
@@ -642,19 +659,13 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
             ...(here() ? {} : { description: answer.title }),
             // It stays until it is closed: the next answer's toast can cover it.
             duration: Infinity,
-            action: {
-              label: here() ? 'Open' : `Open in ${name}`,
-              onClick: () => {
-                switchTo(workspaceId);
-                void navigate(paths.task(answer.id));
-              },
-            },
+            action: { label: here() ? 'Open' : `Open in ${name}`, onClick: () => void openTask() },
           });
         },
         onUndo: () => toast.dismiss(toastId),
       });
     },
-    [api, queue, refresh, navigate, paths, workspaceId, name, switchTo, openNow],
+    [api, client, callIn, queue, refresh, navigate, paths, workspaceId, name, switchTo, openNow],
   );
 }
 

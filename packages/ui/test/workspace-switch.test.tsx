@@ -16,9 +16,17 @@ import { enabledButton } from './render';
 function sample(answers: Partial<TasksApi> | ((api: TasksApi) => Partial<TasksApi>) = {}) {
   const workspaces = fixtureWorkspaces(Date.now()) as [FixtureWorkspace, FixtureWorkspace];
   const api = createFixtureTasksApi({ workspaces });
-  const [example] = workspaces;
+  const [example, labs] = workspaces;
+  let selected: string | null = null;
+  const selectWorkspace = (id: string | null) => {
+    selected = id;
+    api.selectWorkspace(id);
+  };
   return {
-    api: { ...api, ...(typeof answers === 'function' ? answers(api) : answers) },
+    api: { ...api, selectWorkspace, ...(typeof answers === 'function' ? answers(api) : answers) },
+    labs,
+    /** Whether a call that starts now is made in Example Labs. */
+    inLabs: () => selected === labs.workspaceId,
     /** The task as Example's server holds it. */
     inExample: (id: string) => example.seed.tasks.find((task) => task.id === id),
   };
@@ -99,7 +107,7 @@ describe.each(SWITCHES)('answers given right before opening another workspace by
   it('sends one that waits for the one before it in its own workspace, and says there that both arrived', async () => {
     const first = held();
     const sent: string[] = [];
-    const { api, inExample } = sample((api) => ({
+    const { api, inExample, inLabs } = sample((api) => ({
       resolveGate: async (...args) => {
         sent.push(args[0]);
         await api.resolveGate(...args);
@@ -120,6 +128,8 @@ describe.each(SWITCHES)('answers given right before opening another workspace by
     first.resolve();
     await waitFor(() => expect(inExample('web-d4x1')?.choice?.option).toBe('b'));
     expect(sent).toEqual(['web-g7p2', 'web-d4x1']);
+    // Only that answer went to Example: the pages stay in the workspace the person opened.
+    expect(inLabs()).toBe(true);
     expect(inExample('web-g7p2')?.status).toBe('closed');
     expect((await toastOf('Approved in Example')).textContent).toContain(inExample('web-g7p2')!.title);
     expect((await toastOf(/^Chose .+ in Example$/)).textContent).toContain(inExample('web-d4x1')!.title);
@@ -160,6 +170,30 @@ describe.each(SWITCHES)('answers given right before opening another workspace by
     expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
     expect(await screen.findByRole('button', { name: 'Example' })).toBeTruthy();
     expect(await enabledButton('Approve')).toBeTruthy();
+  });
+
+  it.each([
+    { when: 'the person can no longer open it', lost: true, says: 'Example is not available any more' },
+    { when: 'it cannot be checked', lost: false, says: 'Could not open Example' },
+  ])('stays where the person is instead of going back to its workspace when $when', async ({ lost, says }) => {
+    const first = held();
+    const { api, inExample, inLabs, labs } = sample({ resolveGate: () => first.promise });
+    let reads = api.workspaces;
+    open('/tasks', { ...api, workspaces: () => reads() });
+    await answerTwo();
+    await pass(UNDO_WINDOW_MS + 10);
+    await openLabs();
+    const { workspaceId, name, role } = labs;
+    reads = async () => {
+      if (!lost) throw new ApiError('The server answered 503.', 503, null);
+      return [{ workspaceId, name, role }];
+    };
+    first.reject(new ApiError('No such workspace.', 404, 'not_found'));
+    fireEvent.click(within(await toastOf('No such workspace.')).getByRole('button', { name: 'Open in Example' }));
+    expect((await toastOf(says)).textContent).toContain(inExample('web-g7p2')!.title);
+    // With one workspace left, the sidebar names it without a menu.
+    expect(screen.getAllByText('Example Labs').length).toBeGreaterThan(0);
+    expect(inLabs()).toBe(true);
   });
 
   it('keeps the message that one failed just before', async () => {

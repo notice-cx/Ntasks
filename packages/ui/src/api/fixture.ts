@@ -46,7 +46,7 @@ import {
 } from '@ntasks/domain';
 import { inboxAsk } from '../lib/task-model';
 import { fieldMatches, httpUrl, isCalendarDate } from '../lib/custom-fields';
-import { ApiError, type TasksApi, type TaskWriteOptions } from './client';
+import { ApiError, type TasksApi } from './client';
 import {
   emptySeed,
   FIXTURE_ACTOR,
@@ -207,7 +207,6 @@ export function createFixtureTasksApi({
   let selected: string | null = spaces[0]?.workspaceId ?? null;
   /** The time zone the person chose in Settings; null uses the browser's. */
   let timeZone: string | null = null;
-  /** The workspace of the call being answered, and its data. */
   let space: FixtureWorkspace | null = spaces[0] ?? null;
   let state = space?.seed ?? emptySeed();
   let made = 0;
@@ -246,21 +245,9 @@ export function createFixtureTasksApi({
     if (unreachable) throw new ApiError('The task list: the server answered 503.', 503, null);
   }
 
-  function enter(workspaceId: string | null): void {
-    space = spaces.find((workspace) => workspace.workspaceId === workspaceId) ?? null;
-    state = space?.seed ?? emptySeed();
-  }
-
-  /** The selected workspace's data, whichever workspace the last call was made in. */
-  function selectedData(): FixtureSeed {
-    return spaces.find((workspace) => workspace.workspaceId === selected)?.seed ?? state;
-  }
-
-  /** The workspace a call is made in, which a write to a task can name: the selected one otherwise. The server's
-   * refusal when none is selected or it is not one the sign-in reaches. */
-  function reach(write?: TaskWriteOptions): FixtureWorkspace {
+  /** The selected workspace, or the server's refusal when none is selected or it is not one the sign-in reaches. */
+  function reach(): FixtureWorkspace {
     reachServer();
-    enter(write?.workspace ?? selected);
     if (space !== null) return space;
     if (selected === null) throw new ApiError('Name the workspace in x-ntasks-workspace.', 400, 'workspace_required');
     throw new ApiError('No such workspace.', 404, 'not_found');
@@ -1220,9 +1207,9 @@ export function createFixtureTasksApi({
   // A rule and its review task change together, even when two saves overlap.
   let pendingRuleWrite: Promise<unknown> = Promise.resolve();
   function writeRule(save: () => Promise<Rule>): Promise<Rule> {
-    const workspace = selectedData();
+    const workspace = state;
     const result = pendingRuleWrite.then(() => {
-      if (workspace !== selectedData()) throw new ApiError('The workspace changed.', 409, 'conflict');
+      if (workspace !== state) throw new ApiError('The workspace changed.', 409, 'conflict');
       return save();
     });
     pendingRuleWrite = result.catch(() => undefined);
@@ -1289,13 +1276,14 @@ export function createFixtureTasksApi({
 
   const api: TasksApi & { readonly state: FixtureSeed } = {
     get state() {
-      return selectedData();
+      return state;
     },
     selectWorkspace(workspaceId) {
       // A sender who reaches exactly one workspace may leave it unnamed.
       const named = workspaceId ?? (spaces.length === 1 ? (spaces[0]?.workspaceId ?? null) : null);
       selected = named;
-      enter(named);
+      space = spaces.find((workspace) => workspace.workspaceId === named) ?? null;
+      state = space?.seed ?? emptySeed();
     },
     async workspaces() {
       reachServer();
@@ -1731,7 +1719,7 @@ export function createFixtureTasksApi({
       });
     },
     async updateTask(id, key, edit, options) {
-      reach(options);
+      reach();
       once(options?.idempotencyKey, ['update', id, key, edit], () => {
         const task = find(id, key);
         if (edit.next !== undefined) {
@@ -1845,8 +1833,8 @@ export function createFixtureTasksApi({
       const write = ['move', [...ids], key, parent ?? null, withChildren];
       return copy(once(options?.idempotencyKey, write, () => move(ids, key, parent ?? null, withChildren)));
     },
-    async closeTask(id, key, reason, { resolution, duplicateOf, idempotencyKey, ...write } = {}) {
-      reach(write);
+    async closeTask(id, key, reason, { resolution, duplicateOf, idempotencyKey } = {}) {
+      reach();
       once(idempotencyKey, ['close', id, key, reason, resolution ?? 'done', duplicateOf ?? null], () => {
         if (reason.trim() === '') throw new ApiError('A close needs its reason.', 409, 'task_refused');
         close(find(id, key), reason, resolution, duplicateOf);
@@ -1857,7 +1845,7 @@ export function createFixtureTasksApi({
       once(options?.idempotencyKey, ['comment', id, key, text], () => addComment(find(id, key), text));
     },
     async respond(id, key, response, options) {
-      reach(options);
+      reach();
       const shown = options?.proposalVersion ?? null;
       once(options?.idempotencyKey, ['respond', id, key, response, shown], () => {
         const task = find(id, key);
@@ -1869,7 +1857,7 @@ export function createFixtureTasksApi({
       });
     },
     async choose(id, key, option, note, options) {
-      reach(options);
+      reach();
       const shown = options?.proposalVersion ?? null;
       once(options?.idempotencyKey, ['choose', id, key, option, note ?? null, shown], () => {
         const task = find(id, key);
@@ -1888,13 +1876,8 @@ export function createFixtureTasksApi({
         else handBack(task);
       });
     },
-    async dismiss(
-      id,
-      key,
-      reason,
-      { resolution = 'wont-do', duplicateOf, idempotencyKey, proposalVersion, ...write } = {},
-    ) {
-      reach(write);
+    async dismiss(id, key, reason, { resolution = 'wont-do', duplicateOf, idempotencyKey, proposalVersion } = {}) {
+      reach();
       const shown = proposalVersion ?? null;
       once(idempotencyKey, ['dismiss', id, key, reason ?? null, resolution, duplicateOf ?? null, shown], () => {
         const task = find(id, key);
@@ -2041,7 +2024,7 @@ export function createFixtureTasksApi({
       return laterUntil(task);
     },
     async resolveGate(id, key, reason, options) {
-      reach(options);
+      reach();
       const shown = options?.proposalVersion ?? null;
       once(options?.idempotencyKey, ['resolve', id, key, reason ?? null, shown], () => {
         const task = find(id, key);
@@ -2054,7 +2037,7 @@ export function createFixtureTasksApi({
       });
     },
     async reportPerformed(id, key, note, options) {
-      reach(options);
+      reach();
       const shown = options?.proposalVersion ?? null;
       once(options?.idempotencyKey, ['performed', id, key, note ?? null, shown], () => {
         const task = find(id, key);
@@ -2069,7 +2052,7 @@ export function createFixtureTasksApi({
       });
     },
     async declineGate(id, key, options) {
-      reach(options);
+      reach();
       const shown = options?.proposalVersion ?? null;
       once(options?.idempotencyKey, ['decline', id, key, shown], () => {
         const task = find(id, key);

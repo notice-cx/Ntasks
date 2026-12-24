@@ -218,7 +218,9 @@ creates a workspace and goes on to Settings's Areas tab; anyone else sees No
 workspace. Opening another workspace sends an answer still in its Undo window,
 drops every read of the last workspace, and draws the pages again. An answer
 goes to the workspace it was given in, whenever it is sent, and a toast in the
-one open by then says that it arrived, or why not with a way back to the task.
+one open by then says that it arrived, or why not with a button that opens the
+task in its workspace. If the person can no longer open that workspace, the app
+says so and stays where it is.
 
 Every page sits in one frame (`src/App.tsx`): the sidebar
 (`src/components/AppSidebar.tsx`) with the workspace's icon and name, Home, Waiting
@@ -281,7 +283,8 @@ Only a person may send them; anyone else gets `403` with
 Every call in a workspace names it in the `x-ntasks-workspace` header, and
 takes the workspace selected when the call starts, so a write still running
 after a switch lands where it began. An answer or an edit can start after a
-switch, so it names the workspace its task is in. The calls about the sign-in itself,
+switch, so the app selects its workspace again while its call starts, then the
+open one. The calls about the sign-in itself,
 `GET /api/workspaces`, `POST /api/workspaces` and `GET /api/access/me`, name
 none, and `PATCH /api/workspaces` names its workspace in its body. A refused
 form shows the server's words under the field it is about: the refusal's

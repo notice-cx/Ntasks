@@ -4,7 +4,7 @@
  * provides it; every task read below it is made in that workspace.
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
-import { createContext, useContext } from 'react';
+import { createContext, useCallback, useContext } from 'react';
 import { useAreaApi, useTasksApi } from '../api/context';
 import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
@@ -53,6 +53,27 @@ export function useWorkspace(): OpenWorkspace {
   const open = useContext(WorkspaceContext);
   if (!open) throw new Error('useWorkspace needs a WorkspaceGate around it.');
   return open;
+}
+
+/**
+ * Starts a call in a workspace that may not be the open one any more, such as an answer that waited for the one before
+ * it. A call is made in the workspace selected as it starts, so that workspace is selected only for as long.
+ */
+export function useCallIn() {
+  const api = useTasksApi();
+  const { openNow } = useWorkspace();
+  return useCallback(
+    <T,>(workspaceId: string, call: () => Promise<T>): Promise<T> => {
+      if (openNow.current === workspaceId) return call();
+      api.selectWorkspace(workspaceId);
+      try {
+        return call();
+      } finally {
+        api.selectWorkspace(openNow.current);
+      }
+    },
+    [api, openNow],
+  );
 }
 
 /**

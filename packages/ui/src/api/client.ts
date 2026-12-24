@@ -14,8 +14,7 @@
  * it is given, is made in the workspace `selectWorkspace` chose, and names it
  * in the `x-ntasks-workspace` header. A call takes the workspace selected when
  * it starts, so a call still running after a switch finishes in the workspace
- * it began in. A write to a task that may start after a switch names its
- * workspace in its options.
+ * it began in.
  */
 import type {
   AreaOverview,
@@ -99,13 +98,6 @@ export interface WriteOptions {
   idempotencyKey?: string;
 }
 
-export interface TaskWriteOptions extends WriteOptions {
-  /** The workspace the task is in, for a write that can start after the press that made it, such as an answer after
-   * its Undo time: another workspace may be open by then. Left out, the write takes the workspace selected when it
-   * starts. */
-  workspace?: string;
-}
-
 /** The hold a page showed, which a free or a pause request names so it never acts on a later claim. */
 export interface ShownHold {
   holder: string;
@@ -129,7 +121,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   readonly rememberWorkspace?: boolean;
   /** Fixed time for relative dates in sample data, in milliseconds since the Unix epoch. */
   readonly sampleNow?: number;
-  /** The workspace every call after this one is made in; null names none, as a sender who reaches one may. */
+  /** The workspace every call that starts after this one is made in, to its end; null names none, as a sender who
+   * reaches one may. A late answer selects its own workspace only while its call starts. */
   selectWorkspace(workspaceId: string | null): void;
   /** The workspaces this sign-in reaches, with its role in each. */
   workspaces(signal?: AbortSignal): Promise<readonly Workspace[]>;
@@ -194,29 +187,29 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
    * one project or every one this sign-in reaches. Days run midnight to midnight in `timeZone`, an IANA zone. */
   burndown(options: { project?: string; timeZone?: string }, signal?: AbortSignal): Promise<BurndownPage>;
   createTask(input: NewTask, options?: WriteOptions): Promise<TaskCreated>;
-  updateTask(id: string, project: string, edit: TaskEdit, options?: TaskWriteOptions): Promise<void>;
+  updateTask(id: string, project: string, edit: TaskEdit, options?: WriteOptions): Promise<void>;
   /** Move tasks to a project, at its top or under one of its epics. A task moved to another project takes an id
    * with that project's prefix, and its old id still reads it. */
   moveTasks(input: TaskMove, options?: WriteOptions): Promise<TasksMoved>;
   /** A close needs its reason: the evidence, or why nothing shipped. No resolution means done. */
-  closeTask(id: string, project: string, reason: string, options?: CloseOptions & TaskWriteOptions): Promise<void>;
+  closeTask(id: string, project: string, reason: string, options?: CloseOptions & WriteOptions): Promise<void>;
   comment(id: string, project: string, text: string, options?: WriteOptions): Promise<void>;
   /** Answer a task waiting on a person: a decision closes with the answer, any other task goes back to ready work. */
-  respond(id: string, project: string, response: string, options?: TaskWriteOptions & AnswerOptions): Promise<void>;
+  respond(id: string, project: string, response: string, options?: WriteOptions & AnswerOptions): Promise<void>;
   /** Pick one of a decision's options, with an optional note. */
   choose(
     id: string,
     project: string,
     option: TaskChoiceKey,
     note?: string,
-    options?: TaskWriteOptions & AnswerOptions,
+    options?: WriteOptions & AnswerOptions,
   ): Promise<void>;
   /** Decline a task waiting on a person. It closes as Won't do unless another resolution is named. */
   dismiss(
     id: string,
     project: string,
     reason?: string,
-    options?: CloseOptions & TaskWriteOptions & AnswerOptions,
+    options?: CloseOptions & WriteOptions & AnswerOptions,
   ): Promise<void>;
   /** Close a task as done on the person's own call: `met` names the criteria of its Done when that are met,
    * by place from 1, and the rest are recorded as waived. It needs the proposal version the page showed. */
@@ -241,15 +234,10 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
    * that comes first, or null when it is back. Refused once the proposal changed from the one the page showed. */
   reviewLater?(id: string, project: string, at: string | null, options?: AnswerOptions): Promise<string | null>;
   /** Approve the action an approval names. */
-  resolveGate(id: string, project: string, reason?: string, options?: TaskWriteOptions & AnswerOptions): Promise<void>;
-  declineGate?(id: string, project: string, options?: TaskWriteOptions & AnswerOptions): Promise<void>;
+  resolveGate(id: string, project: string, reason?: string, options?: WriteOptions & AnswerOptions): Promise<void>;
+  declineGate?(id: string, project: string, options?: WriteOptions & AnswerOptions): Promise<void>;
   /** Report that the person achieved a requested outcome themselves: it closes, preserving step marks, and no agent does the action. */
-  reportPerformed(
-    id: string,
-    project: string,
-    note?: string,
-    options?: TaskWriteOptions & AnswerOptions,
-  ): Promise<void>;
+  reportPerformed(id: string, project: string, note?: string, options?: WriteOptions & AnswerOptions): Promise<void>;
   /** Tick, untick, note or mark as stuck one step of a request to do steps. */
   markStep(id: string, project: string, marking: StepMarking, options?: WriteOptions & AnswerOptions): Promise<void>;
   /** Only the workspace's owners may create a project. */
@@ -776,8 +764,8 @@ export function createHttpTasksApi(
     return calls;
   }
 
-  /** The calls in the workspace a write names, else in the one selected now. */
-  const scope = (options?: TaskWriteOptions) => callsIn(options?.workspace ?? selected);
+  /** The calls in the workspace selected now. */
+  const scope = () => callsIn(selected);
 
   return {
     selectWorkspace(workspaceId) {
@@ -849,22 +837,22 @@ export function createHttpTasksApi(
     wins: (options, signal) => scope().wins(options, signal),
     burndown: (options, signal) => scope().burndown(options, signal),
     createTask: (input, options) => scope().createTask(input, options),
-    updateTask: (id, project, edit, options) => scope(options).updateTask(id, project, edit, options),
+    updateTask: (id, project, edit, options) => scope().updateTask(id, project, edit, options),
     moveTasks: (input, options) => scope().moveTasks(input, options),
-    closeTask: (id, project, reason, options) => scope(options).closeTask(id, project, reason, options),
+    closeTask: (id, project, reason, options) => scope().closeTask(id, project, reason, options),
     comment: (id, project, text, options) => scope().comment(id, project, text, options),
-    respond: (id, project, response, options) => scope(options).respond(id, project, response, options),
-    choose: (id, project, option, note, options) => scope(options).choose(id, project, option, note, options),
-    dismiss: (id, project, reason, options) => scope(options).dismiss(id, project, reason, options),
+    respond: (id, project, response, options) => scope().respond(id, project, response, options),
+    choose: (id, project, option, note, options) => scope().choose(id, project, option, note, options),
+    dismiss: (id, project, reason, options) => scope().dismiss(id, project, reason, options),
     accept: (id, project, met, options) => scope().accept(id, project, met, options),
     dispute: (id, project) => scope().dispute(id, project),
     markLive: (id) => scope().markLive(id),
     release: (id, project, shown) => scope().release(id, project, shown),
     pause: (id, project, shown, withdraw) => scope().pause(id, project, shown, withdraw),
     reviewLater: (id, project, at, options) => scope().reviewLater(id, project, at, options),
-    resolveGate: (id, project, reason, options) => scope(options).resolveGate(id, project, reason, options),
-    declineGate: (id, project, options) => scope(options).declineGate(id, project, options),
-    reportPerformed: (id, project, note, options) => scope(options).reportPerformed(id, project, note, options),
+    resolveGate: (id, project, reason, options) => scope().resolveGate(id, project, reason, options),
+    declineGate: (id, project, options) => scope().declineGate(id, project, options),
+    reportPerformed: (id, project, note, options) => scope().reportPerformed(id, project, note, options),
     markStep: (id, project, marking, options) => scope().markStep(id, project, marking, options),
     createProject: (input, options) => scope().createProject(input, options),
     updateProject: (project, edit) => scope().updateProject(project, edit),

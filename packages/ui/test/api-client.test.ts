@@ -604,31 +604,6 @@ describe('the workspace a call is made in', () => {
     ]);
   });
 
-  it('makes an answer or an edit in the workspace it names, whichever is selected when it starts', async () => {
-    const { api, sent } = workspaces(() => Response.json({ id: 'web-a1' }));
-    api.selectWorkspace('ws-b');
-    const inA = { workspace: 'ws-a' };
-    const answer = { ...inA, proposalVersion: 'v1' };
-    const writes: [string, () => Promise<unknown> | undefined][] = [
-      ['updateTask', () => api.updateTask('web-a1', 'web', { priority: 1 }, inA)],
-      ['closeTask', () => api.closeTask('web-a1', 'web', 'Shipped.', inA)],
-      ['respond', () => api.respond('web-a1', 'web', 'Yes.', answer)],
-      ['choose', () => api.choose('web-a1', 'web', 'b', undefined, answer)],
-      ['dismiss', () => api.dismiss('web-a1', 'web', undefined, answer)],
-      ['resolveGate', () => api.resolveGate('web-a1', 'web', undefined, answer)],
-      ['declineGate', () => api.declineGate?.('web-a1', 'web', answer)],
-      ['reportPerformed', () => api.reportPerformed('web-a1', 'web', undefined, answer)],
-    ];
-    for (const [name, write] of writes) {
-      sent.length = 0;
-      await write();
-      const posted = sent.filter((request) => request.method !== 'GET');
-      expect([name, posted.length, ...new Set(sent.map((request) => request.workspace))]).toEqual([name, 1, 'ws-a']);
-      // The header alone names it.
-      expect(posted[0]?.body).not.toHaveProperty('workspace');
-    }
-  });
-
   it('reads a new workspace, the members, and a role this build does not know as a member', async () => {
     const { api } = workspaces((url) =>
       url === '/api/workspaces'

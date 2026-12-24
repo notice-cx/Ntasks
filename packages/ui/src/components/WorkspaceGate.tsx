@@ -48,7 +48,7 @@ export function WorkspaceGate() {
   // window goes, in the workspace it was given in, and the toasts raised there
   // close, since their Undo is over. An error stays: it says what did not
   // happen there. The last workspace's reads are dropped, and every call from
-  // then on names this one, except a write that names its own.
+  // then on is made in this one, except an answer or an edit that starts late.
   useLayoutEffect(() => {
     if (id === null || id === ready) return;
     if (ready !== null) {
