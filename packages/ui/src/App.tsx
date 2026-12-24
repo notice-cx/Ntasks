@@ -27,7 +27,7 @@ import { AppShell, TopBar, type SidebarPlace } from './components/ui/shell';
 import { BoardsProvider } from './hooks/useBoard';
 import { CHANGE_POLL_MS, LIVE_POLL_MS } from './hooks/useChangeFeed';
 import { useShortcut } from './hooks/useShortcut';
-import { operationAvailable, useCapabilities } from './hooks/useTasks';
+import { operationAvailable, useCapabilities, useKeptAnswers } from './hooks/useTasks';
 import { useAccount } from './hooks/useWorkspace';
 import { COMPOSE_STATE, SEARCH_STATE } from './lib/page-state';
 import { appPathname, areaFilter, isHomeLocation, PathsProvider, usePaths, type AppPaths } from './lib/paths';
@@ -49,7 +49,14 @@ const AreaRoute = lazy(() => import('./routes/AreaRoute'));
 const GoalRoute = lazy(() => import('./routes/GoalRoute'));
 
 export function newQueryClient(): QueryClient {
-  return new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: true, retry: retryRead } } });
+  return new QueryClient({
+    defaultOptions: {
+      queries: { refetchOnWindowFocus: true, retry: retryRead },
+      // A write goes when the person makes it, or says at once that it could not. By default one made offline waits for
+      // the connection, and by then another workspace can be open and take it.
+      mutations: { networkMode: 'always' },
+    },
+  });
 }
 
 /**
@@ -221,6 +228,7 @@ function Shell({ sidebar, decisions }: { sidebar: SidebarPlace; decisions: Decis
     pathname !== paths.focus,
   );
   useShortcut('l', () => void navigate(paths.activity), !live);
+  useKeptAnswers();
   return (
     <BoardsProvider
       readBoards={readBoards}

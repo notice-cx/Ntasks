@@ -82,6 +82,13 @@ export function connect(apiOrigin: string | undefined, source: () => TokenSource
     const headers = new Headers(init.headers);
     if (token !== null) headers.set('authorization', `Bearer ${token}`);
     const address = apiOrigin === undefined ? input : new URL(input, apiOrigin).href;
-    return fetch(address, { ...init, headers, credentials: 'same-origin' });
+    try {
+      return await fetch(address, { ...init, headers, credentials: 'same-origin' });
+    } catch (error) {
+      // No answer came. Each browser has its own words for that, such as "Failed to fetch"; a cancelled read is not one.
+      if (error instanceof TypeError)
+        throw new Error('Could not reach Ntasks. Check your connection and try again.', { cause: error });
+      throw error;
+    }
   });
 }

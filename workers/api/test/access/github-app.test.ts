@@ -1709,7 +1709,7 @@ describe('an answer to an approval that gates a pull request', () => {
     const [posted] = github.comments;
     const approver = (await taskOf(projectId, gate)).close?.by ?? '';
     expect(posted?.pull).toBe(`${REPOSITORY}#51`);
-    expect(posted?.body).toContain(`[${gate}](${ORIGIN}/tasks/${gate})`);
+    expect(posted?.body).toContain(`[${gate}](${ORIGIN}/tasks/${gate}?workspace=${workspace.id})`);
     expect(posted?.body).toContain(approver);
     expect(await recorded(projectId, gate)).toHaveLength(1);
   });
@@ -1788,10 +1788,11 @@ describe('an answer to an approval that gates a pull request', () => {
       },
       null,
       ORIGIN,
+      workspace.id,
     );
     expect(comment).not.toContain('[this](https://x.example)');
     expect(comment).not.toMatch(/@(team|owner)/u);
-    expect(comment).toContain(`[${gate.id}](${ORIGIN}/tasks/${gate.id})`);
+    expect(comment).toContain(`[${gate.id}](${ORIGIN}/tasks/${gate.id}?workspace=${workspace.id})`);
   });
 
   it('counts a change whose answer broke off after its status as unconfirmed, not as made', async () => {

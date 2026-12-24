@@ -46,10 +46,20 @@ function plain(text: string): string {
 const isRefusal = (value: unknown): value is GitHubRefusal =>
   value !== null && typeof value === 'object' && 'refused' in value;
 
-/** The comment posted on the pull request: the answer, who gave it, the approval, and what became of auto-merge. */
-export function pullRequestComment(answer: ApprovalAnswer, merge: AutoMerge | null, origin: string | null): string {
+/**
+ * The comment posted on the pull request: the answer, who gave it, the approval, and what became of auto-merge. Its
+ * link names the workspace, since a reader's other workspace can hold a task with the same id
+ * (`packages/ui/src/lib/task-path.ts`).
+ */
+export function pullRequestComment(
+  answer: ApprovalAnswer,
+  merge: AutoMerge | null,
+  origin: string | null,
+  workspaceId: string,
+): string {
   const { gate } = answer;
-  const approval = `${origin === null ? gate.id : `[${gate.id}](${origin}/tasks/${gate.id})`}, ${plain(gate.title)}`;
+  const page = `${origin}/tasks/${gate.id}?workspace=${encodeURIComponent(workspaceId)}`;
+  const approval = `${origin === null ? gate.id : `[${gate.id}](${page})`}, ${plain(gate.title)}`;
   const relayed = answer.relayedBy === null ? '' : `, relayed by ${plain(answer.relayedBy)}`;
   const by = `${plain(answer.by)}${relayed}`;
   switch (answer.answer) {
@@ -139,7 +149,7 @@ async function onGitHub(env: Env, workspaceId: string, answer: ApprovalAnswer): 
     return [`Posted nothing on ${named}: GitHub gave the app no token for its installation on ${account}.`];
   const merge = turnsOnAutoMerge(answer) ? await turnOnAutoMerge(token, pull.repository, pull.number) : null;
   const origin = secrets.app?.origin ?? (await storedOrigin(env.DB));
-  const comment = pullRequestComment(answer, merge, origin);
+  const comment = pullRequestComment(answer, merge, origin, workspaceId);
   const posted = await commentOnPullRequest(token, pull.repository, pull.number, comment);
   const lines = [...(merge === null ? [] : [mergeRecord(named, merge)]), commentRecord(named, posted)];
   if ([merge, posted].some((result) => isRefusal(result) && result.forbidden)) {

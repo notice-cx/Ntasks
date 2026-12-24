@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFixtureTasksApi } from '@/api/fixture';
 import type { LiveTask } from '@/api/types';
-import { createAnswerQueue, HIDE_AFTER_SEND_MS, UNDO_WINDOW_MS } from '@/lib/answer-queue';
+import { createAnswerQueue, HIDE_AFTER_SEND_MS, UNDO_WINDOW_MS, type AnswerQueue } from '@/lib/answer-queue';
+import { takeAnswers } from '@/lib/kept-answers';
 import {
   boardRows,
   claimedModel,
@@ -316,18 +317,75 @@ describe('the Undo window', () => {
     expect(hidden()).toEqual([true, false]);
   });
 
-  it('sends what is waiting at once when the page is leaving', () => {
-    const queue = createAnswerQueue();
-    const sent: boolean[] = [];
-    queue.schedule({
-      workspace: 'one',
-      id: 'web-a1',
-      send: async ({ keepalive }) => {
-        sent.push(keepalive);
-      },
+  describe('when the page is left', () => {
+    const leave = () => window.dispatchEvent(new Event('pagehide'));
+
+    /** Gives answers to one queue; each send is held until the test lets it finish. */
+    function visit() {
+      const queue: AnswerQueue = createAnswerQueue();
+      const sent: string[] = [];
+      const finish = new Map<string, () => void>();
+      const give = (id: string, words: string) =>
+        queue.schedule({
+          workspace: 'one',
+          id,
+          send: () => {
+            sent.push(words);
+            return new Promise((resolve) => finish.set(words, resolve));
+          },
+          keep: {
+            person: 'Jordan Lee',
+            workspace: { workspaceId: 'one', name: 'Example' },
+            answer: { id, title: id, project: 'web', kind: 'answer', text: words },
+            retryKey: `key-${words}`,
+            givenAt: Date.now(),
+          },
+        });
+      return { give, sent, finish, detach: queue.attach(window) };
+    }
+    const keptWords = () =>
+      takeAnswers('Jordan Lee').map(({ answer }) => (answer.kind === 'answer' ? answer.text : answer.kind));
+
+    it('sends the second of two answers while the first is still on its way, and keeps both', async () => {
+      const { give, sent, detach } = visit();
+      give('web-a1', 'first');
+      give('web-a2', 'second');
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 10);
+      expect(sent).toEqual(['first']);
+      leave();
+      expect(sent).toEqual(['first', 'second']);
+      expect(keptWords()).toEqual(['first', 'second']);
+      detach();
     });
-    queue.flush(true);
-    expect(sent).toEqual([true]);
+
+    it('never sends an answer before an earlier one to the same task, and keeps both in order', async () => {
+      const { give, sent, finish, detach } = visit();
+      give('web-a1', 'first');
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 10);
+      give('web-a1', 'changed my mind');
+      leave();
+      expect(sent).toEqual(['first']);
+      finish.get('first')!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sent).toEqual(['first', 'changed my mind']);
+      expect(keptWords()).toEqual(['first', 'changed my mind']);
+      detach();
+    });
+
+    it('keeps nothing the server confirmed, and nothing once the same page is shown again', async () => {
+      const { give, finish, detach } = visit();
+      give('web-a1', 'first');
+      await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS + 10);
+      finish.get('first')!();
+      await vi.advanceTimersByTimeAsync(0);
+      give('web-a2', 'second');
+      leave();
+      window.dispatchEvent(new Event('pageshow'));
+      expect(keptWords()).toEqual([]);
+      leave();
+      expect(keptWords()).toEqual(['second']);
+      detach();
+    });
   });
 });
 

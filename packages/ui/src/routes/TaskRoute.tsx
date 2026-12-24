@@ -46,6 +46,7 @@ import type {
   TaskChoiceKey,
   TaskComment,
   TaskArea,
+  Workspace,
 } from '../api/types';
 import { AcceptanceFields, AcceptForm, CloseDoneForm, CloseMenu } from '../components/CloseResolution';
 import { TaskComposer } from '../components/TaskComposer';
@@ -114,7 +115,7 @@ import {
 import { ageMs, formatAge } from '../lib/format';
 import { usePaths } from '../lib/paths';
 import { activityOf } from '../lib/live';
-import { taskPrefix } from '../lib/task-path';
+import { linkedWorkspace, linkInWorkspace, taskPrefix } from '../lib/task-path';
 import { cn } from '../lib/utils';
 import { AnswerForm, AutoMergeNote, PerformedButton, PerformedForm } from './tasks/ask-actions';
 import { closeOperation, declinedOnClose, useCloseAs } from './tasks/close-actions';
@@ -160,10 +161,83 @@ const STATUS_TINT: Readonly<Record<StatusTint, string>> = {
   closed: 'bg-surface',
 };
 
-/** A task's page, `<base>/<id>`: one task, whole. Its project is the one whose prefix starts the id. */
+/**
+ * A task's page, `<base>/<id>`: one task, whole. A link that names another
+ * workspace than the open one says so and opens nothing by itself, even when
+ * the open one has a task with the same id: it is another task.
+ */
 export function TaskRoute() {
   const { id = '' } = useParams<{ id: string }>();
-  const { hash } = useLocation();
+  const { search } = useLocation();
+  const { workspace, workspaces } = useWorkspace();
+  const linked = linkedWorkspace(search);
+  if (linked === null || linked === workspace.workspaceId) return <TaskInWorkspace id={id} named={linked !== null} />;
+  return <LinkedElsewhere id={id} workspace={workspaces.find((row) => row.workspaceId === linked) ?? null} />;
+}
+
+/** A link to a task in a workspace that is not open; null is one this sign-in does not reach. */
+function LinkedElsewhere({ id, workspace }: { id: string; workspace: Workspace | null }) {
+  const paths = usePaths();
+  usePageTitle(id);
+  return (
+    <>
+      <TopBar title={<TaskPath id={id} area={null} ancestor={null} />} />
+      <div className={cn(COLUMN, 'py-9')} data-task-page="">
+        {workspace !== null ? (
+          <OpenElsewhere holders={[workspace]} />
+        ) : (
+          <div className="py-10" data-task-workspaces="">
+            <EmptyState
+              icon={<List />}
+              title="This task is in a workspace you can’t open"
+              action={
+                <Button asChild>
+                  <Link to={paths.board}>Back to Tasks</Link>
+                </Button>
+              }
+            />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** The workspaces that have the task a link names, each opened by its button. */
+function OpenElsewhere({ holders }: { holders: readonly Workspace[] }) {
+  const { switchTo } = useWorkspace();
+  return (
+    <div className="py-10" data-task-workspaces="">
+      <EmptyState
+        icon={<List />}
+        title={holders.length === 1 ? 'This task is in another workspace' : 'More than one workspace has this task'}
+        action={
+          <div className="flex flex-wrap justify-center gap-2">
+            {holders.map((row) => (
+              <Button key={row.workspaceId} onClick={() => switchTo(row.workspaceId)}>
+                Open in {row.name}
+              </Button>
+            ))}
+          </div>
+        }
+      />
+    </div>
+  );
+}
+
+/** Copies the address of the task page shown, which names the open workspace. */
+function useCopyLink(): () => void {
+  const { workspaceId } = useWorkspace().workspace;
+  return () => void copyText(linkInWorkspace(window.location.href, workspaceId), 'the link');
+}
+
+/**
+ * A task as the open workspace has it. Its project is the one whose prefix
+ * starts the id. When the workspace lacks the task, the person's others are
+ * asked for it, unless the link `named` this one.
+ */
+function TaskInWorkspace({ id, named }: { id: string; named: boolean }) {
+  const { search, hash } = useLocation();
   const paths = usePaths();
   const now = useNow();
   const catalog = useTaskAreas();
@@ -178,14 +252,13 @@ export function TaskRoute() {
   const missing =
     (catalog.data !== undefined && project === null && !detail.supported) ||
     (detail.error instanceof ApiError && detail.error.status === 404);
-  const { switchTo } = useWorkspace();
-  const elsewhere = useOtherTaskWorkspaces(id, missing && isTaskId(id));
+  const elsewhere = useOtherTaskWorkspaces(id, missing && !named && isTaskId(id));
   const notFound = missing && !elsewhere.looking && !elsewhere.isError && elsewhere.holders.length === 0;
   // The id leads: people find a tab, a bookmark or a page in their history by it.
   usePageTitle(id, notFound ? 'Not found' : task?.title);
   // The id was a moved task's old id, which the server answers with the task as it is now.
   if (task !== null && task.id !== id && !detail.isError)
-    return <Navigate to={`${paths.task(task.id)}${hash}`} replace />;
+    return <Navigate to={`${paths.task(task.id)}${search}${hash}`} replace />;
   const path = (parent: { id: string; title: string | null } | null, title?: string) => (
     <TaskPath
       id={id}
@@ -275,27 +348,7 @@ export function TaskRoute() {
       </div>
     );
   } else if (missing && elsewhere.holders.length > 0) {
-    body = (
-      <div className="py-10" data-task-workspaces="">
-        <EmptyState
-          icon={<List />}
-          title={
-            elsewhere.holders.length === 1
-              ? 'This task is in another workspace'
-              : 'More than one workspace has this task'
-          }
-          action={
-            <div className="flex flex-wrap justify-center gap-2">
-              {elsewhere.holders.map((row) => (
-                <Button key={row.workspaceId} onClick={() => switchTo(row.workspaceId)}>
-                  Open in {row.name}
-                </Button>
-              ))}
-            </div>
-          }
-        />
-      </div>
-    );
+    body = <OpenElsewhere holders={elsewhere.holders} />;
   } else if (missing && elsewhere.isError) {
     body = (
       <ReadFailed
@@ -385,6 +438,7 @@ function TaskPage({
 }) {
   const key = project.key;
   const paths = usePaths();
+  const copyLink = useCopyLink();
   const projectRoot = planning?.project?.id === task.id || epic?.projectProgress !== undefined;
   const phone = useMedia('(width < 40rem)');
   const capabilities = useCapabilities(key);
@@ -728,12 +782,7 @@ function TaskPage({
       >
         {delivery ? <DeliveryLine delivery={delivery} /> : null}
         <div className="flex shrink-0 items-center gap-1.5" data-task-actions="">
-          <IconButton
-            label="Copy link"
-            icon={<LinkIcon aria-hidden />}
-            onClick={() => void copyText(window.location.href, 'the link')}
-            className="max-sm:hidden"
-          />
+          <IconButton label="Copy link" icon={<LinkIcon aria-hidden />} onClick={copyLink} className="max-sm:hidden" />
           <MoreMenu
             task={task}
             claim={claimable && ask === null && !answered ? { project: key, disabledReason: claimReason } : null}
@@ -1162,6 +1211,7 @@ function MoreMenu({
   onMove: (() => void) | null;
   canEdit: (field: string) => boolean;
 }) {
+  const copyLink = useCopyLink();
   const claimTask = useClaimTask();
   const canClaim = claim !== null && claim.disabledReason === null && !claimTask.isPending;
   const take = () => {
@@ -1245,7 +1295,7 @@ function MoreMenu({
         <MenuItem icon={<Copy aria-hidden />} onSelect={() => void copyText(task.id, task.id)}>
           Copy id
         </MenuItem>
-        <MenuItem icon={<LinkIcon aria-hidden />} onSelect={() => void copyText(window.location.href, 'the link')}>
+        <MenuItem icon={<LinkIcon aria-hidden />} onSelect={copyLink}>
           Copy link
         </MenuItem>
       </MenuContent>

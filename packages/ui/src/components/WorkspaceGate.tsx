@@ -52,7 +52,7 @@ export function WorkspaceGate() {
   useLayoutEffect(() => {
     if (id === null || id === ready) return;
     if (ready !== null) {
-      answers.flush(true);
+      answers.flush();
       for (const shown of toast.getToasts()) if (!('type' in shown && shown.type === 'error')) toast.dismiss(shown.id);
       void client.cancelQueries({ predicate: inWorkspace });
       client.removeQueries({ predicate: inWorkspace });
