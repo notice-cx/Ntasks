@@ -369,13 +369,6 @@ div.VPLocalSearchBox .result {
   height: auto;
 }
 
-/* Mermaid sizes each label for its own text style; the docs' paragraph
-   margins and line height would push the words out of their boxes. */
-.vp-doc .mermaid-diagram p {
-  margin: 0;
-  line-height: 1.5;
-}
-
 .vp-doc .mermaid-source {
   padding: 16px;
   border: 1px solid var(--border);
