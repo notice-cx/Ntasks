@@ -389,6 +389,53 @@ describe('a repository whose merges go live', () => {
   });
 });
 
+describe('the repositories an Area ships from', () => {
+  const pullIn = (repository: string, number: number) => `https://github.com/${repository}/pull/${number}`;
+  const reading = (access: readonly Area[]) =>
+    api({
+      principal: granted(Object.fromEntries(access.map((area) => [area.id, 'read' as const]))),
+      engine,
+      now: time.now,
+    });
+  const shippedFrom = (sender: TestApi, area: Area) => get(sender, `/api/areas/${area.id}/repositories`);
+
+  it('are listed once each, by name, to a caller who may only read that Area', async () => {
+    const area = await newProject(engine);
+    const other = await newProject(engine);
+    const merge = async (project: Area, number: number, repository: string) => {
+      await closedWith(project, { pr: pullIn(repository, number) });
+      await signal(target, { repository, stage: 'merged', pullRequests: [String(number)] });
+    };
+    await merge(area, 1, 'example/web-shipped');
+    await merge(area, 2, 'example/web-shipped');
+    await merge(other, 3, 'example/elsewhere');
+    // A signal that names no repository leaves it to the pull request; a change not merged yet ships from nowhere.
+    await closedWith(area, { pr: pullIn('example/api-shipped', 4) });
+    await engine.reportDelivery(
+      [area.id],
+      { stage: 'merged', pullRequests: [pullIn('example/api-shipped', 4)], commits: [] },
+      OWNER,
+    );
+    await closedWith(area, { pr: pullIn('example/unmerged', 5) });
+
+    expect(await shippedFrom(reading([area]), area)).toMatchObject({
+      status: 200,
+      body: { repositories: [{ repository: 'example/api-shipped' }, { repository: 'example/web-shipped' }] },
+    });
+  });
+
+  it('are an empty list for an Area that shipped nothing, and not found for one the caller cannot read', async () => {
+    const [area, closed] = [await newProject(engine), await newProject(engine)];
+    await closedWith(closed, { pr: pullIn('example/private', 6) });
+    await signal(target, { repository: 'example/private', stage: 'merged', pullRequests: ['6'] });
+    const reader = reading([area]);
+    expect(await shippedFrom(reader, area)).toMatchObject({ status: 200, body: { repositories: [] } });
+    const refused = await shippedFrom(reader, closed);
+    expect(refused.status).toBe(404);
+    expect(JSON.stringify(refused.body)).not.toContain('example/private');
+  });
+});
+
 describe('a close that ships no code', () => {
   type Built = { tasks: { id: string }[] };
   const waitingIn = async (project: Area) =>

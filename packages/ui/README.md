@@ -377,6 +377,10 @@ The owner's steps:
 When more changes reach `main` before the pull request merges, release-please
 rebuilds it, and the new CI run waits for approval again: repeat step 1.
 
+If the Release PRs run fails because this package's tag is missing, create the
+tag as [tools/cli](../../tools/cli/README.md#releasing) describes, then start the
+workflow on it as below.
+
 To run a failed or rejected publish again, open **Actions**, choose **Release
 UI package**, click **Run workflow**, pick the tag `ui-v<version>` under **Use
 workflow from** and click **Run workflow**. The workflow stops if it is run on

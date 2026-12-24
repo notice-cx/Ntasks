@@ -36,6 +36,26 @@ jobs:
       actions: write
     steps:
       # Actions are pinned to a commit; Dependabot proposes each new release.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # release-please drops every package listed after an angle bracket in a
+      # merged release pull request's notes (.github/scripts/release-notes.mjs
+      # says why). Only a merged one is changed: release-please compares an open
+      # one with its own text, and would rebuild it on every push.
+      - name: Protect the angle brackets in a merged release's notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method GET "repos/$GITHUB_REPOSITORY/issues" -f state=closed -f labels='autorelease: pending' \
+            --jq '.[] | select(.pull_request.merged_at) | .number' >"$RUNNER_TEMP/merged"
+          while read -r number; do
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$number" --jq .body >"$RUNNER_TEMP/notes.md"
+            node .github/scripts/release-notes.mjs <"$RUNNER_TEMP/notes.md" >"$RUNNER_TEMP/protected.md"
+            if ! cmp -s "$RUNNER_TEMP/notes.md" "$RUNNER_TEMP/protected.md"; then
+              gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/pulls/$number" -F "body=@$RUNNER_TEMP/protected.md"
+            fi
+          done <"$RUNNER_TEMP/merged"
       - id: release
         uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
         with:
@@ -58,3 +78,20 @@ jobs:
           if [ -n "$UI_TAG" ]; then
             gh workflow run release-ui.yml --repo "$GITHUB_REPOSITORY" --ref "$UI_TAG"
           fi
+      # The manifest holds each package's released version, so one without its
+      # tag is a release that release-please skipped. The run fails and names it,
+      # after the publish workflows of the releases it did create have started.
+      - name: Check that every released version has its tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jq -r --slurpfile config release-please-config.json \
+            'to_entries[] | "\($config[0].packages[.key].component)-v\(.value)"' .release-please-manifest.json >"$RUNNER_TEMP/tags"
+          missing=0
+          while read -r tag; do
+            if ! gh api --silent "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag"; then
+              echo "::error::The release $tag is in .release-please-manifest.json, but its tag was not found, so its publish workflow has not started. tools/cli/README.md, under Releasing, says how to create it."
+              missing=1
+            fi
+          done <"$RUNNER_TEMP/tags"
+          exit "$missing"

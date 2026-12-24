@@ -775,8 +775,9 @@ export interface TaskEngine extends RuleEngine, ReviewTimeEngine {
   createArea(input: CreateAreaInput): Promise<Area>;
   updateArea(areaId: AreaId, change: AreaChange): Promise<Area>;
   areaIcon(areaId: AreaId, scheme: IconScheme): Promise<StoredAreaIcon | null>;
-  /** The repositories whose changes moved a task, by name. */
-  listRepositories(): Promise<readonly Repository[]>;
+  /** The repositories whose changes moved a task, by name; with an Area, only
+   * those its own tasks at merged or live reached. */
+  listRepositories(areaId?: AreaId): Promise<readonly Repository[]>;
   /**
    * Sets whether a merge in a repository is its change going live. Turned
    * on, it also moves each task at merged whose change reached the

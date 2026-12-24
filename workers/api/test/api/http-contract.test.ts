@@ -1265,6 +1265,7 @@ async function drive(): Promise<readonly Sample[]> {
   const repository = { repository: 'example/launch', mergesLive: true };
   await as('PATCH /api/tasks/repositories', '/api/tasks/repositories', repository);
   await as('GET /api/tasks/repositories', '/api/tasks/repositories');
+  await as('GET /api/areas/:areaId/repositories', `/api/areas/${projectId}/repositories`);
   return samples;
 }
 

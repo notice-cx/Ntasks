@@ -111,6 +111,20 @@ const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at
   LEFT JOIN area_icons d ON d.area_id = p.id AND d.scheme = 'dark'`;
 
 /** The statuses of a task that is not closed, which the (area_id, status) index reaches. */
+/** The repositories the tasks of Area ?1 at merged or live reached, each found
+ * as the store's triggers on tasks find it: the one the delivery records, or
+ * else the one its GitHub pull request is in. */
+const AREA_REPOSITORIES = `SELECT name, merges_live FROM repositories
+  WHERE name IN (
+    SELECT coalesce(delivery_repository, CASE
+      WHEN delivery_pull_request GLOB 'https://github.com/?*/?*/pull/[0-9]*'
+      THEN lower(substr(delivery_pull_request, 20, instr(delivery_pull_request, '/pull/') - 20))
+    END)
+    FROM tasks INDEXED BY tasks_by_area_stage
+    WHERE area_id = ?1 AND delivery_stage IN ('merged', 'live')
+  )
+  ORDER BY name`;
+
 const NOT_CLOSED = `('open', 'in_progress', 'blocked', 'deferred')`;
 
 /** Parked tasks with a date in Areas still in use, each Area's reached through the (area_id, status) index. */
@@ -1739,10 +1753,12 @@ export class Reads {
     return results.map(toArea);
   }
 
-  async listRepositories(): Promise<Repository[]> {
-    const { results } = await this.#db
-      .prepare('SELECT name, merges_live FROM repositories ORDER BY name')
-      .all<{ readonly name: string; readonly merges_live: number }>();
+  async listRepositories(areaId?: AreaId): Promise<Repository[]> {
+    const listed =
+      areaId === undefined
+        ? this.#db.prepare('SELECT name, merges_live FROM repositories ORDER BY name')
+        : this.#db.prepare(AREA_REPOSITORIES).bind(areaId);
+    const { results } = await listed.all<{ readonly name: string; readonly merges_live: number }>();
     return results.map((row) => ({ name: row.name, mergesLive: row.merges_live === 1 }));
   }
 

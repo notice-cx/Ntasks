@@ -17,7 +17,7 @@ import { createAuth, type Auth } from './auth.ts';
 import { addAreaAccess, reviewAccess, selectedGrants } from './area-review.ts';
 import { reachesOf } from './authenticator.ts';
 import { loadSignIn, originOf, signInSecrets, storeGitHubApp, type SignIn, type SignInConfig } from './config.ts';
-import { randomSecret, sameBytes, sha256 } from './crypto.ts';
+import { base64url, randomSecret, sameBytes, sha256 } from './crypto.ts';
 import {
   AccessRefused,
   createServiceCredential,
@@ -357,7 +357,9 @@ async function library(request: Request, env: AccessEnv, config: SignInConfig, u
   }
   const headers = new Headers(request.headers);
   headers.delete('content-length');
-  return createAuth(env.DB, config).handler(new Request(request.url, { method, headers, body }));
+  const answer = await createAuth(env.DB, config).handler(new Request(request.url, { method, headers, body }));
+  if (url.pathname === TOKEN_PATH) await keepRenewalScopes(env.DB, new URLSearchParams(body), answer);
+  return answer;
 }
 
 const AUTHORIZE_PATH = `${AUTH_BASE_PATH}/oauth2/authorize`;
@@ -408,9 +410,8 @@ async function libraryAuthorization(
  * A token request's form as the library takes it; the library refuses any
  * other body. A home-network redirect address takes its library form, as the
  * code was issued for it. A renewal that names its scopes also asks for
- * OFFLINE_ACCESS, which allows nothing by itself: the library gives the new
- * refresh token only the scopes a renewal names, so a renewal for fewer
- * scopes would otherwise return a refresh token that cannot renew. Such a
+ * OFFLINE_ACCESS, which allows nothing by itself: the library answers a
+ * renewal whose scopes leave it out with no refresh token. Such a
  * renewal with a refresh token that lacks OFFLINE_ACCESS is refused
  * invalid_scope, as any request for a scope the refresh token lacks is.
  */
@@ -424,6 +425,35 @@ function libraryTokenBody(text: string, headers: Headers, origin: string): strin
     form.set('scope', `${scope} ${OFFLINE_ACCESS}`);
   }
   return form.toString();
+}
+
+/**
+ * Gives the refresh token of a renewal that named its scopes every scope of
+ * the refresh token it replaces. RFC 6749 section 6 requires the two to be
+ * the same; the library gives the new one only the scopes the renewal named,
+ * so a sign-in renewed once to read could never write again. The access
+ * token keeps the scopes the renewal named. By now the library has ended the
+ * old refresh token, so when this fails the answer still goes to the client,
+ * whose sign-in would otherwise be lost.
+ */
+async function keepRenewalScopes(db: D1Database, form: URLSearchParams, answer: Response): Promise<void> {
+  const used = form.get('refresh_token');
+  if (answer.status !== 200 || form.get('grant_type') !== 'refresh_token' || !form.get('scope') || !used) return;
+  try {
+    const tokens: unknown = await answer.clone().json();
+    if (!isRecord(tokens) || typeof tokens.refresh_token !== 'string') return;
+    await db
+      .prepare(
+        `UPDATE auth_oauth_refresh_token AS renewed SET scopes = used.scopes
+         FROM auth_oauth_refresh_token AS used
+         WHERE used.token = ?1 AND renewed.token = ?2
+           AND renewed.client_id = used.client_id AND renewed.user_id = used.user_id`,
+      )
+      .bind(base64url(await sha256(used)), base64url(await sha256(tokens.refresh_token)))
+      .run();
+  } catch (error) {
+    console.error('a renewed sign-in kept only the scopes its renewal named', error);
+  }
 }
 
 /** Whether an agent's registration body names APP_RETURN_PATH as a redirect address: only Ntasks gives the library that page. */
