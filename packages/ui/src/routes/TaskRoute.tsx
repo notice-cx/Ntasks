@@ -22,7 +22,7 @@ import {
   Undo2,
   X,
 } from 'lucide-react';
-import { Link, Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   changedOutstandingCriteria,
@@ -67,7 +67,7 @@ import { StatusMark } from '../components/ui/symbols';
 import { useNow } from '../hooks/useNow';
 import { useMedia } from '../hooks/useMedia';
 import { useShortcut } from '../hooks/useShortcut';
-import { useAccount } from '../hooks/useWorkspace';
+import { useAccount, useOtherTaskWorkspaces, useWorkspace } from '../hooks/useWorkspace';
 import {
   fieldAvailable,
   operationAvailable,
@@ -144,6 +144,9 @@ import { taskDependents } from './tasks/request-summary';
 
 const UNAVAILABLE = 'This sign-in cannot do this.';
 
+/** A link to a task that ends in this opens the page at the options or the steps waiting for the person. */
+const REQUEST_HASH = '#request';
+
 /** The reading column: 720 px of text, with room either side. */
 const COLUMN = 'mx-auto w-full max-w-[832px] px-14 max-lg:max-w-[760px] max-md:px-4';
 
@@ -160,6 +163,7 @@ const STATUS_TINT: Readonly<Record<StatusTint, string>> = {
 /** A task's page, `<base>/<id>`: one task, whole. Its project is the one whose prefix starts the id. */
 export function TaskRoute() {
   const { id = '' } = useParams<{ id: string }>();
+  const { hash } = useLocation();
   const paths = usePaths();
   const now = useNow();
   const catalog = useTaskAreas();
@@ -171,13 +175,17 @@ export function TaskRoute() {
   const prefixes = useMemo(() => new Set((catalog.data ?? []).map((row) => row.prefix)), [catalog.data]);
   const siblings = board?.data?.tasks ?? [];
   const epics = board?.data?.epics ?? [];
-  const notFound =
+  const missing =
     (catalog.data !== undefined && project === null && !detail.supported) ||
     (detail.error instanceof ApiError && detail.error.status === 404);
+  const { switchTo } = useWorkspace();
+  const elsewhere = useOtherTaskWorkspaces(id, missing && isTaskId(id));
+  const notFound = missing && !elsewhere.looking && !elsewhere.isError && elsewhere.holders.length === 0;
   // The id leads: people find a tab, a bookmark or a page in their history by it.
   usePageTitle(id, notFound ? 'Not found' : task?.title);
   // The id was a moved task's old id, which the server answers with the task as it is now.
-  if (task !== null && task.id !== id && !detail.isError) return <Navigate to={paths.task(task.id)} replace />;
+  if (task !== null && task.id !== id && !detail.isError)
+    return <Navigate to={`${paths.task(task.id)}${hash}`} replace />;
   const path = (parent: { id: string; title: string | null } | null, title?: string) => (
     <TaskPath
       id={id}
@@ -205,7 +213,7 @@ export function TaskRoute() {
     />
   );
 
-  if (task !== null && project !== null && detail.data !== undefined && !notFound && !detail.isError) {
+  if (task !== null && project !== null && detail.data !== undefined && !missing && !detail.isError) {
     const parent = task.parent ? (epics.find((epic) => epic.id === task.parent) ?? null) : null;
     const parentTitle =
       detail.data.parent?.title ?? parent?.title ?? siblings.find((row) => row.id === task.parent)?.title ?? null;
@@ -266,7 +274,39 @@ export function TaskRoute() {
         />
       </div>
     );
-  } else if (detail.isError) {
+  } else if (missing && elsewhere.holders.length > 0) {
+    body = (
+      <div className="py-10" data-task-workspaces="">
+        <EmptyState
+          icon={<List />}
+          title={
+            elsewhere.holders.length === 1
+              ? 'This task is in another workspace'
+              : 'More than one workspace has this task'
+          }
+          action={
+            <div className="flex flex-wrap justify-center gap-2">
+              {elsewhere.holders.map((row) => (
+                <Button key={row.workspaceId} onClick={() => switchTo(row.workspaceId)}>
+                  Open in {row.name}
+                </Button>
+              ))}
+            </div>
+          }
+        />
+      </div>
+    );
+  } else if (missing && elsewhere.isError) {
+    body = (
+      <ReadFailed
+        title="Couldn't look in your other workspaces"
+        error={elsewhere.error}
+        collapseDetails
+        retrying={elsewhere.isFetching}
+        onRetry={() => void elsewhere.refetch()}
+      />
+    );
+  } else if (detail.isError && !missing) {
     body = (
       <ReadFailed
         title="Couldn't load this task"
@@ -403,6 +443,13 @@ function TaskPage({
     canDecline: capabilities.operations?.includes('decline') === true && operationAvailable(capabilities, 'decline'),
   };
   const steps = task.steps ?? null;
+  const { hash } = useLocation();
+  // Approve and Answer are in the bar at the top of the page; only options and steps sit further down.
+  const requestBelow = hash === REQUEST_HASH && (ask === 'choose' || ask === 'do');
+  useEffect(() => {
+    if (requestBelow)
+      document.querySelector('[data-task-decision], [data-task-steps]')?.scrollIntoView({ block: 'nearest' });
+  }, [requestBelow]);
   const chooseReason = reasonFor(operationAvailable(capabilities, 'choose'));
   const performedReason = reasonFor(operationAvailable(capabilities, 'performed'));
   const closeReason = reasonFor(operationAvailable(capabilities, closeOperation(task)));
@@ -874,7 +921,7 @@ function TaskPage({
             />
           ) : null}
           {choices ? (
-            <section aria-label="Decision" className="flex flex-col gap-3" data-task-decision="">
+            <section aria-label="Decision" className="flex scroll-my-6 flex-col gap-3" data-task-decision="">
               <DecisionAnswer
                 choices={choices}
                 value={option}

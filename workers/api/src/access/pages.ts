@@ -13,6 +13,8 @@ import type { AreaAccess } from '../auth.ts';
 
 /** The owner's sign-in page. It is also the OAuth login page. */
 export const SIGN_IN_PAGE = '/sign-in';
+/** The sign-in page's query parameter and form field for the page of this Ntasks to open afterwards. */
+export const RETURN_FIELD = 'return';
 /** The page where a person approves or denies an agent and picks its projects, or allows or denies a connected app. */
 export const AGENT_ACCESS_PAGE = '/agent-access';
 
@@ -87,13 +89,16 @@ function signInError(code: string | null): string | null {
  * The sign-in page: who is signed in, with Sign out, or the Sign in with
  * GitHub button, which carries an agent's or a connected app's signed OAuth
  * query when there is one. `app` names the connected app that asks.
+ * `returnTo` is the address on this origin that the person was opening.
  */
 export function signInPage(input: {
   readonly signedInAs: string | null;
   readonly oauthQuery: string | null;
   readonly error: string | null;
   readonly app?: string | null;
+  readonly returnTo?: string | null;
 }): Response {
+  const returnTo = input.returnTo ?? null;
   const error = alert(signInError(input.error));
   if (input.signedInAs !== null && input.oauthQuery === null) {
     return page(
@@ -103,7 +108,7 @@ ${error}
 <dl><dt>Account</dt><dd>${escape(input.signedInAs)}</dd></dl>
 <form method="post" action="${SIGN_IN_PAGE}" class="actions">
 <button type="submit" name="action" value="sign-out" class="button secondary">Sign out</button>
-<a href="/" class="button primary">Open Ntasks</a>
+<a href="${escape(returnTo ?? '/')}" class="button primary">Open Ntasks</a>
 </form>`,
     );
   }
@@ -114,7 +119,11 @@ ${error}
         ? `<p class="sub">${escape(input.app)} asks you to sign in</p>`
         : '<p class="sub">An agent asks to connect</p>';
   const query =
-    input.oauthQuery === null ? '' : `<input type="hidden" name="oauth_query" value="${escape(input.oauthQuery)}">`;
+    input.oauthQuery !== null
+      ? `<input type="hidden" name="oauth_query" value="${escape(input.oauthQuery)}">`
+      : returnTo !== null
+        ? `<input type="hidden" name="${RETURN_FIELD}" value="${escape(returnTo)}">`
+        : '';
   return page(
     'Sign in',
     `<h1>Sign in to Ntasks</h1>

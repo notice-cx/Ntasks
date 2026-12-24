@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { verifyRequest } from '../../src/access/verify.ts';
+import { TEST_WORKSPACE } from '../store.ts';
 import { Browser, call, locationOf, ORIGIN, OWNER_GITHUB_ID } from './client.ts';
 import { standInForGitHub } from './github.ts';
 
@@ -130,6 +131,85 @@ describe('owner sign-in with GitHub', () => {
     await browser.signInAsOwner();
     const after = await browser.fetch('/sign-in');
     expect(await after.text()).toContain(`<dt>Account</dt><dd>Person ${OWNER_GITHUB_ID}</dd>`);
+  });
+});
+
+describe('signing in on the way to a page', () => {
+  const TASK = '/tasks/web-a1b2?from=mail#request';
+  const page = (returnTo: string) => `/sign-in?${new URLSearchParams({ return: returnTo })}`;
+  /** The page the sign-in form carries to its next step, or undefined when it carries none. */
+  const carried = (html: string) => /name="return" value="([^"]*)"/u.exec(html)?.[1];
+
+  it('opens the page the person was opening, with its query and fragment', async () => {
+    const browser = new Browser();
+    const form = await (await browser.fetch(page(TASK))).text();
+    expect(carried(form)).toBe(ORIGIN + TASK);
+
+    const next = await browser.signInWithGitHub(OWNER_GITHUB_ID, undefined, undefined, carried(form));
+    expect(next.href).toBe(ORIGIN + TASK);
+    expect(await (await browser.fetch(page(TASK))).text()).toContain(`<a href="${ORIGIN}${TASK}"`);
+  });
+
+  it('keeps the page through a sign-in that was refused', async () => {
+    const browser = new Browser();
+    const next = await browser.signInWithGitHub(2002, undefined, undefined, TASK);
+    expect(next.pathname).toBe('/sign-in');
+    expect(next.searchParams.get('error')).toBe('not_invited');
+    expect(carried(await (await browser.fetch(next.pathname + next.search)).text())).toBe(ORIGIN + TASK);
+  });
+
+  it('opens an agent’s Area review link again after a sign-in that was refused', async () => {
+    const review = `/agent-access?review=consent-1&workspace=${TEST_WORKSPACE.id}`;
+    const browser = new Browser();
+    const github = locationOf(await browser.fetch(review, { form: { action: 'sign-in' } }));
+    const state = encodeURIComponent(github.searchParams.get('state') ?? '');
+    const refused = locationOf(await browser.fetch(`/api/auth/callback/github?error=access_denied&state=${state}`));
+    expect(refused.pathname).toBe('/sign-in');
+
+    const again = carried(await (await browser.fetch(refused.pathname + refused.search)).text());
+    expect(again?.replaceAll('&#38;', '&')).toBe(ORIGIN + review);
+    const next = await browser.signInWithGitHub(
+      OWNER_GITHUB_ID,
+      undefined,
+      undefined,
+      `${ORIGIN}${review}&to=https%3A%2F%2Felsewhere.example.com`,
+    );
+    expect(next.href).toBe(ORIGIN + review);
+  });
+
+  it.each([
+    'https://elsewhere.example.com/tasks',
+    '//elsewhere.example.com/tasks',
+    '/\\elsewhere.example.com/tasks',
+    'javascript:alert(1)',
+    'http://',
+    // What the Worker answers itself: the relay to a connected app's address, and every other path of its own.
+    '/api/access/return?to=http%3A%2F%2Fboard.example.test%2F',
+    '/healthz',
+    '/sign-in?return=%2Ftasks',
+    '/agent-access?review=a',
+    '/.well-known/oauth-authorization-server',
+    '/tasks/../api/access/return',
+    // The same paths in spellings that Cloudflare may normalize before it routes them.
+    '/%61pi/access/return?to=http%3A%2F%2Fboard.example.test%2F',
+    `${ORIGIN}//api/access/return`,
+    '/%zz',
+  ])('opens Ntasks, never %s', async (elsewhere) => {
+    const browser = new Browser();
+    expect(carried(await (await browser.fetch(page(elsewhere))).text())).toBeUndefined();
+    const next = await browser.signInWithGitHub(OWNER_GITHUB_ID, undefined, undefined, elsewhere);
+    expect(next.href).toBe(`${ORIGIN}/`);
+    expect(await (await browser.fetch(page(elsewhere))).text()).toContain('<a href="/" class="button primary">');
+  });
+
+  it('keeps a path that looks like another site on this one', async () => {
+    const next = await new Browser().signInWithGitHub(
+      OWNER_GITHUB_ID,
+      undefined,
+      undefined,
+      '/.//elsewhere.example.com/tasks',
+    );
+    expect(next.origin).toBe(ORIGIN);
   });
 });
 

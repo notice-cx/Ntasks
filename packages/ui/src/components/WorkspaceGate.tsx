@@ -45,14 +45,15 @@ export function WorkspaceGate() {
   const openNow = useRef<string | null>(null);
 
   // Before a page draws in another workspace, an answer still in its Undo
-  // window goes in the workspace it was given in, the toasts raised there
-  // close, since an action such as Undo would be sent in this one, the last
-  // workspace's reads are dropped, and every call from then on names this one.
+  // window goes, in the workspace it was given in, and the toasts raised there
+  // close, since their Undo is over. An error stays: it says what did not
+  // happen there. The last workspace's reads are dropped, and every call from
+  // then on is made in this one, except an answer or an edit that starts late.
   useLayoutEffect(() => {
     if (id === null || id === ready) return;
     if (ready !== null) {
       answers.flush(true);
-      toast.dismiss();
+      for (const shown of toast.getToasts()) if (!('type' in shown && shown.type === 'error')) toast.dismiss(shown.id);
       void client.cancelQueries({ predicate: inWorkspace });
       client.removeQueries({ predicate: inWorkspace });
     }

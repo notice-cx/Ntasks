@@ -4,7 +4,7 @@
  * provides it; every task read below it is made in that workspace.
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
-import { createContext, useContext } from 'react';
+import { createContext, useCallback, useContext } from 'react';
 import { useAreaApi, useTasksApi } from '../api/context';
 import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
@@ -53,6 +53,53 @@ export function useWorkspace(): OpenWorkspace {
   const open = useContext(WorkspaceContext);
   if (!open) throw new Error('useWorkspace needs a WorkspaceGate around it.');
   return open;
+}
+
+/**
+ * Starts a call in a workspace that may not be the open one any more, such as an answer that waited for the one before
+ * it. A call is made in the workspace selected as it starts, so that workspace is selected only for as long.
+ */
+export function useCallIn() {
+  const api = useTasksApi();
+  const { openNow } = useWorkspace();
+  return useCallback(
+    <T,>(workspaceId: string, call: () => Promise<T>): Promise<T> => {
+      if (openNow.current === workspaceId) return call();
+      api.selectWorkspace(workspaceId);
+      try {
+        return call();
+      } finally {
+        api.selectWorkspace(openNow.current);
+      }
+    },
+    [api, openNow],
+  );
+}
+
+/**
+ * The person's other workspaces that hold a task the open one does not have.
+ * None opens by itself: the person opens one, as they do from the workspace
+ * menu. `looking` lasts until the first answer.
+ */
+export function useOtherTaskWorkspaces(id: string, missing: boolean) {
+  const api = useTasksApi();
+  const { workspace, workspaces } = useWorkspace();
+  const others = workspaces.map((row) => row.workspaceId).filter((other) => other !== workspace.workspaceId);
+  const enabled = missing && others.length > 0 && api.workspacesOfTask !== undefined;
+  const read = useQuery({
+    queryKey: ['task-workspace', id, others],
+    queryFn: ({ signal }) => api.workspacesOfTask!(id, others, signal),
+    enabled,
+    // Forgotten with the page, so opening the link again looks again before it says there is no such task. While the
+    // page is open the answer stays on it as a later read, such as one when the window is focused, checks it.
+    gcTime: 0,
+  });
+  const holders = enabled ? (read.data ?? []) : [];
+  return {
+    ...read,
+    looking: enabled && read.isPending,
+    holders: workspaces.filter((row) => holders.includes(row.workspaceId)),
+  };
 }
 
 /** Whether the sign-in owns the open workspace, and so manages its members and projects. */

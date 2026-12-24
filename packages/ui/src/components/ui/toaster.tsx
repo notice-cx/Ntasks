@@ -14,7 +14,7 @@ export function AppToaster() {
           '--normal-border': 'var(--border)',
         } as CSSProperties
       }
-      toastOptions={{ className: 'font-sans' }}
+      toastOptions={{ className: 'font-sans', classNames: { description: 'text-ink-2!' } }}
     />
   );
 }

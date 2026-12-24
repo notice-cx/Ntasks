@@ -5,7 +5,9 @@
  */
 import { CircleAlert, LogIn, RotateCw } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { useHref, useLocation } from 'react-router-dom';
 import { needsSignIn } from '../api/client';
+import { signInAddress } from '../api/connection';
 import { useSignIn } from '../api/context';
 import { Button } from './ui/button';
 import { NtasksLogo } from './ui/symbols';
@@ -63,6 +65,7 @@ export function ReadFailed({
  */
 export function SignIn({ standalone = false }: { standalone?: boolean } = {}) {
   const signIn = useSignIn();
+  const page = useHref(useLocation());
   const label = (
     <>
       {standalone ? null : <LogIn aria-hidden />}
@@ -90,7 +93,7 @@ export function SignIn({ standalone = false }: { standalone?: boolean } = {}) {
       {typeof signIn === 'string' ? (
         <Button variant="primary" asChild className={standalone ? 'min-h-11 w-full' : undefined}>
           {/* A full page load: the sign-in page is not one of this app's. */}
-          <a href={signIn}>{label}</a>
+          <a href={signInAddress(signIn, page)}>{label}</a>
         </Button>
       ) : (
         <Button

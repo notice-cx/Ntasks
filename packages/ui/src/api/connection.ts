@@ -38,6 +38,21 @@ export function originOf(apiOrigin: string): string {
   return url.origin;
 }
 
+/**
+ * The address Sign in opens from the page at `pageHref`. On Ntasks's own
+ * sign-in page it names that page, which opens once the person has signed in.
+ * An address a host gave for its own sign-in stays as it is.
+ */
+export function signInAddress(signIn: string, pageHref: string): string {
+  const here = new URL(pageHref, window.location.href);
+  const address = new URL(signIn, here);
+  const home = here.pathname === '/' && here.search === '' && here.hash === '';
+  if (address.origin !== here.origin || address.pathname !== SIGN_IN_PATH || address.search !== '' || home)
+    return signIn;
+  const page = new URLSearchParams({ return: `${here.pathname}${here.search}${here.hash}` });
+  return `${signIn.replace(/[?#].*$/u, '')}?${page}${address.hash}`;
+}
+
 const USE_SESSION_COOKIE = Symbol('use session cookie');
 
 /**

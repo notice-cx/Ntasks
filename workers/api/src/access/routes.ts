@@ -85,6 +85,7 @@ import {
   AUTH_SECRET_FIELD,
   expiredPage,
   manifestPage,
+  RETURN_FIELD,
   SETUP_ACTION,
   setupEndPage,
   setupPage,
@@ -657,17 +658,64 @@ async function startGitHubSignIn(
   env: AccessEnv,
   config: SignInConfig,
   oauthQuery: string | null,
-  callbackURL = '/',
+  returnTo: string | null = null,
 ): Promise<Response> {
   const response = await callLibrary(createAuth(env.DB, config), config, request, `${AUTH_BASE_PATH}/sign-in/social`, {
     provider: 'github',
-    callbackURL,
-    errorCallbackURL: SIGN_IN_PAGE,
+    callbackURL: returnTo ?? '/',
+    // A sign-in that did not finish keeps the page the person was opening, so trying again still opens it.
+    errorCallbackURL:
+      returnTo === null
+        ? SIGN_IN_PAGE
+        : `${config.origin}${SIGN_IN_PAGE}?${new URLSearchParams({ [RETURN_FIELD]: returnTo })}`,
     ...(oauthQuery === null ? {} : { oauth_query: oauthQuery }),
   });
   const location = await nextUrl(response);
   if (location === null) return json({ error: 'sign_in_failed' }, 502);
   return redirectWithCookies(location, response);
+}
+
+/** The paths this Worker answers itself, as `run_worker_first` in wrangler.jsonc lists them. None is a page of the web app. */
+const WORKER_PATHS = /^\/(?:api|healthz|sign-in|agent-access|\.well-known)(?:\/|$)/u;
+
+/**
+ * A path as Cloudflare may route it: URL normalization can decode escaped
+ * letters and join repeated slashes first, so `/%61pi` and `//api` may both
+ * reach `/api`. Null for a path that cannot be decoded.
+ */
+function routedPath(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname).replace(/[\\/]+/gu, '/');
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The page to open after signing in, as an address on this origin, or null
+ * when none was asked for or the one asked for is somewhere else. It is
+ * always compared and used as a whole address: a path alone, such as
+ * `//example.com`, can name another site. It is a page of the web app, or an
+ * agent's Area review link, written again from its two ids. Every other
+ * address the Worker answers is refused, since one of them can send the
+ * browser on to another site.
+ */
+function returnAddress(value: string | null, config: SignInConfig): string | null {
+  const url = value === null ? null : URL.parse(value, config.origin);
+  if (url?.origin !== config.origin) return null;
+  if (url.pathname === AGENT_ACCESS_PAGE) {
+    const review = areaReview(url.searchParams);
+    return review && areaAccessUrl(config.origin, review.consentId, review.workspaceId);
+  }
+  const path = routedPath(url.pathname);
+  return path === null || WORKER_PATHS.test(path) ? null : url.href;
+}
+
+/** The consent and the workspace an Area review link names, or null when it is not one. */
+function areaReview(params: URLSearchParams): { consentId: string; workspaceId: string } | null {
+  const consentId = params.get('review') ?? '';
+  const workspaceId = params.get('workspace') ?? '';
+  return consentId !== '' && WORKSPACE_ID.test(workspaceId) ? { consentId, workspaceId } : null;
 }
 
 /** The sign-in page. A changed or expired OAuth query shows the expired page. */
@@ -685,6 +733,7 @@ async function signInGet(request: Request, env: AccessEnv, config: SignInConfig,
     oauthQuery,
     error: url.searchParams.get('error'),
     app: client?.app ? client.name : null,
+    returnTo: returnAddress(url.searchParams.get(RETURN_FIELD), config),
   });
 }
 
@@ -703,7 +752,7 @@ async function signInPost(
   const rawQuery = form.get('oauth_query');
   const oauthQuery = rawQuery === null ? null : await signedQuery(rawQuery, config);
   if (rawQuery !== null && oauthQuery === null) return expiredPage();
-  return startGitHubSignIn(request, env, config, oauthQuery);
+  return startGitHubSignIn(request, env, config, oauthQuery, returnAddress(form.get(RETURN_FIELD), config));
 }
 
 /** An existing agent can share this link. Only the approving person's own session can use it. */
@@ -715,9 +764,9 @@ async function reviewAgentAreas(
   form: URLSearchParams | null,
 ): Promise<Response> {
   if (form && !fromThisOrigin(request, config)) return json({ error: 'cross_site_request' }, 403);
-  const consentId = params.get('review') ?? '';
-  const workspaceId = params.get('workspace') ?? '';
-  if (!consentId || !WORKSPACE_ID.test(workspaceId)) return agentAreaReviewUnavailablePage();
+  const link = areaReview(params);
+  if (link === null) return agentAreaReviewUnavailablePage();
+  const { consentId, workspaceId } = link;
   const verification = await verifyRequest(request, env);
   if (!verification.ok && verification.reason === 'unauthenticated') {
     if (form?.get('action') === 'sign-in')

@@ -35,6 +35,7 @@ import { UNDO_WINDOW_MS } from '../lib/answer-queue';
 import { choiceName, closeAsReason, RESOLUTION_LABELS, type NotDone } from '../lib/task-model';
 import { usePaths } from '../lib/paths';
 import { newRequestId } from '../lib/request-id';
+import { useCallIn, useWorkspace, WORKSPACES_KEY } from './useWorkspace';
 
 /** Until the answer arrives, nothing is offered as writable: a button that
  * appears and then cannot work is a write the person believes happened. */
@@ -323,8 +324,12 @@ export function useCreateTask() {
   });
 }
 
+/** Edits a task in the workspace its page is in, even when the edit waits for the one before it, or its Undo is
+ * pressed, after another workspace opened. */
 export function useUpdateTask() {
   const api = useTasksApi();
+  const { workspaceId } = useWorkspace().workspace;
+  const callIn = useCallIn();
   const refresh = useTaskRefresh();
   return useMutation({
     mutationFn: ({
@@ -337,7 +342,10 @@ export function useUpdateTask() {
       project: string;
       edit: TaskEdit;
       idempotencyKey?: string;
-    }) => api.updateTask(id, project, edit, idempotencyKey === undefined ? undefined : { idempotencyKey }),
+    }) =>
+      callIn(workspaceId, () =>
+        api.updateTask(id, project, edit, idempotencyKey === undefined ? undefined : { idempotencyKey }),
+      ),
     onSuccess: () => refresh(),
   });
 }
@@ -534,7 +542,7 @@ export type InboxAnswer = {
 );
 
 /** The API call for one answer. */
-export function sendInboxAnswer(api: TasksApi, answer: InboxAnswer, keepalive = false): Promise<void> {
+function sendInboxAnswer(api: TasksApi, answer: InboxAnswer, keepalive: boolean): Promise<void> {
   const write = keepalive ? { keepalive: true } : {};
   const shown = { ...write, proposalVersion: answer.proposalVersion ?? null };
   switch (answer.kind) {
@@ -588,17 +596,41 @@ let toastCount = 0;
 /**
  * Answer one decision. The toast names the task and carries Undo for the
  * window; the call follows; a refusal comes back in the server's words with
- * a way to open the task.
+ * a way to open the task. Opening another workspace closes that toast, so an
+ * answer that arrives after it says so there, with the name of its own.
  */
 export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void) => void {
   const api = useTasksApi();
+  const client = useQueryClient();
+  const callIn = useCallIn();
   const queue = useAnswerQueue();
   const refresh = useTaskRefresh();
   const navigate = useNavigate();
   const paths = usePaths();
+  const {
+    workspace: { workspaceId, name },
+    switchTo,
+    openNow,
+  } = useWorkspace();
   return useCallback(
     (answer: InboxAnswer, onConfirmed?: () => void) => {
       const captured = Object.freeze({ ...answer });
+      const here = () => openNow.current === workspaceId;
+      // The task opens in its own workspace or not at all: when the person can't open that one any more, the gate opens
+      // another, which can hold a task with the same id.
+      const openTask = async () => {
+        if (!here()) {
+          const reached = await api.workspaces().catch(() => null);
+          if (reached !== null) client.setQueryData(WORKSPACES_KEY, reached);
+          if (!reached?.some((row) => row.workspaceId === workspaceId)) {
+            const problem = reached === null ? `Could not open ${name}` : `${name} is not available any more`;
+            toast.error(problem, { description: answer.title });
+            return;
+          }
+          switchTo(workspaceId);
+        }
+        void navigate(paths.task(answer.id));
+      };
       toastCount += 1;
       const toastId = `answer-${toastCount}`;
       toast.success(answeredAs(answer), {
@@ -608,24 +640,32 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
         action: { label: 'Undo', onClick: () => queue.undoGroup(toastId) },
       });
       queue.schedule({
+        workspace: workspaceId,
         id: answer.id,
         group: toastId,
-        send: (keepalive) => sendInboxAnswer(api, captured, keepalive),
+        send: ({ workspace, keepalive }) => callIn(workspace, () => sendInboxAnswer(api, captured, keepalive)),
         onSent: () => {
           toast.dismiss(toastId);
+          if (!here()) {
+            toast.success(`${answeredAs(answer)} in ${name}`, { description: answer.title });
+            return;
+          }
           void refresh();
           onConfirmed?.();
         },
         onFailed: (error) => {
           toast.dismiss(toastId);
           toast.error(error instanceof Error && error.message !== '' ? error.message : `Could not send ${answer.id}`, {
-            action: { label: 'Open', onClick: () => void navigate(paths.task(answer.id)) },
+            ...(here() ? {} : { description: answer.title }),
+            // It stays until it is closed: the next answer's toast can cover it.
+            duration: Infinity,
+            action: { label: here() ? 'Open' : `Open in ${name}`, onClick: () => void openTask() },
           });
         },
         onUndo: () => toast.dismiss(toastId),
       });
     },
-    [api, queue, refresh, navigate, paths],
+    [api, client, callIn, queue, refresh, navigate, paths, workspaceId, name, switchTo, openNow],
   );
 }
 
@@ -636,6 +676,10 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
  */
 export function useAnswerHides(): (id: string, fetchedAt: number | null) => boolean {
   const queue = useAnswerQueue();
+  const { workspaceId } = useWorkspace().workspace;
   const version = useSyncExternalStore(queue.subscribe, queue.version, queue.version);
-  return useMemo(() => (id: string, fetchedAt: number | null) => queue.hides(id, fetchedAt), [queue, version]);
+  return useMemo(
+    () => (id: string, fetchedAt: number | null) => queue.hides(workspaceId, id, fetchedAt),
+    [queue, workspaceId, version],
+  );
 }

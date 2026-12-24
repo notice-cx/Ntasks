@@ -209,6 +209,7 @@ describe('the Undo window', () => {
     const queue = createAnswerQueue();
     const sent: string[] = [];
     queue.schedule({
+      workspace: 'one',
       id: 'web-a1',
       group: 'one',
       send: async () => {
@@ -216,45 +217,46 @@ describe('the Undo window', () => {
       },
     });
     queue.schedule({
+      workspace: 'one',
       id: 'web-a2',
       group: 'two',
       send: async () => {
         sent.push('web-a2');
       },
     });
-    expect(queue.hides('web-a1', null)).toBe(true);
+    expect(queue.hides('one', 'web-a1', null)).toBe(true);
     expect(queue.undoGroup('two')).toBe(1);
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
     expect(sent).toEqual(['web-a1']);
-    expect(queue.hides('web-a2', Date.now())).toBe(false);
+    expect(queue.hides('one', 'web-a2', Date.now())).toBe(false);
     // Hidden while the read on screen was received before the answer went, by this browser's clock.
     const before = Date.now() - 1;
-    expect(queue.hides('web-a1', before)).toBe(true);
-    expect(queue.hides('web-a1', Date.now() + 1)).toBe(false);
+    expect(queue.hides('one', 'web-a1', before)).toBe(true);
+    expect(queue.hides('one', 'web-a1', Date.now() + 1)).toBe(false);
     // Once a later read has shown it, it stays shown.
-    expect(queue.hides('web-a1', before)).toBe(false);
+    expect(queue.hides('one', 'web-a1', before)).toBe(false);
   });
 
   it('stops hiding a sent answer that no later read follows', async () => {
     const queue = createAnswerQueue();
-    queue.schedule({ id: 'web-a1', send: async () => {} });
+    queue.schedule({ workspace: 'one', id: 'web-a1', send: async () => {} });
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
     const read = Date.now() - 1;
-    expect(queue.hides('web-a1', read)).toBe(true);
+    expect(queue.hides('one', 'web-a1', read)).toBe(true);
     await vi.advanceTimersByTimeAsync(HIDE_AFTER_SEND_MS + 1);
-    expect(queue.hides('web-a1', read)).toBe(false);
+    expect(queue.hides('one', 'web-a1', read)).toBe(false);
   });
 
   it('forgets a sent answer when its hiding ends, without being asked about it again', async () => {
     const queue = createAnswerQueue();
-    queue.schedule({ id: 'web-a1', send: async () => {} });
+    queue.schedule({ workspace: 'one', id: 'web-a1', send: async () => {} });
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
     const read = Date.now() - 1;
     const before = queue.version();
     await vi.advanceTimersByTimeAsync(HIDE_AFTER_SEND_MS + 1);
     // The queue told its readers on its own, with no call for this task in between.
     expect(queue.version()).toBeGreaterThan(before);
-    expect(queue.hides('web-a1', read)).toBe(false);
+    expect(queue.hides('one', 'web-a1', read)).toBe(false);
   });
 
   it('sends what is waiting when the page it is attached to is left, and only while attached', () => {
@@ -262,8 +264,9 @@ describe('the Undo window', () => {
     const sent: boolean[] = [];
     const detach = queue.attach(window);
     queue.schedule({
+      workspace: 'one',
       id: 'web-a1',
-      send: async (keepalive) => {
+      send: async ({ keepalive }) => {
         sent.push(keepalive);
       },
     });
@@ -271,8 +274,9 @@ describe('the Undo window', () => {
     expect(sent).toEqual([true]);
     detach();
     queue.schedule({
+      workspace: 'one',
       id: 'web-a2',
-      send: async (keepalive) => {
+      send: async ({ keepalive }) => {
         sent.push(keepalive);
       },
     });
@@ -280,12 +284,45 @@ describe('the Undo window', () => {
     expect(sent).toEqual([true]);
   });
 
+  it("sends an answer in its workspace, and hides no other workspace's task with the same id", async () => {
+    const queue = createAnswerQueue();
+    const sent: string[] = [];
+    let finish = () => {};
+    queue.schedule({
+      workspace: 'one',
+      id: 'web-a1',
+      send: ({ workspace }) => {
+        sent.push(workspace);
+        return new Promise((resolve) => (finish = resolve));
+      },
+    });
+    const hidden = () => ['one', 'two'].map((workspace) => queue.hides(workspace, 'web-a1', Date.now() - 1));
+    expect(hidden()).toEqual([true, false]);
+    // The other workspace's answer leaves this one waiting, and each goes to its own.
+    queue.schedule({
+      workspace: 'two',
+      id: 'web-a1',
+      group: 'two',
+      send: async ({ workspace }) => {
+        sent.push(workspace);
+      },
+    });
+    expect(queue.undoGroup('two')).toBe(1);
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+    expect(sent).toEqual(['one']);
+    expect(hidden()).toEqual([true, false]);
+    finish();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hidden()).toEqual([true, false]);
+  });
+
   it('sends what is waiting at once when the page is leaving', () => {
     const queue = createAnswerQueue();
     const sent: boolean[] = [];
     queue.schedule({
+      workspace: 'one',
       id: 'web-a1',
-      send: async (keepalive) => {
+      send: async ({ keepalive }) => {
         sent.push(keepalive);
       },
     });

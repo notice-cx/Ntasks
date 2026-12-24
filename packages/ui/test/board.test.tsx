@@ -470,7 +470,9 @@ describe('the board', () => {
     for (const path of ['/tasks', '/tasks/web-b2r6', '/tasks/focus']) {
       const { unmount } = renderApp(path, signedOut);
       expect(await screen.findByText('Sign in to see your tasks')).toBeTruthy();
-      expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in');
+      expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe(
+        `/sign-in?return=${encodeURIComponent(path)}`,
+      );
       unmount();
     }
   });
@@ -487,7 +489,9 @@ describe('the board', () => {
     for (const path of ['/tasks', '/tasks/focus']) {
       const { unmount } = renderApp(path, expired);
       expect(await screen.findByText('Sign in to see your tasks')).toBeTruthy();
-      expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in');
+      expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe(
+        `/sign-in?return=${encodeURIComponent(path)}`,
+      );
       expect(screen.queryByText(/could not be read/)).toBeNull();
       unmount();
     }

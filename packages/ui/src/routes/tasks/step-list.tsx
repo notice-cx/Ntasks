@@ -60,7 +60,7 @@ export function StepList({
   }
 
   return (
-    <section aria-labelledby={headId} className="flex flex-col gap-3" data-task-steps="">
+    <section aria-labelledby={headId} className="flex scroll-my-6 flex-col gap-3" data-task-steps="">
       <h2 id={headId} className="m-0 flex items-baseline gap-2 text-sm font-semibold text-ink">
         Your steps
         <span className="nums text-meta font-normal text-ink-3">

@@ -98,9 +98,20 @@ describe('the web app', () => {
     for (const page of ['members', 'settings']) expect(open(`/${page}`)).toBe(`/tasks/${page}`);
   });
 
-  it('signs in with the Worker’s own sign-in page, on its own origin', async () => {
-    open('/tasks');
-    expect((await screen.findByRole('link', { name: 'Sign in' })).getAttribute('href')).toBe('/sign-in');
+  it('opens a task at its id alone, and Home at any other unknown address', () => {
+    expect(open('/web-a1b2?from=mail#request')).toBe('/tasks/web-a1b2?from=mail#request');
+    expect(open('/web-a1b2.3')).toBe('/tasks/web-a1b2.3');
+    for (const address of ['/nowhere', '/web-a1b2/more', '/Web-A1B2']) expect(open(address)).toBe('/');
+  });
+
+  it('signs in with the Worker’s own sign-in page, which returns to the page that was opened', async () => {
+    for (const [address, signIn] of [
+      ['/', '/sign-in'],
+      ['/tasks/web-a1b2#request', '/sign-in?return=%2Ftasks%2Fweb-a1b2%23request'],
+    ] as const) {
+      open(address);
+      expect((await screen.findByRole('link', { name: 'Sign in' })).getAttribute('href')).toBe(signIn);
+    }
   });
 
   it('redirects an old Area link and carries its query and fragment', () => {

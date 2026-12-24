@@ -155,9 +155,13 @@ export class Browser {
    * and returns where the Worker sends the browser afterwards. The user's
    * login is `person-<id>` unless `login` names another.
    */
-  async signInWithGitHub(githubId: number, oauthQuery?: string, login?: string): Promise<URL> {
+  async signInWithGitHub(githubId: number, oauthQuery?: string, login?: string, returnTo?: string): Promise<URL> {
     const started = await this.fetch('/sign-in', {
-      form: { action: 'github', ...(oauthQuery === undefined ? {} : { oauth_query: oauthQuery }) },
+      form: {
+        action: 'github',
+        ...(oauthQuery === undefined ? {} : { oauth_query: oauthQuery }),
+        ...(returnTo === undefined ? {} : { return: returnTo }),
+      },
     });
     const github = locationOf(started);
     expect(`${github.origin}${github.pathname}`).toBe(GITHUB_AUTHORIZE);
