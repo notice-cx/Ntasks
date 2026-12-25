@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.9.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.8.0...ntasks-v0.9.0) (2026-12-25)
+
+
+### Features
+
+* refuse an edit made from an older copy of a task ([#381](https://github.com/notice-cx/Ntasks/issues/381)) ([1a8d0d4](https://github.com/notice-cx/Ntasks/commit/1a8d0d442bdb50fda8a04741b9509eaa421f9647))
+
+
+### Bug Fixes
+
+* **api:** count access requests against the key that sends them ([#386](https://github.com/notice-cx/Ntasks/issues/386)) ([8e9a417](https://github.com/notice-cx/Ntasks/commit/8e9a4172070722a38e8fbf7ebb0c36867dd2b51f))
+* **ui:** keep a task page and its typed text when a reload fails ([#383](https://github.com/notice-cx/Ntasks/issues/383)) ([b21aa7b](https://github.com/notice-cx/Ntasks/commit/b21aa7b5badc9d0851dd64cffd1aaf7078632fb9))
+* **ui:** keep a typed answer when Waiting for you fails to reload ([#384](https://github.com/notice-cx/Ntasks/issues/384)) ([4b7bded](https://github.com/notice-cx/Ntasks/commit/4b7bded49d0eaafaad4809171c8c4c5686080a50))
+* **ui:** show a person's name on every page the host names them ([#385](https://github.com/notice-cx/Ntasks/issues/385)) ([c566afa](https://github.com/notice-cx/Ntasks/commit/c566afa7e1afa1e49d4b810ae6a6a9b5013f5ff8))
+
 ## [0.8.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.7.0...ntasks-v0.8.0) (2026-12-25)
 
 

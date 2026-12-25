@@ -34,7 +34,7 @@ import { BOUNDED_PROJECT_TOOLS } from './project-tools.ts';
 import { RULE_TOOLS } from './rule-tools.ts';
 
 // The ntasks release PR raises the version on the marked line.
-export const SERVER_INFO = Object.freeze({ name: 'ntasks', version: '0.8.0' }); // x-release-please-version
+export const SERVER_INFO = Object.freeze({ name: 'ntasks', version: '0.9.0' }); // x-release-please-version
 
 /** The largest MCP message: a create_tasks call filing many long tasks fits. */
 const MCP_BYTES = 256 * 1024;
