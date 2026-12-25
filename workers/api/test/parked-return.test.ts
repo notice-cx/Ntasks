@@ -58,6 +58,26 @@ describe('a task parked until a date', () => {
     });
   });
 
+  it('comes back once when the platform runs its alarm late and then again', async () => {
+    const stub = store(crypto.randomUUID());
+    await runInDurableObject(stub, async (instance: TaskStore) => {
+      const area = await newProject(instance.tasks);
+      const { task } = await instance.tasks.createTask(area.id, { title: 'Renew the lease' }, AGENT);
+      await park(instance.tasks, area.id, task.id, PAST);
+      const record = async () => ({
+        task: await instance.tasks.getTask(area.id, task.id),
+        history: await instance.tasks.listHistory(area.id, task.id, { limit: 10 }),
+        comments: await instance.tasks.listComments(area.id, task.id),
+      });
+      await instance.alarm();
+      const returned = await record();
+      expect(returned.task).toMatchObject({ status: 'open' });
+      expect(returned.comments).toHaveLength(1);
+      await instance.alarm();
+      expect(await record()).toEqual(returned);
+    });
+  });
+
   it('waits for a date still ahead, and leaves a task parked with no date parked', async () => {
     const stub = store(crypto.randomUUID());
     const { areaId, ahead, undated, due } = await runInDurableObject(stub, async (instance: TaskStore, state) => {

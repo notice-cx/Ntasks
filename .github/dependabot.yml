@@ -15,8 +15,8 @@ updates:
       - dependency-name: "typescript"
         versions: ["7.x"]
     groups:
-      # The Workers test plugin depends on one exact wrangler version, so the
-      # two update in the same pull request.
+      # wrangler and the Workers test plugin each depend on one exact version
+      # of the local runtime, so the two update in the same pull request.
       cloudflare-toolchain:
         patterns: ["wrangler", "@cloudflare/vitest-plugin"]
         update-types: ["minor", "patch"]

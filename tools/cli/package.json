@@ -11,7 +11,7 @@
     "package": "node scripts/build.ts"
   },
   "dependencies": {
-    "wrangler": "4.173.1"
+    "wrangler": "4.177.0"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
