@@ -19,7 +19,7 @@ import {
   Moon,
   UserPlus,
 } from 'lucide-react';
-import { memo, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { memo, useEffect, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CloseDoneForm } from '../../components/CloseResolution';
@@ -87,6 +87,17 @@ export interface RowContext {
   /** What `age` counts from, in words, where it is not the last change: `Created 3d ago`. */
   ageTitle?: string;
   nowMs: number;
+  /** Told when a box opens or closes under the row. */
+  onBox: (id: string, open: boolean) => void;
+}
+
+/** Tells the board while a box is open under a row: it can hold typed words, so the board keeps the row until it closes. */
+function useBoxOpen(id: string, open: boolean, onBox: RowContext['onBox']) {
+  useEffect(() => {
+    if (!open) return;
+    onBox(id, true);
+    return () => onBox(id, false);
+  }, [id, open, onBox]);
 }
 
 /** Whether two objects hold the same values under the same keys, each compared by identity. */
@@ -238,6 +249,7 @@ export const TaskRow = memo(function TaskRow({ task, context }: { task: BoardTas
     ...(declinedOnClose(task) ? { via: 'dismiss' as const } : {}),
     onOpen: () => setForm(null),
   });
+  useBoxOpen(task.id, form !== null || closeAs.box !== null, context.onBox);
   const mark = statusMarkFor(task, context.statuses, context.held);
   const tint = statusTint(mark, task.resolution);
   const progress = task.issueType === 'epic' ? context.epicProgress.get(task.id)?.projectProgress : undefined;
@@ -411,6 +423,7 @@ export const WaitingRow = memo(function WaitingRow({
       UNAVAILABLE,
     ),
   });
+  useBoxOpen(task.id, box !== null || closeAs.box !== null, context.onBox);
   const closable = writable && !isGate(task) && operationAvailable(capabilities, 'dismiss');
   const choosing = ask === 'choose' && (task.choices ?? null) !== null;
   const gated = ask === 'approve' && (task.pullRequest ?? null) !== null;

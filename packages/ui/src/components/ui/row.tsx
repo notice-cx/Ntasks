@@ -175,7 +175,7 @@ export function GroupHeader({
 }: {
   mark?: ReactNode;
   label: string;
-  count?: number;
+  count?: number | undefined;
   tone?: 'default' | 'wait';
   /** Set for a group that folds: whether its rows show. */
   open?: boolean;

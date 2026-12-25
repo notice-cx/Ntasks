@@ -1,7 +1,7 @@
 import { CircleAlert, Inbox, ListFilter, ListOrdered, Plus, Search, Target, X } from 'lucide-react';
 import {
-  Fragment,
   startTransition,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -12,6 +12,7 @@ import {
   type Ref,
 } from 'react';
 import { Link, useLocation, useNavigate, useOutletContext, useSearchParams } from 'react-router-dom';
+import { needsSignIn } from '../api/client';
 import { useTasksApi } from '../api/context';
 import { TaskComposer } from '../components/TaskComposer';
 import { PageSkeleton, ReadBanner, ReadFailed } from '../components/surface';
@@ -110,6 +111,8 @@ const VIEW_GROUPS: Readonly<Record<TaskView, readonly StatusMarkKey[]>> = {
   waiting: ['waiting'],
 };
 
+const NO_ROWS: ReadonlySet<string> = new Set();
+
 /** A project's epics when its read named none. */
 const NO_PROGRESS: ReadonlyMap<string, { closed: number; total: number }> = new Map();
 
@@ -130,7 +133,8 @@ function holderLabel(assignee: string, tasks: readonly BoardTask[]): string {
  * The board, at the base path itself: every project's tasks on one board,
  * grouped by status, with what waits for you first and answered in place.
  * The view, the search and the filters are the address, so a narrowed board
- * is a link; `?new=1` opens the composer.
+ * is a link; `?new=1` opens the composer. A row with a box open under it stays through a read that fails, with what is
+ * typed in it.
  */
 
 export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
@@ -157,9 +161,23 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   const [asked, showView] = useOptimistic(requested);
   const [sort, showSort] = useOptimistic(addressSort);
   const composing = canCreate && (params.get('new') === '1' || composeRequested(location.state));
+  /** The rows with a box open under them, by task id. */
+  const [openRows, setOpenRows] = useState(NO_ROWS);
+  const onBox = useCallback(
+    (id: string, open: boolean) =>
+      setOpenRows((current) => {
+        const next = new Set(current);
+        if (open) next.add(id);
+        else next.delete(id);
+        return next;
+      }),
+    [],
+  );
   // A filter by custom field narrows the server's read to the tasks holding the value, which would shrink every
   // epic's counts; the Epics view reads the whole project and keeps those filters in the address for the task views.
-  const board = useBoard(asked === 'epics' ? { ...filters, fields: {} } : filters);
+  const board = useBoard(asked === 'epics' ? { ...filters, fields: {} } : filters, { keepRows: openRows });
+  // A failed Area list or an ended session takes the board's place, unless that would drop what someone is typing.
+  const stopped = openRows.size === 0 ? board.readFailure : null;
   // Epics are one project's: the tab is offered, and its address honoured, only while one project is in view.
   const epicsProject = board.projects.length === 1 && board.fieldProject !== null ? (board.projects[0] ?? null) : null;
   const epicsView = asked === 'epics' && epicsProject !== null;
@@ -379,12 +397,12 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
   );
 
   let body: ReactNode;
-  if (board.readFailure !== null) {
+  if (stopped !== null) {
     body = (
       <div className="p-6 max-sm:p-4">
         <ReadFailed
           title="Couldn't load your Areas"
-          error={board.readFailure}
+          error={stopped}
           retrying={board.fetching}
           onRetry={() => void board.refetch()}
         />
@@ -415,6 +433,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
         hides={hides}
         now={now}
         sort={sort}
+        onBox={onBox}
       />
     );
   }
@@ -458,7 +477,16 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
           {READ_ONLY}
         </p>
       ) : null}
-      {board.readFailure === null && board.broken.length > 0 ? (
+      {board.readFailure !== null && stopped === null ? (
+        <ReadBanner
+          title="Couldn't load your Areas"
+          error={board.readFailure}
+          retrying={board.fetching}
+          onRetry={() => void board.refetch()}
+          data-areas-unread=""
+        />
+      ) : null}
+      {stopped === null && !needsSignIn(board.readFailure) && board.broken.length > 0 ? (
         <ReadBanner
           title={`${
             board.broken.length === 1
@@ -497,6 +525,7 @@ function Groups({
   hides,
   now,
   sort,
+  onBox,
 }: {
   board: Board;
   view: TaskView;
@@ -507,6 +536,7 @@ function Groups({
   now: number;
   /** The order chosen in the Sort menu; null keeps each group's own. */
   sort: PageSort | null;
+  onBox: RowContext['onBox'];
 }) {
   // A search opens Done too, since a pasted id is often a closed task's; each keeps its own folds.
   const searched = filters.q.trim() !== '';
@@ -543,7 +573,16 @@ function Groups({
     room -= count;
     return count;
   };
-  const projects = useMemo(() => new Map(board.projects.map((project) => [project.key, project])), [board.projects]);
+  const projects = useMemo(
+    () => new Map([...board.projects, ...board.lastRead].map((project) => [project.key, project])),
+    [board.projects, board.lastRead],
+  );
+  /** The number a group's heading shows. A row kept from an earlier read may no longer be current, so it is not
+   * counted, and a group of such rows alone shows no number: 0 would say that nothing is there. */
+  const countOf = (rows: readonly BoardTask[]) => {
+    const current = rows.filter((task) => !board.kept.has(task.id)).length;
+    return current === 0 && rows.length > 0 ? undefined : current;
+  };
   const tasksById = useMemo(() => new Map(board.allTasks.map((task) => [task.id, task])), [board.allTasks]);
   // Worked out once per read and answer, so a change of view, of folds or of order alone does not group every task again.
   const grouped = useMemo(() => {
@@ -591,6 +630,7 @@ function Groups({
     people,
     age: formatAge(ageMs(now, task.updatedAt)),
     nowMs: now,
+    onBox,
   });
   // What waits on a person shows how long it has waited: an edit by an agent moves its last change, not its creation.
   const waitingContextOf = (task: BoardTask): RowContext => {
@@ -650,14 +690,36 @@ function Groups({
       </div>
     ) : null;
 
-  const showNext = view === 'all' && grouped.next.length > 0;
+  // Each group keeps its place among the others whichever of them are empty, so a box open in a row stays open.
+  const waitingGroup = () => {
+    const rows = groups.waiting;
+    const limit = shown.waiting ?? PAGE_ROWS;
+    const returnIndex = returnIds.map((id) => rows.findIndex((row) => row.id === id)).find((index) => index >= 0);
+    const throughReturn = Math.ceil(((returnIndex ?? -1) + 1) / PAGE_ROWS) * PAGE_ROWS;
+    const waitingLimit = Math.max(limit, throughReturn);
+    const drawnRows = take(rows.length, waitingLimit);
+    return (
+      <WaitingGroup
+        asks={rows.slice(0, drawnRows)}
+        count={countOf(rows)}
+        reviewOnly={view === 'waiting'}
+        areaNameOf={(task) => projects.get(task.project)?.name ?? task.project}
+        areaScope={filters.project === 'all' ? null : filters.project}
+        tasksById={tasksById}
+        deploysOf={(task) => board.catalog.data?.find(({ key }) => key === task.project)?.deploys === true}
+        contextOf={waitingContextOf}
+        writable={actionable}
+        more={more('waiting', rows.length, waitingLimit, drawnRows)}
+      />
+    );
+  };
   const nextLimit = shown.next ?? PAGE_ROWS;
   const nextGroup = () => {
     const rows = sorted(grouped.next, sort);
     const drawnRows = take(rows.length, nextLimit);
     return (
       <section aria-label="Next" data-group="next">
-        <GroupHeader mark={<ListOrdered aria-hidden size={15} />} label="Next" count={rows.length} />
+        <GroupHeader mark={<ListOrdered aria-hidden size={15} />} label="Next" count={countOf(rows)} />
         {rows.slice(0, drawnRows).map((task) => (
           <TaskRow key={task.id} task={task} context={contextOf(task)} />
         ))}
@@ -667,35 +729,13 @@ function Groups({
   };
   return (
     <div ref={groupsRef} tabIndex={view === 'waiting' ? -1 : undefined} className="pb-6" data-task-groups="">
-      {marks.includes('waiting') ? null : laterGroup}
-      {showNext && !marks.includes('waiting') ? nextGroup() : null}
+      {marks.includes('waiting') ? waitingGroup() : null}
+      {laterGroup}
+      {view === 'all' && grouped.next.length > 0 ? nextGroup() : null}
       {marks.map((mark) => {
+        if (mark === 'waiting') return null;
         const rows = groups[mark];
         const limit = shown[mark] ?? PAGE_ROWS;
-        if (mark === 'waiting') {
-          const returnIndex = returnIds.map((id) => rows.findIndex((row) => row.id === id)).find((index) => index >= 0);
-          const throughReturn = Math.ceil(((returnIndex ?? -1) + 1) / PAGE_ROWS) * PAGE_ROWS;
-          const waitingLimit = Math.max(limit, throughReturn);
-          const drawnRows = take(rows.length, waitingLimit);
-          return (
-            <Fragment key={mark}>
-              <WaitingGroup
-                asks={rows.slice(0, drawnRows)}
-                count={rows.length}
-                reviewOnly={view === 'waiting'}
-                areaNameOf={(task) => projects.get(task.project)?.name ?? task.project}
-                areaScope={filters.project === 'all' ? null : filters.project}
-                tasksById={tasksById}
-                deploysOf={(task) => board.catalog.data?.find(({ key }) => key === task.project)?.deploys === true}
-                contextOf={waitingContextOf}
-                writable={actionable}
-                more={more(mark, rows.length, waitingLimit, drawnRows)}
-              />
-              {laterGroup}
-              {showNext ? nextGroup() : null}
-            </Fragment>
-          );
-        }
         // In the Done view the one group stays open.
         const open = isOpen(mark);
         const drawnRows = open ? take(rows.length, limit) : 0;
@@ -704,7 +744,7 @@ function Groups({
             <GroupHeader
               mark={<StatusMark status={mark} label={null} />}
               label={STATUS_MARK_LABELS[mark]}
-              count={rows.length}
+              count={countOf(rows)}
               {...(view === 'done'
                 ? {}
                 : {

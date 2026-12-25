@@ -915,6 +915,131 @@ describe('a row waiting for you', () => {
   });
 });
 
+describe('a row someone is typing in, when a reload fails', () => {
+  const down = new ApiError('The store did not answer.', 503, 'unavailable');
+  const signedOut = new ApiError('Sign in to see your tasks.', 401, 'sign_in_required');
+  const WORDS = 'support@example.com';
+
+  /** The board at `path`, where each read named in `failing` fails as it says, and the reload the page makes by itself. */
+  function openBoard(path: string) {
+    const failing: Partial<Record<'projects' | 'web' | 'docs', Error>> = {};
+    const base = createFixtureTasksApi();
+    const { queryClient } = renderApp(path, {
+      ...base,
+      projects: async (...args) => {
+        if (failing.projects) throw failing.projects;
+        return base.projects(...args);
+      },
+      board: async (project, ...rest) => {
+        const failure = failing[project as 'web' | 'docs'];
+        if (failure) throw failure;
+        return base.board(project, ...rest);
+      },
+    });
+    return { base, failing, reload: () => act(() => queryClient.invalidateQueries()) };
+  }
+  const answerBox = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer to web-q8n5' });
+  async function typeAnswer() {
+    const row = (await group('Waiting for you')).querySelector<HTMLElement>('[data-task-row="web-q8n5"]');
+    fireEvent.click(await enabledButton('Answer', row));
+    const box = await answerBox();
+    fireEvent.change(box, { target: { value: WORDS } });
+    return box;
+  }
+  const note = async (text: string) => (await screen.findByText(text)).closest<HTMLElement>('[role="alert"]')!;
+  /** The number a group's heading shows. */
+  const counted = (section: HTMLElement) => section.querySelector('[data-group-header] .nums')?.textContent;
+
+  it.each([
+    ['the Area list', '/tasks', 'projects', "Couldn't load your Areas"],
+    ['the Area list', '/areas/web/tasks', 'projects', "Couldn't load your Areas"],
+    ["the Area's tasks", '/tasks', 'web', '1 Area could not be read:'],
+    ["the Area's tasks", '/areas/web/tasks', 'web', '1 Area could not be read:'],
+  ] as const)('keeps the row and the answer when %s cannot reload, at %s', async (_, path, read, text) => {
+    const { failing, reload } = openBoard(path);
+    const box = await typeAnswer();
+    const before = rowIds(await group('Waiting for you'));
+
+    failing[read] = down;
+    await reload();
+    const shown = await note(text);
+    expect(await answerBox()).toBe(box);
+    expect(box.value).toBe(WORDS);
+
+    delete failing[read];
+    fireEvent.click(within(shown).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(screen.queryByText(text)).toBeNull());
+    expect(await answerBox()).toBe(box);
+    expect(box.value).toBe(WORDS);
+    expect(rowIds(await group('Waiting for you'))).toEqual(before);
+  });
+
+  it('keeps that row alone, outside every count, until its box closes', async () => {
+    const { failing, reload } = openBoard('/tasks');
+    await typeAnswer();
+    failing.web = down;
+    await reload();
+    expect((await note('1 Area could not be read:')).textContent).toContain('Example web app');
+    const waiting = await group('Waiting for you');
+    expect(rowIds(waiting)).toEqual(['docs-r4s9', 'web-q8n5']);
+    expect(counted(waiting)).toBe('1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(rowIds(waiting)).toEqual(['docs-r4s9']));
+  });
+
+  it('shows no number on a group that holds only that row', async () => {
+    const { failing, reload } = openBoard('/areas/web/tasks');
+    await typeAnswer();
+    failing.web = down;
+    await reload();
+    await note('1 Area could not be read:');
+    const waiting = await group('Waiting for you');
+    expect(rowIds(waiting)).toEqual(['web-q8n5']);
+    expect(counted(waiting)).toBeUndefined();
+  });
+
+  it('lets the row go once a reload says its question was answered elsewhere', async () => {
+    const { base, failing, reload } = openBoard('/tasks');
+    await typeAnswer();
+    failing.web = down;
+    await reload();
+    const shown = await note('1 Area could not be read:');
+    await base.respond('web-q8n5', 'web', 'Answered in another tab.');
+    delete failing.web;
+    fireEvent.click(within(shown).getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(document.querySelector('[data-task-row="web-q8n5"]')).toBeNull());
+    expect(rowIds(await group('Waiting for you'))).toEqual(['web-g7p2', 'web-d4x1', 'docs-r4s9']);
+  });
+
+  it('keeps the answer through a sign-in in another tab', async () => {
+    const { failing, reload } = openBoard('/tasks');
+    const box = await typeAnswer();
+    for (const read of ['projects', 'web', 'docs'] as const) failing[read] = signedOut;
+    await reload();
+    expect((await screen.findByRole('link', { name: 'Sign in' })).getAttribute('target')).toBe('_blank');
+    expect(screen.queryByText(/could not be read/)).toBeNull();
+    expect(await answerBox()).toBe(box);
+    expect(box.value).toBe(WORDS);
+  });
+
+  it('keeps a note on a close in any other group', async () => {
+    const { failing, reload } = openBoard('/tasks');
+    await group('Open');
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for web-t5w3' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Close as/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: "Won't do" }));
+    const box = await screen.findByRole<HTMLInputElement>('textbox', { name: 'Note' });
+    fireEvent.change(box, { target: { value: 'Settings stays.' } });
+    failing.web = down;
+    await reload();
+    await note('1 Area could not be read:');
+    expect(await screen.findByRole('textbox', { name: 'Note' })).toBe(box);
+    expect(box.value).toBe('Settings stays.');
+    expect(rowIds(await group('Open'))).toContain('web-t5w3');
+  });
+});
+
 describe('a row that relies on a dropped task', () => {
   it('names the dropped task, linked to its page, and a row that relies on none names nothing', async () => {
     renderApp('/tasks');

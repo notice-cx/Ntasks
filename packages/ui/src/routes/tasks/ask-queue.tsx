@@ -94,8 +94,8 @@ export function WaitingGroup({
   deploysOf,
 }: {
   asks: readonly BoardTask[];
-  /** How many wait, which can be more than the rows shown. */
-  count: number;
+  /** How many wait, which can be more than the rows shown; undefined shows no number. */
+  count: number | undefined;
   contextOf: (task: BoardTask) => RowContext;
   /** The project's read answered, so its rows can be answered. */
   writable: (task: BoardTask) => boolean;
