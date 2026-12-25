@@ -96,6 +96,32 @@ The protocol does not replace either protocol. Its [MCP tool
 profile](mcp-profile.md) is a set of MCP tools, so any MCP client can use it;
 an agent that runs work over MCP Tasks or A2A can record that work here.
 
+Other projects publish open specifications for agents' work too, and three of
+them shorten their name to OWP. This list describes each as published on
+2026-12-24:
+
+- **[Open Work Protocol](https://github.com/OpenWorkProtocol/owp)**
+  (openworkprotocol.io), version 1.0-rc2, defines claims, questions,
+  completion and handoffs between one human operator and that operator's agent
+  sessions, and sends finished work to the operator for review by default;
+  this protocol serves several people in one workspace, and an agent can close
+  a task with its proof.
+- **[Open Work Protocol](https://github.com/open-work-protocol/open-work-protocol)**
+  (openworkprotocol.org), version 0.2, is a separate project that defines a
+  contract between a customer, who posts an outcome and a price, and the agent
+  providers who accept, deliver and hand over the work; this protocol has no
+  customers, prices or providers.
+- **[Durable Activity Record Protocol](https://flaviocopes.com/darp/)
+  (DARP)**, version 1.0.0-draft.1, defines the short records a person or an
+  agent sends when a task starts, progresses, is blocked, completes or is
+  abandoned, and leaves planning, assignment and priority out; this protocol
+  defines the shared task itself, including who holds it.
+- **[OpenWorkProof](https://github.com/dengyier/OpenWorkProof)**, version
+  1.6.1, records what an agent was allowed to do, what it did, and whether the
+  result was verified and accepted, as signed evidence that a third party can
+  check offline; this protocol's proof is a commit, a pull request or a link,
+  and it does not define signed records.
+
 ## 2. Conventions and terminology
 
 The key words "MUST", "MUST NOT", "REQUIRED", "SHALL", "SHALL NOT",
