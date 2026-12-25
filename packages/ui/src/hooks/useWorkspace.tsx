@@ -79,7 +79,8 @@ export function useCallIn() {
 /**
  * The person's other workspaces that hold a task the open one does not have.
  * None opens by itself: the person opens one, as they do from the workspace
- * menu. `looking` lasts until the first answer.
+ * menu. `looking` lasts until the first answer since the page opened: an
+ * answer kept from the page's last visit is checked before it counts.
  */
 export function useOtherTaskWorkspaces(id: string, missing: boolean) {
   const api = useTasksApi();
@@ -90,14 +91,14 @@ export function useOtherTaskWorkspaces(id: string, missing: boolean) {
     queryKey: ['task-workspace', id, others],
     queryFn: ({ signal }) => api.workspacesOfTask!(id, others, signal),
     enabled,
-    // Forgotten with the page, so opening the link again looks again before it says there is no such task. While the
-    // page is open the answer stays on it as a later read, such as one when the window is focused, checks it.
+    // Forgotten with the page. While the page is open the answer stays on it as a later read, such as one when the
+    // window is focused, checks it.
     gcTime: 0,
   });
   const holders = enabled ? (read.data ?? []) : [];
   return {
     ...read,
-    looking: enabled && read.isPending,
+    looking: enabled && (read.isPending || (read.isFetching && !read.isFetchedAfterMount)),
     holders: workspaces.filter((row) => holders.includes(row.workspaceId)),
   };
 }
