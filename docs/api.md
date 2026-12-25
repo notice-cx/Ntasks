@@ -126,7 +126,8 @@ it was granted an Area, and a service its credential's workspace.
 and `not_found`. These routes, like `GET /api/access/me`, do not read the
 `x-ntasks-workspace` header, so a client that sends a workspace the sender no
 longer reaches still gets its list. They are answered beside sign-in, so they
-count against its limit of about 30 requests a minute from one address
+count against its limit of about 30 requests a minute: from one sender when
+the request carries a valid bearer token, and from one address otherwise
 ([Sign-in](sign-in.md#routes)).
 
 A workspace's owners manage its people with four routes in the request's
