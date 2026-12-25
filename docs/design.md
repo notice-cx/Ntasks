@@ -666,7 +666,11 @@ stay, `FieldError` under them says Changed since you opened it, and a Surface
 panel lists the lines that changed, at most 192 px high before it scrolls:
 lines taken out in Text 3 after a minus sign, struck through, and new ones in
 Text after a plus sign. Save then reads Replace with mine. A field nobody
-typed in shows the new text. Links are quiet lines grouped under their relation in Text 3
+typed in shows the new text. When the task cannot be read again, the page
+stays as it was last read, with every form open on it, and a `ReadBanner`
+under the top bar says Couldn't refresh this task, with Retry, or with Sign in
+in a new tab when the session has ended; it stays at the top of the window
+while the page scrolls. Links are quiet lines grouped under their relation in Text 3
 (Waits on, Holds back, Related, Duplicates, Replaces, a pull request, a
 document): a status mark, the id and the title, or for a page outside
 Ntasks its icon, title and host, opening in a new tab. A page's line, and

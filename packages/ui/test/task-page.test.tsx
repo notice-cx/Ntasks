@@ -237,6 +237,65 @@ describe('a task page', () => {
     expect(await screen.findByRole('heading', { name: 'Fix the broken reset link in the welcome email' })).toBeTruthy();
   });
 
+  describe('a reload that fails', () => {
+    const FAILED = "Couldn't refresh this task";
+
+    /** The app on a task whose reads fail with `failure` while it is set, and the reload the page makes by itself. */
+    function openTask(id: string) {
+      const base = createFixtureTasksApi();
+      const reads: { failure: Error | null } = { failure: null };
+      const { queryClient } = renderApp(`/tasks/${id}`, {
+        ...base,
+        task: async (...args) => {
+          if (reads.failure) throw reads.failure;
+          return base.task(...args);
+        },
+      });
+      return { base, reads, reload: () => act(() => queryClient.invalidateQueries()) };
+    }
+    const box = (name: string) => screen.getByRole<HTMLInputElement>('textbox', { name });
+    const type = (name: string, value: string) => fireEvent.change(box(name), { target: { value } });
+
+    it('keeps the page and every text being typed, and says so until a reload works', async () => {
+      const { base, reads, reload } = openTask('web-b2r6');
+      fireEvent.click(await enabledButton('More'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Add link' }));
+      fireEvent.click(await enabledButton('More'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit description' }));
+      const typed = { Description: 'My description.', Comment: 'My comment.', Title: 'My link.' };
+      for (const [name, value] of Object.entries(typed)) type(name, value);
+      const kept = () => Object.fromEntries(Object.keys(typed).map((name) => [name, box(name).value]));
+
+      reads.failure = new ApiError('The store did not answer.', 503, 'unavailable');
+      await reload();
+      const note = (await screen.findByText(FAILED)).closest<HTMLElement>('[role="alert"]')!;
+      expect(screen.getByRole('heading', { name: 'Fix the broken reset link in the welcome email' })).toBeTruthy();
+      expect(kept()).toEqual(typed);
+
+      reads.failure = null;
+      fireEvent.click(within(note).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.queryByText(FAILED)).toBeNull());
+      expect(kept()).toEqual(typed);
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(task(base, 'web-b2r6')?.description).toBe(typed.Description));
+    });
+
+    it('keeps an answer, and offers a sign-in beside the page when the session has ended', async () => {
+      const { reads, reload } = openTask('web-q8n5');
+      fireEvent.click(await enabledButton('Answer'));
+      const answer = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: /^Your answer to/ });
+      fireEvent.change(answer, { target: { value: 'My answer.' } });
+
+      reads.failure = new ApiError('Sign in to see your tasks.', 401, 'sign_in_required');
+      await reload();
+      const note = (await screen.findByText(FAILED)).closest<HTMLElement>('[role="alert"]')!;
+      const signIn = within(note).getByRole('link', { name: 'Sign in' });
+      expect(signIn.getAttribute('href')).toBe(`/sign-in?return=${encodeURIComponent('/tasks/web-q8n5')}`);
+      expect(signIn.getAttribute('target')).toBe('_blank');
+      expect(answer.isConnected && answer.value).toBe('My answer.');
+    });
+  });
+
   it('shows the helper a held task’s holder works through, its work details and its last activity', async () => {
     renderApp('/tasks/web-k3m9.2');
     await screen.findByRole('heading', { level: 1, name: 'Check the sign-in form with a screen reader' });

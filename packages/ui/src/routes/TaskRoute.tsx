@@ -54,7 +54,7 @@ import { EpicBadge } from '../components/EpicBadge';
 import { DecisionImpact } from './tasks/decision-impact';
 import { TaskTimeline, type TimelineEntry } from '../components/TaskTimeline';
 import { TestRun } from '../components/TestRun';
-import { PageSkeleton, ReadFailed } from '../components/surface';
+import { PageSkeleton, ReadBanner, ReadFailed } from '../components/surface';
 import { Badge } from '../components/ui/badge';
 import { LinkedText } from '../components/ui/linked-text';
 import { Button, IconButton } from '../components/ui/button';
@@ -287,7 +287,8 @@ function TaskInWorkspace({ id, named }: { id: string; named: boolean }) {
     />
   );
 
-  if (task !== null && project !== null && detail.data !== undefined && !missing && !detail.isError) {
+  // A reload that fails keeps the page as it was last read, and with it what the person is typing.
+  if (task !== null && task.id === id && project !== null && detail.data !== undefined && !missing) {
     const parent = task.parent ? (epics.find((epic) => epic.id === task.parent) ?? null) : null;
     const parentTitle =
       detail.data.parent?.title ?? parent?.title ?? siblings.find((row) => row.id === task.parent)?.title ?? null;
@@ -304,6 +305,17 @@ function TaskInWorkspace({ id, named }: { id: string; named: boolean }) {
               ? task.title
               : undefined,
           )}
+          notice={
+            detail.isError ? (
+              <ReadBanner
+                title="Couldn't refresh this task"
+                error={detail.error}
+                retrying={detail.isFetching}
+                onRetry={() => void detail.refetch()}
+                data-task-refresh-failed=""
+              />
+            ) : null
+          }
           fetchedAt={detail.dataUpdatedAt || null}
           details={detail.data}
           comments={detail.data.comments}
@@ -397,6 +409,7 @@ function TaskPage({
   task,
   project,
   path,
+  notice,
   fetchedAt,
   details,
   comments,
@@ -415,6 +428,8 @@ function TaskPage({
   task: LiveTask;
   project: TaskArea;
   path: ReactNode;
+  /** A line under the top bar that stays in view, such as that the task could not be read again. */
+  notice: ReactNode;
   /** When this browser received the task's read, by its own clock. */
   fetchedAt: number | null;
   details: LiveTaskDetail;
@@ -841,6 +856,7 @@ function TaskPage({
           {actionsInDetails ? null : nextAction}
         </div>
       </TopBar>
+      {notice === null ? null : <div className="sticky top-0 z-20">{notice}</div>}
       <div
         className="grid flex-1 grid-cols-1 content-start lg:grid-cols-[minmax(0,1fr)_300px] lg:grid-rows-[auto_auto_1fr]"
         data-task-page=""
