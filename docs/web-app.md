@@ -36,6 +36,8 @@ Open **Review decision** or **Review request** to see one request at a time. Rea
 
 To come back to a request at another time, choose **Later** beside **Not now** and pick this evening, tomorrow morning, next week or a time of your own. Only your list changes: the request waits under **Later**, after **Waiting for you**, until that time, or until its due date, a change to what it asks or to its due date, or a higher priority brings it back sooner. Choose **Review now** there to bring it back early. [Review later](concepts.md#review-later)
 
+If the page can’t refresh while you answer, the request and everything typed in it stay, and **Couldn't refresh this page** shows at the top until a refresh works. When an Area has not loaded at all, the note says **Couldn't load every Area**. Choose **Retry** to try again. A step you tick shows as done once the server has it, and a request you answered does not come back. When your session has ended, choose **Sign in**, which opens a new tab. The page refreshes when you return to it.
+
 An approval or request to do steps that is part of a task shows as that task: its row names the task, and the task's page shows the request, with its answers, above what else holds the task up ([Part of its task](concepts.md#part-of-its-task)). A declined action requires a new approval. Reopen an answered request to see the record. An answer relayed from chat shows your words and offers **Dispute**. A completed decision review shows who checked the answer, why and any follow-up work.
 
 <picture>

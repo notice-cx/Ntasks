@@ -113,8 +113,12 @@ export function BoardsProvider({
  * the one project in view is read again with it, and that read takes the
  * project's place. The server also searches task descriptions and acceptance so it
  * finds what no board read holds; the boards' own rows match it meanwhile.
+ *
+ * An Area whose latest read failed counts as not read, so its rows go. A page
+ * that holds what someone is typing passes `keepLast`: such an Area stays as
+ * it last answered, and `refreshFailure` says why it is not current.
  */
-export function useBoard(filters: BoardFilters) {
+export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast?: boolean } = {}) {
   const shared = useContext(BoardsContext);
   if (!shared) throw new Error('useBoard needs a BoardsProvider around it.');
   const fieldProject = fieldsArea(filters, shared.active);
@@ -130,12 +134,12 @@ export function useBoard(filters: BoardFilters) {
   const combined = useMemo(() => {
     const now = fixed ?? Date.now();
     const { catalog, active, keys, boards } = shared;
-    const reads = new Map<string, AreaRead>(
-      keys.map((key, index) => {
-        const board = boards[index];
-        return [key, { data: board?.data, error: board?.error ?? null, fetchedAt: board?.dataUpdatedAt || null }];
-      }),
-    );
+    const areaRead = (query: UseQueryResult<LiveTasksPayload, Error> | undefined, data = query?.data): AreaRead => ({
+      data,
+      error: keepLast && data !== undefined ? null : (query?.error ?? null),
+      fetchedAt: query?.dataUpdatedAt || null,
+    });
+    const reads = new Map(keys.map((key, index) => [key, areaRead(boards[index])]));
     const boardFilters = JSON.parse(filterKey) as BoardFilters;
     let read = readBoard(active, reads, boardFilters, search.found, now);
     if (filtering && fieldProject !== null) {
@@ -144,11 +148,7 @@ export function useBoard(filters: BoardFilters) {
       const included = new Set(data?.tasks.map((task) => task.id));
       read = readBoard(
         active,
-        new Map(reads).set(fieldProject, {
-          data,
-          error: narrowed.error ?? null,
-          fetchedAt: narrowed.dataUpdatedAt || null,
-        }),
+        new Map(reads).set(fieldProject, areaRead(narrowed, data)),
         boardFilters,
         // A text match can come from a description. Keep those matches
         // without bringing rows excluded by the field query back in.
@@ -167,6 +167,10 @@ export function useBoard(filters: BoardFilters) {
     // A refusal for want of sign-in is never one project's: every read gets it, so
     // the page asks for sign-in instead of naming the projects it could not read.
     const signedOut = boards.find((board) => needsSignIn(board.error))?.error ?? null;
+    const inView = new Set(read.projects.map((project) => project.key));
+    const outdated = [...boards.filter((_, index) => inView.has(keys[index]!)), ...(filtering ? [narrowed] : [])].find(
+      (query) => query.isError,
+    );
     const fieldIndex = fieldProject === null ? -1 : keys.indexOf(fieldProject);
     const board = {
       ...read,
@@ -179,6 +183,8 @@ export function useBoard(filters: BoardFilters) {
       fieldTasks: (fieldIndex < 0 ? undefined : boards[fieldIndex]?.data?.tasks) ?? [],
       /** What stops the whole page: the project list's failure, or a board read refused for want of sign-in. */
       readFailure: catalog.isError ? catalog.error : signedOut,
+      /** With `keepLast`, why an Area in view shows an earlier read, or nothing: its latest read's failure. */
+      refreshFailure: keepLast ? (outdated?.error ?? null) : null,
       loading:
         catalog.isPending ||
         (keys.length > 0 && boards.every((board) => board.isPending)) ||
@@ -200,7 +206,7 @@ export function useBoard(filters: BoardFilters) {
     return { board, now };
     // `narrowedVersion` and `search.version` stand for those reads, as `shared` does for the others, and
     // `returns` for the time a decision set aside comes back.
-  }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering, fixed, returns]);
+  }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering, fixed, returns, keepLast]);
   // A board filtered by custom field shows that read's requests, so its times count too.
   useLaterReturns(
     [...shared.boards.map((board) => board.data), ...(filtering ? [narrowed.data] : [])],

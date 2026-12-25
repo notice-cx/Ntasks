@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type Ref } fr
 import { Check, ChevronLeft, ChevronRight, Inbox, SendHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { TaskChoiceKey } from '../api/types';
-import { PageSkeleton, ReadFailed } from '../components/surface';
+import { PageSkeleton, ReadBanner, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
 import { choiceForKey } from '../components/ui/choice';
 import { EmptyState } from '../components/ui/empty-state';
@@ -59,7 +59,8 @@ function returnPath(state: unknown, board: string): string {
  * list's order. A pick, an approval or an answer goes through the same answer
  * as the board's, with the same Undo; Not now passes over a decision without
  * answering it, and Later sets it aside in your own list until a time you pick. `?area=` narrows to one Area and
- * `?task=` opens the request it names.
+ * `?task=` opens the request it names. Once a request is on screen, a read that fails leaves it there, with what is
+ * typed in it.
  */
 export function FocusRoute() {
   const now = useNow();
@@ -96,9 +97,10 @@ export function FocusRoute() {
           : 'Back';
   const start = params.get('task');
   const filters = boardFiltersOf(params, area);
-  const board = useBoard(filters);
+  const board = useBoard(filters, { keepLast: true });
   const tasksById = useMemo(() => new Map(board.allTasks.map((task) => [task.id, task])), [board.allTasks]);
-  const hides = useAnswerHides();
+  // While reads fail, the page keeps an earlier one, which can still list a request answered since.
+  const hides = useAnswerHides({ untilRead: true });
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const requestHeading = useCallback(
     (heading: HTMLHeadingElement | null) => {
@@ -170,32 +172,35 @@ export function FocusRoute() {
     ? handled.get(start)?.confirmed
     : [...handled.values()].findLast((row) => row.confirmed)?.confirmed;
 
+  const unread = board.readFailure ?? board.searchFailure;
+  const failure = unread ?? board.refreshFailure;
+  const reading = board.loading || board.searching;
+  // A first read that fails has nothing to keep. After that, the request on screen can hold a typed answer.
+  const [opened, setOpened] = useState(false);
+  if (!opened && !reading && unread === null && current !== null) setOpened(true);
+  const stopped = opened && current !== null ? null : unread;
+
   let body;
-  if (board.readFailure !== null) {
+  if (stopped !== null) {
     body = (
       <ReadFailed
-        title="Couldn't load your Areas"
-        error={board.readFailure}
+        title={board.readFailure !== null ? "Couldn't load your Areas" : "Couldn't search this queue"}
+        error={stopped}
         retrying={board.fetching}
         onRetry={() => void board.refetch()}
       />
     );
-  } else if (board.searchFailure) {
-    body = (
-      <ReadFailed
-        title="Couldn't search this queue"
-        error={board.searchFailure}
-        retrying={board.fetching}
-        onRetry={() => void board.refetch()}
-      />
-    );
-  } else if (board.loading || board.searching || (direct && current === null && board.pending.length > 0)) {
+  } else if (reading || (direct && current === null && board.pending.length > 0)) {
     body = <PageSkeleton shape="page" />;
   } else if (direct && current === null) {
     body = handledDirectly ? null : (
       <EmptyState
         icon={<Inbox />}
-        title={board.complete ? 'This request is no longer waiting' : 'This request could not be loaded'}
+        title={
+          (board.complete && failure === null) || tasksById.get(start)?.status === 'closed'
+            ? 'This request is no longer waiting'
+            : 'This request could not be loaded'
+        }
         action={
           <Button asChild>
             <Link to={paths.task(start)}>Open task</Link>
@@ -211,7 +216,7 @@ export function FocusRoute() {
           title={
             passed > 0
               ? `${formatInt(passed)} ${passed === 1 ? 'task' : 'tasks'} skipped`
-              : board.complete
+              : board.complete && failure === null
                 ? filters.q ||
                   filters.label ||
                   filters.assignee !== 'all' ||
@@ -298,6 +303,17 @@ export function FocusRoute() {
           </Link>
         </Button>
       </TopBar>
+      {failure !== null && stopped === null ? (
+        <div className="sticky top-0 z-20">
+          <ReadBanner
+            title={board.complete ? "Couldn't refresh this page" : "Couldn't load every Area"}
+            error={failure}
+            retrying={board.fetching}
+            onRetry={() => void board.refetch()}
+            data-focus-refresh-failed=""
+          />
+        </div>
+      ) : null}
       <div className="mx-auto flex w-full max-w-[960px] gap-5 px-4 py-6 sm:px-6 lg:py-10" data-tasks-focus="">
         <div className="mx-auto flex w-full min-w-0 max-w-[640px] flex-col gap-4">
           {confirmed ? <ConfirmedImpact key={confirmed.id} task={confirmed} /> : null}
@@ -631,7 +647,7 @@ function FocusDecision({
                   send();
                 }}
               />
-              <div className="flex items-center justify-end gap-2">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 {notNow}
                 <Button
                   variant="primary"

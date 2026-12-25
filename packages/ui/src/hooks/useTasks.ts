@@ -9,9 +9,10 @@ import {
   useQueries,
   useQuery,
   useQueryClient,
+  type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import type { TaskTemplate } from '@ntasks/domain';
+import { markedStep, type TaskTemplate } from '@ntasks/domain';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -21,6 +22,7 @@ import type {
   Account,
   CloseOptions,
   FieldFilters,
+  LiveTask,
   LiveTaskDetail,
   LiveTasksPayload,
   NewTask,
@@ -305,14 +307,21 @@ export function useDecisionImpact(task: { id: string; project: string }, enabled
  * What every write refreshes: the boards and the task pages. A read already on
  * its way started before the write and may answer with what the server held
  * before it, so it is cancelled first and every refresh is a new read.
+ * `confirmed` puts what the write changed in the reads the pages hold, which
+ * shows it before the new read, or without it when that read fails.
  */
-export function useTaskRefresh(): () => Promise<void> {
+export function useTaskRefresh(): (confirmed?: () => void) => Promise<void> {
   const client = useQueryClient();
-  return useCallback(async () => {
-    const keys = [['tasks'], ['task']];
-    await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
-    await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
-  }, [client]);
+  return useCallback(
+    async (confirmed) => {
+      const keys = [['tasks'], ['task']];
+      await Promise.all(keys.map((queryKey) => client.cancelQueries({ queryKey })));
+      // Only now: a read cancelled on its way goes back to what it held before.
+      confirmed?.();
+      await Promise.all(keys.map((queryKey) => client.invalidateQueries({ queryKey })));
+    },
+    [client],
+  );
 }
 
 /**
@@ -486,9 +495,37 @@ export function useAcceptTask() {
   });
 }
 
+/**
+ * Puts a mark the server took in the reads the pages hold, as the server
+ * records it: the last tick closes the request. Each read keeps its time and
+ * its failure, so a page still says when it is not current.
+ */
+function markHeldStep(client: QueryClient, id: string, marking: StepMarking) {
+  const mark = { by: client.getQueryData<Account>(ACCOUNT_KEY)?.name ?? 'You', at: new Date().toISOString() };
+  const marked = (task: LiveTask): LiveTask => {
+    if (task.id !== id || !task.steps) return task;
+    const steps = task.steps.map((step, index) =>
+      index === marking.step - 1 ? markedStep(step, marking, mark) : step,
+    );
+    const closed = steps.every((step) => step.done !== null);
+    return { ...task, steps, ...(closed ? { status: 'closed', resolution: 'done', closedAt: mark.at } : {}) };
+  };
+  const cache = client.getQueryCache();
+  for (const list of cache.findAll({ queryKey: ['tasks'] })) {
+    const data = list.state.data as { tasks?: readonly LiveTask[] } | undefined;
+    if (Array.isArray(data?.tasks)) list.setState({ data: { ...data, tasks: data.tasks.map(marked) } });
+  }
+  // The same key starts the lists read beside a task's page, such as its closed tasks, which hold no `task`.
+  for (const page of cache.findAll({ queryKey: ['task'] })) {
+    const data = page.state.data as Partial<LiveTaskDetail> | undefined;
+    if (data?.task?.id === id) page.setState({ data: { ...data, task: marked(data.task) } });
+  }
+}
+
 /** Records a person's tick, note or stuck mark on one step of a request to do steps, right away: a tick is undone by unticking. */
 export function useMarkStep() {
   const api = useTasksApi();
+  const client = useQueryClient();
   const refresh = useTaskRefresh();
   return useMutation({
     mutationFn: ({
@@ -498,7 +535,8 @@ export function useMarkStep() {
       ...marking
     }: { id: string; project: string; proposalVersion: string | null } & StepMarking) =>
       api.markStep(id, project, marking, { proposalVersion }),
-    onSuccess: () => refresh(),
+    onSuccess: (_, { id, project: _project, proposalVersion: _version, ...marking }) =>
+      refresh(() => markHeldStep(client, id, marking)),
   });
 }
 
@@ -806,14 +844,14 @@ export function useKeptAnswers(): void {
 /**
  * Whether a task's row stays hidden while its answer waits or is on its way.
  * The function is a new one whenever the queue changes, so what a page works
- * out from it can be kept until then.
+ * out from it can be kept until then. `untilRead` is the queue's (`lib/answer-queue.ts`).
  */
-export function useAnswerHides(): (id: string, fetchedAt: number | null) => boolean {
+export function useAnswerHides({ untilRead = false } = {}): (id: string, fetchedAt: number | null) => boolean {
   const queue = useAnswerQueue();
   const { workspaceId } = useWorkspace().workspace;
   const version = useSyncExternalStore(queue.subscribe, queue.version, queue.version);
   return useMemo(
-    () => (id: string, fetchedAt: number | null) => queue.hides(workspaceId, id, fetchedAt),
-    [queue, workspaceId, version],
+    () => (id: string, fetchedAt: number | null) => queue.hides(workspaceId, id, fetchedAt, untilRead),
+    [queue, workspaceId, version, untilRead],
   );
 }

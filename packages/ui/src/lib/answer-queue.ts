@@ -54,8 +54,10 @@ export interface AnswerQueue {
    * its way, or was sent after the read the page shows. `fetchedAt` is when this
    * browser received that read, by this browser's clock, the same clock the
    * send is timed by; the server's own read time could be behind or ahead.
+   * `untilRead` hides a sent answer's task until a later read, however long
+   * that takes: for a page that goes on showing its last read while reads fail.
    */
-  hides(workspace: string, id: string, fetchedAt: number | null): boolean;
+  hides(workspace: string, id: string, fetchedAt: number | null, untilRead?: boolean): boolean;
   subscribe(listener: () => void): () => void;
   version(): number;
   /** Send or keep what the server has not confirmed when the page is leaving; the returned function stops. */
@@ -151,11 +153,9 @@ export function createAnswerQueue(): AnswerQueue {
         next();
         const at = Date.now();
         sentAt.set(key, at);
-        // Forgotten when the hiding ends, even for a task no list draws again.
+        // Pages are drawn again when the hiding ends. The time stays, for a page that hides until a later read.
         setTimeout(() => {
-          if (sentAt.get(key) !== at) return;
-          sentAt.delete(key);
-          emit();
+          if (sentAt.get(key) === at) emit();
         }, HIDE_AFTER_SEND_MS);
         emit();
         onSent?.();
@@ -182,17 +182,17 @@ export function createAnswerQueue(): AnswerQueue {
     for (const entry of entries.filter((row) => row.stage === 'undo')) sendNow(entry);
   }
 
-  function hides(workspace: string, id: string, fetchedAt: number | null): boolean {
+  function hides(workspace: string, id: string, fetchedAt: number | null, untilRead = false): boolean {
     const key = keyOf(workspace, id);
     if (entries.some((entry) => entry.key === key)) return true;
     const sent = sentAt.get(key);
     if (sent === undefined) return false;
-    // A read received after the send shows what the server now holds, and a
-    // send long past stops hiding even if no read followed it.
-    if ((fetchedAt !== null && fetchedAt > sent) || Date.now() - sent > HIDE_AFTER_SEND_MS) {
+    // A read received after the send shows what the server now holds.
+    if (fetchedAt !== null && fetchedAt > sent) {
       sentAt.delete(key);
       return false;
     }
+    if (!untilRead && Date.now() - sent > HIDE_AFTER_SEND_MS) return false;
     return fetchedAt !== null;
   }
 

@@ -94,6 +94,7 @@ export function DecisionImpact({
           error={impact.error}
           retrying={impact.isFetching}
           onRetry={() => void (impact.isFetchNextPageError ? impact.fetchNextPage() : impact.refetch())}
+          keepsPage
         />
       ) : null}
       {impact.hasNextPage && !impact.isError ? (

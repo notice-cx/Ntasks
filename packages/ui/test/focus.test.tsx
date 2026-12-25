@@ -1,10 +1,12 @@
+import { focusManager } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectId } from '@ntasks/domain';
 import { App } from '@/App';
+import { ApiError, type TasksApi } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
-import { UNDO_WINDOW_MS } from '@/lib/answer-queue';
+import { HIDE_AFTER_SEND_MS, UNDO_WINDOW_MS } from '@/lib/answer-queue';
 import { appPaths } from '@/lib/paths';
 import { enabledButton, renderApp } from './render';
 
@@ -22,6 +24,7 @@ describe('focus', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+    focusManager.setFocused(undefined);
   });
 
   it('takes the decisions one at a time, with keys for each answer', async () => {
@@ -280,6 +283,168 @@ describe('focus', () => {
     expect(await screen.findByText('This request is no longer waiting')).toBeTruthy();
     expect(current()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+  });
+
+  describe('a read that fails', () => {
+    const FAILED = "Couldn't refresh this page";
+    const down = new ApiError('The store did not answer.', 503, 'unavailable');
+    const signedOut = new ApiError('Sign in to see your tasks.', 401, 'sign_in_required');
+
+    /** Focus at `address`, where each read named in `failing` fails as it says, and the reload the page makes by itself. */
+    function openFocus(
+      address: string,
+      failing: Partial<Record<'projects' | 'web' | 'docs' | 'search' | 'impact', Error>> = {},
+    ) {
+      const base = createFixtureTasksApi();
+      const api: TasksApi = {
+        ...base,
+        projects: async (...args) => {
+          if (failing.projects) throw failing.projects;
+          return base.projects(...args);
+        },
+        board: async (project, ...rest) => {
+          const failure = failing[project as 'web' | 'docs'];
+          if (failure) throw failure;
+          return base.board(project, ...rest);
+        },
+        search: async (...args) => {
+          if (failing.search) throw failing.search;
+          return base.search(...args);
+        },
+        decisionImpact: async (...args) => {
+          if (failing.impact) throw failing.impact;
+          return base.decisionImpact!(...args);
+        },
+      };
+      const { queryClient, unmount } = renderApp(`/tasks/focus${address}`, api);
+      return {
+        base,
+        failing,
+        reload: () => act(() => queryClient.invalidateQueries()),
+        /** Opens the page again over what this browser already read. */
+        reopen: () => {
+          unmount();
+          renderApp(`/tasks/focus${address}`, api, queryClient);
+        },
+      };
+    }
+    const answerBox = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer to web-q8n5' });
+    async function typeAnswer() {
+      const box = await answerBox();
+      await waitFor(() => expect(box.disabled).toBe(false));
+      fireEvent.change(box, { target: { value: 'Ship it on Monday.' } });
+      return box;
+    }
+    const note = async () => (await screen.findByText(FAILED)).closest<HTMLElement>('[role="alert"]')!;
+
+    it.each([
+      ['the Area list', '?task=web-q8n5', 'projects'],
+      ["the Area's tasks", '?task=web-q8n5', 'web'],
+      ['the search', '?task=web-q8n5&q=web-q8n5', 'search'],
+    ] as const)('keeps the request and the typed answer when %s cannot reload', async (_, address, read) => {
+      const { failing, reload } = openFocus(address);
+      const box = await typeAnswer();
+
+      failing[read] = down;
+      await reload();
+      const shown = await note();
+      expect(await answerBox()).toBe(box);
+      expect(box.value).toBe('Ship it on Monday.');
+      expect(box.disabled).toBe(false);
+
+      delete failing[read];
+      fireEvent.click(within(shown).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(screen.queryByText(FAILED)).toBeNull());
+      expect(await answerBox()).toBe(box);
+      expect(box.value).toBe('Ship it on Monday.');
+    });
+
+    it('keeps the typed answer through a sign-in in another tab', async () => {
+      const { failing, reload } = openFocus('?task=web-q8n5');
+      const box = await typeAnswer();
+      const ended = ['projects', 'web', 'docs', 'impact'] as const;
+      for (const read of ended) failing[read] = signedOut;
+      await reload();
+      await note();
+      // The note's, and the one in place of the affected tasks beside the answer.
+      const links = screen.getAllByRole('link', { name: 'Sign in' });
+      expect(links.map((link) => link.getAttribute('target'))).toEqual(['_blank', '_blank']);
+      expect(await answerBox()).toBe(box);
+      expect(box.value).toBe('Ship it on Monday.');
+
+      focusManager.setFocused(false);
+      for (const read of ended) delete failing[read];
+      act(() => focusManager.setFocused(true));
+      await waitFor(() => expect(screen.queryByRole('link', { name: 'Sign in' })).toBeNull());
+      expect(screen.queryByText(FAILED)).toBeNull();
+      expect(await answerBox()).toBe(box);
+      expect(box.value).toBe('Ship it on Monday.');
+    });
+
+    it('does not ask again for an answer the server took while the lists cannot reload', async () => {
+      const { base, failing } = openFocus('');
+      const approve = await enabledButton('Approve');
+      expect(current()).toBe('web-g7p2');
+      failing.web = down;
+      fireEvent.click(approve);
+      await act(async () => {
+        vi.advanceTimersByTime(UNDO_WINDOW_MS + 10);
+      });
+      await waitFor(() => expect(task(base, 'web-g7p2')?.status).toBe('closed'));
+      await note();
+      await act(async () => {
+        vi.advanceTimersByTime(HIDE_AFTER_SEND_MS + 1_000);
+      });
+      // Not now draws the page again, after the time a sent answer hides its request for.
+      fireEvent.keyDown(window, { key: 'ArrowRight' });
+      await waitFor(() => expect(current()).not.toBe('web-d4x1'));
+      expect(current()).not.toBe('web-g7p2');
+      expect(screen.queryByText('Nothing is waiting for you')).toBeNull();
+      // Nor after leaving the page and coming back.
+      fireEvent.click(screen.getByRole('link', { name: 'Back to queue' }));
+      await waitFor(() => expect(document.querySelector('[data-tasks-focus]')).toBeNull());
+      fireEvent.keyDown(window, { key: 'f' });
+      await note();
+      expect(current()).toBe('web-d4x1');
+    });
+
+    it('keeps the typed answer when the page opened on an earlier read and the next one fails too', async () => {
+      const { failing, reload, reopen } = openFocus('?task=web-q8n5');
+      await answerBox();
+      failing.web = down;
+      await reload();
+      reopen();
+      const box = await typeAnswer();
+      await note();
+      failing.projects = down;
+      await reload();
+      await note();
+      expect(await answerBox()).toBe(box);
+      expect(box.value).toBe('Ship it on Monday.');
+    });
+
+    it('offers Retry for an Area that never loaded', async () => {
+      const { failing } = openFocus('?project=docs', { docs: down });
+      expect(await screen.findByText('Nothing waiting in the Areas that could be read')).toBeTruthy();
+      const shown = screen.getByText("Couldn't load every Area").closest<HTMLElement>('[role="alert"]')!;
+      delete failing.docs;
+      fireEvent.click(within(shown).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(current()).toBe('docs-r4s9'));
+      expect(screen.queryByText("Couldn't load every Area")).toBeNull();
+    });
+
+    it.each([
+      ['the Area list', '?task=web-q8n5', 'projects', "Couldn't load your Areas"],
+      ['the search', '?task=web-q8n5&q=web-q8n5', 'search', "Couldn't search this queue"],
+    ] as const)('shows the error with Retry when %s never loaded', async (_, address, read, title) => {
+      const { failing } = openFocus(address, { [read]: down });
+      expect(await screen.findByText(title)).toBeTruthy();
+      expect(current()).toBeNull();
+      expect(screen.queryByText(FAILED)).toBeNull();
+      delete failing[read];
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await answerBox()).toBeTruthy();
+    });
   });
 
   it('lets a read-only sign-in see the request without approving it', async () => {
