@@ -81,23 +81,9 @@ import { verificationOf } from './engine/verification.ts';
 export interface WriteContext extends Reader {
   /** The current time as UTC ISO 8601 text. */
   readonly now: () => string;
-  /** Called once an answer to an approval that gates a pull request has
-   * landed; the task store posts it on GitHub (approval-github.ts). */
-  readonly approvalAnswered?: (answer: ApprovalAnswer) => Promise<void>;
-}
-
-/** An answer to an approval that gates a pull request, as it landed. */
-export interface ApprovalAnswer {
-  /** The approval as the answer left it. */
-  readonly gate: Task;
-  /** The pull request it gates (gatedPullRequest). */
-  readonly pullRequest: string;
-  /** Approved, done by the person themselves, declined, or a relayed approval withdrawn by a dispute. */
-  readonly answer: 'approved' | 'performed' | 'declined' | 'withdrawn';
-  /** The person whose answer it is. */
-  readonly by: string;
-  /** The agent that relayed it; null for a person's own answer in the web app or a connected app. */
-  readonly relayedBy: string | null;
+  /** Called with the approval's id once an answer to one that gates a pull
+   * request has landed; the task store posts it on GitHub (approval-github.ts). */
+  readonly approvalAnswered?: (gateId: string) => Promise<void>;
 }
 
 /** What a write's retry record is kept under. */

@@ -462,7 +462,7 @@ async function graphql(
     body: JSON.stringify({ query, variables }),
     signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
   }).catch(() => null);
-  if (response === null || response.status === 429 || response.status >= 500) {
+  if (response === null || retryable(response)) {
     await response?.body?.cancel();
     return RETRY;
   }
@@ -473,6 +473,7 @@ async function graphql(
   const errors = at(body, 'errors');
   if (Array.isArray(errors) && errors.length > 0) {
     const first: unknown = errors[0];
+    if (at(first, 'type') === 'RATE_LIMITED') return RETRY;
     return refusalOf(at(first, 'message'), at(first, 'type') === 'FORBIDDEN');
   }
   return { data: at(body, 'data') };
@@ -577,7 +578,7 @@ export async function commentOnPullRequest(
     body: JSON.stringify({ body }),
     signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
   }).catch(() => null);
-  if (response === null || response.status === 429 || response.status >= 500) {
+  if (response === null || retryable(response)) {
     await response?.body?.cancel();
     return UNCONFIRMED;
   }
@@ -587,4 +588,40 @@ export async function commentOnPullRequest(
   }
   const answer: unknown = await response.json().catch(() => null);
   return refusalOf(at(answer, 'message'));
+}
+
+/** How far GitHub's clock may run behind this one, when a comment is looked for by the time it was asked for. */
+const CLOCK_MS = 60_000;
+
+/**
+ * Whether the app `appId` already posted a comment starting with `start` on
+ * the pull request `number` of `repository` since `since`, among the first
+ * 100 posted since then; RETRY when GitHub does not list them.
+ */
+export async function commentedOnPullRequest(
+  token: string,
+  repository: string,
+  number: number,
+  appId: number,
+  start: string,
+  since: string,
+): Promise<boolean | typeof RETRY> {
+  const from = new Date(Date.parse(since) - CLOCK_MS).toISOString();
+  const query = new URLSearchParams({ since: from, per_page: '100' }).toString();
+  const response = await fetch(`${API}/repos/${repository}/issues/${number}/comments?${query}`, {
+    headers: { ...HEADERS, authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
+  }).catch(() => null);
+  if (response?.status !== 200) {
+    await response?.body?.cancel();
+    return RETRY;
+  }
+  const comments: unknown = await response.json().catch(() => null);
+  if (!Array.isArray(comments)) return RETRY;
+  return comments.some((comment: unknown) => {
+    const body = at(comment, 'body');
+    return (
+      at(comment, 'performed_via_github_app', 'id') === appId && typeof body === 'string' && body.startsWith(start)
+    );
+  });
 }

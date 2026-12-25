@@ -319,9 +319,24 @@ export interface TaskWrite {
    * assignment under the holder's name. Only with `comment` and no `set`;
    * it changes no work details. Internal. */
   readonly commentThrough?: { readonly actorFor: string | null; readonly session: string | null };
+  /** The answer this write records on an approval that gates a pull request,
+   * kept with it until GitHub was told. Internal. */
+  readonly answered?: ApprovalAnswer;
   /** Changes to other tasks of the same Area, in the same batch: a decision
    * on an approval that also tells, or hands back, the tasks waiting on it. */
   readonly others?: readonly OtherTaskWrite[];
+}
+
+/** An answer to an approval that gates a pull request, which is posted there once it lands. */
+export interface ApprovalAnswer {
+  /** The pull request it gates, as its URL on GitHub. */
+  readonly pullRequest: string;
+  /** Approved, done by the person themselves, declined, or a relayed approval withdrawn by a dispute. */
+  readonly answer: 'approved' | 'performed' | 'declined' | 'withdrawn';
+  /** The person whose answer it is. */
+  readonly by: string;
+  /** The agent that relayed it; null for a person's own answer in the web app or a connected app. */
+  readonly relayedBy: string | null;
 }
 
 /**

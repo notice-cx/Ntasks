@@ -52,7 +52,7 @@ import { closeMerged, deployOpenGitHubMerges, neverClosedByMerge, type WriteCont
  * the 50 requests to other servers that one invocation may make on the free
  * plan.
  */
-const REQUESTS = 45;
+export const REQUESTS = 45;
 
 /** What a check did: how many tasks it moved, and whether GitHub missed a read that another try may answer. */
 export interface GitHubCheck {

@@ -20,23 +20,17 @@ import { NEXT_LABEL, nextPlacementOf } from '@ntasks/domain';
 import { DurableObject } from 'cloudflare:workers';
 import { signInSecrets, storedOrigin } from '../access/config.ts';
 import { serveApi } from '../api.ts';
-import { tellGitHub } from '../approval-github.ts';
+import { tellGitHub, TELL_REQUESTS } from '../approval-github.ts';
 import type { Principal } from '../auth.ts';
 import { reportDelivery } from '../delivery.ts';
 import { deliverySignal } from '../engine/validate.ts';
 import { createEngine, type StoreEngine } from '../engine/index.ts';
-import { checkGitHubWork, type DeployScan } from '../github-check.ts';
+import { checkGitHubWork, REQUESTS, type DeployScan } from '../github-check.ts';
 import { heldBy, runTaskTool, type ToolAnswer } from '../mcp/server.ts';
 import { endNextPlaces } from '../next-ends.ts';
 import { returnParked } from '../parked.ts';
 import { Refused } from '../refused.ts';
-import {
-  closeMerged,
-  deployOpenGitHubMerges,
-  fromEngine,
-  type ApprovalAnswer,
-  type MergeCloses,
-} from '../task-writes.ts';
+import { closeMerged, deployOpenGitHubMerges, fromEngine, type MergeCloses } from '../task-writes.ts';
 import { storeName, type Workspace } from '../workspaces.ts';
 import { readBackupPage, type BackupAnswer } from './backup.ts';
 import { cachedReads } from './cache.ts';
@@ -44,6 +38,7 @@ import { abortLoad, beginLoad, commitLoad, stageRows, type LoadAnswer } from './
 import { loadRows, readRows, type ImportResult } from './import.ts';
 import { migrate } from './schema.ts';
 import { newMeter, objectDatabase, type Meter } from './sqlite.ts';
+import { untoldAnswer, untoldAnswers, updateUntold, type UntoldAnswer } from './untold.ts';
 
 /** The bindings a workspace's store is reached through. */
 export interface StoreBinding {
@@ -56,9 +51,11 @@ const CHECK_DELAY_MS = 5_000;
 const MINUTE_MS = 60_000;
 /**
  * How long the store waits to ask GitHub again after a check in which GitHub
- * missed a read of merged work: the first retry waits the first delay, and
- * every retry after the last delay waits the last. A deploy check stops
- * retrying after a day from its merge, late close or open merge observation.
+ * missed a read of merged work, or an attempt at posting an approval's answer
+ * it did not confirm: the first retry waits the first delay, and every retry
+ * after the last delay waits the last. A deploy check stops retrying after a
+ * day from its merge, late close or open merge observation, and an answer
+ * after a day from when it was given.
  */
 export const GITHUB_RETRY_DELAYS_MS: readonly number[] = Object.freeze([
   MINUTE_MS,
@@ -71,6 +68,16 @@ const PARK_RETRY_MS = 60 * MINUTE_MS;
 /** The storage key of how many checks in a row GitHub missed a read in. */
 const GITHUB_RETRIES = 'githubRetries';
 const GITHUB_DEPLOY_CONTINUATION = 'githubDeployContinuation';
+
+/** The most answers to approvals one alarm posts on GitHub, so its requests stay within one check's. */
+const ANSWERS_PER_ALARM = Math.floor(REQUESTS / TELL_REQUESTS);
+
+/**
+ * When the next attempt at posting an answer on GitHub is due. The first is
+ * made as it lands; one that did not end was interrupted once the first
+ * delay, which is longer than its requests may take together, has passed.
+ */
+const dueAt = (answer: UntoldAnswer): number => answer.notBefore ?? Date.parse(answer.at) + GITHUB_RETRY_DELAYS_MS[0]!;
 
 interface GitHubDeployContinuation extends DeployScan {
   readonly retry: boolean;
@@ -156,6 +163,9 @@ export class TaskStore extends DurableObject<Env> {
         return area;
       },
       writeTask: async (...args: Parameters<TaskEngine['writeTask']>) => {
+        // Set before the answer lands, so that one a stop leaves untold is always followed by an alarm.
+        if (args[2].answered !== undefined)
+          await this.#alarmBy(Date.now() + GITHUB_RETRY_DELAYS_MS[0]! + CHECK_DELAY_MS);
         const result = await checked(await engine.writeTask(...args));
         // A write can close other tasks of its Area beside its own, which may wait on GitHub as well.
         const [areaId, , write] = args;
@@ -186,16 +196,17 @@ export class TaskStore extends DurableObject<Env> {
     if (set === null || set > at) await this.ctx.storage.setAlarm(at);
   }
 
-  /** Sets the alarm for the earliest date a parked task waits for or a place in Next ends at. Each kind waits
-   * no sooner than its own `notBefore`, so a refused return backs off without holding up a due end, and the
-   * other way round. */
+  /** Sets the alarm for the earliest date a parked task waits for, a place in Next ends at or an answer to an
+   * approval is posted on GitHub again. Each of the first two waits no sooner than its own `notBefore`, so a
+   * refused return backs off without holding up a due end, and the other way round. */
   async #armTimedWork(notBefore: { readonly parks?: number; readonly ends?: number } = {}): Promise<void> {
+    const answers = untoldAnswers(this.ctx.storage).map(dueAt);
     const kinds: [string | null, number][] = [
       [await this.#tasks.nextParkReturn(), notBefore.parks ?? 0],
       [await this.#tasks.nextNextEnd(), notBefore.ends ?? 0],
     ];
     const due = kinds.flatMap(([time, after]) => (time === null ? [] : [Math.max(Date.parse(time), after)]));
-    if (due.length > 0) await this.#alarmBy(Math.min(...due));
+    if (due.length + answers.length > 0) await this.#alarmBy(Math.min(...due, ...answers));
   }
 
   /** The workspace this store holds, from its name (storeName); null for an object no workspace names. */
@@ -204,10 +215,18 @@ export class TaskStore extends DurableObject<Env> {
     return name?.startsWith('workspace:') ? name.slice('workspace:'.length) : null;
   }
 
-  /** Posts an answer to an approval that gates a pull request on GitHub, once it landed (approval-github.ts). */
-  readonly #approvalAnswered = async (answer: ApprovalAnswer): Promise<void> => {
+  /** Posts the untold answer to the approval `gateId` on its pull request (approval-github.ts), and keeps it for a
+   * later alarm when GitHub did not answer. */
+  readonly #approvalAnswered = async (gateId: string): Promise<void> => {
     const workspaceId = this.#workspaceId();
-    if (workspaceId !== null) await tellGitHub(this.env, workspaceId, this.tasks, answer);
+    const answer = untoldAnswer(this.ctx.storage, gateId);
+    if (workspaceId === null || answer === undefined) return;
+    const keep = (progress: Partial<UntoldAnswer> | null) => updateUntold(this.ctx.storage, answer, progress);
+    if (await tellGitHub(this.env, workspaceId, this.tasks, answer, keep)) return keep(null);
+    const tries = answer.tries ?? 0;
+    const delay = GITHUB_RETRY_DELAYS_MS[Math.min(tries, GITHUB_RETRY_DELAYS_MS.length - 1)]!;
+    keep({ tries: tries + 1, notBefore: Date.now() + delay });
+    await this.#alarmBy(Date.now() + delay);
   };
 
   /** Asks GitHub about the workspace's waiting work now, as when an owner installs the workspace's GitHub App (github.ts). */
@@ -220,7 +239,9 @@ export class TaskStore extends DurableObject<Env> {
    * whose date has come to open (parked.ts) and takes out of Next the tasks
    * whose place there ended (next-ends.ts); a refused change waits
    * PARK_RETRY_MS, so one task the engine refuses cannot keep the alarm
-   * firing. Then it asks GitHub about waiting work (askGitHub). An alarm set
+   * firing. Then it posts the answers to approvals that GitHub was not told
+   * of, or with none due asks GitHub about waiting work (askGitHub), which
+   * otherwise waits for the next alarm and its own requests. An alarm set
    * for timed work can ask GitHub sooner than its own schedule would have,
    * which only asks the same questions earlier.
    */
@@ -238,8 +259,11 @@ export class TaskStore extends DurableObject<Env> {
     });
     const backoff = (run: { readonly refused: readonly string[] } | null) =>
       run === null || run.refused.length > 0 ? Date.now() + PARK_RETRY_MS : 0;
+    const untold = untoldAnswers(this.ctx.storage).filter((answer) => dueAt(answer) <= Date.now());
     try {
-      await this.#askGitHub(workspaceId);
+      for (const { gateId } of untold.slice(0, ANSWERS_PER_ALARM)) await this.#approvalAnswered(gateId);
+      if (untold.length > 0) await this.#checkGitHubIn(CHECK_DELAY_MS);
+      else await this.#askGitHub(workspaceId);
     } finally {
       await this.#armTimedWork({ parks: backoff(parks), ends: backoff(ends) });
     }

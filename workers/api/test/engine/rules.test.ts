@@ -230,6 +230,7 @@ it('keeps review and direct approval separate and binds duplicate retirement to 
   const db = storeDatabase();
   const concurrent = createEngine({
     prepare: db.prepare.bind(db),
+    keep: db.keep.bind(db),
     async batch<T>(statements: Parameters<typeof db.batch>[0]) {
       await tasks.writeTask(area, decision.id, { expectedVersion: approved.task.version, reopen: true }, OWNER);
       return db.batch<T>(statements);

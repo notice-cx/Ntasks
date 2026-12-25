@@ -55,7 +55,6 @@ import {
   recorded,
   retryOf,
   revisedAcceptance,
-  type ApprovalAnswer,
   type RetryRequest,
   type WriteContext,
   type Written,
@@ -1532,23 +1531,16 @@ export function maintenanceWrite(input: MaintenanceInput): TaskWrite | null {
 // ─── Running them ─────────────────────────────────────────────────────────────
 
 /**
- * The answer `write` recorded on an approval that gates a pull request, as
- * approvalAnswered takes it: `person` is whose answer it is, and `relayedBy`
- * the agent that relayed it. Null when the write landed no new answer, as a
- * replay or a retirement does, or the approval gates no pull request.
+ * `write`, naming the answer it records when `task` is an approval that gates
+ * a pull request, so the store keeps it to post there: `person` is whose
+ * answer it is, and `relayedBy` the agent that relays it. A write that
+ * records no answer, as a retirement does, is left as it is.
  */
-function landedAnswer(
-  result: WriteResult,
-  write: TaskWrite | null,
-  person: string,
-  relayedBy: string | null,
-): ApprovalAnswer | null {
+function answering(task: Task, write: TaskWrite | null, person: string, relayedBy: string | null): TaskWrite | null {
   const record = write?.metadata?.[MAINTENANCE];
-  const gate = result.task;
-  if (result.replayed || write?.correctApprovalClose !== undefined || !isRecord(record) || gate.type !== 'gate')
-    return null;
-  const pullRequest = gatedPullRequest(gate);
-  if (pullRequest === null) return null;
+  const pullRequest = gatedPullRequest(task);
+  if (write === null || write.correctApprovalClose !== undefined || !isRecord(record) || pullRequest === null)
+    return write;
   // A dispute keeps the record it withdraws, marked disputed.
   // A person's own approval is recorded as answer, an approval an agent relays as approved.
   const answer = isRecord(record.disputed)
@@ -1560,12 +1552,12 @@ function landedAnswer(
         : record.action === 'declined'
           ? 'declined'
           : null;
-  return answer === null ? null : { gate, pullRequest, answer, by: person, relayedBy };
+  return answer === null ? write : { ...write, answered: { pullRequest, answer, by: person, relayedBy } };
 }
 
-/** Hands a landed answer to the context's approvalAnswered, which posts it on GitHub. */
-async function told(context: WriteContext, answer: ApprovalAnswer | null): Promise<void> {
-  if (answer !== null) await context.approvalAnswered?.(answer);
+/** Has the store post an answer that `write` landed on GitHub now. A replayed write landed none. */
+async function told(context: WriteContext, result: WriteResult, write: TaskWrite | null): Promise<void> {
+  if (write?.answered !== undefined && !result.replayed) await context.approvalAnswered?.(result.task.id);
 }
 
 /** What a decision on `task` reads besides it, in one read of the tasks it touches. */
@@ -1637,16 +1629,17 @@ async function decide(
     const proposalVersion = await proposalVersionOf(current);
     if (shown !== undefined && shown !== proposalVersion) throw changedSinceShown(current.id);
     const around = await surroundings(context, project, current);
-    planned.write = plan(current, around, {
+    const write = plan(current, around, {
       actor: actor.name,
       at: context.now(),
       proposalVersion,
       workspaceOwner: principal.kind === 'person' && principal.scopes.includes(SCOPES.manage),
       ...(principal.app === undefined ? {} : { app: principal.app }),
     });
+    planned.write = answering(current, write, actor.name, null);
     return planned.write;
   });
-  await told(context, landedAnswer(result, planned.write, actor.name, null));
+  await told(context, result, planned.write);
   return { project, result };
 }
 
@@ -1875,7 +1868,7 @@ export async function reconcileTask(
       operation.duplicateOf === undefined ? null : context.engine.getTask(project.id, operation.duplicateOf),
       proposalVersionOf(current),
     ]);
-    planned.write = maintenanceWrite({
+    const write = maintenanceWrite({
       ...around,
       operation,
       task: current,
@@ -1886,9 +1879,10 @@ export async function reconcileTask(
       person: context.principal.person ?? null,
       at: context.now(),
     });
+    planned.write = answering(current, write, owner, actor.name);
     return planned.write;
   });
-  await told(context, landedAnswer(result, planned.write, owner, actor.name));
+  await told(context, result, planned.write);
   return { project, result };
 }
 

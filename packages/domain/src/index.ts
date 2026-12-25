@@ -157,6 +157,7 @@ export {
 export type {
   ActionRequest,
   Actor,
+  ApprovalAnswer,
   ApprovalRequest,
   BoardQuery,
   ReadyTaskPageQuery,
