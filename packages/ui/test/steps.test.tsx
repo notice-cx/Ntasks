@@ -3,7 +3,7 @@
 // mark steps is offered.
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TasksApi } from '@/api/client';
+import { ApiError, type TasksApi } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
 import type { StepMarking } from '@/api/types';
 import { FIXTURE_ACTOR } from '@/api/fixture-data';
@@ -131,6 +131,43 @@ describe('a request to do steps, on its page', () => {
     await waitFor(() => expect((first as HTMLButtonElement).disabled).toBe(true));
     expect(((await screen.findByRole('button', { name: 'Did it myself' })) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByRole('button', { name: 'Stuck here' })).toBeNull();
+  });
+});
+
+describe('a step marked while its reload fails', () => {
+  it.each(['/tasks/web-g7p2', '/tasks/focus?task=web-g7p2'])('shows the marks the server took on %s', async (path) => {
+    const fixture = asked();
+    let down = false;
+    const reads = async <T,>(read: () => Promise<T>): Promise<T> => {
+      if (down) throw new ApiError('The store did not answer.', 503, 'unavailable');
+      return read();
+    };
+    renderApp(path, {
+      ...fixture,
+      board: (...args) => reads(() => fixture.board(...args)),
+      task: (...args) => reads(() => fixture.task(...args)),
+    });
+    await box(1);
+    const first = screen.getAllByRole('listitem').find((item) => item.dataset.step === '1')!;
+    fireEvent.click(within(first).getByRole('button', { name: 'Add note' }));
+    const note = within(first).getByRole('textbox', { name: 'Note on step 1' });
+    fireEvent.change(note, { target: { value: 'Kept on the second disk.' } });
+    down = true;
+    fireEvent.keyDown(note, { key: 'Enter' });
+    expect(await within(first).findByText('Note: Kept on the second disk.', { exact: false })).toBeTruthy();
+    expect(await screen.findByText(/^Couldn't refresh this (page|task)$/)).toBeTruthy();
+
+    fireEvent.click(await box(1));
+    await waitFor(() => expect(first.dataset.stepState).toBe('done'));
+    expect(within(first).getByText(`Done by ${FIXTURE_ACTOR}`, { exact: false })).toBeTruthy();
+    fireEvent.click(await box(2));
+    await waitFor(() => expect(gate(fixture).steps![1]!.done).not.toBeNull());
+    fireEvent.click(await box(3));
+    // The last tick closes the request, so nothing is left to press.
+    await waitFor(() => expect(gate(fixture).status).toBe('closed'));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Did it myself' })).toBeNull());
+    expect(screen.queryAllByRole('button', { name: 'Add note' })).toEqual([]);
+    if (path.includes('focus')) expect(screen.getByText('This request is no longer waiting')).toBeTruthy();
   });
 });
 

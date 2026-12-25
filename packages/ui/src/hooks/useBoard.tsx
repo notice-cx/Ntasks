@@ -169,7 +169,7 @@ export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast
     const signedOut = boards.find((board) => needsSignIn(board.error))?.error ?? null;
     const inView = new Set(read.projects.map((project) => project.key));
     const outdated = [...boards.filter((_, index) => inView.has(keys[index]!)), ...(filtering ? [narrowed] : [])].find(
-      (query) => query.isError && query.data !== undefined,
+      (query) => query.isError,
     );
     const fieldIndex = fieldProject === null ? -1 : keys.indexOf(fieldProject);
     const board = {
@@ -183,7 +183,7 @@ export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast
       fieldTasks: (fieldIndex < 0 ? undefined : boards[fieldIndex]?.data?.tasks) ?? [],
       /** What stops the whole page: the project list's failure, or a board read refused for want of sign-in. */
       readFailure: catalog.isError ? catalog.error : signedOut,
-      /** With `keepLast`, why the rows of an Area in view are from an earlier read: its latest read's failure. */
+      /** With `keepLast`, why an Area in view shows an earlier read, or nothing: its latest read's failure. */
       refreshFailure: keepLast ? (outdated?.error ?? null) : null,
       loading:
         catalog.isPending ||

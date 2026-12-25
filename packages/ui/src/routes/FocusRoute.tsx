@@ -99,7 +99,8 @@ export function FocusRoute() {
   const filters = boardFiltersOf(params, area);
   const board = useBoard(filters, { keepLast: true });
   const tasksById = useMemo(() => new Map(board.allTasks.map((task) => [task.id, task])), [board.allTasks]);
-  const hides = useAnswerHides();
+  // While reads fail, the page keeps an earlier one, which can still list a request answered since.
+  const hides = useAnswerHides({ untilRead: true });
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(() => new Set());
   const requestHeading = useCallback(
     (heading: HTMLHeadingElement | null) => {
@@ -108,20 +109,12 @@ export function FocusRoute() {
     [start],
   );
   const [handled, setHandled] = useState<
-    ReadonlyMap<
-      string,
-      { previous: string | null; next: string | null; confirmed: BoardTask | null; confirmedAt: number }
-    >
+    ReadonlyMap<string, { previous: string | null; next: string | null; confirmed: BoardTask | null }>
   >(() => new Map());
 
   const fetchedAt = (task: BoardTask) => board.projects.find((row) => row.key === task.project)?.fetchedAt ?? null;
-  // While reads fail, the page keeps an earlier one, which can still list a request answered since.
-  const answeredSince = (task: BoardTask) => {
-    const answer = handled.get(task.id);
-    return answer?.confirmed != null && (fetchedAt(task) ?? 0) < answer.confirmedAt;
-  };
   const queue = sorted(
-    board.inbox.filter((task) => !hides(task.id, fetchedAt(task)) && !answeredSince(task)),
+    board.inbox.filter((task) => !hides(task.id, fetchedAt(task))),
     sortOf(params),
   );
   const pending = queue.filter((task) => !skipped.has(task.id));
@@ -179,12 +172,13 @@ export function FocusRoute() {
     ? handled.get(start)?.confirmed
     : [...handled.values()].findLast((row) => row.confirmed)?.confirmed;
 
-  const failure = board.readFailure ?? board.searchFailure ?? board.refreshFailure;
+  const unread = board.readFailure ?? board.searchFailure;
+  const failure = unread ?? board.refreshFailure;
   const reading = board.loading || board.searching;
   // A first read that fails has nothing to keep. After that, the request on screen can hold a typed answer.
   const [opened, setOpened] = useState(false);
-  if (!opened && !reading && failure === null && current !== null) setOpened(true);
-  const stopped = opened && current !== null ? null : (board.readFailure ?? board.searchFailure);
+  if (!opened && !reading && unread === null && current !== null) setOpened(true);
+  const stopped = opened && current !== null ? null : unread;
 
   let body;
   if (stopped !== null) {
@@ -203,7 +197,9 @@ export function FocusRoute() {
       <EmptyState
         icon={<Inbox />}
         title={
-          board.complete && failure === null ? 'This request is no longer waiting' : 'This request could not be loaded'
+          (board.complete && failure === null) || tasksById.get(start)?.status === 'closed'
+            ? 'This request is no longer waiting'
+            : 'This request could not be loaded'
         }
         action={
           <Button asChild>
@@ -258,7 +254,6 @@ export function FocusRoute() {
           previous: previous?.id ?? null,
           next: next?.id ?? null,
           confirmed,
-          confirmedAt: Date.now(),
         });
       });
     };
@@ -311,7 +306,7 @@ export function FocusRoute() {
       {failure !== null && stopped === null ? (
         <div className="sticky top-0 z-20">
           <ReadBanner
-            title="Couldn't refresh this page"
+            title={board.complete ? "Couldn't refresh this page" : "Couldn't load every Area"}
             error={failure}
             retrying={board.fetching}
             onRetry={() => void board.refetch()}

@@ -510,7 +510,10 @@ On Focus, an approval that gates a pull request
 shows the same auto-merge line as a task's page just above its buttons.
 When a read behind Focus fails, the request on screen stays as it was last
 read, with what is typed in it, and a `ReadBanner` under the top bar says
-Couldn't refresh this page, as on a [task's page](#a-tasks-page).
+Couldn't refresh this page, as on a [task's page](#a-tasks-page), or
+Couldn't load every Area when one has never loaded. A request answered
+since that read stays out of the queue, and a step's marks show as soon as
+the server takes them.
 
 ### Rows (`row.tsx`)
 

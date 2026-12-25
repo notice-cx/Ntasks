@@ -248,7 +248,19 @@ describe('the Undo window', () => {
     expect(queue.hides('one', 'web-a1', read)).toBe(false);
   });
 
-  it('forgets a sent answer when its hiding ends, without being asked about it again', async () => {
+  it('hides a sent answer until a later read for a page that keeps its last one', async () => {
+    const queue = createAnswerQueue();
+    queue.schedule({ workspace: 'one', id: 'web-a1', send: async () => {} });
+    await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);
+    const read = Date.now() - 1;
+    await vi.advanceTimersByTimeAsync(HIDE_AFTER_SEND_MS + 1);
+    // Another page asking first changes nothing.
+    expect(queue.hides('one', 'web-a1', read)).toBe(false);
+    expect(queue.hides('one', 'web-a1', read, true)).toBe(true);
+    expect(queue.hides('one', 'web-a1', Date.now(), true)).toBe(false);
+  });
+
+  it('tells its readers when the hiding of a sent answer ends', async () => {
     const queue = createAnswerQueue();
     queue.schedule({ workspace: 'one', id: 'web-a1', send: async () => {} });
     await vi.advanceTimersByTimeAsync(UNDO_WINDOW_MS);

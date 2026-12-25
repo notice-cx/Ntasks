@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProjectId } from '@ntasks/domain';
 import { App } from '@/App';
-import { ApiError } from '@/api/client';
+import { ApiError, type TasksApi } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { HIDE_AFTER_SEND_MS, UNDO_WINDOW_MS } from '@/lib/answer-queue';
 import { appPaths } from '@/lib/paths';
@@ -296,7 +296,7 @@ describe('focus', () => {
       failing: Partial<Record<'projects' | 'web' | 'docs' | 'search' | 'impact', Error>> = {},
     ) {
       const base = createFixtureTasksApi();
-      const { queryClient } = renderApp(`/tasks/focus${address}`, {
+      const api: TasksApi = {
         ...base,
         projects: async (...args) => {
           if (failing.projects) throw failing.projects;
@@ -315,8 +315,18 @@ describe('focus', () => {
           if (failing.impact) throw failing.impact;
           return base.decisionImpact!(...args);
         },
-      });
-      return { base, failing, reload: () => act(() => queryClient.invalidateQueries()) };
+      };
+      const { queryClient, unmount } = renderApp(`/tasks/focus${address}`, api);
+      return {
+        base,
+        failing,
+        reload: () => act(() => queryClient.invalidateQueries()),
+        /** Opens the page again over what this browser already read. */
+        reopen: () => {
+          unmount();
+          renderApp(`/tasks/focus${address}`, api, queryClient);
+        },
+      };
     }
     const answerBox = () => screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Your answer to web-q8n5' });
     async function typeAnswer() {
@@ -390,6 +400,37 @@ describe('focus', () => {
       await waitFor(() => expect(current()).not.toBe('web-d4x1'));
       expect(current()).not.toBe('web-g7p2');
       expect(screen.queryByText('Nothing is waiting for you')).toBeNull();
+      // Nor after leaving the page and coming back.
+      fireEvent.click(screen.getByRole('link', { name: 'Back to queue' }));
+      await waitFor(() => expect(document.querySelector('[data-tasks-focus]')).toBeNull());
+      fireEvent.keyDown(window, { key: 'f' });
+      await note();
+      expect(current()).toBe('web-d4x1');
+    });
+
+    it('keeps the typed answer when the page opened on an earlier read and the next one fails too', async () => {
+      const { failing, reload, reopen } = openFocus('?task=web-q8n5');
+      await answerBox();
+      failing.web = down;
+      await reload();
+      reopen();
+      const box = await typeAnswer();
+      await note();
+      failing.projects = down;
+      await reload();
+      await note();
+      expect(await answerBox()).toBe(box);
+      expect(box.value).toBe('Ship it on Monday.');
+    });
+
+    it('offers Retry for an Area that never loaded', async () => {
+      const { failing } = openFocus('?project=docs', { docs: down });
+      expect(await screen.findByText('Nothing waiting in the Areas that could be read')).toBeTruthy();
+      const shown = screen.getByText("Couldn't load every Area").closest<HTMLElement>('[role="alert"]')!;
+      delete failing.docs;
+      fireEvent.click(within(shown).getByRole('button', { name: 'Retry' }));
+      await waitFor(() => expect(current()).toBe('docs-r4s9'));
+      expect(screen.queryByText("Couldn't load every Area")).toBeNull();
     });
 
     it.each([
