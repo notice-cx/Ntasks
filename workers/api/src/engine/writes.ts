@@ -184,6 +184,13 @@ export interface OpenGitHubDeploy {
   readonly position: string;
 }
 
+/** A commit a push brought onto its repository's default branch, and that push's newest commit. */
+export interface PushHead {
+  readonly commit: string;
+  readonly repository: string;
+  readonly head: string;
+}
+
 const GITHUB_PULL_PREFIX = 'https://github.com/';
 
 const OPEN_GITHUB_MERGES = `WITH observations AS (
@@ -328,7 +335,9 @@ const DELIVERY_COLUMNS = [
  * ?2, or whose commit or merge commit matches one in ?3, with whether their
  * area deploys. Two commits match when one is a prefix of the other; both
  * then share their first 7 characters, so each commit reads one range of an
- * index ('g' sorts after every hexadecimal digit).
+ * index ('g' sorts after every hexadecimal digit). A live task of a pull
+ * request in ?2 comes too while its merge commit is ?5, the newest commit of
+ * the push that brought the merge, which the merge's own commit replaces.
  */
 const DELIVERY_CANDIDATES = `WITH matched(id) AS (
   SELECT t.id FROM json_each(?2) w CROSS JOIN tasks t INDEXED BY tasks_by_delivery_pull_request
@@ -350,7 +359,10 @@ const DELIVERY_CANDIDATES = `WITH matched(id) AS (
   SELECT a.task_id FROM json_each(?4) w CROSS JOIN task_aliases a ON a.alias = w.value
 )
 SELECT t.*, p.deploys AS deploys FROM matched CROSS JOIN tasks t ON t.id = matched.id JOIN areas p ON p.id = t.area_id
-WHERE t.area_id IN (SELECT value FROM json_each(?1)) AND t.delivery_stage IN ('built', 'merged')
+WHERE t.area_id IN (SELECT value FROM json_each(?1))
+  AND (t.delivery_stage IN ('built', 'merged')
+    OR (t.delivery_stage = 'live' AND t.delivery_merge_commit = ?5
+      AND t.delivery_pull_request IN (SELECT value FROM json_each(?2))))
 ORDER BY t.id`;
 
 /**
@@ -1557,14 +1569,21 @@ export class Writes {
       signal.stage !== 'merged'
         ? null
         : (signal.mergeCommit ?? (signal.commits.length === 1 ? signal.commits[0]! : null));
+    // The newest commit of the push that brought it, when that is another commit.
+    const pushHead =
+      mergeCommit === null
+        ? undefined
+        : (await this.pushHeads([mergeCommit])).find((push) => push.head !== mergeCommit);
+    const commits = signal.stage === 'live' ? await this.#shippedBy(signal.commits) : signal.commits;
     for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
       const { results } = await this.#db
         .prepare(DELIVERY_CANDIDATES)
         .bind(
           JSON.stringify([...new Set(areaIdsInput)]),
           JSON.stringify(signal.pullRequests),
-          JSON.stringify(signal.commits),
+          JSON.stringify(commits),
           JSON.stringify(signal.taskIds ?? []),
+          pushHead?.head ?? null,
         )
         .all<StoredTaskRow & { readonly deploys: number }>();
       const at = this.#now();
@@ -1604,24 +1623,34 @@ export class Writes {
         // merge commit for a deploy to name: a later merge that names one completes it, with the earlier time.
         const completes =
           stage === 'merged' && current.stage === 'merged' && current.mergeCommit === null && mergeCommit !== null;
-        if (STAGE_ORDER[stage] <= STAGE_ORDER[current.stage] && !completes) continue;
-        const next: TaskDelivery = completes
-          ? {
-              ...current,
-              mergeCommit,
-              repository: recorded,
-              mergedAt: current.mergedAt !== null && current.mergedAt < reached ? current.mergedAt : reached,
-            }
-          : {
-              ...current,
-              stage,
-              mergeCommit: current.mergeCommit ?? mergeCommit,
-              repository: recorded,
-              mergedAt: stage === 'merged' || signal.stage === 'merged' ? reached : current.mergedAt,
-              liveAt: stage === 'live' ? reached : null,
-            };
+        // A push that lands several pull requests records its newest commit on each task it moves. The merge of the
+        // task's own pull request then names which of the push's commits is its own.
+        const advances = STAGE_ORDER[stage] > STAGE_ORDER[current.stage];
+        const corrects =
+          !advances &&
+          pushHead !== undefined &&
+          current.mergeCommit === pushHead.head &&
+          current.pullRequest !== null &&
+          signal.pullRequests.includes(current.pullRequest);
+        if (!advances && !completes && !corrects) continue;
+        const next: TaskDelivery =
+          completes || corrects
+            ? {
+                ...current,
+                mergeCommit,
+                repository: recorded,
+                mergedAt: current.mergedAt !== null && current.mergedAt < reached ? current.mergedAt : reached,
+              }
+            : {
+                ...current,
+                stage,
+                mergeCommit: current.mergeCommit ?? mergeCommit,
+                repository: recorded,
+                mergedAt: stage === 'merged' || signal.stage === 'merged' ? reached : current.mergedAt,
+                liveAt: stage === 'live' ? reached : null,
+              };
         statements.push(...this.#delivered(row, next, actor, at));
-        moves.push({ taskId: row.id, areaId: row.area_id, stage });
+        moves.push({ taskId: row.id, areaId: row.area_id, stage: next.stage });
       }
       statements.push(...this.#pushed(signal, reached, at));
       if (statements.length === 0) return [];
@@ -1743,6 +1772,37 @@ export class Writes {
     return row === null
       ? null
       : { repository: row.repository, head: row.head, pushedAt: row.pushed_at, mergesLive: row.merges_live === 1 };
+  }
+
+  /** These deployed commits, with the rest of each push whose newest commit is one of them: its deploy shipped them all. */
+  async #shippedBy(commits: readonly string[]): Promise<readonly string[]> {
+    const { results } = await this.#db
+      .prepare(
+        // A push's commits are kept with one time, whose index finds them.
+        `SELECT c.commit_sha AS "commit" FROM json_each(?1) w
+         CROSS JOIN pushed_commits newest
+           ON newest.commit_sha >= substr(w.value, 1, 7) AND newest.commit_sha < substr(w.value, 1, 7) || 'g'
+         CROSS JOIN pushed_commits c INDEXED BY pushed_commits_by_age
+           ON c.pushed_at = newest.pushed_at AND c.repository = newest.repository AND c.head = newest.head
+         WHERE newest.head = newest.commit_sha AND c.commit_sha <> newest.commit_sha
+           AND (substr(w.value, 1, length(newest.commit_sha)) = newest.commit_sha
+             OR substr(newest.commit_sha, 1, length(w.value)) = w.value)`,
+      )
+      .bind(JSON.stringify(commits))
+      .all<{ commit: string }>();
+    return [...new Set([...commits, ...results.map((row) => row.commit)])];
+  }
+
+  /** The newest commit of the push that brought each of these exact commits, for those a push within PUSH_KEPT_MS brought. */
+  async pushHeads(commits: readonly string[]): Promise<PushHead[]> {
+    const { results } = await this.#db
+      .prepare(
+        `SELECT c.commit_sha AS "commit", c.repository, c.head
+         FROM json_each(?1) w CROSS JOIN pushed_commits c ON c.commit_sha = w.value`,
+      )
+      .bind(JSON.stringify(commits))
+      .all<PushHead>();
+    return results;
   }
 
   /** A page of open tasks awaiting a deployment of these exact commits. The trusted

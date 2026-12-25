@@ -393,11 +393,12 @@ export async function checkGitHubWork(
  * first, making at most `budget` requests. A change is deployed when a later
  * merge in its repository is live and has it in its history, as when the
  * host built only the last of several merges in a row; or else when a deploy
- * check on its merge commit passed on the default branch or the merge
- * queue's and started at or after its merge, as when GitHub reported the
- * deploy before the merge, and no other deploy check on it is still running
- * or failed (heldBy). Answers how many tasks it moved, and whether a
- * read may be answered on another try.
+ * check on the newest commit of the push that brought it, or on its merge
+ * commit when no push did, passed on the default branch or the merge queue's
+ * and started at or after its merge, as when GitHub reported the deploy
+ * before the merge, and no other deploy check on that commit is still running
+ * or failed (heldBy). Answers how many tasks it moved, and whether a read may
+ * be answered on another try.
  */
 async function moveDeployed(
   env: Env,
@@ -436,6 +437,13 @@ async function moveDeployed(
     }
     moved += delivered.length + (open?.recorded ?? 0);
   };
+  // A deploy runs on the newest commit of a push, which may have landed several merges.
+  const heads = new Map(
+    (await context.engine.pushHeads(changes.waiting.map((change) => change.mergeCommit))).map((push) => [
+      `${push.repository} ${push.commit}`,
+      push.head,
+    ]),
+  );
   for (const change of changes.waiting) {
     if (deferredInstallations.has(change.installation)) return { moved, retry, next: deployPosition(change) };
     const token = tokenOf(change);
@@ -464,7 +472,8 @@ async function moveDeployed(
       }
     }
     requests += 1;
-    const checks = await checksOf(token, change.repository, change.mergeCommit, true);
+    const built = heads.get(commitKey(change)) ?? change.mergeCommit;
+    const checks = await checksOf(token, change.repository, built, true);
     // The build may still be running when the merge or a late close triggers the first check.
     const retryPending = change.lateClose || changes.open.has(commitKey(change));
     if (checks === RETRY) retry = true;
@@ -479,9 +488,7 @@ async function moveDeployed(
     const unknown = checks.deployments.some(
       ({ id, environment }) => id !== null && deployOf(environment, names, /^production$/iu.test(environment)) === 'no',
     );
-    const production = unknown
-      ? await productionDeploymentIds(token, change.repository, change.mergeCommit)
-      : new Set<number>();
+    const production = unknown ? await productionDeploymentIds(token, change.repository, built) : new Set<number>();
     if (unknown) requests += 1;
     if (production === RETRY) retry = true;
     const deployments = checks.deployments.flatMap((deployment) => {
