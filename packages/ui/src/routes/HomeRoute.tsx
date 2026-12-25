@@ -16,6 +16,7 @@ import { PageSkeleton, ReadFailed } from '../components/surface';
 import { ProjectProgressLabels, SegmentedProgress } from '../components/ui/segmented-progress';
 import { Button } from '../components/ui/button';
 import { TopBar } from '../components/ui/shell';
+import type { NamesActors } from '../api/types';
 import { StatusMark } from '../components/ui/symbols';
 import { useOperatorHome, useVisibleHomeAsks } from '../hooks/useOperatorHome';
 import { useTaskAreas } from '../hooks/useTasks';
@@ -100,7 +101,7 @@ export default function HomeRoute() {
               }
             >
               {asks[0] ? (
-                <RequestCard ask={asks[0]} />
+                <RequestCard ask={asks[0]} actors={page.actors} />
               ) : page.moreAsks ? null : (
                 <p className={`${CARD} m-0 flex min-h-11 items-center gap-2 px-4 py-2 text-label text-ink-2`}>
                   <CircleCheck size={15} aria-hidden className="shrink-0 text-done" />
@@ -121,7 +122,7 @@ export default function HomeRoute() {
               {page.areas.length > 0 ? (
                 <div className="divide-y divide-border border-y border-border">
                   {page.areas.map((area) => (
-                    <AreaRow key={area.id} area={area} />
+                    <AreaRow key={area.id} area={area} actors={page.actors} />
                   ))}
                 </div>
               ) : (
@@ -148,7 +149,7 @@ export default function HomeRoute() {
               >
                 <ul className="m-0 list-none divide-y divide-border border-y border-border p-0">
                   {page.outcomes.map((outcome) => (
-                    <OutcomeRow key={outcome.seq} outcome={outcome} />
+                    <OutcomeRow key={outcome.seq} outcome={outcome} actors={page.actors} />
                   ))}
                 </ul>
               </HomeSection>
@@ -188,7 +189,7 @@ function HomeSection({ title, children, action }: { title: string; children: Rea
   );
 }
 
-function RequestCard({ ask }: { ask: HomeAsk }) {
+function RequestCard({ ask, actors }: { ask: HomeAsk } & NamesActors) {
   const { canDecide, recommendation, otherBlocker } = ask;
   const pull = ask.pullRequest && httpUrl(ask.pullRequest);
   const stillWaiting = ask.impact.filter((task) => !task.ready);
@@ -232,7 +233,7 @@ function RequestCard({ ask }: { ask: HomeAsk }) {
           {ask.filedBy && (
             <>
               <span aria-hidden>·</span>
-              <span>Filed by {actorLabel(ask.filedBy)}</span>
+              <span>Filed by {actorLabel(ask.filedBy, actors)}</span>
             </>
           )}
         </nav>
@@ -264,7 +265,7 @@ function RequestCard({ ask }: { ask: HomeAsk }) {
             <Link to={paths.task(otherBlocker.id)} className="text-accent-text hover:underline">
               {otherBlocker.title}
             </Link>
-            {otherBlocker.assignee && <> · {actorLabel(otherBlocker.assignee)}</>}
+            {otherBlocker.assignee && <> · {actorLabel(otherBlocker.assignee, actors)}</>}
           </p>
         )}
         {stillWaiting.length > 0 && (
@@ -289,7 +290,7 @@ function RequestCard({ ask }: { ask: HomeAsk }) {
   );
 }
 
-function AreaRow({ area }: { area: HomeArea }) {
+function AreaRow({ area, actors }: { area: HomeArea } & NamesActors) {
   const paths = usePaths();
   const zone = useTimeZone();
   const now = useNow();
@@ -354,7 +355,7 @@ function AreaRow({ area }: { area: HomeArea }) {
             <p className="mt-1.5 mb-0 flex items-center gap-1.5 text-label text-ink-2">
               <StatusMark status={mark} label={null} />
               {STATUS_MARK_LABELS[mark]}
-              {work.assignee && <> · {actorLabel(work.assignee)}</>}
+              {work.assignee && <> · {actorLabel(work.assignee, actors)}</>}
             </p>
           </div>
         </div>
@@ -426,7 +427,7 @@ function ProjectSummary({
   );
 }
 
-function OutcomeRow({ outcome }: { outcome: HomeOutcome }) {
+function OutcomeRow({ outcome, actors }: { outcome: HomeOutcome } & NamesActors) {
   const paths = usePaths();
   const { icon, byline } = ACTION[outcome.kind];
   const retirement =
@@ -453,7 +454,7 @@ function OutcomeRow({ outcome }: { outcome: HomeOutcome }) {
           </Link>
           <p className="m-0 text-meta text-ink-3">
             {retirement ? `${retirement} · ` : ''}
-            {byline} {actorLabel(outcome.actor)}
+            {byline} {actorLabel(outcome.actor, actors)}
             {model ? ` · ${model}` : ''}
             {shipment ? ` · ${shipment}` : ''}
           </p>

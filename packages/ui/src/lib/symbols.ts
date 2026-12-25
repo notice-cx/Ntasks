@@ -4,9 +4,18 @@
  * return; docs/design.md lists every symbol and when it is used.
  */
 import { actorIdentity } from '@ntasks/domain';
-import type { LiveTask } from '../api/types';
+import type { LiveTask, TaskActor } from '../api/types';
 import { IDENTITY_HUES, type IdentityHue } from './design-tokens';
-import { IN_PROGRESS, isGate, PARKED, PRIORITY_BANDS, priorityBand, waitsOnPerson, waitsOnTask } from './task-model';
+import {
+  IN_PROGRESS,
+  isGate,
+  PARKED,
+  PRIORITY_BANDS,
+  priorityBand,
+  sentName,
+  waitsOnPerson,
+  waitsOnTask,
+} from './task-model';
 
 // --- Status -------------------------------------------------------------------
 
@@ -151,8 +160,20 @@ const CODEX = /codex|openai|(?:\b|_)chatgpt(?:\b|_)|\bgpt\b/i;
 const AGENT_ACTOR = /^(?:agent|service):/;
 const PERSON_ACTOR = /^person:/;
 
-/** Whether this actor is an agent or a service rather than a person, as its prefix or an imported name says. */
-export function isAgentActor(actor: string): boolean {
+/**
+ * Whether this actor is a person who acts through a host's service
+ * credential. The API records them as `service:<credential>/<their id>`, as
+ * it does an agent of that service; only the host knows it is a person, and
+ * says so by sending their name.
+ */
+export function isNamedPerson(actor: string, actors?: readonly TaskActor[]): boolean {
+  return actor.startsWith('service:') && sentName(actor, actors) !== null;
+}
+
+/** Whether this actor is an agent or a service rather than a person, as its prefix, an imported name or the names
+ * sent with the read say. */
+export function isAgentActor(actor: string, actors?: readonly TaskActor[]): boolean {
+  if (isNamedPerson(actor, actors)) return false;
   const { kind } = actorIdentity(actor);
   return kind === 'agent' || kind === 'service';
 }

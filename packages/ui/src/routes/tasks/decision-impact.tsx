@@ -77,7 +77,8 @@ export function DecisionImpact({
       ) : review ? (
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <h2 className="m-0 font-semibold text-ink">
-            {review.outcome === 'follow_up' ? 'Follow-up filed by' : 'Reviewed by'} {actorLabel(review.by)}
+            {review.outcome === 'follow_up' ? 'Follow-up filed by' : 'Reviewed by'}{' '}
+            {actorLabel(review.by, impact.data?.pages[0]?.actors)}
           </h2>
           <p className="m-0 text-ink-2">{review.reason}</p>
           {review.taskId ? (

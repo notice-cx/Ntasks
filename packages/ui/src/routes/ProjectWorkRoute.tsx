@@ -10,6 +10,7 @@ import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight, Plus, Target } fro
 import { useId, useMemo, useState } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
+import type { NamesActors } from '../api/types';
 import { AreaIcon } from '../components/AreaIcon';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { TaskComposer } from '../components/TaskComposer';
@@ -29,7 +30,7 @@ import { ageMs, formatAge, formatInt } from '../lib/format';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { isAgentActor, statusMarkOfStored } from '../lib/symbols';
-import { actorLabel, closedTaskOrder, RESOLUTION_LABELS } from '../lib/task-model';
+import { actorLabel, actorsOf, closedTaskOrder, RESOLUTION_LABELS } from '../lib/task-model';
 import { cn } from '../lib/utils';
 import { goalTarget } from './GoalOutcome';
 import { ClosedTaskToggle, useClosedTaskHistory } from './tasks/closed-task-history';
@@ -42,11 +43,11 @@ function useProjectPage(scope: Scope, parent?: string, enabled = true) {
   const api = useTasksApi();
   return useInfiniteQuery({
     queryKey: ['tasks', scope.area, 'project', scope.projectId, parent ?? null],
-    queryFn: async ({ pageParam, signal }): Promise<ProjectPage> => {
+    queryFn: async ({ pageParam, signal }): Promise<ProjectPage & NamesActors> => {
       const page = await api.getProject!(scope.area, scope.projectId, { parent, cursor: pageParam }, signal);
       return parent === undefined && pageParam === undefined
         ? page
-        : { children: page.children, nextCursor: page.nextCursor };
+        : { children: page.children, nextCursor: page.nextCursor, actors: page.actors };
     },
     enabled: !!api.getProject && enabled,
     initialPageParam: undefined as string | undefined,
@@ -88,6 +89,7 @@ function TaskChildren({
 }) {
   const historyId = useId();
   const children = result.data?.pages.flatMap((page) => page.children) ?? [];
+  const actors = actorsOf(result.data?.pages);
   // Requests are listed under Waiting for you instead, and parked tasks, which progress leaves out, after open work.
   const unfinished = children.filter((row) => row.status !== 'closed' && (row.hasChildren || !decisions.has(row.id)));
   const active = unfinished.filter((row) => !isParked(row));
@@ -110,6 +112,7 @@ function TaskChildren({
     <WorkRow
       key={row.id}
       row={row}
+      actors={actors}
       scope={scope}
       decisions={decisions}
       depth={depth}
@@ -182,6 +185,7 @@ function NestedWork({
 
 function WorkRow({
   row,
+  actors,
   scope,
   decisions,
   depth,
@@ -194,7 +198,7 @@ function WorkRow({
   depth: number;
   phaseHeading: boolean;
   initiallyOpen: boolean;
-}) {
+} & NamesActors) {
   const paths = usePaths();
   const [expanded, setExpanded] = useState<boolean>();
   const open = expanded ?? initiallyOpen;
@@ -215,7 +219,7 @@ function WorkRow({
     else if (phase && status === 'open' && (phase.done > 0 || (phase.inProgress ?? 0) > 0)) status = 'in-progress';
   }
   const actor = closed ? (row.closedBy ?? row.assignee) : row.assignee;
-  const name = actor && actorLabel(actor);
+  const name = actor && actorLabel(actor, actors);
   const toggle = row.hasChildren && (
     <button
       type="button"
@@ -258,7 +262,7 @@ function WorkRow({
           </span>
         ) : actor && name ? (
           <span className="project-work-assignee" title={name}>
-            <Avatar name={name} agent={isAgentActor(actor)} size={18} decorative />
+            <Avatar name={name} agent={isAgentActor(actor, actors)} size={18} decorative />
             <span className="project-work-assignee-name">{name}</span>
           </span>
         ) : null}
@@ -291,7 +295,7 @@ function activityVerb(change: ProjectActivity) {
   }
 }
 
-function ProjectChanges({ changes }: { changes: readonly ProjectActivity[] }) {
+function ProjectChanges({ changes, actors }: { changes: readonly ProjectActivity[] } & NamesActors) {
   const paths = usePaths();
   const now = useNow();
   const seen = new Set<string>();
@@ -308,10 +312,10 @@ function ProjectChanges({ changes }: { changes: readonly ProjectActivity[] }) {
       <ul className="project-work-rows">
         {recent.map((change) => {
           const actor = change.choice?.by ?? change.actor;
-          const name = actorLabel(actor);
+          const name = actorLabel(actor, actors);
           return (
             <li key={change.seq}>
-              <Avatar name={name} agent={isAgentActor(actor)} size={18} decorative />
+              <Avatar name={name} agent={isAgentActor(actor, actors)} size={18} decorative />
               <Link to={paths.task(change.taskId)} title={change.title}>
                 <strong>{name}</strong> {activityVerb(change)} {change.title}
                 {change.resolution === 'duplicate' && ' as a duplicate'}
@@ -506,7 +510,7 @@ export default function ProjectWorkRoute() {
                       )}
                     </section>
                   )}
-                  {changes.length > 0 && <ProjectChanges changes={changes} />}
+                  {changes.length > 0 && <ProjectChanges changes={changes} actors={first?.actors} />}
                 </aside>
               )}
               <footer className="project-work-details">

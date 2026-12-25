@@ -7,6 +7,7 @@ import { PriorityMark, StatusMark, TypeMark, WorkspaceIcon } from '@/components/
 import {
   avatarFace,
   initials,
+  isAgentActor,
   priorityLabel,
   priorityNumber,
   priorityTip,
@@ -199,6 +200,19 @@ describe('who an avatar shows', () => {
     expect(avatarFace({ name: 'Claude Monet' })).toEqual({ kind: 'person', initials: 'CM' });
     expect(avatarFace({ name: 'Codex Reader' })).toEqual({ kind: 'person', initials: 'CR' });
     expect(avatarFace({ name: 'person:agent:claude' })).toEqual({ kind: 'person', initials: 'AC' });
+  });
+
+  it('takes a service’s sender for a person only when a name came with the read', () => {
+    const person = 'service:Example/tower:11111111-0000-4000-8000-000000000001';
+    const agents = ['agent:codex', 'service:Example/claude-code', 'service:Example'];
+    const actors = [
+      { principalId: person, displayName: 'Sam Rivera' },
+      { principalId: 'agent:codex', displayName: 'Codex' },
+      { principalId: 'service:Example', displayName: ' ' },
+    ];
+    expect(isAgentActor(person, actors)).toBe(false);
+    expect(isAgentActor(person)).toBe(true);
+    for (const agent of agents) expect(isAgentActor(agent, actors)).toBe(true);
   });
 
   it('gives any other agent the plain agent mark', () => {

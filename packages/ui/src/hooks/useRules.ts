@@ -1,6 +1,7 @@
 import type { ChangeRuleInput, CreateRuleInput, Rule } from '@ntasks/domain';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTasksApi } from '../api/context';
+import type { NamesActors } from '../api/types';
 import { useAccount, useIsOwner, useWorkspace } from './useWorkspace';
 import { useCapabilities } from './useTasks';
 
@@ -53,7 +54,8 @@ export function useSaveRule() {
       'id' in input ? api.changeRule!(input.id, input.change) : api.createRule!(input.draft),
     onSuccess: async (rule) => {
       await client.cancelQueries({ queryKey: [...key, rule.id] });
-      client.setQueryData<Rule>([...key, rule.id], (previous) => ({
+      client.setQueryData<Rule & NamesActors>([...key, rule.id], (previous) => ({
+        ...(previous?.actors === undefined ? {} : { actors: previous.actors }),
         ...rule,
         history: rule.history.length > 0 ? rule.history : (previous?.history ?? []),
       }));

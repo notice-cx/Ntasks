@@ -217,7 +217,7 @@ function Holder({ task }: { task: BoardTask }) {
   return (
     <Avatar
       name={actorLabel(task.assignee, task.actors)}
-      agent={isAgentActor(task.assignee)}
+      agent={isAgentActor(task.assignee, task.actors)}
       model={claimedModel(task)}
     />
   );

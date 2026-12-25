@@ -116,6 +116,26 @@ an Ntasks allows from the origin of a connected app's redirect address
 Rule writes reject `idempotency-key`. Edits name the version the owner read.
 If a save loses its response, read the list or rule again before retrying.
 
+### Names of the people a host acts for
+
+A host can send its people's requests through its own server with one
+service credential, and name each person in the `x-ntasks-on-behalf-of` header
+([A service acting for its agents](../../docs/sign-in.md#a-service-acting-for-its-agents)).
+Ntasks then records them as `service:<credential name>/<their id at the host>`
+and holds no display name for them. The host's server adds the names to an
+answer as a top-level `actors` list:
+
+```json
+{ "actors": [{ "principalId": "service:Example/user-1", "displayName": "Sam Rivera" }] }
+```
+
+`principalId` is the recorded sender, unchanged. The pages show
+`displayName` wherever that answer holds the sender, with the person's
+initials. A sender with no entry shows the part after the `/`. The app reads
+`actors` beside a board, a task, a search, the change feed, Home, an Area's
+overview, a Project, a goal, a decision's affected tasks, Recent activity,
+a rule and rule activity.
+
 ### The API version
 
 `API_VERSION` is the version of the Ntasks HTTP API these pages are made

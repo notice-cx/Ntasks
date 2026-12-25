@@ -7,6 +7,7 @@
 import { actorIdentity, modelIdentity, TASK_RESOLUTIONS, type TaskResolution } from '@ntasks/domain';
 import type {
   LiveTask,
+  NamesActors,
   TaskActor,
   TaskChoiceKey,
   TaskChoiceOption,
@@ -208,11 +209,20 @@ export function closeNote(
   return text === closeAsReason({ resolution, ...(duplicateOf === null ? {} : { duplicateOf }) }) ? null : text;
 }
 
+/** The name the API sent with the read for an id, or null when it sent none. */
+export function sentName(actor: string, actors?: readonly TaskActor[]): string | null {
+  const name = actors?.find((person) => person.principalId === actor)?.displayName;
+  return name?.trim() ? name : null;
+}
+
 /** A person's name for an id the API sent with the read; any other name as it is. */
 export function actorLabel(actor: string, actors?: readonly TaskActor[]): string {
-  const found = actors?.find((person) => person.principalId === actor);
-  if (found?.displayName.trim()) return found.displayName;
-  return actorIdentity(actor).name;
+  return sentName(actor, actors) ?? actorIdentity(actor).name;
+}
+
+/** The names a list read a page at a time was sent with, from every page of it. */
+export function actorsOf(pages: readonly NamesActors[] | undefined): readonly TaskActor[] {
+  return pages?.flatMap((page) => page.actors ?? []) ?? [];
 }
 
 /** A model as a reader is shown it, such as Claude Opus 5.5 for `claude-opus-5.5`; null when none was named. */

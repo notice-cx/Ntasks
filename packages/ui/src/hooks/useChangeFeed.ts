@@ -10,10 +10,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { retryRead } from '../api/client';
 import { useTasksApi } from '../api/context';
-import type { LiveTasksPayload, TaskChange, TaskArea } from '../api/types';
+import type { ChangesPage, LiveTasksPayload, TaskArea } from '../api/types';
 import type { TaskWork } from '@ntasks/domain';
 import { changeWords } from '../lib/change-words';
-import { actorLabel } from '../lib/task-model';
+import { actorLabel, actorsOf } from '../lib/task-model';
 
 /** How often the feed is asked while the page is visible. A hidden page asks nothing. */
 export const CHANGE_POLL_MS = 30_000;
@@ -76,10 +76,10 @@ export function useChangeFeed(
    * holder's whole set of details, so each is compared with the task as the
    * board held it before the change, or as an earlier event on the page left it.
    */
-  function label(events: readonly TaskChange[], projects: ReadonlyMap<string, string>, at: number) {
+  function label(page: ChangesPage, projects: ReadonlyMap<string, string>, at: number) {
     const found = new Map<string, RecentChange>();
     const workAfter = new Map<string, TaskWork>();
-    for (const event of events) {
+    for (const event of page.events) {
       const key = projects.get(event.projectId);
       if (key === undefined) continue;
       const board = client.getQueryData<LiveTasksPayload>(['tasks', key]);
@@ -88,7 +88,7 @@ export function useChangeFeed(
       const work = event.changes?.work;
       if (typeof work === 'object' && work !== null) workAfter.set(event.taskId, work as TaskWork);
       if (words === null || event.actor === undefined) continue;
-      const name = actorLabel(event.actor, board?.actors);
+      const name = actorLabel(event.actor, actorsOf([page, board ?? {}]));
       found.set(event.taskId, { seq: event.seq, label: `${name} ${words}`, receivedAt: at });
     }
     if (found.size === 0) return;
@@ -142,7 +142,7 @@ export function useChangeFeed(
       const after = Math.max(from ?? 0, polled.current ?? 0);
       const page = await api.changes(after, signal);
       // Worded before the boards are read again, while they still hold each task as it was.
-      label(page.events, projects, Date.now());
+      label(page, projects, Date.now());
       for (const event of page.events) {
         const key = projects.get(event.projectId);
         if (key === undefined) continue;

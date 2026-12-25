@@ -58,6 +58,7 @@ import type {
   LiveTaskDetail,
   LiveTasksPayload,
   MadeServiceCredential,
+  NamesActors,
   NewApp,
   NewArea,
   NewAreaServiceCredential,
@@ -112,7 +113,8 @@ export interface AnswerOptions {
   proposalVersion?: string | null;
 }
 
-export interface RuleActivityEntry {
+/** One event of a rule, with the names its answer gave. */
+export interface RuleActivityEntry extends NamesActors {
   ruleId: string;
   event: RuleEvent;
 }
@@ -137,13 +139,13 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   setTimeZone(timeZone: string | null): Promise<Account>;
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
   /** One workspace read for Home. Null means this server does not offer it. */
-  home?(signal?: AbortSignal): Promise<HomePage | null>;
+  home?(signal?: AbortSignal): Promise<(HomePage & NamesActors) | null>;
   requireChecks?(id: string, input: { version: number; required: number[]; serviceId?: string }): Promise<void>;
   rules?(signal?: AbortSignal): Promise<readonly Rule[]>;
   ruleActivity?(signal?: AbortSignal): Promise<readonly RuleActivityEntry[]>;
-  rule?(id: string, signal?: AbortSignal): Promise<Rule>;
-  createRule?(input: CreateRuleInput): Promise<Rule>;
-  changeRule?(id: string, input: ChangeRuleInput): Promise<Rule>;
+  rule?(id: string, signal?: AbortSignal): Promise<Rule & NamesActors>;
+  createRule?(input: CreateRuleInput): Promise<Rule & NamesActors>;
+  changeRule?(id: string, input: ChangeRuleInput): Promise<Rule & NamesActors>;
   projects(signal?: AbortSignal): Promise<readonly TaskProject[]>;
   /** One project's board: unfinished tasks and the last week's closes; with
    * `fields`, only the tasks holding each value. */
@@ -165,13 +167,13 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
     id: string,
     page: { parent?: string | undefined; cursor?: string | undefined; includeClosed?: boolean | undefined },
     signal?: AbortSignal,
-  ): Promise<ProjectPage>;
+  ): Promise<ProjectPage & NamesActors>;
   decisionImpact?(
     id: string,
     project: string,
     options: { after: string | null; answered: boolean },
     signal?: AbortSignal,
-  ): Promise<DecisionImpactPage>;
+  ): Promise<DecisionImpactPage & NamesActors>;
   /** The tasks of every project this sign-in reaches whose id, title, description, acceptance or labels hold
    * every word of `text`, among unfinished tasks and the last week's closes; a task id names its task first,
    * closed at any time. */
@@ -404,11 +406,11 @@ async function answerJson(response: Response, unreadable: string): Promise<unkno
   }
 }
 
-function readRule(answer: unknown, unreadable: string): Rule {
-  const rule = isRecord(answer) ? answer.rule : null;
+function readRule(answer: unknown, unreadable: string): Rule & NamesActors {
+  const { rule, actors } = isRecord(answer) ? answer : {};
   if (!isRecord(rule) || typeof rule.id !== 'string' || !RULE_ID.test(rule.id) || !Array.isArray(rule.history))
     throw new UnreadableAnswer(unreadable);
-  return rule as unknown as Rule;
+  return { ...(rule as unknown as Rule), ...(Array.isArray(actors) ? { actors } : {}) };
 }
 
 async function writeRule(
@@ -1086,13 +1088,13 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       return rules;
     },
     async ruleActivity(signal) {
-      const { events } = await read<{ events: readonly RuleActivityEntry[] }>(
+      const { events, actors } = await read<{ events: readonly RuleActivityEntry[] } & NamesActors>(
         '/api/rules/activity',
         'Rule activity',
         signal,
       );
       if (!Array.isArray(events)) throw new UnreadableAnswer('Rule activity could not be read.');
-      return events;
+      return actors === undefined ? events : events.map((entry) => ({ ...entry, actors }));
     },
     async rule(id, signal) {
       const answer = await read<unknown>(`/api/rules/${encodeURIComponent(id)}`, 'The rule', signal);
@@ -1113,7 +1115,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
           typeof answer.moreAsks !== 'boolean'
         )
           throw new UnreadableAnswer('Home could not be read.');
-        return answer as unknown as HomePage;
+        return answer as unknown as HomePage & NamesActors;
       } catch (error) {
         if (error instanceof ApiError && [404, 405, 501].includes(error.status)) return null;
         throw error;
@@ -1124,7 +1126,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const query = new URLSearchParams();
       if (page?.cursor !== undefined) query.set('cursor', page.cursor);
       if (page?.goalId !== undefined) query.set('goalId', page.goalId);
-      return read<AreaOverview>(`/api/areas/${id}/overview?${query}`, 'The Area overview', signal);
+      return read<AreaOverview & NamesActors>(`/api/areas/${id}/overview?${query}`, 'The Area overview', signal);
     },
     async goalDetail(area, goalId, before, signal) {
       const id = encodeURIComponent(await areaId(area, signal));
@@ -1208,7 +1210,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       if (cursor !== undefined) params.set('cursor', cursor);
       if (includeClosed !== undefined) params.set('includeClosed', String(includeClosed));
       const query = params.size > 0 ? `?${params}` : '';
-      return read<ProjectPage>(
+      return read<ProjectPage & NamesActors>(
         `/api/areas/${encodeURIComponent(owner)}/projects/${encodeURIComponent(id)}${query}`,
         'Project',
         signal,
@@ -1218,7 +1220,11 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const params = new URLSearchParams(await queryScope(project, signal));
       if (after !== null) params.set('after', after);
       if (answered) params.set('answered', 'true');
-      return read<DecisionImpactPage>(`${taskPath(id)}/decision-impact?${params}`, 'Affected tasks', signal);
+      return read<DecisionImpactPage & NamesActors>(
+        `${taskPath(id)}/decision-impact?${params}`,
+        'Affected tasks',
+        signal,
+      );
     },
     async wins({ project, before, timeZone }, signal) {
       const params = new URLSearchParams(project === undefined ? undefined : await queryScope(project, signal));
