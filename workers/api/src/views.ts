@@ -191,6 +191,8 @@ export function webTask(task: Task, now: string) {
     work: task.work,
     /** The assignment in effect: the task's version when its holder took it. A release names it. */
     assignment: task.assignment,
+    /** Goes up by one with each change to the task. An edit names the version it was made from. */
+    version: task.version,
     /** A person's request that the holder pause, and the holder's reply; null when there is none. */
     pause: pauseView(task),
     /** Its place in Next: when it ends and the plan that set it; null when it has neither, or it is not in Next. */
@@ -293,6 +295,7 @@ export function mcpTask(task: Task, now: string) {
     for: task.assigneeFor,
     work: task.work,
     assignment: task.assignment,
+    version: task.version,
     ...(web.pause === null
       ? {}
       : {

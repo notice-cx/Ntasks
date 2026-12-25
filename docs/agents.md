@@ -505,11 +505,13 @@ was found in:
 
 ```text
 list_tasks   { "area": "web", "labels": ["small-fixes"] }
-update_task  { "task": "web-c3d4", "acceptance": "- [ ] Fix the broken Pricing link in the footer (example/web, src/footer.tsx; found in web-a1b2)\n- [ ] Correct the sign-in page's tab title (example/web, src/sign-in.tsx; found in web-a1b2.4)" }
+update_task  { "task": "web-c3d4", "expected_version": 12, "acceptance": "- [ ] Fix the broken Pricing link in the footer (example/web, src/footer.tsx; found in web-a1b2)\n- [ ] Correct the sign-in page's tab title (example/web, src/sign-in.tsx; found in web-a1b2.4)" }
 ```
 
-To add a line, an agent reads the list, sends every line it had with the new
-one at the end, and reads it back to confirm the line is there. When the Area
+To add a line, an agent reads the list, then sends every line it had with the
+new one at the end and `expected_version`, the version it read. If another
+agent changed the list in between, the edit is refused, and the agent reads
+the list again. When the Area
 has no open list, it files one with `create_task`. An agent checks the list
 when it starts work in an Area. If the list has lines, the agent finishes its
 own task, then claims the list in the same session,

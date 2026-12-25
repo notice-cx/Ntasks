@@ -191,6 +191,15 @@ export function assignmentArg(args: Args, name = 'assignment'): number | undefin
   return value;
 }
 
+/** The version of the task an edit was made from, as a task read shows it: a whole number of 1 or more. */
+export function expectedVersionArg(args: Args, name: string): number | undefined {
+  const value = args[name];
+  if (value === undefined) return undefined;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
+    refuse(`invalid arguments: ${name} (the version your read of the task showed: a whole number of 1 or more)`);
+  return value;
+}
+
 export function booleanArg(args: Args, name: string): boolean | undefined {
   const value = args[name];
   if (value !== undefined && typeof value !== 'boolean') refuse(`invalid arguments: ${name} (true or false)`);

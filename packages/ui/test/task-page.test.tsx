@@ -599,6 +599,147 @@ describe('a task page', () => {
     await waitFor(() => expect(task(api, 'web-b2r6')?.description).toBe('The reset link points at the old host.'));
   });
 
+  describe('an edit made from an older copy', () => {
+    const id = 'web-b2r6';
+
+    /** Opens the description's form and types `text` in it. */
+    async function typeDescription(text: string): Promise<HTMLTextAreaElement> {
+      fireEvent.click(await enabledButton('More'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit description' }));
+      const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description' });
+      fireEvent.change(box, { target: { value: text } });
+      return box;
+    }
+
+    it('keeps the typed text and shows the lines that changed, and replaces them once the person says so', async () => {
+      const api = createFixtureTasksApi();
+      task(api, id)!.description = 'The link is broken.\nIt uses the old host.';
+      const updateTask = vi.fn(api.updateTask);
+      renderApp(`/tasks/${id}`, { ...api, updateTask });
+      const box = await typeDescription('My words.');
+      const { version } = (await api.task(id, 'web')).task;
+      await api.updateTask(id, 'web', { description: 'The link is broken.\nIt uses the staging host.' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByText('Not saved: the description changed since you opened it')).toBeTruthy();
+      expect(updateTask).toHaveBeenCalledWith(
+        id,
+        'web',
+        { description: 'My words.', expectedVersion: version },
+        undefined,
+      );
+      expect((await screen.findByRole('alert')).textContent).toBe('Changed since you opened it');
+      expect(
+        within(screen.getByRole('list', { name: 'What changed' }))
+          .getAllByRole('listitem')
+          .map((line) => line.textContent),
+      ).toEqual(['−Removed:It uses the old host.', '+Added:It uses the staging host.']);
+      expect(box.value).toBe('My words.');
+      expect(task(api, id)?.description).toBe('The link is broken.\nIt uses the staging host.');
+
+      // The save key only reaches the button, which says what a press does.
+      const replace = screen.getByRole('button', { name: 'Replace with mine' });
+      fireEvent.keyDown(box, { key: 'Enter', ctrlKey: true });
+      expect(document.activeElement).toBe(replace);
+      fireEvent.click(replace);
+      await waitFor(() => expect(task(api, id)?.description).toBe('My words.'));
+      await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Description' })).toBeNull());
+    });
+
+    it('saves when only something else on the task changed, and follows a change while nothing is typed', async () => {
+      const api = createFixtureTasksApi();
+      const { queryClient } = renderApp(`/tasks/${id}`, api);
+      const box = await typeDescription('My words.');
+      fireEvent.change(box, { target: { value: task(api, id)!.description } });
+      await api.updateTask(id, 'web', { description: 'A newer text.' });
+      await act(() => queryClient.invalidateQueries());
+      await waitFor(() => expect(box.value).toBe('A newer text.'));
+      expect(screen.queryByText('Changed since you opened it')).toBeNull();
+
+      fireEvent.change(box, { target: { value: 'My words.' } });
+      await api.updateTask(id, 'web', { priority: 0 });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(task(api, id)?.description).toBe('My words.'));
+      expect(task(api, id)?.priority).toBe(0);
+      expect(await screen.findByText('Saved the description')).toBeTruthy();
+    });
+
+    it('undoes its own save, and leaves a text someone changed after it', async () => {
+      const api = createFixtureTasksApi();
+      renderApp(`/tasks/${id}`, api);
+      const before = (await api.task(id, 'web')).task.description;
+      const undo = async () =>
+        within((await screen.findByText('Saved the description')).closest('li')!).getByRole('button', { name: 'Undo' });
+      await typeDescription('My words.');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const button = await undo();
+      await api.updateTask(id, 'web', { description: 'Written after mine.' });
+      fireEvent.click(button);
+      expect(await screen.findByText('Not reverted: the description changed since you saved it')).toBeTruthy();
+      expect(task(api, id)?.description).toBe('Written after mine.');
+      expect(before).not.toBe('Written after mine.');
+    });
+
+    it('refuses a tick on a list that changed, and shows the list as it is now', async () => {
+      const api = createFixtureTasksApi();
+      renderApp(`/tasks/${id}`, api);
+      const box = await screen.findByRole('checkbox', { name: 'A new reset link opens the reset form' });
+      await waitFor(() => expect((box as HTMLInputElement).disabled).toBe(false));
+      const newer = '- [ ] A new reset link opens the reset form\n- [ ] An old one says it has expired';
+      await api.updateTask(id, 'web', { acceptance: newer });
+      fireEvent.click(box);
+      expect(await screen.findByText('Not saved: Done when changed since you opened it')).toBeTruthy();
+      expect(await screen.findByRole('checkbox', { name: 'An old one says it has expired' })).toBeTruthy();
+      expect(task(api, id)?.acceptance).toBe(newer);
+    });
+
+    it('keeps the words and the evidence typed when Done when changes before a connected session saves', async () => {
+      const api = createFixtureTasksApi();
+      task(api, id)!.acceptance = '- [ ] Open the reset form\n- [ ] Check the old link';
+      renderApp(`/tasks/${id}`, {
+        ...api,
+        capabilities: async () => ({ ...(await api.capabilities()), acceptanceChecks: true }),
+        account: async () => ({ ...(await api.account()), session: 'connected' }),
+      });
+      fireEvent.click(await enabledButton('More'));
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit Done when' }));
+      const mine = '- [x] Open the reset form\n- [ ] Check the old link';
+      fireEvent.change(screen.getByRole('textbox', { name: 'Done when' }), { target: { value: mine } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const typed = 'Opened from the email.';
+      fireEvent.change(await screen.findByRole('textbox', { name: 'Open the reset form' }), {
+        target: { value: typed },
+      });
+      await api.updateTask(id, 'web', { acceptance: '- [ ] Open the reset form\n- [ ] Check the new link' });
+      fireEvent.click(screen.getByRole('button', { name: 'Save with evidence' }));
+
+      expect(await screen.findByText('Changed since you opened it')).toBeTruthy();
+      expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Done when' }).value).toBe(mine);
+      expect(task(api, id)?.acceptance).toContain('Check the new link');
+      fireEvent.click(screen.getByRole('button', { name: 'Replace with mine' }));
+      const kept = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Open the reset form' });
+      expect(kept.value).toBe(typed);
+    });
+
+    it('names no version to a server that sends none', async () => {
+      const api = createFixtureTasksApi();
+      const updateTask = vi.fn(api.updateTask);
+      renderApp(`/tasks/${id}`, {
+        ...api,
+        updateTask,
+        task: async (...args) => {
+          const { task: read, ...detail } = await api.task(...args);
+          const { version: _version, ...older } = read;
+          return { ...detail, task: older };
+        },
+      });
+      await typeDescription('My words.');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => expect(task(api, id)?.description).toBe('My words.'));
+      expect(updateTask).toHaveBeenCalledWith(id, 'web', { description: 'My words.' }, undefined);
+    });
+  });
+
   it('shows what a task waits on and what it holds back', async () => {
     renderApp('/tasks/web-k3m9.3');
     const links = (await screen.findByText('Waits on')).closest('section') as HTMLElement;

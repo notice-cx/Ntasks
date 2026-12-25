@@ -10,13 +10,14 @@ sections it touches and what Ntasks does today.
 ### OQ-1
 
 **Should a client name the task version it read?** <a id="oq-1"></a>
-([INV-4](protocol.md#inv-4)) Ntasks applies each write to the version the
+([INV-4](protocol.md#inv-4)) Closed: it may. An edit replaces a whole text,
+so one made from an older copy can put old words back. In Ntasks a read of a
+task shows its `version`, and an edit that names another one is refused. A
+client that names none is not: Ntasks applies its write to the version the
 server read when it checked the write, and rereads up to three times when
-another write got there first. No client sends a version, and `get_task`
-does not return one; only a write's answer carries `version`. So an agent
-that read a description an hour ago and then changes the task is not
-refused because the description changed since. An `If-Match`-style
-version would catch that, at the cost of more refusals.
+another write got there first. Requiring a version on every write would
+refuse changes that replace no text, such as a new priority, because another
+field changed.
 
 ### OQ-2
 

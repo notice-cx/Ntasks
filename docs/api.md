@@ -190,7 +190,7 @@ those tools, give identical values if you send both names.
 | `create_task` | The new task's `id`, `status`, `parent` (a task ID or `null`) and `version`, `assignee`, `resolution` and `delivery` when it was filed claimed or done, `replayed`, the approval it opened if any, `lint` when it finds something, `possibleDuplicates` when it finds some ([below](#filing-claiming-and-closing-in-one-call)), and `warnings` when a link was left out, a text cites something a reader cannot check, work done has no proof or a finding needs a [scope decision](#filing-discovered-work) | `workspace`, `title`, and optionally `area`, `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimate_minutes`, `depends_on`, `blocks`, `related`, `discovered_from`, `duplicates`, `supersedes`, `external_links`, `fields`, `approval` (an object with `title`, `description` and optionally `pr`, as `request_human_approval` takes them, or one text of at most 400 characters, its first line the title), `choices`, `card`, `change_class`, `metadata`, `claim`, `done`, `model`, `idempotency_key` and `detail` |
 | `create_tasks` | `results`: one for each task, in the call's order, with its `index` and either what `create_task` answers or the `error` that refused it; `warnings` as `create_task` gives them; and `retry` when a task was refused | `workspace`, `tasks` (1 to 25 entries with `create_task`'s task fields), and optionally `area`, `model` and `idempotency_key` at the call level |
 | `claim_task` | The task's `id`, `status` (now `in_progress`), `assignee` (now the sender), `for` and `work` when the call names them, and `version`, and `replayed`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)); with `touches`, `overlaps` when other work in progress changes the same ([below](#work-that-changes-the-same-files)) | `workspace`, `task` or `pr`, and optionally `area`, `model`, `for`, `session`, `worktree`, `branch`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
-| `update_task` | The task's `id` and `version`, each field the call changed as `get_task` names it, except `description`, `acceptance`, `notes` and `design`, `replayed`, `lint` when it finds something, and `warnings` when a link was left out or a text cites something a reader cannot check | `workspace`, `task`, at least one of `status`, `promote_to_epic`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimate_minutes`, `add_labels`, `remove_labels`, `related`, `duplicates`, `supersedes`, `add_external_links`, `remove_external_links`, `fields`, `choices`, `card` and `change_class`, or `next` alone, as the paragraphs after this table describe, and optionally `checks` for acceptance edits, `area`, `model`, `idempotency_key` and `detail` |
+| `update_task` | The task's `id` and `version`, each field the call changed as `get_task` names it, except `description`, `acceptance`, `notes` and `design`, `replayed`, `lint` when it finds something, and `warnings` when a link was left out or a text cites something a reader cannot check | `workspace`, `task`, at least one of `status`, `promote_to_epic`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimate_minutes`, `add_labels`, `remove_labels`, `related`, `duplicates`, `supersedes`, `add_external_links`, `remove_external_links`, `fields`, `choices`, `card` and `change_class`, or `next` alone, as the paragraphs after this table describe, and optionally `expected_version` ([below](#editing-from-an-older-copy)), `checks` for acceptance edits, `area`, `model`, `idempotency_key` and `detail` |
 | `comment_on_task` | The `task` and the comment's `commentId`, `pinned: true` when it pinned it, `overlaps` as `claim_task` answers it, and `replayed`; with `detail: "full"`, the whole comment. With `tasks`, `results`: the same for each, or `{ task, error }` | `workspace`, `task` or `tasks` (1 to 50 task ids), `text`, and optionally `area`, `pin`, `unpin` (with `task` only), `test` ([a test run](#a-test-run)), `model`, `for`, `session`, `worktree`, `branch`, `pr`, `commit`, `next`, `touches`, `idempotency_key` and `detail` |
 | `link_tasks` | `{ task, to, type }`, and `replaced`, the link it replaced, when there was another; or `{ task, to, removed: true }` | `workspace`, `task`, `to`, `type` or `remove: true`, and optionally `area` and `model` ([below](#linking-two-tasks)) |
 | `request_human_approval` | The approval the task now waits on, as `{ id, status, title, reason }` and `pr` when it gates a pull request, `created`: whether this call opened it, and `lint` with advice when its title or description breaks the [rules for writing a task](concepts.md#writing-a-task) | `workspace`, `task`, either `title` (one line of at most 70 characters) and `description` (Markdown, at most 2,048 characters) or `reason` (at most 400 characters, its first line the title), and optionally `pr` (the GitHub pull request it gates, [below](#an-approval-that-gates-a-pull-request)), `area` and `model` |
@@ -1784,7 +1784,7 @@ that does the same thing, so it keeps [the same rules](#the-rules-a-write-keeps)
 | Route | Body | Answer |
 |---|---|---|
 | `POST /api/tasks` | `areaId`, `title`, and optionally `description`, `type`, `priority`, `labels`, `parent`, `acceptance`, `notes`, `design`, `estimateMinutes`, `dueAt`, `externalLinks`, `fields`, `metadata`, `card` and `changeClass` | `{ id, project }`: the new task's ID and its Area's key |
-| `PATCH /api/tasks/:id` | `areaId` and at least one of `status`, `promoteToEpic`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimateMinutes`, `dueAt`, `addLabels`, `removeLabels`, `addExternalLinks`, `removeExternalLinks`, `fields`, `card` and `changeClass`, with `checks` for acceptance edits where needed; or `areaId` and `claim: true` to take the task, optionally with `for` and `work`, an object of the work details `claim_task` takes; or `areaId` and one or both of `addLinks` and `removeLinks`, with no other field, to link the task to other tasks ([below](#links-between-tasks)) | `{ task }`, the task as changed |
+| `PATCH /api/tasks/:id` | `areaId` and at least one of `status`, `promoteToEpic`, `priority`, `title`, `description`, `assignee`, `parent`, `defer`, `acceptance`, `notes`, `design`, `estimateMinutes`, `dueAt`, `addLabels`, `removeLabels`, `addExternalLinks`, `removeExternalLinks`, `fields`, `card` and `changeClass`, with `checks` for acceptance edits where needed and optionally `expectedVersion` ([below](#editing-from-an-older-copy)); or `areaId` and `claim: true` to take the task, optionally with `for` and `work`, an object of the work details `claim_task` takes; or `areaId` and one or both of `addLinks` and `removeLinks`, with no other field, to link the task to other tasks ([below](#links-between-tasks)) | `{ task }`, the task as changed |
 | `POST /api/tasks/:id/comments` | `areaId`, `text`, optionally `pin: true` and `unpin`, the ids of pinned comments of the task to unpin | `{ comment }` |
 | `POST /api/tasks/:id/close` | `areaId`, `reason`, and optionally `resolution`, `duplicateOf`, `commit`, `pullRequest`, `link` and `checks` | `{ task }`, the task as closed |
 | `POST /api/tasks/move` | `tasks`, 1 to 50 task ids, and `areaId`, `parent` or both, and optionally `withChildren` ([moving tasks](#moving-tasks)) | `{ tasks, moved }`: each task named, after the move, and each task whose id changed, old id to new; `fieldsKept` as `move_tasks` answers it, and `epics`, each `{ id, status }`, when the move closed or reopened epics |
@@ -2144,6 +2144,38 @@ work in progress with:
 { "activity": ["quiet", "stalled"] }
 ```
 
+### Editing from an older copy
+
+Every task has a `version` that goes up by one with each change. `get_task`
+and every HTTP task read show it, and so does a write's answer. An edit of a
+title, description, acceptance criteria, notes or design replaces the whole
+text, so an edit made from an older copy can put old words back. To prevent
+that, name the version you read: `expected_version` in `update_task`,
+`expectedVersion` in `PATCH /api/tasks/:id`.
+
+```json
+{ "areaId": "a1111111-0000-4000-8000-00000000000a", "description": "The new text.", "expectedVersion": 7 }
+```
+
+When the task is at another version, the edit is refused and changes
+nothing. HTTP answers `409` with the version the task is at now:
+
+```json
+{
+  "error": "version_conflict",
+  "detail": "web-a1b2 changed since you read it: your edit was made from version 7, and it is at version 9 now. Nothing was saved.",
+  "field": "expectedVersion",
+  "version": 9
+}
+```
+
+Read the task again, keep what changed, and send the edit with the new
+version. Any change raises the version, such as a claim or a new priority; a
+comment that carries only words does not. An edit that names no version is
+made whatever changed. A saved edit sent again with the same
+[idempotency key](#retrying-a-write) answers its first result, also when the
+task has changed since. `next`, `addLinks` and `removeLinks` take no version.
+
 ### Assignments and pause requests
 
 Every task read answers `assignment`: the task's version when its holder
@@ -2291,6 +2323,7 @@ A refusal from a route carries a `detail` sentence a person can read.
 | The workspace, Area or task the request names does not exist, or the sender does not reach it | `404` with `{ "error": "not_found", "detail": … }` |
 | An Area's prefix or key is already used in its workspace | `409` with `area_exists` (`project_exists` on the legacy route) |
 | The task's state refuses the write, such as a close of a task someone else holds | `409` with `task_refused` |
+| The edit names another version of the task than the one it is at | `409` with `version_conflict`, and `version`, the one it is at ([above](#editing-from-an-older-copy)) |
 | The `Idempotency-Key` was first used for a different write | `409` with `idempotency_conflict` |
 | The task kept changing while the write was made | `503` with `unavailable` |
 | The server could not finish checking the credential | `503` with `authentication_unavailable`. The request was denied. Retry after a delay with the same credential. |

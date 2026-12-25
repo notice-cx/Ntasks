@@ -13,6 +13,8 @@ export type RefusalKind =
   | 'forbidden'
   /** The task's own state refuses the change, such as a claim on a task someone holds. */
   | 'state'
+  /** The change names a version of the task other than the one it is at: it was made from an older copy. */
+  | 'version_conflict'
   /** The idempotency key was first used for a different change. */
   | 'retry_conflict'
   /** The change did not land, for a reason the task's state does not show; a retry may land it. */
@@ -27,10 +29,13 @@ export class Refused extends Error {
   readonly detail: string;
   /** The body field at fault, which an HTTP answer names in `field`. */
   readonly field: string | undefined;
-  constructor(kind: RefusalKind, message: string, detail?: string, field?: string) {
+  /** On a version conflict, the version the task is at, which an HTTP answer names in `version`. */
+  readonly version: number | undefined;
+  constructor(kind: RefusalKind, message: string, detail?: string, field?: string, version?: number) {
     super(message);
     this.kind = kind;
     this.detail = detail ?? message.replace(AGENT_PREFIX, '');
     this.field = field;
+    this.version = version;
   }
 }

@@ -842,6 +842,98 @@ describe('PATCH /api/tasks/:id', () => {
     });
     expect((await current(second.id)).priority).toBe(2);
   });
+
+  it('refuses an edit made from an older copy of the task, naming the current version and changing nothing', async () => {
+    const { id } = await task({ title: 'A brief', description: 'As both writers read it.' });
+    const path = `/api/tasks/${id}`;
+    const shown = (await get(target, `${path}?project=${project.id}`)).body.task as { version: number };
+    const seen = shown.version;
+    const first = { projectId: project.id, description: 'The newer brief.', expectedVersion: seen };
+    const headers = { 'idempotency-key': key() };
+    const saved = await send(target, 'PATCH', path, first, headers);
+    expect(saved).toMatchObject({
+      status: 200,
+      body: { task: { version: seen + 1, description: 'The newer brief.' } },
+    });
+
+    const before = await current(id);
+    for (const edit of [
+      { description: 'Written from the older copy.' },
+      { title: 'An older title' },
+      // Also when it would change nothing: the sender's copy is still the older one.
+      { description: before.description },
+    ])
+      expect(await send(target, 'PATCH', path, { projectId: project.id, ...edit, expectedVersion: seen })).toEqual({
+        status: 409,
+        body: {
+          error: 'version_conflict',
+          detail: `${id} changed since you read it: your edit was made from version ${seen}, and it is at version ${seen + 1} now. Nothing was saved.`,
+          field: 'expectedVersion',
+          version: seen + 1,
+        },
+      });
+    expect(await current(id)).toEqual(before);
+
+    // The edit is saved from the current version, and one that names none is saved as before.
+    const second = { projectId: project.id, title: 'The next title', expectedVersion: seen + 1 };
+    expect((await send(target, 'PATCH', path, second)).body.task).toMatchObject({ version: seen + 2 });
+    expect((await send(target, 'PATCH', path, { projectId: project.id, notes: 'No version.' })).status).toBe(200);
+
+    // A retry of the first edit answers its result, though the task has moved on.
+    expect((await send(target, 'PATCH', path, first, headers)).status).toBe(200);
+    expect(await current(id)).toMatchObject({
+      title: 'The next title',
+      description: 'The newer brief.',
+      notes: 'No version.',
+      version: seen + 3,
+    });
+  });
+
+  it('refuses an edit that names a version when another write lands first, rather than planning it again', async () => {
+    const before = await task({ title: 'Raced', description: 'As read.' });
+    const racing = api({
+      principal: WRITER,
+      engine,
+      wrap: (inner) => ({
+        ...inner,
+        async writeTask(...args) {
+          await inner.writeTask(
+            args[0],
+            args[1],
+            { expectedVersion: args[2].expectedVersion, set: { description: 'The other writer.' } },
+            OWNER,
+          );
+          return inner.writeTask(...args);
+        },
+      }),
+    });
+    const edit = { projectId: project.id, description: 'Mine.', expectedVersion: before.version };
+    expect(await send(racing, 'PATCH', `/api/tasks/${before.id}`, edit)).toMatchObject({
+      status: 409,
+      body: { error: 'version_conflict', version: before.version + 1 },
+    });
+    expect(await current(before.id)).toMatchObject({ description: 'The other writer.', version: before.version + 1 });
+  });
+
+  it('refuses a malformed version, and one with no field to change or beside a change to Next or its links', async () => {
+    const [work, other] = [await task(), await task()];
+    const path = `/api/tasks/${work.id}`;
+    for (const body of [
+      { title: 'New', expectedVersion: 0 },
+      { title: 'New', expectedVersion: '1' },
+      { title: 'New', expectedVersion: null },
+      { expectedVersion: work.version },
+      { next: { queued: true }, expectedVersion: work.version },
+      { addLinks: [{ taskId: other.id, type: 'related' }], expectedVersion: work.version },
+    ])
+      expect(await send(target, 'PATCH', path, { projectId: project.id, ...body }), JSON.stringify(body)).toMatchObject(
+        {
+          status: 400,
+          body: { error: 'invalid_request' },
+        },
+      );
+    expect(await current(work.id)).toEqual(work);
+  });
 });
 
 describe('POST /api/tasks/:id/comments', () => {

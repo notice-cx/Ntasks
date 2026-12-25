@@ -347,6 +347,7 @@ export function createFixtureTasksApi({
     });
     return {
       ...row,
+      version: versionOf(task),
       partOf: task.issueType === 'gate' ? partOf(task) : null,
       requests: requests.sort((a, b) => (a.id < b.id ? -1 : 1)),
       ready: ready(task),
@@ -576,10 +577,14 @@ export function createFixtureTasksApi({
     });
   }
 
+  /** A seeded or new task is at version 1 until its first change. */
+  const versionOf = (task: FixtureTask) => task.version ?? 1;
+
   /** Records a change by the fixture's sign-in, which is the holder's activity when it holds the task. */
   function touch(task: FixtureTask, kind = 'updated', fields: Record<string, unknown> = {}): string {
     const at = new Date(now()).toISOString();
     task.updatedAt = at;
+    if (kind !== 'commented') task.version = versionOf(task) + 1;
     // A change to the task, which a comment is not, comes after every drop it relied on, as the Worker counts them.
     if (kind !== 'commented') task.reliesOnDropped = [];
     returnChanged(task);
@@ -1736,6 +1741,13 @@ export function createFixtureTasksApi({
       reach();
       once(options?.idempotencyKey, ['update', id, key, edit], () => {
         const task = find(id, key);
+        if (edit.expectedVersion !== undefined && edit.expectedVersion !== versionOf(task))
+          throw new ApiError(
+            `${task.id} changed since you read it: your edit was made from version ${edit.expectedVersion}, and it is at version ${versionOf(task)} now. Nothing was saved.`,
+            409,
+            'version_conflict',
+            'expectedVersion',
+          );
         if (edit.next !== undefined) {
           const { queued, reopen = false, note, until, source } = edit.next;
           // As the API does: a change naming a source acts only on that source's own place.

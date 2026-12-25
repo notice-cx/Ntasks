@@ -37,6 +37,7 @@ import { actorLabel, claimedModel, TASK_STATUSES } from '../../lib/task-model';
 import { usePaths } from '../../lib/paths';
 import { useShortcut } from '../../hooks/useShortcut';
 import { cn } from '../../lib/utils';
+import { TextChanged, textsOf, type EditedFrom } from '../../lib/text-edit';
 import type { TaskPageStatus } from './task-head';
 import { isInNext } from './next';
 
@@ -44,6 +45,8 @@ export type FieldSave = (input: {
   label: string;
   edit: TaskEdit;
   undo?: TaskEdit;
+  /** For an edit of the task's texts, the task as the page showed it: the edit replaces no text changed since. */
+  from?: EditedFrom;
   /** The toast's words, when not "Saved" and the label. */
   said?: string;
   /** The retry key of this submission, when a second attempt may follow a failed one. */
@@ -92,11 +95,23 @@ export function assigneeChange(task: Pick<LiveTask, 'status' | 'assignee'>, next
 export function useFieldSave(id: string, project: string): FieldSave {
   const update = useUpdateTask();
   return useCallback(
-    async ({ label, edit, undo, said, idempotencyKey }) => {
+    async ({ label, edit, undo, from, said, idempotencyKey }) => {
       try {
-        await update.mutateAsync({ id, project, edit, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) });
+        await update.mutateAsync({
+          id,
+          project,
+          edit,
+          ...(from === undefined ? {} : { from }),
+          ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+        });
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : `Could not save ${label}`);
+        toast.error(
+          error instanceof TextChanged
+            ? `Not saved: ${label} changed since you opened it`
+            : error instanceof Error
+              ? error.message
+              : `Could not save ${label}`,
+        );
         return false;
       }
       toast.success(
@@ -108,9 +123,16 @@ export function useFieldSave(id: string, project: string): FieldSave {
                 label: 'Undo',
                 // The menu that saved may have closed by now, and a mutation calls back only while its component is mounted.
                 onClick: () => {
-                  update.mutateAsync({ id, project, edit: undo }).then(
+                  // Undo replaces what this save left, whichever version that is by now.
+                  const saved = from === undefined ? {} : { from: { ...from, ...textsOf(edit), version: null } };
+                  update.mutateAsync({ id, project, edit: undo, ...saved }).then(
                     () => toast.success(`Reverted ${label}`),
-                    (error: Error) => toast.error(error.message),
+                    (error: Error) =>
+                      toast.error(
+                        error instanceof TextChanged
+                          ? `Not reverted: ${label} changed since you saved it`
+                          : error.message,
+                      ),
                   );
                 },
               },

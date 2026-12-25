@@ -213,7 +213,12 @@ They are what lets many agents work on one graph without corrupting it.
    second claimant is refused.
 2. **A write names the version it read.** Every task has a version number
    that goes up with each change. A change carries the version it was based
-   on, and a change based on an older version is refused.
+   on, and a change based on an older version is refused. When the caller
+   names no version, the server reads the task, plans the change and names
+   the version it read, and reads and plans again when another change landed
+   first. When the caller names the version its copy showed, the server
+   refuses the change instead ([Editing from an older
+   copy](api.md#editing-from-an-older-copy)).
 3. **A retry never repeats a change.** A repeated idempotency key returns the
    first result, and a key reused for a different change is refused.
 4. **A change and its history are written together.** Both commit in one

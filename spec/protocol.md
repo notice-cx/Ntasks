@@ -1114,8 +1114,10 @@ with each change. A server MUST apply each write to the version it checked
 the write's rules against, and MUST refuse, or read again and check again,
 when the task changed in between. A server that gives up after rereading
 MUST answer that nothing was written. A person's answer names the proposal
-version they saw ([AUTH-3](#auth-3)). In v0 a client does not name the task
-version it read ([OQ-1](open-questions.md#oq-1)).
+version they saw ([AUTH-3](#auth-3)). A server MAY let a client name the task
+version its edit was made from ([OQ-1](open-questions.md#oq-1)). It MUST then
+refuse that edit when the task is at another version, name the version the
+task is at, and leave the task unchanged.
 
 **INV-5. State and history are committed together.** <a id="inv-5"></a>A
 change, its history event and its retry record MUST commit in one

@@ -254,6 +254,9 @@ export interface LiveTask {
   /** The current holder's assignment: the task's version when they took it, which a later claim under the same
    * name changes; null while nobody holds it, and absent when the server sends none. */
   assignment?: number | null;
+  /** Goes up with each change to the task. An edit names the one it was made from; a server without the API version
+   * in workers/api/api-versions/2026-12-25T0319Z-expected-version.json leaves it out. */
+  version?: number;
   /** A person's request that the holder pause, and the holder's reply; null when there is none. */
   pause?: TaskPause | null;
   /** Its place in Next, when that place has an end or a source; null when it has neither or the task is not in
@@ -688,6 +691,8 @@ export interface TasksMoved {
 
 /** The fields an edit may change. */
 export interface TaskEdit {
+  /** The version of the task the edit was made from: refused with `version_conflict` when the task is at another. */
+  expectedVersion?: number;
   next?: { queued: boolean; note?: string; reopen?: boolean; until?: string; source?: string };
   /** Take the task: the sender becomes its assignee and it moves to in progress. */
   claim?: true;

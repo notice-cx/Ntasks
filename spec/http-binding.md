@@ -37,7 +37,7 @@ every parameter, body and answer in full. The route paths and the
 | Read the changes since | `GET /api/changes` | optionally `after`, `limit` and `project`. Every change is an event with a sequence number across the workspace |
 | What the sender may do | `GET /api/tasks/capabilities` | none |
 | File | `POST /api/tasks` | `projectId`, `title`, and the task's fields |
-| Change, release, hand over, reopen | `PATCH /api/tasks/:id` | `projectId` and the fields to change. `assignee: ""` releases; a `status` on a closed task reopens it |
+| Change, release, hand over, reopen | `PATCH /api/tasks/:id` | `projectId` and the fields to change. `assignee: ""` releases; a `status` on a closed task reopens it. Optionally `expectedVersion`, the version the edit was made from ([INV-4](protocol.md#inv-4)) |
 | Claim | `PATCH /api/tasks/:id` | `projectId` and `claim: true`, optionally `for` and `work`. The task it answers names the claim's `assignment` ([STATE-26](protocol.md#state-26)) |
 | Comment | `POST /api/tasks/:id/comments` | `projectId`, `text` |
 | Close | `POST /api/tasks/:id/close` | `projectId`, `reason`, and optionally `resolution`, `duplicateOf`, `commit`, `pullRequest` and `link`. A server that checks acceptance can require `checks` with `criterion` text and `evidence` for each unchecked criterion in order |
@@ -145,6 +145,7 @@ the code alone.
 | `404` `not_found` | The workspace, the project or a task does not exist, or the sender does not reach it ([AUTH-10](protocol.md#auth-10)) |
 | `405` `method_not_allowed` | The path does not take the method; the `allow` header names the ones it takes |
 | `409` `task_refused` | The task's state refuses the write, such as a close of a task someone else holds |
+| `409` `version_conflict` | The edit names another version of the task than the one it is at, which `version` names ([INV-4](protocol.md#inv-4)) |
 | `409` `idempotency_conflict` | The `Idempotency-Key` was first used for a different write |
 | `503` `unavailable` | The task kept changing while the write was made; nothing was written ([INV-4](protocol.md#inv-4)) |
 | `503` `sign_in_not_configured` | The deployment's sign-in is not set up, so it refuses every request |

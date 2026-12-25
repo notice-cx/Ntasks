@@ -195,6 +195,8 @@ protocol appears in neither table.
 | INV-4 | `workers/api/test/engine/writes.test.ts` › "refuses a write based on an older version (rule 2)" |
 | INV-4 | `workers/api/test/api/write-tools.test.ts` › "reads the task again when another write changed it first (rule 2), and gives up after a few tries" |
 | INV-4 | `workers/api/test/api/http-writes.test.ts` › "returns HTTP 503 when every attempt loses to a concurrent write" |
+| INV-4 | `workers/api/test/api/http-writes.test.ts` › "refuses an edit made from an older copy of the task, naming the current version and changing nothing" |
+| INV-4 | `workers/api/test/api/write-tools.test.ts` › "refuses an edit made from an older copy of the task, naming the current version and changing nothing" |
 | INV-4 | `workers/api/test/schema.test.ts` › "refuses an update that does not raise the version by one" |
 | INV-5 | `workers/api/test/schema.test.ts` › "writes nothing, history included, when the version has moved on" |
 | INV-5 | `workers/api/test/engine/writes.test.ts` › "answers again once a refused write is retried with its key, as a new attempt" |

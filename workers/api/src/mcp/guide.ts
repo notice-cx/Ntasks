@@ -59,10 +59,10 @@ export const TASK_QUALITY: readonly string[] = Object.freeze([
 
 /** What the task tools and rules gained lately, oldest first, at most four. */
 export const WHATS_CHANGED: readonly string[] = Object.freeze([
-  '2026-12-20: On an approval, reconcile_task takes the owner’s decision as the action: approved, declined or owner_performed. It refuses action answer there, and workflow step 7 says to record nothing for any other reply.',
   '2026-12-21: A place in Next can end at a time and name the plan that set it (update_task next). Ntasks takes the task out of Next when it ends, and a plan’s changes leave another source’s place as it is. Workflow step 2 says so.',
   `2026-12-21: A finding is no longer a task by default. Fix a small one in your current change, put a minor one on its Area's Small fixes list, and file a task only for the rest. Findings along the way says how.`,
   '2026-12-21: An approval or request to do steps that only one task in its Area waits on is part of that task. Lists and counts show the task, with the request in requests and partOf on the request; list_tasks with type gate lists the requests themselves.',
+  '2026-12-25: get_task shows a version, and update_task takes it as expected_version. An edit made from an older copy of the task is then refused, changes nothing and names the current version.',
 ]);
 
 /** The label, title and description of an Area's Small fixes list: one open
@@ -82,7 +82,7 @@ const FINDINGS: readonly string[] = Object.freeze([
   '3. File it as its own task in every other case: a bug that matters (priority 0 to 2), or anything that needs the owner, production access or spending. Use parent when the current task needs it, or discovered_from with the independent label when it can finish separately.',
   `The Small fixes list is one open task per Area, titled "${SMALL_FIXES_TITLE}", with the \`${SMALL_FIXES_LABEL}\` label and priority 3. Each unchecked line of its acceptance is one fix: what to change, the repository and path, and the task it was found in, such as \`- [ ] Fix the broken Pricing link in the footer (example/web, src/footer.tsx; found in web-a1b2)\`.`,
   `- Find it: list_tasks with area and labels: ["${SMALL_FIXES_LABEL}"]. Check it when you start work in an Area.`,
-  `- Add a fix: read the list with get_task, then send update_task with acceptance holding every line it had and yours at the end, and read it back to confirm your line is there. When the Area has no open list, create one with create_task: that title, label and priority, the description "${SMALL_FIXES_DESCRIPTION}", and your line as its acceptance. When an Area has two, move the newer one's lines to the older and close the newer with duplicate_of.`,
+  `- Add a fix: read the list with get_task, then send update_task with acceptance holding every line it had and yours at the end, and expected_version, the version you read. If it is refused, read the list again and add your line to it. When the Area has no open list, create one with create_task: that title, label and priority, the description "${SMALL_FIXES_DESCRIPTION}", and your line as its acceptance. When an Area has two, move the newer one's lines to the older and close the newer with duplicate_of.`,
   '- Clear it: when the list has lines, finish your own task, then claim the list in the same session and fix its lines, one pull request per repository. A line that turns out larger, or needs the owner, becomes its own task. Close the list with close_task and a check for each line: the commit that fixed it, or the ID of the task it became. If you must stop with lines left, tick the ones you fixed with update_task checks and release the list with update_task assignee "". A finding after the list closes starts a new one.',
 ]);
 

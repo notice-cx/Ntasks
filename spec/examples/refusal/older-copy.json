@@ -1,0 +1,6 @@
+{
+  "error": "version_conflict",
+  "detail": "web-a1b2 changed since you read it: your edit was made from version 7, and it is at version 9 now. Nothing was saved.",
+  "field": "expectedVersion",
+  "version": 9
+}
