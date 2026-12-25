@@ -1207,6 +1207,12 @@ Areas of the workspace the sender may change, to its stage:
   pull request alone before GitHub's own event came: the task takes that
   merge commit, the signal's repository when it has none, and the earlier of
   the two merge times, so its deploy can then move it to `live`.
+- A push to GitHub that lands several pull requests at once records its
+  newest commit on each task it moves. A `merged` signal that names a task's
+  pull request and another commit of that push then puts that commit in its
+  place, as the pull request's own merge commit, also on a task at `live`.
+- A `live` signal that names the newest commit of a push from GitHub also
+  matches the push's other commits, which the same deploy shipped.
 - A signal records its `repository`, in lowercase, on each task it moves
   that has none yet, so the task store's check of GitHub can read the deploy
   of a task closed with only a commit ([From GitHub](#from-github)).
@@ -1326,7 +1332,7 @@ of the workspace:
 | GitHub event | Signal |
 |---|---|
 | `pull_request`, closed and merged into the repository's default branch | `merged`, naming the pull request and its merge commit |
-| `push` to the repository's default branch | `merged`, naming each commit pushed (GitHub lists up to 2,048) and each task id on a `Refs:` line of their messages (`taskIds`), with the push's newest commit as each task's merge commit, which the deploy check on that commit then matches. A push longer than one signal takes is sent as several, of up to 100 commits and 100 tasks each. The task store keeps the pushed commits for 28 days: a task closed as done with one of them and no pull request after the push moves to `merged` at its close, as the push would have moved it, and the store's check of GitHub then reads that newest commit's deploy. A push to another branch, or one that deletes the branch, moves nothing |
+| `push` to the repository's default branch | `merged`, naming each commit pushed (GitHub lists up to 2,048) and each task id on a `Refs:` line of their messages (`taskIds`), with the push's newest commit as each task's merge commit until its own pull request names another; the deploy check on that newest commit then moves the tasks of the whole push. A push longer than one signal takes is sent as several, of up to 100 commits and 100 tasks each. The task store keeps the pushed commits for 28 days: a task closed as done with one of them and no pull request after the push moves to `merged` at its close, as the push would have moved it, and the store's check of GitHub then reads that newest commit's deploy. A push to another branch, or one that deletes the branch, moves nothing |
 | `check_run`, completed with `success` on the default branch, when it is a deploy | `live`, naming the commit the check ran on, once every other deploy check on that commit passed too ([below](#more-than-one-deploy-on-a-commit)). A commit the merge queue landed counts too: GitHub names its check suite for the queue's branch, `gh-readonly-queue/<default branch>/…`, and a build there counts only for tasks merged before it started, since one that started earlier was a preview |
 | `deployment_status` with `success`, when it is a deploy | `live`, naming the deployed commit |
 
@@ -1373,10 +1379,10 @@ task moves to `live` when either of these is true:
   two commits shows the task's merge commit in that merge's history. This is
   the case when several pull requests merge within a minute and the host
   builds only the last. The task goes live at the time the later merge did.
-- A deploy check on the task's merge commit passed on the default branch or
-  the merge queue's branch, started at or after the merge, and no other
-  deploy check on that commit is still running or failed. This is the
-  case when GitHub delivers the deploy before the merge event, or the task
+- A deploy check on the task's merge commit, or on the newest commit of the
+  push that brought it, passed on the default branch or the merge queue's
+  branch, started at or after the merge, and no other deploy check on that
+  commit is still running or failed. This is the case when GitHub delivers the deploy before the merge event, or the task
   closed after its deploy. The task goes live at the time the check
   completed. A deploy check that started before the merge was a preview, and
   so is one on any other branch, as for a delivery: neither moves anything.
@@ -1430,7 +1436,8 @@ signs in to GitHub with the app's private key.
 - A pull request's URL names its repository, so a merge moves only the tasks
   of that pull request, whichever repository sends it.
 - A deploy moves the tasks whose commit or merge commit is the commit it ran
-  on. The task store's next check moves the earlier merges that deploy
+  on, or landed in the same push when that is the push's newest commit. The
+  task store's next check moves the earlier merges that deploy
   shipped ([above](#from-github)). A deploy that moves no task, such as one
   of a pull request that no task names, leaves the merges before it at
   `merged` until a later deploy in the same day moves a task.

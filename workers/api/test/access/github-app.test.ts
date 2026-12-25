@@ -1303,6 +1303,34 @@ describe('merged work a deploy shipped that no delivery named', () => {
     expect(github.apiRequests).toContain(`GET /repos/${REPOSITORY}/compare/${b}...${a}`);
   });
 
+  it('moves a merge to live by the deploy of the newest commit its push landed, which no task names', async () => {
+    const owner = await connected();
+    const mine = newInstallation();
+    await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID));
+    const projectId = await deployingProject(owner);
+    const id = await closedWithPullRequest(owner, projectId, 84);
+    const [own, newest] = [newCommit(), newCommit()];
+    await deliver('pull_request', mergedAt(mine, 84, own, ago(120_000)));
+    await deliver('push', {
+      installation: { id: mine },
+      repository,
+      ref: 'refs/heads/main',
+      after: newest,
+      commits: [own, newest].map((commit) => ({ id: commit, message: 'Change it' })),
+    });
+    const completedAt = ago(30_000);
+    github.checkRuns.set(newest, [
+      { name: 'Workers Builds: site', conclusion: 'success', startedAt: ago(60_000), completedAt },
+    ]);
+
+    expect(await runDurableObjectAlarm(store())).toBe(true);
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({
+      stage: 'live',
+      mergeCommit: own,
+      liveAt: completedAt,
+    });
+  });
+
   it('leaves at merged a merge that is not in the deployed commit’s history', async () => {
     const owner = await connected();
     const mine = newInstallation();

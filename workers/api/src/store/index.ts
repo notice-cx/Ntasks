@@ -151,6 +151,7 @@ export class TaskStore extends DurableObject<Env> {
       ...engine,
       openGitHubMerges: store.openGitHubMerges,
       openGitHubDeploys: store.openGitHubDeploys,
+      pushHeads: store.pushHeads,
       nextParkReturn: store.nextParkReturn,
       dueParks: store.dueParks,
       nextNextEnd: store.nextNextEnd,

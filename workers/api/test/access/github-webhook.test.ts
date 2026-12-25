@@ -310,6 +310,42 @@ describe('the GitHub receiver', () => {
     );
   });
 
+  it('records each pull request’s own merge commit when one push lands several, before their deploy and after it', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const [early, late, newest] = [newCommit(), newCommit(), newCommit()];
+    const closes = async (number: number) => ({
+      number,
+      id: await closedWith(owner, projectId, { pullRequest: `https://github.com/${REPOSITORY}/pull/${number}` }),
+    });
+    const [first, second, last] = [await closes(301), await closes(302), await closes(303)];
+    const landed = [
+      { id: early, message: `Add a page (#301)\n\nRefs: ${first.id}` },
+      { id: late, message: `Fix a link (#302)\n\nRefs: ${second.id}` },
+      { id: newest, message: `Change a title (#303)\n\nRefs: ${last.id}` },
+    ];
+    await deliver('push', push(landed));
+    expect((await taskOf(projectId, first.id)).delivery).toMatchObject({ stage: 'merged', mergeCommit: newest });
+
+    await deliver('pull_request', mergedPullRequest(first.number, early));
+    await deliver('pull_request', mergedPullRequest(last.number, newest));
+    expect((await taskOf(projectId, first.id)).delivery).toMatchObject({ stage: 'merged', mergeCommit: early });
+    expect((await taskOf(projectId, second.id)).delivery).toMatchObject({ stage: 'merged', mergeCommit: newest });
+
+    // The deploy check runs on the push's newest commit alone, and ships every commit of the push.
+    await deliver('check_run', checkRun(DEPLOY_CHECK, newest));
+    await deliver('pull_request', mergedPullRequest(second.number, late));
+    // The same merge sent again, or one whose commit another push brought, changes nothing.
+    expect((await deliver('pull_request', mergedPullRequest(second.number, late))).body.moved).toEqual([]);
+    expect((await deliver('pull_request', mergedPullRequest(second.number, newCommit()))).body.moved).toEqual([]);
+    for (const [{ id }, mergeCommit] of [
+      [first, early],
+      [second, late],
+      [last, newest],
+    ] as const)
+      expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'live', mergeCommit });
+  });
+
   it('moves a task its pushed commit names on a Refs: line, though a rebase gave the commit a new name', async () => {
     const owner = await ownerWithWebhook();
     const projectId = await deployingProject();
