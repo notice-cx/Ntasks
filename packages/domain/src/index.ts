@@ -298,3 +298,4 @@ export type {
 export type { HomeArea, HomeAsk, HomeOutcome, HomePage, HomeProject, HomeRead, HomeTask } from './home.ts';
 export { reviewLaterUntil } from './review-later.ts';
 export type { ReviewTime, ReviewTimeEngine } from './review-later.ts';
+export { readTemplate, type TaskTemplate, type TemplateTask } from './templates.ts';

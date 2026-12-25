@@ -63,6 +63,7 @@ import {
   searchRoute,
   taskPath,
   taskRoute,
+  taskTemplatesRoute,
   winsRoute,
   type ReadContext,
 } from './http/tasks.ts';
@@ -147,6 +148,7 @@ const PATHS: Readonly<Record<string, Routes>> = Object.freeze({
   '/api/tasks/agent-stats': { GET: agentStatsRoute },
   '/api/tasks/wins': { GET: winsRoute },
   '/api/tasks/burndown': { GET: burndownRoute },
+  '/api/task-templates': { GET: taskTemplatesRoute },
   '/api/changes': { GET: changesRoute },
   '/api/fields': { GET: fieldsRoute, POST: defineFieldRoute },
   '/api/delivery': { POST: deliveryRoute },

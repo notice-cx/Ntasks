@@ -35,6 +35,7 @@ import {
   withExternalLinks,
 } from '../service.ts';
 import { fieldFiltersOf } from '../task-writes.ts';
+import { TASK_TEMPLATES } from '../task-templates.ts';
 import { WIN_HISTORY_DAYS, wins } from '../wins.ts';
 import {
   commentView,
@@ -112,6 +113,20 @@ export async function listAreasRoute({ engine, principal }: ReadContext, url: UR
     : json({ projects: areas.map(legacyProjectView) });
 }
 
+/** GET /api/task-templates: the templates a new task can start from, read
+ * into its fields. One for some Areas names those the sender reaches, and is
+ * left out when it reaches none of them. */
+export async function taskTemplatesRoute({ engine, principal }: ReadContext, url: URL): Promise<Response> {
+  queryOf(url, []);
+  const keys = new Set(reachable(principal, await engine.listAreas()).map((area) => area.key));
+  return json({
+    templates: TASK_TEMPLATES.map((template) => ({
+      ...template,
+      areas: template.areas?.filter((key) => keys.has(key)) ?? null,
+    })).filter(({ areas }) => areas === null || areas.length > 0),
+  });
+}
+
 /** GET /api/tasks/capabilities: what the web app may offer this sender. It
  * may write when it holds the write scope and may change some Area, and
  * decide as well when it is a person signed in to the web app. */
@@ -138,6 +153,7 @@ export async function capabilities({ principal, engine }: ReadContext, url: URL)
     projectTaskVisibility: true,
     acceptanceChecks: true,
     areaOverview: true,
+    taskTemplates: true,
     goals: true,
     home: true,
     rules: principal.kind !== 'visitor',
