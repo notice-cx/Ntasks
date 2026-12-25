@@ -3,16 +3,21 @@ import { Component, lazy, Suspense, useEffect, useId, useRef, useState, type Rea
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import type { NewTask, TaskArea } from '../api/types';
+import type { TaskTemplate } from '@ntasks/domain';
+import type { NewTask, TaskArea, TaskFieldValue } from '../api/types';
 import { Badge } from './ui/badge';
 import { Button, IconButton } from './ui/button';
 import { Tabs } from './ui/choice';
 import { Field, Input, Select, Textarea } from './ui/field';
 import { usePortalContainer } from './ui/popover';
-import { useCreateTask, useRetryKey } from '../hooks/useTasks';
+import { useAreaFields, useCreateTask, useRetryKey, useTaskTemplates } from '../hooks/useTasks';
+import { useNow } from '../hooks/useNow';
+import { fieldEditable } from '../lib/custom-fields';
 import { PRIORITY_LABELS, typeLabel } from '../lib/symbols';
 import { usePaths } from '../lib/paths';
+import { NO_TEMPLATE, templateLabel, withoutPrompts } from '../lib/task-template';
 import { cn } from '../lib/utils';
+import { CustomFieldFact } from '../routes/tasks/task-facts';
 import { TaskPrefixesProvider } from '../routes/tasks/task-prefixes';
 
 // The Markdown renderer is about 100 kB compressed, and the board, where the
@@ -108,41 +113,51 @@ export interface ComposerPrefill {
   title?: string;
 }
 
-/**
- * File a task. Title, project and priority are the first screen and Enter
- * files; the rest waits under More. The task is filed only on a press, and
- * the toast that follows opens its page.
- */
-export function TaskComposer({
-  open,
-  onClose,
-  projects,
-  loading = false,
-  prefill = null,
-}: {
-  open: boolean;
+interface ComposerProps {
   onClose: () => void;
   projects: readonly TaskArea[];
   /** The project list is still on its way: nothing can be filed against it yet. */
   loading?: boolean;
   prefill?: ComposerPrefill | null;
-}) {
+}
+
+/**
+ * File a task. Title, project, priority and the template are the first screen
+ * and Enter files; the rest waits under More, which a template opens and fills
+ * in. The task is filed only on a press, and the toast that follows opens its
+ * page. Each opening starts a new form.
+ */
+export function TaskComposer({ open, ...props }: ComposerProps & { open: boolean }) {
+  // Kept from one opening to the next, so the same task sent again after a lost answer is not filed twice.
+  const retryKey = useRetryKey();
+  return open ? <ComposerForm {...props} retryKey={retryKey} /> : null;
+}
+
+function ComposerForm({
+  onClose,
+  projects,
+  loading = false,
+  prefill = null,
+  retryKey,
+}: ComposerProps & { retryKey: ReturnType<typeof useRetryKey> }) {
   const titleId = useId();
   const fieldId = useId();
   const navigate = useNavigate();
   const paths = usePaths();
   const container = usePortalContainer();
   const createTask = useCreateTask();
-  const [project, setProject] = useState('');
-  const [title, setTitle] = useState('');
+  const [project, setProject] = useState(prefill?.project ?? '');
+  const [title, setTitle] = useState(prefill?.title ?? '');
   const [type, setType] = useState('task');
   const [priority, setPriority] = useState(2);
-  const [parent, setParent] = useState('');
+  const [parent, setParent] = useState(prefill?.parent ?? '');
   const [labels, setLabels] = useState<string[]>([]);
   const [labelDraft, setLabelDraft] = useState('');
   const [description, setDescription] = useState('');
   const [previewing, setPreviewing] = useState(false);
   const [lines, setLines] = useState<string[]>(['']);
+  const [template, setTemplate] = useState<TaskTemplate | null>(null);
+  const [fields, setFields] = useState<Record<string, TaskFieldValue>>({});
   const [focusLine, setFocusLine] = useState<number | null>(null);
   const lineRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [more, setMore] = useState(false);
@@ -150,47 +165,19 @@ export function TaskComposer({
   const [filing, setFiling] = useState(false);
   // Set at once, where state would wait for the next render: a second press in the same moment files nothing.
   const inFlight = useRef(false);
-  const retryKey = useRetryKey();
 
-  // Seeded once per opening, so a project list arriving later never resets what was typed.
-  const seeded = useRef(false);
+  // The only project is picked when the list arrives, unless one is chosen or prefilled.
   useEffect(() => {
-    if (!open) {
-      seeded.current = false;
-      return;
-    }
-    if (seeded.current) return;
-    seeded.current = true;
-    setProject(prefill?.project ?? '');
-    setTitle(prefill?.title ?? '');
-    setType('task');
-    setPriority(2);
-    setParent(prefill?.parent ?? '');
-    setLabels([]);
-    setLabelDraft('');
-    setDescription('');
-    setPreviewing(false);
-    setLines(['']);
-    setMore(false);
-    setErrors({});
-  }, [open, prefill]);
-
-  // The only project is picked when the list arrives, unless one is chosen or
-  // prefilled. The prefill is checked itself: on the render that opens the
-  // composer, `project` still holds the value from before the seeding above.
-  useEffect(() => {
-    if (!open || project !== '' || prefill?.project || projects.length !== 1) return;
-    setProject(projects[0]?.key ?? '');
-  }, [open, project, prefill, projects]);
+    if (project === '' && projects.length === 1) setProject(projects[0]!.key);
+  }, [project, projects]);
 
   useEffect(() => {
-    if (!open) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  }, [onClose]);
 
   useEffect(() => {
     if (focusLine === null) return;
@@ -198,9 +185,35 @@ export function TaskComposer({
     setFocusLine(null);
   }, [focusLine, lines.length]);
 
-  if (!open) return null;
+  const fits = (each: TaskTemplate, area: string) => each.areas === null || each.areas.includes(area);
+  const templates = useTaskTemplates().filter(
+    (each) => (TASK_TYPES as readonly string[]).includes(each.task.type) && fits(each, project),
+  );
+  const areaFields = useAreaFields(Object.keys(fields).length > 0 ? project : null).data?.fields ?? [];
+  const now = useNow();
 
   const chosen = projects.find((entry) => entry.key === project) ?? null;
+  const given = template?.task ?? NO_TEMPLATE;
+  const written = withoutPrompts(description, given.description);
+  const criteria = withoutPrompts(acceptanceText(lines), acceptanceText(acceptanceLines(given.acceptance)));
+
+  /** Puts a template's words in place of the last one's. What the person wrote stays. */
+  function pickTemplate(next: TaskTemplate | null) {
+    const task = next?.task ?? NO_TEMPLATE;
+    setTemplate(next);
+    if (type === given.type) setType(task.type);
+    setLabels((current) => [...new Set([...task.labels, ...current.filter((label) => !given.labels.includes(label))])]);
+    setDescription(description === given.description || written === '' ? task.description : written);
+    const untouched = acceptanceText(lines) === acceptanceText(acceptanceLines(given.acceptance));
+    setLines(acceptanceLines(untouched || criteria === '' ? task.acceptance : criteria));
+    setFields({ ...task.fields } as Record<string, TaskFieldValue>);
+    if (next !== null) setMore(true);
+  }
+
+  function pickArea(key: string) {
+    setProject(key);
+    if (template !== null && !fits(template, key)) pickTemplate(null);
+  }
 
   function addLabel() {
     const value = labelDraft.trim();
@@ -232,7 +245,6 @@ export function TaskComposer({
     if (next.parent) setMore(true);
     if (Object.keys(next).length > 0 || !chosen) return;
 
-    const acceptance = acceptanceText(lines);
     const input: NewTask = {
       project: chosen.key,
       title: cleanTitle,
@@ -240,8 +252,9 @@ export function TaskComposer({
       priority,
       ...(labels.length > 0 ? { labels } : {}),
       ...(cleanParent ? { parent: cleanParent } : {}),
-      ...(description.trim() ? { description: description.trim() } : {}),
-      ...(acceptance ? { acceptance } : {}),
+      ...(written ? { description: written } : {}),
+      ...(criteria ? { acceptance: criteria } : {}),
+      ...(Object.keys(fields).length > 0 ? { fields } : {}),
     };
     inFlight.current = true;
     setFiling(true);
@@ -303,6 +316,7 @@ export function TaskComposer({
             <Input
               value={title}
               autoFocus
+              placeholder={given.title}
               onChange={(event) => setTitle(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
@@ -317,7 +331,7 @@ export function TaskComposer({
 
           <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
             <Field label="Area" required error={errors.project}>
-              <Select value={project} onChange={(event) => setProject(event.target.value)} data-composer-project="">
+              <Select value={project} onChange={(event) => pickArea(event.target.value)} data-composer-project="">
                 <option value="" disabled hidden />
                 {projects.map((entry) => (
                   <option key={entry.key} value={entry.key}>
@@ -340,6 +354,23 @@ export function TaskComposer({
               </Select>
             </Field>
           </div>
+
+          {templates.length > 0 ? (
+            <Field label="Template">
+              <Select
+                value={template?.name ?? ''}
+                onChange={(event) => pickTemplate(templates.find(({ name }) => name === event.target.value) ?? null)}
+                data-composer-template=""
+              >
+                <option value="">None</option>
+                {templates.map(({ name }) => (
+                  <option key={name} value={name}>
+                    {templateLabel(name)}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          ) : null}
 
           {labels.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5" data-composer-labels="">
@@ -394,6 +425,32 @@ export function TaskComposer({
                 </Field>
               </div>
 
+              {Object.keys(fields).length > 0 ? (
+                <dl className="-mx-2 my-0 flex flex-col" data-composer-fields="">
+                  {Object.entries(fields).map(([key, value]) => {
+                    const field = areaFields.find((each) => each.key === key) ?? null;
+                    return (
+                      <CustomFieldFact
+                        key={key}
+                        fieldKey={key}
+                        field={field}
+                        value={value}
+                        editable={field !== null && fieldEditable(field)}
+                        nowMs={now}
+                        onSave={async (next) => {
+                          setFields((current) =>
+                            next === null
+                              ? Object.fromEntries(Object.entries(current).filter(([each]) => each !== key))
+                              : { ...current, [key]: next },
+                          );
+                          return true;
+                        }}
+                      />
+                    );
+                  })}
+                </dl>
+              ) : null}
+
               <Field label="Labels">
                 <Input
                   value={labelDraft}
@@ -435,11 +492,8 @@ export function TaskComposer({
                 </div>
                 {previewing ? (
                   <div className="min-h-24 overflow-x-auto rounded-md bg-surface px-3 py-2 inset-ring inset-ring-border">
-                    {description.trim() ? (
-                      <DescriptionPreview
-                        source={description}
-                        prefixes={new Set(projects.map((entry) => entry.prefix))}
-                      />
+                    {written ? (
+                      <DescriptionPreview source={written} prefixes={new Set(projects.map((entry) => entry.prefix))} />
                     ) : (
                       <span className="text-sm text-ink-3">Nothing to preview</span>
                     )}
@@ -447,7 +501,7 @@ export function TaskComposer({
                 ) : (
                   <Textarea
                     id={`${fieldId}-description`}
-                    rows={5}
+                    rows={Math.min(14, Math.max(5, description.split('\n').length))}
                     className="resize-y"
                     value={description}
                     onChange={(event) => setDescription(event.target.value)}

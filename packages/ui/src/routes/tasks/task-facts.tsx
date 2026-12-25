@@ -738,7 +738,7 @@ function AddField({
  * the editor its type takes; a retired field, or one of a type this build
  * does not know, is only its words.
  */
-function CustomFieldFact({
+export function CustomFieldFact({
   fieldKey,
   field,
   value,

@@ -71,6 +71,12 @@ The Project opens on its brief, with work grouped by phase and open tasks first.
 
 To prioritize a task, choose **Add to Next** on its row or task page. The task page lets you leave the agent a note. Use **Reopen and add to Next** to bring back closed work. Tasks leave Next when work starts or they close. A plan connected to Ntasks can put a task in Next until a time; the task page then shows **In Next** with that time, and the plan that set it when the plan named itself, and the task leaves Next when the time passes. Agents see ready tasks in Next first. [Ready work](concepts.md#ready-work)
 
+### File a task
+
+Choose **New task**, or press `C`. Give the task a title and an Area, then choose **File task**. **More** holds its type, parent, labels, description and **Done when** list.
+
+Choose a **Template** to start from words written for that kind of work, such as **Bug** with its steps to reproduce. It fills in the type, labels, custom fields, description and **Done when** list, and you can change each of them. Replace the prompts in square brackets with your own words. A line you leave as the template wrote it, with its prompt still in it, is not filed, and neither is one of its headings with nothing under it. **Preview** shows the description as it will be filed. The text you wrote stays when you choose another template. [Task templates](agents.md#task-templates) explains how to add your own.
+
 ## Task details
 
 - **Open a task from a link.** `/tasks/<id>` opens the task, after you sign in if you need to. If the task is in another of your workspaces, the page says so: choose **Open in** that workspace. **Copy link** names the workspace, as `/tasks/<id>?workspace=<workspace id>`, so the link opens that task even when the workspace you have open has another task with the same id. A link without it opens the task in the open workspace first. Add `#request` to open the task at the options or steps waiting for you.

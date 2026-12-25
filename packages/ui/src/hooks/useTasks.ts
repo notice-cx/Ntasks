@@ -11,6 +11,7 @@ import {
   useQueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
+import type { TaskTemplate } from '@ntasks/domain';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -240,6 +241,21 @@ export function useAreaFields(project: string | null) {
     staleTime: 60_000,
   });
 }
+
+/** The templates a new task can start from; none where the server lists none. */
+export function useTaskTemplates(): readonly TaskTemplate[] {
+  const api = useTasksApi();
+  const offered = useCapabilities().taskTemplates === true && api.taskTemplates !== undefined;
+  const read = useQuery({
+    queryKey: ['task-templates'],
+    queryFn: ({ signal }) => api.taskTemplates!(signal),
+    enabled: offered,
+    staleTime: 60_000,
+  });
+  return read.data ?? NO_TEMPLATES;
+}
+
+const NO_TEMPLATES: readonly TaskTemplate[] = [];
 
 export function useTask(
   id: string,

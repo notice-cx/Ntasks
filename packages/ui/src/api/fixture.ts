@@ -26,6 +26,7 @@ import {
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
   partOfTask,
+  readTemplate,
   pauseRequestComment,
   pauseWithdrawnComment,
   PROVED_TYPES,
@@ -44,6 +45,8 @@ import {
   type TaskResolution,
   type TaskType,
 } from '@ntasks/domain';
+import bugTemplate from '../../../../skills/ntasks/templates/bug.md?raw';
+import taskTemplate from '../../../../skills/ntasks/templates/task.md?raw';
 import { inboxAsk } from '../lib/task-model';
 import { fieldMatches, httpUrl, isCalendarDate } from '../lib/custom-fields';
 import { ApiError, type TasksApi } from './client';
@@ -1408,6 +1411,7 @@ export function createFixtureTasksApi({
         writable: true,
         projectSelection: true,
         decisionImpact: true,
+        taskTemplates: true,
         ...(offersPlanning ? { boundedProjects: true, projectTaskVisibility: true } : {}),
         operations: FIXTURE_OPERATIONS,
         reason: null,
@@ -1661,6 +1665,10 @@ export function createFixtureTasksApi({
       const { logicalKey } = project(key);
       return copy({ project: logicalKey, fields: state.fields.get(key) ?? [] });
     },
+    async taskTemplates() {
+      reach();
+      return [readTemplate('task', taskTemplate)!, readTemplate('bug', bugTemplate)!];
+    },
     async createTask(input, options) {
       reach();
       return once(options?.idempotencyKey, ['create', input], () => {
@@ -1703,6 +1711,12 @@ export function createFixtureTasksApi({
           description: input.description ?? '',
           acceptance: input.acceptance ?? '',
           labels: input.labels ?? [],
+          fields: Object.fromEntries(
+            Object.entries(input.fields ?? {}).map(([name, value]) => [
+              name,
+              fieldValue(fieldOf(input.project, name, 'fields.'), value),
+            ]),
+          ),
           ready: true,
           dependencies: [],
           comments: 0,

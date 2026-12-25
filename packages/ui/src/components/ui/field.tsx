@@ -13,7 +13,8 @@ const boxClass = cn(
   'transition-[box-shadow] duration-120 ease-out',
   'focus-within:inset-ring-accent focus-within:ring-3 focus-within:ring-accent-soft',
   'has-[[aria-invalid=true]]:inset-ring-ink',
-  'has-disabled:opacity-45',
+  // Only its own control's: a disabled button at its end, or a select's blank option, leaves it usable.
+  'has-[>input:disabled,>textarea:disabled]:opacity-45',
 );
 
 const controlClass =

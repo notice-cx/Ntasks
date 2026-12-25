@@ -1,8 +1,10 @@
+import type { TaskTemplate } from '@ntasks/domain';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { createFixtureTasksApi } from '@/api/fixture';
 import { fixtureSeed } from '@/api/fixture-data';
 import { acceptanceLines, acceptanceText } from '@/components/TaskComposer';
+import { withoutPrompts } from '@/lib/task-template';
 import { enabledButton, renderApp } from './render';
 
 describe('the composer', () => {
@@ -179,6 +181,108 @@ describe('the composer', () => {
     if (web) seed.projects.push(web);
     await queryClient.invalidateQueries({ queryKey: ['task-areas'] });
     await waitFor(() => expect(select.value).toBe('web'));
+  });
+
+  /** A form field by its label, with the value it holds. */
+  const field = <T extends HTMLElement = HTMLTextAreaElement>(label: string | RegExp) =>
+    screen.getByLabelText<T & { value: string }>(label);
+
+  it('fills in a task from a template, and files it without the prompts left as they were', async () => {
+    const api = createFixtureTasksApi();
+    renderApp('/tasks?new=1&project=web', api);
+    const template = await screen.findByLabelText<HTMLSelectElement>('Template');
+    expect([...template.options].map((option) => option.text)).toEqual(['None', 'Task', 'Bug']);
+    fireEvent.change(template, { target: { value: 'bug' } });
+    expect(field('Type').value).toBe('bug');
+    expect(field<HTMLInputElement>(/^Title/).placeholder).toBe('Fix [the behavior that fails]');
+    expect(field('Done when').value).toMatch(/^\[The reproduction now produces the expected result/);
+
+    const [first = ''] = field('Description').value.split('\n');
+    expect(first).toBe('[What fails, who it affects and what should happen instead.]');
+    fireEvent.change(field('Description'), {
+      target: {
+        value: field('Description')
+          .value.replace(first, 'Save does nothing on a phone.')
+          .replace('[What happens.]', 'The page stays as it was.'),
+      },
+    });
+    fireEvent.change(field(/^Title/), { target: { value: 'Fix Save on phones' } });
+    fireEvent.click(await enabledButton('File task'));
+    await waitFor(() =>
+      expect(api.state.tasks.find((entry) => entry.title === 'Fix Save on phones')).toMatchObject({
+        issueType: 'bug',
+        description: 'Save does nothing on a phone.\n\n## Steps to Reproduce\n\n**Actual:** The page stays as it was.',
+        acceptance: '',
+      }),
+    );
+  });
+
+  it("puts one template in place of another, keeps the person's words, and drops one its new Area does not use", async () => {
+    const launch: TaskTemplate = {
+      name: 'launch_step',
+      areas: ['web'],
+      task: {
+        type: 'chore',
+        title: 'Launch [the feature]',
+        labels: ['launch'],
+        description: '[What people can do now.]',
+        acceptance: '- [ ] The changelog names it',
+        fields: { story_points: 2, customer_facing: true },
+      },
+    };
+    const api = createFixtureTasksApi();
+    renderApp('/tasks?new=1&project=web', {
+      ...api,
+      taskTemplates: async () => [...(await api.taskTemplates!()), launch],
+    });
+    const template = await screen.findByLabelText<HTMLSelectElement>('Template');
+    fireEvent.change(template, { target: { value: 'bug' } });
+    fireEvent.change(field('Description'), {
+      target: { value: `Only on iOS.\n\n${field('Description').value}` },
+    });
+    fireEvent.change(template, { target: { value: 'launch_step' } });
+    expect(field('Description').value).toBe('Only on iOS.');
+    expect(field('Done when').value).toBe('The changelog names it');
+    expect(field('Type').value).toBe('chore');
+
+    // Its custom fields show with their values, each of which the person may change.
+    fireEvent.click(await screen.findByRole('button', { name: 'Customer facing: Yes' }));
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: 'No' }));
+    await screen.findByRole('button', { name: 'Customer facing: No' });
+    fireEvent.change(field(/^Title/), { target: { value: 'Launch offline mode' } });
+    fireEvent.click(await enabledButton('File task'));
+    await waitFor(() =>
+      expect(api.state.tasks.find((entry) => entry.title === 'Launch offline mode')).toMatchObject({
+        issueType: 'chore',
+        labels: ['launch'],
+        description: 'Only on iOS.',
+        acceptance: '- [ ] The changelog names it',
+        fields: { story_points: 2, customer_facing: false },
+      }),
+    );
+
+    fireEvent.keyDown(window, { key: 'c' });
+    fireEvent.change(await screen.findByLabelText('Template'), { target: { value: 'launch_step' } });
+    expect(await screen.findByRole('button', { name: 'Points: 2' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText(/^Area/, { selector: 'select[data-composer-project]' }), {
+      target: { value: 'docs' },
+    });
+    expect(field('Template').value).toBe('');
+    expect(field('Type').value).toBe('task');
+    expect(field('Done when').value).toBe('');
+    expect(screen.queryByRole('button', { name: 'Points: 2' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Remove label launch' })).toBeNull();
+  });
+
+  it('drops only the prompts and empty headings of the template', () => {
+    const template =
+      '[Say what.]\n\n## Why\n\n[Say why.]\n\n## Links\n\n### Docs\n\n- [A page.]\n- See [the guide](/docs)';
+    expect(withoutPrompts(template, template)).toBe('## Links\n\n### Docs\n\n- See [the guide](/docs)');
+    const own = 'Mine [as typed].\n\n\n- [ ] A box\n\n## My heading';
+    expect(withoutPrompts(own, template)).toBe(own);
+    expect(withoutPrompts('Mine.\n\n## Why\n\nBecause.\n\n## Links\n\n### Docs\n\n- [A page.]', template)).toBe(
+      'Mine.\n\n## Why\n\nBecause.',
+    );
   });
 
   it('reads and writes Done when as a checklist', () => {

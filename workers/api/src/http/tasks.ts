@@ -35,7 +35,7 @@ import {
   withExternalLinks,
 } from '../service.ts';
 import { fieldFiltersOf } from '../task-writes.ts';
-import { TASK_TEMPLATES } from '../task-templates.ts';
+import { templatesFor } from '../task-templates.ts';
 import { WIN_HISTORY_DAYS, wins } from '../wins.ts';
 import {
   commentView,
@@ -113,18 +113,11 @@ export async function listAreasRoute({ engine, principal }: ReadContext, url: UR
     : json({ projects: areas.map(legacyProjectView) });
 }
 
-/** GET /api/task-templates: the templates a new task can start from, read
- * into its fields. One for some Areas names those the sender reaches, and is
- * left out when it reaches none of them. */
+/** GET /api/task-templates: the templates a new task can start from, read into its fields. */
 export async function taskTemplatesRoute({ engine, principal }: ReadContext, url: URL): Promise<Response> {
   queryOf(url, []);
-  const keys = new Set(reachable(principal, await engine.listAreas()).map((area) => area.key));
-  return json({
-    templates: TASK_TEMPLATES.map((template) => ({
-      ...template,
-      areas: template.areas?.filter((key) => keys.has(key)) ?? null,
-    })).filter(({ areas }) => areas === null || areas.length > 0),
-  });
+  const areas = reachable(principal, await engine.listAreas());
+  return json({ templates: templatesFor(new Set(areas.map((area) => area.key))) });
 }
 
 /** GET /api/tasks/capabilities: what the web app may offer this sender. It
