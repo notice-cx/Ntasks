@@ -17,6 +17,6 @@
     "ajv-formats": "3.0.1",
     "typescript": "6.0.3",
     "vitest": "5.1.2",
-    "wrangler": "4.176.2"
+    "wrangler": "4.173.1"
   }
 }
