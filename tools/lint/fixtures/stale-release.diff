@@ -1,0 +1,111 @@
+diff --git a/.release-please-manifest.json b/.release-please-manifest.json
+index 0cd15f43..370ee906 100644
+--- a/.release-please-manifest.json
++++ b/.release-please-manifest.json
+@@ -1,4 +1,4 @@
+ {
+-  ".": "0.7.0",
+-  "packages/ui": "0.7.0"
++  ".": "0.8.0",
++  "packages/ui": "0.8.0"
+ }
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 3fbd4cca..36605dfc 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,14 @@
+ # Changelog
+ 
++## [0.8.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.7.0...ntasks-v0.8.0) (2026-12-25)
++
++
++### Features
++
++* **api:** count same-day closes apart in the agent statistics' weekly velocity ([#361](https://github.com/notice-cx/Ntasks/issues/361)) ([3731805](https://github.com/notice-cx/Ntasks/commit/3731805997ec62a3375069975d16b28c1bc028c2))
++* **ui:** export the naming rule for agents and models ([#376](https://github.com/notice-cx/Ntasks/issues/376)) ([5c0c3c8](https://github.com/notice-cx/Ntasks/commit/5c0c3c8b66e941c44b6135ac04a9ec0f8b808c32))
++
++
+ ## [0.7.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.6.0...ntasks-v0.7.0) (2026-12-14)
+ 
+ 
+diff --git a/packages/ui/CHANGELOG.md b/packages/ui/CHANGELOG.md
+index 16de7b2b..0ac86344 100644
+--- a/packages/ui/CHANGELOG.md
++++ b/packages/ui/CHANGELOG.md
+@@ -1,5 +1,14 @@
+ # Changelog
+ 
++## [0.8.0](https://github.com/notice-cx/Ntasks/compare/ui-v0.7.0...ui-v0.8.0) (2026-12-25)
++
++
++### Features
++
++* **api:** list an Area's repositories, and fix sign-in renewals and skipped releases ([#369](https://github.com/notice-cx/Ntasks/issues/369)) ([4446c41](https://github.com/notice-cx/Ntasks/commit/4446c41301ad7c4a2d3851be0884e8389af31249))
++* **ui:** export the naming rule for agents and models ([#376](https://github.com/notice-cx/Ntasks/issues/376)) ([5c0c3c8](https://github.com/notice-cx/Ntasks/commit/5c0c3c8b66e941c44b6135ac04a9ec0f8b808c32))
++
++
+ ## [0.7.0](https://github.com/notice-cx/Ntasks/compare/ui-v0.6.0...ui-v0.7.0) (2026-12-14)
+ 
+ 
+diff --git a/packages/ui/package.json b/packages/ui/package.json
+index af7c0ec7..73adf094 100644
+--- a/packages/ui/package.json
++++ b/packages/ui/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@notice-cx/ntasks-ui",
+-  "version": "0.7.0",
++  "version": "0.8.0",
+   "description": "The Ntasks workspace as a React component, including decisions, Area planning, tasks and agent activity, with the signed-in person's permissions.",
+   "license": "AGPL-3.0-only",
+   "homepage": "https://github.com/notice-cx/Ntasks/tree/main/packages/ui#readme",
+@@ -30,12 +30,6 @@
+       "types": "./dist/types/fixture.d.ts",
+       "default": "./dist/fixture.js"
+     },
+-    "./actors": {
+-      "ntasks-source": "./src/actors.ts",
+-      "types": "./dist/types/actors.d.ts",
+-      "default": "./dist/actors.js"
+-    },
+-    "./naming.json": "./dist/naming.json",
+     "./styles.css": "./dist/ntasks-ui.css"
+   },
+   "publishConfig": {
+@@ -48,11 +42,6 @@
+         "types": "./dist/types/fixture.d.ts",
+         "default": "./dist/fixture.js"
+       },
+-      "./actors": {
+-        "types": "./dist/types/actors.d.ts",
+-        "default": "./dist/actors.js"
+-      },
+-      "./naming.json": "./dist/naming.json",
+       "./styles.css": "./dist/ntasks-ui.css"
+     }
+   },
+diff --git a/tools/cli/package.json b/tools/cli/package.json
+index 2e9dcf86..ae85436a 100644
+--- a/tools/cli/package.json
++++ b/tools/cli/package.json
+@@ -1,6 +1,6 @@
+ {
+   "name": "@ntasks/cli",
+-  "version": "0.7.0",
++  "version": "0.8.0",
+   "private": true,
+   "description": "The ntasks command, published to npm as the package ntasks: `npx ntasks deploy` deploys Ntasks to a Cloudflare account and updates it.",
+   "license": "AGPL-3.0-only",
+diff --git a/workers/api/src/mcp/server.ts b/workers/api/src/mcp/server.ts
+index e9777e07..2f0f921b 100644
+--- a/workers/api/src/mcp/server.ts
++++ b/workers/api/src/mcp/server.ts
+@@ -34,7 +34,7 @@ import { BOUNDED_PROJECT_TOOLS } from './project-tools.ts';
+ import { RULE_TOOLS } from './rule-tools.ts';
+ 
+ // The ntasks release PR raises the version on the marked line.
+-export const SERVER_INFO = Object.freeze({ name: 'ntasks', version: '0.7.0' }); // x-release-please-version
++export const SERVER_INFO = Object.freeze({ name: 'ntasks', version: '0.8.0' }); // x-release-please-version
+ 
+ /** The largest MCP message: a create_tasks call filing many long tasks fits. */
+ const MCP_BYTES = 256 * 1024;

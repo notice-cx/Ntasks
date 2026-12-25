@@ -88,7 +88,7 @@ reach Cloudflare.
 
 ### Releasing
 
-A release is the owner approving the CI run of the release pull request,
+A release is the owner approving the release pull request and its CI run,
 merging the pull request, then pressing **Approve and deploy**. Agents never
 approve, merge or turn on auto-merge for a release pull request.
 
@@ -123,16 +123,41 @@ The owner's steps:
    **Approve workflows to run**. GitHub holds the pull request's CI run until
    someone approves it, because a workflow, not a person, opened the pull
    request.
-2. When its checks pass, click **Merge when ready**, then **Confirm merge when
-   ready**, at the bottom of the **Conversation** tab.
-3. When the pull request lists ntasks, its Release run waits for review
+2. On the same tab, click **Review changes**, choose **Approve** and click
+   **Submit review**. `main` requires one approval, and the check
+   **Maintainer sign-off** requires a maintainer's, because a workflow opened
+   the pull request.
+3. Click **Merge when ready**, then **Confirm merge when ready**, at the
+   bottom of the **Conversation** tab. You can click it before the checks
+   pass: GitHub merges the pull request once they have.
+4. When the pull request lists ntasks, its Release run waits for review
    (GitHub emails the owner): open it, click **Review deployments**, tick
    **npm** and click **Approve and deploy**. When the pull request also
    releases `@notice-cx/ntasks-ui`, its Release UI package run waits the same
    way.
 
-When more changes reach `main` before the pull request merges, release-please
-rebuilds it, and the new CI run waits for approval again: repeat step 1.
+release-please rebuilds the pull request when another change to release
+reaches `main` before it merges, and on the first merge of a new UTC day,
+because its changelogs carry the date. A rebuild drops your approval, and the
+new CI run waits for approval again: repeat the steps from step 1.
+
+If CI fails at **Check that a release changes only versions and changelogs**,
+the pull request holds an old copy of a file and would take out a change that
+`main` already has. The step lists the lines. Running the Release PRs workflow
+again is not enough, because release-please rebuilds the files only when the
+pull request's description differs from the one it writes. To rebuild it:
+
+1. Edit the pull request's description: add a line with any text at its very
+   end, below "This PR was generated with Release Please", and save it.
+   release-please does not see text added between the packages. When the
+   description is only a link to the full release notes, because they are too
+   long for it, add the line at the end of the file that link opens instead,
+   and commit it to the branch the file is on.
+2. Open **Actions**, choose **Release PRs**, open the newest run and click
+   **Re-run all jobs**. release-please writes the files again from `main` and
+   removes your line.
+3. Read the whole diff on the **Files changed** tab, then repeat the owner's
+   steps from step 1.
 
 If the Release PRs run fails at **Check that every released version has its
 tag**, release-please skipped a package the pull request released, and the
