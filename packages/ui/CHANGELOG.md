@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.8.0](https://github.com/notice-cx/Ntasks/compare/ui-v0.7.0...ui-v0.8.0) (2026-12-25)
+
+
+### Features
+
+* **api:** list an Area's repositories, and fix sign-in renewals and skipped releases ([#369](https://github.com/notice-cx/Ntasks/issues/369)) ([4446c41](https://github.com/notice-cx/Ntasks/commit/4446c41301ad7c4a2d3851be0884e8389af31249))
+* count waiting-for-you and parked tasks apart in Project progress ([#333](https://github.com/notice-cx/Ntasks/issues/333)) ([b50991b](https://github.com/notice-cx/Ntasks/commit/b50991b3c975e7cb36c51ac63e4c5edce128c637))
+* let a person set a request aside until a time of their choosing ([#346](https://github.com/notice-cx/Ntasks/issues/346)) ([9d075cf](https://github.com/notice-cx/Ntasks/commit/9d075cf6da1c9b8bbf19f8999b3524c03fde9252))
+* let a place in Next end at a time and name the plan that set it ([#344](https://github.com/notice-cx/Ntasks/issues/344)) ([5f1cbfc](https://github.com/notice-cx/Ntasks/commit/5f1cbfc1a2859dd8ea2cf903813ab9430eccb97a))
+* protect a new claim from an old session and let people ask an agent to pause ([#332](https://github.com/notice-cx/Ntasks/issues/332)) ([8ac27a7](https://github.com/notice-cx/Ntasks/commit/8ac27a78eda54b548105c72f23d91172e0d43be7))
+* show an approval as part of the task it holds ([#357](https://github.com/notice-cx/Ntasks/issues/357)) ([5c0e9e2](https://github.com/notice-cx/Ntasks/commit/5c0e9e23bceeedcaf89a51f89758e4073f01f8f3))
+* show real backlog progress on Recent activity ([#355](https://github.com/notice-cx/Ntasks/issues/355)) ([00ae74b](https://github.com/notice-cx/Ntasks/commit/00ae74b190f99c4a7c408fd8af764111f8d58a88))
+* start a new task from a Markdown template in the web app and API ([#373](https://github.com/notice-cx/Ntasks/issues/373)) ([921b0b1](https://github.com/notice-cx/Ntasks/commit/921b0b1ccc06cd53d92d508d9dd95ca348433ecb))
+* **ui:** export the naming rule for agents and models ([#376](https://github.com/notice-cx/Ntasks/issues/376)) ([5c0c3c8](https://github.com/notice-cx/Ntasks/commit/5c0c3c8b66e941c44b6135ac04a9ec0f8b808c32))
+* **ui:** fit each side of the Open tasks bars to its own days ([#359](https://github.com/notice-cx/Ntasks/issues/359)) ([83b85c3](https://github.com/notice-cx/Ntasks/commit/83b85c324fd2d61f9a7001c4a3b521fa886d6862))
+* **ui:** let a host name Home and fill one-item Area rows ([#334](https://github.com/notice-cx/Ntasks/issues/334)) ([c45a877](https://github.com/notice-cx/Ntasks/commit/c45a87730752dbd410da148a3e136a656b6891d8))
+* **ui:** let a host open each decision before offering quick answers ([#339](https://github.com/notice-cx/Ntasks/issues/339)) ([71c5483](https://github.com/notice-cx/Ntasks/commit/71c5483a6053318d9408d50208261af98f6ee40f))
+* **ui:** show Recent activity's numbers as chips and draw taller bars ([#358](https://github.com/notice-cx/Ntasks/issues/358)) ([5c5cd51](https://github.com/notice-cx/Ntasks/commit/5c5cd519eed469a1b48f2ae724f8608a1c1e13cd))
+
+
+### Bug Fixes
+
+* open every link to a task on that task, ready to answer ([#366](https://github.com/notice-cx/Ntasks/issues/366)) ([f19642f](https://github.com/notice-cx/Ntasks/commit/f19642fc804acada000c27581c398c58035fa982))
+* require an explicit decision when an agent relays an approval ([#335](https://github.com/notice-cx/Ntasks/issues/335)) ([b2bf150](https://github.com/notice-cx/Ntasks/commit/b2bf150a2de22cd045510f574f56c6dc3b9dc905))
+* **ui:** keep a task's approval on a board filtered by the task's custom field ([#360](https://github.com/notice-cx/Ntasks/issues/360)) ([f7dfa2f](https://github.com/notice-cx/Ntasks/commit/f7dfa2f09adac4546cc1f021aea2e0c29b6da5a3))
+* **ui:** keep answers, offline changes and task links in their workspace ([#368](https://github.com/notice-cx/Ntasks/issues/368)) ([b3cdbd1](https://github.com/notice-cx/Ntasks/commit/b3cdbd1bcdbe3d910f1ec226ce4de3ca769ef610))
+* **ui:** match the parked list and Home phase marks to Project progress ([#337](https://github.com/notice-cx/Ntasks/issues/337)) ([32debb2](https://github.com/notice-cx/Ntasks/commit/32debb2b56dad916196cc91e31f27e6ff73a0ff5))
+* **ui:** pair a filtered board's request only while its task lists it ([#362](https://github.com/notice-cx/Ntasks/issues/362)) ([f498351](https://github.com/notice-cx/Ntasks/commit/f498351048e429e5654d000da10d642bc8d6d05e))
+* **ui:** say "1 older task" and "1 open task" on Recent activity ([#356](https://github.com/notice-cx/Ntasks/issues/356)) ([5a81682](https://github.com/notice-cx/Ntasks/commit/5a8168218f37ee1a316aca6936147e750372a77b))
+
 ## [0.7.0](https://github.com/notice-cx/Ntasks/compare/ui-v0.6.0...ui-v0.7.0) (2026-12-14)
 
 
