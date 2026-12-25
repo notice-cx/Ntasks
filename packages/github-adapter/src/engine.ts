@@ -6,13 +6,15 @@
  * history with each change's actor and model, and retry keys. Every write
  * runs one at a time, checks its rules against the ledger, makes its GitHub
  * calls, then commits the ledger, so a write GitHub refuses leaves nothing
- * behind in the ledger.
+ * behind in the ledger. A write GitHub made part of is finished before the
+ * next one runs (journal.ts).
  */
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { OWN_SERVICE, type Access, type AdapterConfig, type ProjectConfig, type SenderKind } from './config.ts';
 import { GitHub, labelName, type Issue } from './github.ts';
-import type { HistoryRecord, Ledger, LedgerData, LinkRecord, LinkType, TaskRecord } from './ledger.ts';
+import { Journal, mayPass } from './journal.ts';
+import type { HistoryRecord, Ledger, LedgerData, LinkRecord, LinkType, TaskRecord, UnfinishedWrite } from './ledger.ts';
 import { invalid, refuse, Refused } from './refused.ts';
 
 export interface Sender {
@@ -39,8 +41,6 @@ const ACROSS_PROJECTS: readonly LinkType[] = ['related', 'duplicates', 'supersed
 const PROOF_TYPES = ['task', 'bug', 'feature', 'chore'];
 /** The actor the adapter records the changes it makes on its own under, such as an epic it closes (protocol.md STATE-22). */
 export const OWN_ACTOR = `service:${OWN_SERVICE}`;
-/** The closes after which an epic whose tasks all closed so is no longer needed, rather than done. */
-const NOTHING_NEEDED = ['wont-do', 'no-longer-needed'];
 const closedLast = (child: string) => `Every task under this epic is closed; ${child} closed last.`;
 const WORK = ['session', 'worktree', 'branch', 'pr', 'commit', 'next'] as const;
 const HEX = /^[0-9a-f]{7,64}$/u;
@@ -49,11 +49,16 @@ const hash = (value: unknown): string => createHash('sha256').update(JSON.string
 const sorted = (value: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)));
 
+type Args = Readonly<Record<string, unknown>>;
+
 /** A write's answer, and the version each task it changed has after it. */
 interface Done {
   readonly answer: Record<string, unknown>;
   readonly tasks: Record<string, number>;
 }
+
+/** What a write does to a copy of the ledger, making its GitHub changes through the journal. */
+type Run = (draft: LedgerData, model: string | null, github: Journal) => Promise<Done>;
 
 export class Engine {
   private readonly config: AdapterConfig;
@@ -95,6 +100,7 @@ export class Engine {
     id: string,
     need: Access,
     data: LedgerData = this.ledger.data,
+    github: Pick<GitHub, 'getIssue'> = this.github,
   ): Promise<{ project: ProjectConfig; record: TaskRecord | null; issue: Issue | null }> {
     const missing = () => refuse(`${id} names no task you can reach; list_tasks lists the ones you can.`);
     const prefix = id.slice(0, id.indexOf('-'));
@@ -107,7 +113,7 @@ export class Engine {
       const key = id.slice(id.indexOf('-') + 1);
       if (!/^[1-9][0-9]*$/u.test(key)) return missing();
       const number = Number(key);
-      issue = await this.github.getIssue(project.repository, number);
+      issue = await github.getIssue(project.repository, number);
       if (issue === null || (project.label !== undefined && !issue.labels.map(labelName).includes(project.label)))
         return missing();
     }
@@ -396,58 +402,153 @@ export class Engine {
 
   // ─── Writes ───────────────────────────────────────────────────────────────
 
+  /** What each writing tool does. */
+  private readonly runs: Readonly<Record<string, (sender: Sender, args: Args) => Run>> = {
+    create_task: (sender, args) => this.creating(sender, args),
+    claim_task: (sender, args) => this.claiming(sender, args),
+    update_task: (sender, args) => this.updating(sender, args),
+    comment_on_task: (sender, args) => this.commenting(sender, args),
+    close_task: (sender, args) => this.closing(sender, args),
+    link_tasks: (sender, args) => this.linking(sender, args),
+    reconcile_task: (sender, args) => this.reconciling(sender, args),
+  };
+
+  create(sender: Sender, args: Args): Promise<Record<string, unknown>> {
+    return this.write(sender, 'create_task', args);
+  }
+
+  claim(sender: Sender, args: Args): Promise<Record<string, unknown>> {
+    return this.write(sender, 'claim_task', args);
+  }
+
+  update(sender: Sender, args: Args): Promise<Record<string, unknown>> {
+    return this.write(sender, 'update_task', args);
+  }
+
+  comment(sender: Sender, args: Args): Promise<Record<string, unknown>> {
+    return this.write(sender, 'comment_on_task', args);
+  }
+
+  close(sender: Sender, args: Args): Promise<Record<string, unknown>> {
+    return this.write(sender, 'close_task', args);
+  }
+
+  link(sender: Sender, args: Args): Promise<Record<string, unknown>> {
+    return this.write(sender, 'link_tasks', args);
+  }
+
+  /** Releases a task whose holder stopped (protocol.md AUTH-9); the core level retires nothing else. */
+  reconcile(sender: Sender, args: Args): Promise<Record<string, unknown>> {
+    return this.write(sender, 'reconcile_task', args);
+  }
+
   /**
    * Runs a write after every earlier one, answering a retry with its first
    * answer (protocol.md INV-3): by its idempotency key, or without one while
    * every task the first answer wrote is unchanged since (mcp-profile.md MCP-2).
    */
-  async write(
-    sender: Sender,
-    tool: string,
-    args: Readonly<Record<string, unknown>>,
-    run: (draft: LedgerData, model: string | null) => Promise<Done>,
-  ): Promise<Record<string, unknown>> {
-    const next = this.queue.then(async () => {
+  private write(sender: Sender, tool: string, args: Args): Promise<Record<string, unknown>> {
+    return this.inTurn(async () => {
       const { idempotency_key: key, detail: _detail, ...rest } = args;
       const request = hash(sorted({ tool, ...rest }));
       const slot =
         key === undefined ? `${sender.id}|${tool}|args|${request}` : `${sender.id}|${tool}|key|${String(key)}`;
       const earlier = this.ledger.data.retries[slot];
+      if ([earlier, this.ledger.data.unfinished[slot]].some((each) => each !== undefined && each.request !== request))
+        throw new Refused(
+          'conflict',
+          `conflict: idempotency_key ${String(key)} was first used for a different ${tool} call.`,
+        );
       if (earlier !== undefined) {
-        if (earlier.request !== request)
-          throw new Refused(
-            'conflict',
-            `conflict: idempotency_key ${String(key)} was first used for a different ${tool} call.`,
-          );
         const unchanged = Object.entries(earlier.tasks).every(
           ([id, version]) => this.ledger.data.tasks[id]?.version === version,
         );
         const fresh = tool !== 'create_task' || Date.parse(this.now()) - Date.parse(earlier.at) < 24 * 3600 * 1000;
         if (key !== undefined || (unchanged && fresh)) return { ...(earlier.answer as object), replayed: true };
       }
-      return this.ledger.transaction(async (draft) => {
-        const done = await run(draft, typeof args.model === 'string' ? args.model : null);
-        const tasks = Object.fromEntries(Object.keys(done.tasks).map((id) => [id, draft.tasks[id]?.version ?? 0]));
-        draft.retries[slot] = { request, answer: done.answer, tasks, at: this.now() };
-        return { ...done.answer, replayed: false };
-      });
+      await this.finishOthers(slot);
+      const { id, kind, actor, projects } = sender;
+      const kept = { id, kind, actor, projects: Object.fromEntries(projects) };
+      return this.perform(
+        slot,
+        this.ledger.data.unfinished[slot] ?? { tool, sender: kept, args, request, issues: {}, changes: [] },
+        false,
+      );
     });
+  }
+
+  /** Finishes the writes an earlier run of the adapter left partly made; call it before the first write. */
+  finish(): Promise<void> {
+    return this.inTurn(() => this.finishOthers());
+  }
+
+  /** Runs `work` once everything before it has ended. */
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(work);
     this.queue = next.catch(() => undefined);
     return next;
+  }
+
+  /**
+   * Finishes each write GitHub made part of, apart from the one kept under
+   * `slot`, which its sender is sending again. Throws while one cannot be
+   * finished yet, so that no later write runs over a half-made one.
+   */
+  private async finishOthers(slot?: string): Promise<void> {
+    for (const [each, write] of Object.entries(this.ledger.data.unfinished)) {
+      if (each === slot || write.refused === true) continue;
+      try {
+        await this.perform(each, write, true);
+      } catch (error) {
+        if (mayPass(error))
+          throw new Refused(
+            'unavailable',
+            `unavailable: GitHub made part of an earlier ${write.tool} call, which must finish first: ${String(error)}`,
+          );
+      }
+    }
+  }
+
+  /** Makes a write's GitHub changes, then commits its task changes, history and answer to the ledger together. */
+  private async perform(slot: string, write: UnfinishedWrite, finishing: boolean): Promise<Record<string, unknown>> {
+    const { tool, args, request } = write;
+    const sender: Sender = { ...write.sender, projects: new Map(Object.entries(write.sender.projects)) };
+    const journal = new Journal(this.github, this.ledger, slot, write, finishing, this.now);
+    try {
+      return await this.ledger.transaction(async (draft) => {
+        const model = typeof args.model === 'string' ? args.model : null;
+        const done = await this.runs[tool]!(sender, args)(draft, model, journal);
+        const tasks = Object.fromEntries(Object.keys(done.tasks).map((id) => [id, draft.tasks[id]?.version ?? 0]));
+        draft.retries[slot] = { request, answer: done.answer, tasks, at: this.now() };
+        delete draft.unfinished[slot];
+        return { ...done.answer, replayed: false };
+      });
+    } catch (error) {
+      journal.stop(error);
+      throw error;
+    }
   }
 
   /** The record a write changes: the ledger's, or one made from the GitHub issue when the ledger has none yet. */
   private async tracked(
     sender: Sender,
     draft: LedgerData,
+    github: Journal,
     id: string,
   ): Promise<{ project: ProjectConfig; record: TaskRecord }> {
-    const { project, record, issue } = await this.locate(sender, id, 'write', draft);
+    const { project, record, issue } = await this.locate(sender, id, 'write', draft, github);
     if (record !== null) return { project, record };
     const made = this.fromIssue(project, issue!);
     draft.tasks[id] = made;
     this.event(draft, made, made.filedBy, null, ['created'], { title: { old: null, new: made.title } }, made.createdAt);
     return { project, record: made };
+  }
+
+  /** Whether the ledger holds a task for the issue `number` of `repository`. */
+  private numbered(draft: LedgerData, repository: string, number: number): boolean {
+    return this.config.projects.some(
+      (project) => project.repository === repository && draft.tasks[`${project.prefix}-${number}`] !== undefined,
+    );
   }
 
   private event(
@@ -515,6 +616,7 @@ export class Engine {
    */
   private async settleEpics(
     draft: LedgerData,
+    github: Journal,
     epics: readonly { readonly id: string | null; readonly reason: string }[],
   ): Promise<void> {
     const queue = epics.flatMap(({ id, reason }) => (id === null ? [] : [{ id, reason }]));
@@ -528,7 +630,7 @@ export class Engine {
       const open = children.some((task) => task.status !== 'closed');
       if (epic.status === 'closed') {
         if (epic.closedOnItsOwn !== true || !open) continue;
-        await this.github.updateIssue(project.repository, epic.number, { state: 'open' });
+        await github.updateIssue(project.repository, epic.number, { state: 'open' });
         const fields = this.apply(epic, {
           status: 'open',
           closedAt: null,
@@ -544,10 +646,10 @@ export class Engine {
         this.ownChange(draft, epic, ['reopened'], fields);
       } else {
         if (children.length === 0 || open || epic.labels.includes('keep-open')) continue;
-        const resolution = children.every((task) => NOTHING_NEEDED.includes(task.resolution ?? ''))
-          ? 'no-longer-needed'
-          : 'done';
-        await this.github.updateIssue(project.repository, epic.number, {
+        const resolution =
+          ['done', 'already-handled'].find((each) => children.some((task) => task.resolution === each)) ??
+          'no-longer-needed';
+        await github.updateIssue(project.repository, epic.number, {
           state: 'closed',
           state_reason: resolution === 'done' ? 'completed' : 'not_planned',
         });
@@ -612,8 +714,8 @@ export class Engine {
     return old;
   }
 
-  async create(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    return this.write(sender, 'create_task', args, async (draft, model) => {
+  private creating(sender: Sender, args: Args): Run {
+    return async (draft, model, github) => {
       const project = this.project(sender, args.project, 'write');
       const labels = (args.labels as string[] | undefined) ?? [];
       const dependsOn = (args.depends_on as string[] | undefined) ?? [];
@@ -629,7 +731,7 @@ export class Engine {
       const parent = args.parent as string | undefined;
       const linked = new Map<string, TaskRecord>();
       for (const id of [...others, ...(parent === undefined ? [] : [parent])])
-        linked.set(id, (await this.tracked(sender, draft, id)).record);
+        linked.set(id, (await this.tracked(sender, draft, github, id)).record);
       if (parent !== undefined && linked.get(parent)!.projectId !== project.projectId)
         refuse(`${parent} is in another project.`);
       // Every rule is checked before the first GitHub write, so a refused task leaves no issue behind.
@@ -644,11 +746,19 @@ export class Engine {
               `${before} waiting on the new task, which waits on ${after}, would make them wait on each other in a loop.`,
             );
       await this.ensureLabels(project, labels);
-      const issue = await this.github.createIssue(project.repository, {
-        title: args.title as string,
-        body: (args.description as string | undefined) ?? '',
-        labels: this.githubLabels(project, labels),
-      });
+      const issue = await github.createIssue(
+        project.repository,
+        {
+          title: args.title as string,
+          body: (args.description as string | undefined) ?? '',
+          labels: this.githubLabels(project, labels),
+        },
+        (number) => this.numbered(draft, project.repository, number),
+      );
+      if (this.numbered(draft, project.repository, issue.number))
+        refuse(
+          `${project.prefix}-${issue.number} was filed by this call before the rest of it was refused, and has changed since; read it with get_task.`,
+        );
       const at = this.now();
       const claim = args.claim === true;
       const record: TaskRecord = {
@@ -714,7 +824,7 @@ export class Engine {
           ]),
         ),
       );
-      await this.settleEpics(draft, [{ id: record.parent, reason: closedLast(record.id) }]);
+      await this.settleEpics(draft, github, [{ id: record.parent, reason: closedLast(record.id) }]);
       return {
         answer: {
           id: record.id,
@@ -724,12 +834,12 @@ export class Engine {
         },
         tasks: Object.fromEntries([record.id, ...blocks].map((id) => [id, 0])),
       };
-    });
+    };
   }
 
-  async claim(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    return this.write(sender, 'claim_task', args, async (draft, model) => {
-      const { record } = await this.tracked(sender, draft, args.task as string);
+  private claiming(sender: Sender, args: Args): Run {
+    return async (draft, model, github) => {
+      const { record } = await this.tracked(sender, draft, github, args.task as string);
       this.inEffect(record, args);
       const held = record.assignee !== null && record.assignee !== sender.actor;
       if (held)
@@ -764,12 +874,12 @@ export class Engine {
         },
         tasks: { [record.id]: 0 },
       };
-    });
+    };
   }
 
-  async update(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    return this.write(sender, 'update_task', args, async (draft, model) => {
-      const { project, record } = await this.tracked(sender, draft, args.task as string);
+  private updating(sender: Sender, args: Args): Run {
+    return async (draft, model, github) => {
+      const { project, record } = await this.tracked(sender, draft, github, args.task as string);
       this.inEffect(record, args);
       const set: Partial<TaskRecord> = {};
       const actions: string[] = [];
@@ -790,7 +900,7 @@ export class Engine {
       if (args.parent !== undefined) {
         const parent = args.parent === '' ? null : (args.parent as string);
         if (parent !== null) {
-          const above = (await this.tracked(sender, draft, parent)).record;
+          const above = (await this.tracked(sender, draft, github, parent)).record;
           if (above.projectId !== record.projectId) refuse(`${parent} is in another project.`);
           for (let at: string | null = parent; at !== null; at = draft.tasks[at]?.parent ?? null)
             if (at === record.id) refuse(`${parent} is under ${record.id}; a task cannot be its own ancestor.`);
@@ -843,12 +953,12 @@ export class Engine {
       }
       if (closed && set.status !== undefined) githubChange.state = 'open';
       if (Object.keys(githubChange).length > 0)
-        await this.github.updateIssue(project.repository, record.number, githubChange);
+        await github.updateIssue(project.repository, record.number, githubChange);
       const before = record.parent;
       const fields = this.apply(record, set);
       this.changed(draft, record, sender, model, actions.length > 0 ? actions : ['updated'], fields);
       if (fields.parent !== undefined || fields.status?.old === 'closed')
-        await this.settleEpics(draft, [
+        await this.settleEpics(draft, github, [
           ...(before !== record.parent
             ? [
                 {
@@ -868,7 +978,7 @@ export class Engine {
       const unkept =
         (fields.labels?.old as string[] | undefined)?.includes('keep-open') && !record.labels.includes('keep-open');
       if (unkept)
-        await this.settleEpics(draft, [
+        await this.settleEpics(draft, github, [
           { id: record.id, reason: 'Every task under this epic is closed, and its keep-open label came off.' },
         ]);
       const shown = Object.fromEntries(
@@ -881,12 +991,12 @@ export class Engine {
         answer: { id: record.id, version: record.version, ...shown, ...claimed },
         tasks: { [record.id]: 0 },
       };
-    });
+    };
   }
 
-  async comment(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    return this.write(sender, 'comment_on_task', args, async (draft, model) => {
-      const { project, record } = await this.tracked(sender, draft, args.task as string);
+  private commenting(sender: Sender, args: Args): Run {
+    return async (draft, model, github) => {
+      const { project, record } = await this.tracked(sender, draft, github, args.task as string);
       this.inEffect(record, args);
       const named = WORK.filter((name) => typeof args[name] === 'string');
       if (
@@ -895,7 +1005,7 @@ export class Engine {
       )
         refuse(`only ${record.id}'s holder records its work details, and only while it is open.`);
       const text = args.text as string;
-      const posted = await this.github.createComment(project.repository, record.number, `${text}\n\n— ${sender.actor}`);
+      const posted = await github.createComment(project.repository, record.number, `${text}\n\n— ${sender.actor}`);
       draft.comments[String(posted.id)] = {
         githubId: posted.id,
         task: record.id,
@@ -910,12 +1020,12 @@ export class Engine {
       this.event(draft, record, sender.actor, model, ['commented'], { comment: { old: null, new: text } });
       if (record.assignee === sender.actor) record.lastActivityAt = this.now();
       return { answer: { task: record.id, commentId: String(posted.id) }, tasks: { [record.id]: 0 } };
-    });
+    };
   }
 
-  async close(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    return this.write(sender, 'close_task', args, async (draft, model) => {
-      const { project, record } = await this.tracked(sender, draft, args.task as string);
+  private closing(sender: Sender, args: Args): Run {
+    return async (draft, model, github) => {
+      const { project, record } = await this.tracked(sender, draft, github, args.task as string);
       this.inEffect(record, args);
       const resolution = (args.resolution as string | undefined) ?? 'done';
       const proof = {
@@ -944,12 +1054,12 @@ export class Engine {
         invalid('duplicate_of (only with resolution duplicate)');
       if (duplicateOf !== undefined) {
         if (duplicateOf === record.id) invalid('duplicate_of (another task)');
-        await this.tracked(sender, draft, duplicateOf);
+        await this.tracked(sender, draft, github, duplicateOf);
       }
       const commit = proof.commit ?? (HEX.test(record.work.commit ?? '') ? record.work.commit! : undefined);
       const pr = proof.pr ?? record.work.pr;
       const reason = args.reason as string;
-      await this.github.updateIssue(project.repository, record.number, {
+      await github.updateIssue(project.repository, record.number, {
         state: 'closed',
         state_reason: resolution === 'done' ? 'completed' : 'not_planned',
       });
@@ -957,7 +1067,7 @@ export class Engine {
         `Closed as ${resolution}: ${reason}`,
         ...[commit, pr, proof.link].filter((value) => value !== undefined),
       ];
-      const posted = await this.github.createComment(
+      const posted = await github.createComment(
         project.repository,
         record.number,
         `${note.join('\n')}\n\n— ${sender.actor}`,
@@ -1002,7 +1112,7 @@ export class Engine {
         fields.dependencies = { old: before, new: this.dependencies(draft, record.id) };
       }
       this.changed(draft, record, sender, model, ['closed'], fields);
-      await this.settleEpics(draft, [{ id: record.parent, reason: closedLast(record.id) }]);
+      await this.settleEpics(draft, github, [{ id: record.parent, reason: closedLast(record.id) }]);
       return {
         answer: {
           id: record.id,
@@ -1014,18 +1124,18 @@ export class Engine {
         },
         tasks: { [record.id]: 0 },
       };
-    });
+    };
   }
 
-  async link(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    return this.write(sender, 'link_tasks', args, async (draft, model) => {
-      const from = (await this.tracked(sender, draft, args.task as string)).record;
+  private linking(sender: Sender, args: Args): Run {
+    return async (draft, model, github) => {
+      const from = (await this.tracked(sender, draft, github, args.task as string)).record;
       // As in Ntasks, the other task need only be readable: the link is the first task's. A link
       // the other task holds is its own, so a sender who only reads its project cannot change it.
-      const target = await this.locate(sender, args.to as string, 'read', draft);
+      const target = await this.locate(sender, args.to as string, 'read', draft, github);
       const writable = sender.projects.get(target.project.projectId) === 'write';
       const to = writable
-        ? (await this.tracked(sender, draft, args.to as string)).record
+        ? (await this.tracked(sender, draft, github, args.to as string)).record
         : (target.record ?? this.fromIssue(target.project, target.issue!));
       if (from.id === to.id) invalid('to (another task)');
       if (!writable && this.linksBetween(draft, from.id, to.id).some((link) => link.from === to.id))
@@ -1060,12 +1170,11 @@ export class Engine {
           });
       }
       return { answer, tasks: { [from.id]: 0, [to.id]: 0 } };
-    });
+    };
   }
 
-  /** Releases a task whose holder stopped (protocol.md AUTH-9); the core level retires nothing else. */
-  async reconcile(sender: Sender, args: Readonly<Record<string, unknown>>): Promise<Record<string, unknown>> {
-    return this.write(sender, 'reconcile_task', args, async (draft, model) => {
+  private reconciling(sender: Sender, args: Args): Run {
+    return async (draft, model, github) => {
       if (args.action !== 'release')
         invalid('action (release: this server implements the core level, whose only reconcile action is release)');
       for (const name of ['holder', 'activity_check', 'progress'] as const)
@@ -1074,14 +1183,14 @@ export class Engine {
         refuse(
           'a release needs inactive: true once you checked the holder stopped, with activity_check and progress; age alone is not that evidence.',
         );
-      const { project, record } = await this.tracked(sender, draft, args.task as string);
+      const { project, record } = await this.tracked(sender, draft, github, args.task as string);
       this.inEffect(record, args);
       if (args.proposal_version !== this.proposalVersion(record))
         refuse(`proposal_version: ${record.id} changed after you read it; read it again with get_task.`);
       if (record.assignee === null || record.assignee !== args.holder)
         refuse(`${record.id} is held by ${record.assignee ?? 'nobody'}; check its current holder before releasing it.`);
       const text = `Released from ${record.assignee}. Checked: ${String(args.activity_check)}\nProgress: ${String(args.progress)}`;
-      const posted = await this.github.createComment(project.repository, record.number, `${text}\n\n— ${sender.actor}`);
+      const posted = await github.createComment(project.repository, record.number, `${text}\n\n— ${sender.actor}`);
       draft.comments[String(posted.id)] = {
         githubId: posted.id,
         task: record.id,
@@ -1102,6 +1211,6 @@ export class Engine {
         answer: { id: record.id, status: record.status, assignee: record.assignee, version: record.version },
         tasks: { [record.id]: 0 },
       };
-    });
+    };
   }
 }

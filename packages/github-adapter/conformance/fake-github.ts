@@ -33,6 +33,12 @@ export interface FakeGitHub {
   readonly url: string;
   /** Every request it answered, as `METHOD path`. */
   readonly requests: readonly string[];
+  /**
+   * What goes wrong with a request, which a test sets: a status refuses it,
+   * `unheard` drops it before it changes anything, and `unanswered` makes the
+   * change and drops the answer.
+   */
+  fault: ((method: string, path: string) => number | 'unheard' | 'unanswered' | undefined) | null;
   close(): Promise<void>;
 }
 
@@ -147,18 +153,24 @@ export async function startFakeGitHub(token: string, login = 'swp-adapter'): Pro
         response.end(JSON.stringify(body));
       };
       if (request.headers.authorization !== `Bearer ${token}`) return reply(401, { message: 'Bad credentials' });
+      const fault = fake.fault?.(request.method ?? 'GET', url.pathname);
+      if (typeof fault === 'number') return reply(fault, { message: 'Refused by the test' });
+      if (fault === 'unheard') return request.socket.destroy();
       const text = Buffer.concat(chunks).toString('utf8');
       const answered = handle(request.method ?? 'GET', url, text === '' ? {} : (JSON.parse(text) as Json), origin);
+      if (fault === 'unanswered') return request.socket.destroy();
       reply(answered.status, answered.body, 'headers' in answered ? answered.headers : {});
     });
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  return {
+  const fake: FakeGitHub = {
     url: `http://127.0.0.1:${port}`,
     requests,
+    fault: null,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
+  return fake;
 }
 
 type Json = Record<string, unknown>;

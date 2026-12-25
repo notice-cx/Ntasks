@@ -32,10 +32,13 @@ const REQUEST_MS = 30_000;
 /** A request GitHub refused or did not answer: status 0 when no answer came. */
 export class GitHubError extends Error {
   readonly status: number;
+  /** Whether GitHub may take the same request later: it did not answer, failed, or set a rate limit. */
+  readonly temporary: boolean;
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, temporary = status === 0 || status >= 500) {
     super(message);
     this.status = status;
+    this.temporary = temporary;
   }
 }
 
@@ -155,7 +158,8 @@ export class GitHub {
             ...(body === undefined ? {} : { 'content-type': 'application/json' }),
           },
           ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-          redirect: 'error',
+          // An issue that moved to another repository is a refusal, not followed there with the token.
+          redirect: 'manual',
           // Writes run one at a time, so a request that hangs would hold every later write.
           signal: AbortSignal.timeout(this.timeout),
         });
@@ -182,6 +186,7 @@ export class GitHub {
       throw new GitHubError(
         response.status,
         `GitHub answered ${response.status} to ${method} ${new URL(url).pathname}: ${text.slice(0, 200)}`,
+        limited || exhausted || response.status >= 500,
       );
     }
   }

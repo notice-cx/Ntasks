@@ -65,6 +65,15 @@ are kept there:
   against the ledger, makes its GitHub calls, then writes the ledger with the
   change, its history event and its retry record. A write GitHub refuses
   leaves the ledger as it was ([INV-5](../../spec/protocol.md#inv-5)).
+- **A write that stops partway is finished, and nothing in it is done
+  twice.** The ledger names each GitHub change before the adapter asks for
+  it. When GitHub does not answer, the ledger file cannot be saved or the
+  adapter stops, the write is finished when its sender sends the same call
+  again, before the next write, or when the adapter starts, whichever comes
+  first. Where no answer was kept, the adapter reads GitHub to see whether
+  the issue, comment or edit is there. A write GitHub made nothing of is
+  forgotten, and until a half-made write can be finished, every other write
+  is refused as `unavailable`.
 - **Only a person closes a task waiting on one.** A task labelled `human`
   waits on a person: an agent's or a service's close of it is refused, and a
   person closes it through the adapter, signed in as a `person` sender.
@@ -81,10 +90,10 @@ are kept there:
   protocol does not allow ([INV-6](../../spec/protocol.md#inv-6)).
 - **One process owns a ledger file.** Two adapters over one ledger would not
   see each other's writes.
-- **A write GitHub takes but the ledger fails to save is not recovered.**
-  When saving the ledger file fails after GitHub accepted a write, such as on
-  a full disk, GitHub keeps the change without its ledger record, and the
-  same call sent again can file a second issue.
+- **A write GitHub refuses partway stays partly made until it is sent
+  again.** When GitHub refuses a later change of a write for good, such as
+  closing an epic whose issue was deleted, it keeps the changes before it.
+  The same call sent again takes up from there; no other write waits for it.
 - **Each project's tasks are listed from GitHub on every list**, so a
   repository with thousands of issues answers slowly.
 
@@ -156,6 +165,7 @@ run, and delete the repository afterwards.
 |---|---|
 | `src/engine.ts` | The protocol's core rules over the ledger and GitHub |
 | `src/ledger.ts` | The ledger and its file |
+| `src/journal.ts` | The GitHub changes of a write, kept so that one that stops partway is finished |
 | `src/github.ts` | The GitHub REST calls |
 | `src/mcp.ts`, `src/args.ts` | The MCP tools and their arguments |
 | `src/server.ts`, `src/main.ts` | The HTTP server, its sign-in, and the command that runs it |
