@@ -43,7 +43,8 @@
   "secrets": {
     "required": ["AUTH_SECRET"]
   },
-  // About 30 sign-in requests a minute from one address; about 3 agent
+  // About 30 sign-in requests a minute from one address, or, on /api/access
+  // and /api/workspaces, from one valid bearer token's sender; about 3 agent
   // registrations, and separately 3 setup attempts, a minute from one
   // address; 10 registrations, and separately 10 setup attempts, a minute
   // from all addresses together. An IPv6 address counts by its /64 block.

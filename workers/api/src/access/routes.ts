@@ -118,7 +118,7 @@ import {
 import { notConfigured, refusal, verifyRequest, type Verification, type VerifierEnv } from './verify.ts';
 
 export interface AccessEnv extends VerifierEnv, ProjectSource {
-  /** Limits sign-in requests per client address (wrangler.jsonc `ratelimits`). */
+  /** Limits sign-in requests per client address, and those a valid token signs per sender (wrangler.jsonc `ratelimits`). */
   readonly SIGN_IN_LIMIT: RateLimit;
   /** Limits agent registrations from one address, and, under its own keys, setup attempts from one address. */
   readonly REGISTER_ADDRESS_LIMIT: RateLimit;
@@ -148,6 +148,12 @@ export function isAccessPath(pathname: string): boolean {
   );
 }
 
+/** Whether a path answers JSON to the sender a request's credential names. The other paths here are steps of signing in. */
+function isSenderPath(pathname: string): boolean {
+  if (pathname === APP_RETURN_PATH) return false;
+  return pathname === WORKSPACES_API || pathname === ACCESS_API || pathname.startsWith(`${ACCESS_API}/`);
+}
+
 /** Answers a sign-in path, or returns null when the path is not one. */
 export async function handleAccess(request: Request, env: AccessEnv): Promise<Response | null> {
   const url = new URL(request.url);
@@ -161,15 +167,24 @@ export async function handleAccess(request: Request, env: AccessEnv): Promise<Re
     });
   }
   const address = addressKey(request.headers.get('cf-connecting-ip') ?? 'unknown');
-  const { success } = await env.SIGN_IN_LIMIT.limit({ key: address });
+  const forSender = isSenderPath(url.pathname);
+  // One server's address can serve many workspaces, so a request whose bearer
+  // token is valid counts against its sender, whatever others sent from there.
+  // One with no token, or with a token refused here, counts against its address.
+  const byToken =
+    forSender && typeof bearerToken(request.headers) === 'string' ? await verifyRequest(request, env) : null;
+  const { success } = await env.SIGN_IN_LIMIT.limit({ key: byToken?.ok ? byToken.principal.id : address });
   if (!success) return json({ error: 'rate_limited' }, 429, { 'retry-after': '60' });
   try {
-    // The token verifier answers for these when sign-in is off.
-    if (url.pathname === WORKSPACES_API) return await workspacesApi(request, env);
-    if (url.pathname === APP_RETURN_PATH) return await appReturn(request, env, url);
-    if (url.pathname === ACCESS_API || url.pathname.startsWith(`${ACCESS_API}/`)) {
-      return await accessApi(request, env, url);
+    if (forSender) {
+      // The token verifier answers for these when sign-in is off.
+      const verification = byToken ?? (await verifyRequest(request, env));
+      if (!verification.ok) return refusal(verification, env);
+      const { principal } = verification;
+      if (url.pathname === WORKSPACES_API) return await workspacesApi(request, env, principal);
+      return await accessApi(request, env, url, principal);
     }
+    if (url.pathname === APP_RETURN_PATH) return await appReturn(request, env, url);
     const signIn = await loadSignIn(env);
     if (url.pathname === SIGN_IN_PAGE) return await signInPath(request, env, signIn, url, address);
     if (signIn.state !== 'on') return notConfigured(env);
@@ -1012,10 +1027,7 @@ function badWorkspaceName(): Response {
  * owner; the body may also give its id, a lowercase UUID, such as the id of
  * the NoticeOS workspace whose tasks it takes over. PATCH renames one.
  */
-async function workspacesApi(request: Request, env: AccessEnv): Promise<Response> {
-  const verification = await verifyRequest(request, env);
-  if (!verification.ok) return refusal(verification, env);
-  const principal = verification.principal;
+async function workspacesApi(request: Request, env: AccessEnv, principal: Principal): Promise<Response> {
   if (request.method === 'GET') return json({ workspaces: reachesOf(principal).map(listedWorkspace) }, 200);
   if (request.method === 'PATCH') return await renameApi(request, env, principal);
   if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405, { allow: 'GET, POST, PATCH' });
@@ -1084,10 +1096,7 @@ function ownedWorkspace(request: Request, principal: PersonPrincipal, what: stri
 /** The JSON routes under /api/access: who the sender is, a person's agents,
  * and a workspace's members, invitations, service credentials, connected
  * apps and GitHub webhook. */
-async function accessApi(request: Request, env: AccessEnv, url: URL): Promise<Response> {
-  const verification = await verifyRequest(request, env);
-  if (!verification.ok) return refusal(verification, env);
-  const principal = verification.principal;
+async function accessApi(request: Request, env: AccessEnv, url: URL, principal: Principal): Promise<Response> {
   const path = url.pathname.slice(ACCESS_API.length);
   if (path === '/me') {
     if (request.method === 'PATCH') return await saveTimeZone(request, env, principal);

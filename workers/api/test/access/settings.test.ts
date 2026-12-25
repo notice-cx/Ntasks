@@ -5,7 +5,10 @@ import { loadSignIn, signInSecrets } from '../../src/access/config.ts';
 import { registrationDay, registrationsOn, REGISTRATIONS_PER_DAY } from '../../src/access/grants.ts';
 import { handleAccess } from '../../src/access/routes.ts';
 import { refusal, verifyRequest } from '../../src/access/verify.ts';
-import { call, freshAddress, ORIGIN } from './client.ts';
+import { Browser, call, connectAgent, connectApp, createProject, freshAddress, ORIGIN } from './client.ts';
+import { standInForGitHub } from './github.ts';
+
+standInForGitHub();
 
 describe('the sign-in tables', () => {
   it('match the schema Better Auth expects, column for column', async () => {
@@ -149,6 +152,85 @@ describe('the sign-in rate limit', () => {
     expect(limited?.headers.get('retry-after')).toBe('60');
     expect((await me(OTHER_ADDRESS))?.status).toBe(401);
     expect(new Set(signIn.keys).size).toBe(2);
+  });
+
+  /** Calls a path from ADDRESS with a bearer token, against `signIn` as the sign-in limit, and returns the status. */
+  async function withToken(signIn: RateLimit, token: string, path = '/api/access/me'): Promise<number | undefined> {
+    const headers = { 'cf-connecting-ip': ADDRESS, authorization: `Bearer ${token}` };
+    return (await handleAccess(new Request(`${ORIGIN}${path}`, { headers }), { ...env, SIGN_IN_LIMIT: signIn }))
+      ?.status;
+  }
+
+  /** A service credential of the test workspace, made by its owner. */
+  async function serviceOf(owner: Browser): Promise<{ id: string; token: string }> {
+    const projectId = await createProject('Served');
+    const name = `Example host ${crypto.randomUUID().slice(0, 8)}`;
+    const made = await owner.fetchJson('/api/access/services', { name, grants: [{ projectId, access: 'read' }] });
+    expect(made.status).toBe(201);
+    return (await made.json<{ service: { id: string; token: string } }>()).service;
+  }
+
+  it('counts a valid service key by itself, so another key from the same address still gets its answer', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const [busy, quiet] = [await serviceOf(owner), await serviceOf(owner)];
+    const signIn = limiter(30);
+    for (let i = 0; i < 30; i += 1) expect(await withToken(signIn, busy.token)).toBe(200);
+
+    expect(await withToken(signIn, busy.token)).toBe(429);
+    expect(await withToken(signIn, busy.token, '/api/workspaces')).toBe(429);
+    expect(await withToken(signIn, quiet.token)).toBe(200);
+    expect(await withToken(signIn, quiet.token, '/api/workspaces')).toBe(200);
+    expect(new Set(signIn.keys)).toEqual(new Set([`service:${busy.id}`, `service:${quiet.id}`]));
+  });
+
+  it('refuses the 31st request from one address with keys Ntasks does not accept, and still answers a valid one', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const [valid, revoked] = [await serviceOf(owner), await serviceOf(owner)];
+    expect((await owner.fetchJson(`/api/access/services/${revoked.id}/revoke`, {})).status).toBe(200);
+    const secret = 'A'.repeat(43);
+    const refused = [
+      revoked.token,
+      // A known key's ID with a guessed secret counts against the address, never against that key.
+      `ntasks_service.${valid.id}.${secret}`,
+      `ntasks_service.${crypto.randomUUID()}.${secret}`,
+      'an-unknown-access-token',
+      'short',
+    ];
+    const signIn = limiter(30);
+    for (let i = 0; i < 30; i += 1) expect(await withToken(signIn, refused[i % refused.length]!)).toBe(401);
+
+    for (const token of refused) expect(await withToken(signIn, token)).toBe(429);
+    expect(new Set(signIn.keys)).toEqual(new Set([ADDRESS]));
+    expect(await withToken(signIn, valid.token)).toBe(200);
+  });
+
+  it('counts an agent, and a person in a connected app, by who they are', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const agent = await connectAgent(owner, [await createProject('Granted')]);
+    const redirect = `https://tower-${crypto.randomUUID().slice(0, 8)}.example.com/signed-in`;
+    const made = await owner.fetchJson('/api/access/apps', { name: 'Example Tower', redirectUris: [redirect] });
+    const { app } = await made.json<{ app: { clientId: string } }>();
+    const person = await connectApp(owner, { clientId: app.clientId, redirect });
+    const signIn = limiter(1);
+
+    for (const { access_token: token } of [agent.tokens, person]) {
+      expect(await withToken(signIn, token)).toBe(200);
+      expect(await withToken(signIn, token)).toBe(429);
+    }
+    expect(signIn.keys.every((key) => /^(agent|person):/u.test(key))).toBe(true);
+  });
+
+  it('counts the steps of signing in by address, whatever key they carry', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const { token } = await serviceOf(owner);
+    const signIn = limiter(OPEN);
+    for (const path of ['/sign-in', '/agent-access', '/api/access/return', '/api/auth/get-session'])
+      await withToken(signIn, token, path);
+    expect(signIn.keys).toEqual([ADDRESS, ADDRESS, ADDRESS, ADDRESS]);
   });
 
   it('counts an IPv6 address by its /64 block', async () => {
