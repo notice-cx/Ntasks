@@ -181,12 +181,31 @@ const api = createFixtureTasksApi({ now: () => sampleNow });
 <NtasksApp api={{ ...api, rememberWorkspace: false, sampleNow }} />;
 ```
 
+### Names of agents and models
+
+`@notice-cx/ntasks-ui/actors` gives the names the app shows, for a page or a
+server of the host's own. It loads neither React nor the stylesheet.
+
+```ts
+import { actorIdentity, actorKey, modelIdentity } from '@notice-cx/ntasks-ui/actors';
+
+actorIdentity('agent:claude-code'); // { id: 'agent:claude-code', kind: 'agent', name: 'Claude Code' }
+actorKey('agent:claude-code'); // 'agent:Claude Code', the same for every spelling of one agent
+modelIdentity('claude-opus-5.5'); // { id: 'claude-opus-5-5', name: 'Claude Opus 5.5' }
+```
+
+`@notice-cx/ntasks-ui/naming.json` holds the rule's examples
+([Shared Work Protocol, section 3.1.1](../../spec/protocol.md#311-display-names)), so the host
+can test the names it shows against them.
+
 ### Everything the package exports
 
 | Import | Names |
 |---|---|
 | `@notice-cx/ntasks-ui` | `NtasksApp` and `NtasksAppProps`; `DesignGallery`, the design system's gallery, which needs no router and no sign-in; `TokenSource` and `sessionCookie`; `API_VERSION`; the types `TasksApi`, `Theme` and `SidebarPlace` |
 | `@notice-cx/ntasks-ui/fixture` | `createFixtureTasksApi` and `FixtureOptions` |
+| `@notice-cx/ntasks-ui/actors` | `actorIdentity`, `actorKey`, `modelIdentity` and `ACTOR_KINDS`; the types `ActorIdentity`, `ActorKind` and `ModelIdentity` |
+| `@notice-cx/ntasks-ui/naming.json` | The examples of the naming rule |
 | `@notice-cx/ntasks-ui/styles.css` | The stylesheet |
 
 The type declarations are written for TypeScript's `bundler` module
@@ -319,7 +338,7 @@ Run these from the repository root:
 ```sh
 pnpm --filter @notice-cx/ntasks-ui dev           # the pages over invented tasks, at http://localhost:5173, with the gallery at /design
 pnpm --filter @notice-cx/ntasks-ui test          # everything under test/: the pages, the copy rules and a host page over the source
-pnpm --filter @notice-cx/ntasks-ui build         # dist/: index.js, fixture.js, ntasks-ui.css and types/
+pnpm --filter @notice-cx/ntasks-ui build         # dist/: index.js, fixture.js, actors.js, naming.json, ntasks-ui.css and types/
 pnpm --filter @notice-cx/ntasks-ui check:host    # after the build: the packed package in an empty Vite and React project
 ```
 

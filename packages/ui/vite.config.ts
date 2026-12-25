@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
@@ -30,17 +31,29 @@ function importFonts(): Plugin {
   };
 }
 
+/** The examples of the naming rule, which a host tests its use of `actors` against. */
+function namingExamples(): Plugin {
+  return {
+    name: 'ntasks-naming-examples',
+    apply: 'build',
+    generateBundle() {
+      const source = readFileSync(new URL('../../spec/naming.json', import.meta.url), 'utf8');
+      this.emitFile({ type: 'asset', fileName: 'naming.json', source });
+    },
+  };
+}
+
 /**
  * `vite build` writes the package to dist/: one module per entry, the code
  * each page loads when it is first opened, and one stylesheet. `vite --mode fixture` serves dev/, the app over invented tasks.
  */
 export default defineConfig({
   // The development server also serves the fonts the Worker's own pages load; only apps/web's build copies them.
-  plugins: [react(), tailwindcss(), importFonts(), { ...serverFonts(), apply: 'serve' }],
+  plugins: [react(), tailwindcss(), importFonts(), namingExamples(), { ...serverFonts(), apply: 'serve' }],
   css: { postcss: { plugins: [scopeStyles()] } },
   build: {
     lib: {
-      entry: { index: 'src/index.ts', fixture: 'src/fixture.ts' },
+      entry: { index: 'src/index.ts', fixture: 'src/fixture.ts', actors: 'src/actors.ts' },
       formats: ['es'],
       cssFileName: 'ntasks-ui',
     },

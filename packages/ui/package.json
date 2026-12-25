@@ -30,6 +30,12 @@
       "types": "./dist/types/fixture.d.ts",
       "default": "./dist/fixture.js"
     },
+    "./actors": {
+      "ntasks-source": "./src/actors.ts",
+      "types": "./dist/types/actors.d.ts",
+      "default": "./dist/actors.js"
+    },
+    "./naming.json": "./dist/naming.json",
     "./styles.css": "./dist/ntasks-ui.css"
   },
   "publishConfig": {
@@ -42,6 +48,11 @@
         "types": "./dist/types/fixture.d.ts",
         "default": "./dist/fixture.js"
       },
+      "./actors": {
+        "types": "./dist/types/actors.d.ts",
+        "default": "./dist/actors.js"
+      },
+      "./naming.json": "./dist/naming.json",
       "./styles.css": "./dist/ntasks-ui.css"
     }
   },
