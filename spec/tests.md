@@ -52,7 +52,7 @@ protocol appears in neither table.
 | STATE-23 | `workers/api/test/api/read-tools.test.ts` › "names the linked tasks dropped since a task last changed, on the task and only on its list row" |
 | STATE-23 | `workers/api/test/api/link-privacy.test.ts` › "are left out of the dropped tasks a task relies on" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes as done in the same write, by Ntasks, naming the task that closed last, and clears its holder’s work" |
-| STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes as done when any task under it closed as done, and as no longer needed when none shipped" |
+| STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes as %s when the tasks under it closed as %j" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes a nested epic, then the epic above it when that was its last open task" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "keeps an epic and its parent open until the epic’s own criteria are verified" |
 | STATE-22 | `workers/api/test/engine/epics.test.ts` › "closes an epic in the write that takes its keep-open label off" |

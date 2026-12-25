@@ -15,14 +15,10 @@ export const NTASKS_ACTOR = 'service:Ntasks';
 /** The label that keeps a task as it is when its work ends: in progress after its pull request merges, or an epic open after its last task closes. */
 export const KEEP_OPEN = 'keep-open';
 
-/** The closes that leave nothing to do and nothing shipped. */
-const NOTHING_NEEDED: readonly TaskResolution[] = ['wont-do', 'no-longer-needed'];
-
-/** An epic's close when its tasks closed as these: no-longer-needed when each closed as wont-do or no-longer-needed, else done. */
+/** An epic's close when its tasks closed as these: done when one closed as done, already-handled when none did and one closed as that, else no-longer-needed. */
 export function epicResolution(children: readonly TaskResolution[]): TaskResolution {
-  return children.length > 0 && children.every((resolution) => NOTHING_NEEDED.includes(resolution))
-    ? 'no-longer-needed'
-    : 'done';
+  if (children.includes('done')) return 'done';
+  return children.includes('already-handled') ? 'already-handled' : 'no-longer-needed';
 }
 
 /** A task under an epic, as a write leaves it. */

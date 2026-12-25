@@ -88,19 +88,20 @@ describe('an epic closes when its last open task does', () => {
     expect(event).toMatchObject({ kind: 'closed', actor: NTASKS_ACTOR, version: closed.version });
   });
 
-  it('closes as done when any task under it closed as done, and as no longer needed when none shipped', async () => {
+  it.each<[TaskResolution, readonly TaskResolution[]]>([
+    ['done', ['wont-do', 'done']],
+    ['done', ['done', 'wont-do']],
+    ['no-longer-needed', ['wont-do', 'no-longer-needed']],
+    ['no-longer-needed', ['cant-reproduce', 'wont-do']],
+    ['already-handled', ['already-handled', 'wont-do']],
+  ])('closes as %s when the tasks under it closed as %j', async (resolution, closes) => {
     const tasks = engine();
     const project = await newProject(tasks);
-    const mixed = await epicWith(tasks, project.id, 2);
-    const dropped = await epicWith(tasks, project.id, 2);
+    const { epic, children } = await epicWith(tasks, project.id, closes.length);
 
-    await close(tasks, project.id, mixed.children[0]!.id, 'wont-do');
-    await close(tasks, project.id, mixed.children[1]!.id, 'done');
-    await close(tasks, project.id, dropped.children[0]!.id, 'wont-do');
-    await close(tasks, project.id, dropped.children[1]!.id, 'no-longer-needed');
+    for (const [index, each] of closes.entries()) await close(tasks, project.id, children[index]!.id, each);
 
-    expect((await read(tasks, project.id, mixed.epic.id)).close?.resolution).toBe('done');
-    expect((await read(tasks, project.id, dropped.epic.id)).close?.resolution).toBe('no-longer-needed');
+    expect((await read(tasks, project.id, epic.id)).close?.resolution).toBe(resolution);
   });
 
   it('settles an epic commented on beside the close, while leaving an edited epic to the write', async () => {
