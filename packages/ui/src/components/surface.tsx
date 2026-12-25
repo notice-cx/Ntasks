@@ -1,10 +1,10 @@
 /**
  * The states the task page and Focus share while their read is not in hand:
  * a read that failed, a visitor who must sign in, and loading; and the banner
- * a board shows over what it could read.
+ * a page shows over what it could read.
  */
 import { CircleAlert, LogIn, RotateCw } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { useHref, useLocation } from 'react-router-dom';
 import { needsSignIn } from '../api/client';
 import { signInAddress } from '../api/connection';
@@ -64,14 +64,6 @@ export function ReadFailed({
  * which returns here; inside a host, whatever its token source's sign-in does.
  */
 export function SignIn({ standalone = false }: { standalone?: boolean } = {}) {
-  const signIn = useSignIn();
-  const page = useHref(useLocation());
-  const label = (
-    <>
-      {standalone ? null : <LogIn aria-hidden />}
-      Sign in
-    </>
-  );
   return (
     <div
       className={cn(
@@ -90,22 +82,39 @@ export function SignIn({ standalone = false }: { standalone?: boolean } = {}) {
       ) : (
         <span className="text-sm font-medium text-ink">Sign in to see your tasks</span>
       )}
-      {typeof signIn === 'string' ? (
-        <Button variant="primary" asChild className={standalone ? 'min-h-11 w-full' : undefined}>
-          {/* A full page load: the sign-in page is not one of this app's. */}
-          <a href={signInAddress(signIn, page)}>{label}</a>
-        </Button>
-      ) : (
-        <Button
-          variant="primary"
-          type="button"
-          className={standalone ? 'min-h-11 w-full' : undefined}
-          onClick={() => signIn()}
-        >
-          {label}
-        </Button>
-      )}
+      <SignInButton variant="primary" className={standalone ? 'min-h-11 w-full' : undefined}>
+        {standalone ? null : <LogIn aria-hidden />}
+      </SignInButton>
     </div>
+  );
+}
+
+/** Starts a sign-in that comes back to this page. `newTab` opens the sign-in page beside it, which keeps what was typed here. */
+function SignInButton({
+  children,
+  newTab = false,
+  ...button
+}: {
+  children?: ReactNode;
+  newTab?: boolean;
+} & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'className'>) {
+  const signIn = useSignIn();
+  const page = useHref(useLocation());
+  if (typeof signIn === 'string')
+    return (
+      <Button asChild {...button}>
+        {/* A full page load: the sign-in page is not one of this app's. */}
+        <a href={signInAddress(signIn, page)} {...(newTab ? { target: '_blank', rel: 'noreferrer' } : {})}>
+          {children}
+          Sign in
+        </a>
+      </Button>
+    );
+  return (
+    <Button type="button" {...button} onClick={() => signIn()}>
+      {children}
+      Sign in
+    </Button>
   );
 }
 
@@ -125,15 +134,23 @@ export function PageSkeleton({ shape }: { shape: 'list' | 'page' }) {
   );
 }
 
-/** A line across the board saying what could not be read, with a way to read it again. */
+/**
+ * A line across a page that still shows what it read before, saying what
+ * could not be read, with a way to read it again: Sign in when `error` says
+ * nobody is signed in, and Retry otherwise.
+ */
 export function ReadBanner({
   title,
   children,
+  error,
+  retrying = false,
   onRetry,
   ...data
 }: {
   title: string;
   children?: ReactNode;
+  error?: unknown;
+  retrying?: boolean;
   onRetry: () => void;
 } & Record<`data-${string}`, string>) {
   return (
@@ -145,9 +162,13 @@ export function ReadBanner({
       <CircleAlert aria-hidden size={15} className="text-ink-2" />
       <span className="font-medium">{title}</span>
       {children === undefined ? null : <span>{children}</span>}
-      <Button size="sm" className="ms-auto" onClick={onRetry}>
-        Retry
-      </Button>
+      {needsSignIn(error) ? (
+        <SignInButton size="sm" className="ms-auto" newTab />
+      ) : (
+        <Button size="sm" className="ms-auto" disabled={retrying} onClick={onRetry}>
+          {retrying ? 'Retrying…' : 'Retry'}
+        </Button>
+      )}
     </div>
   );
 }
