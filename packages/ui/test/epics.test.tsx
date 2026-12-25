@@ -884,10 +884,11 @@ it('renders Project Markdown and puts closed tasks after active siblings at each
   expect(await progress.findByRole('link', { name: older.title })).toBeTruthy();
 
   fireEvent.click(screen.getByRole('link', { name: 'Open Project task' }));
-  expect(await screen.findByText('Testers can share feedback after the pilot.')).toBeTruthy();
+  const more = await screen.findByRole('button', { name: 'More' });
+  expect(screen.getByText('Testers can share feedback after the pilot.')).toBeTruthy();
   expect(screen.queryByRole('heading', { name: 'Done when' })).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  fireEvent.click(more);
   expect(await screen.findByRole('menuitem', { name: 'Edit description' })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: /Done when/ })).toBeNull();
   fireEvent.click(screen.getByRole('menuitem', { name: 'Edit description' }));
@@ -898,7 +899,14 @@ it('renders Project Markdown and puts closed tasks after active siblings at each
   const revised = `${description}\n\nTesters can share feedback from the dashboard.`;
   fireEvent.change(editor, { target: { value: revised } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(api.updateTask.mock.calls[0]?.[2]).toEqual({ description: revised, acceptance: '' }));
+  const { version } = (await base.task('web-k3m9', 'web')).task;
+  await waitFor(() =>
+    expect(api.updateTask.mock.calls[0]?.[2]).toEqual({
+      description: revised,
+      acceptance: '',
+      expectedVersion: version,
+    }),
+  );
   fireEvent.click(screen.getByRole('button', { name: 'Close as' }));
   expect(await screen.findByRole('menuitem', { name: 'No longer needed' })).toBeTruthy();
   expect(screen.queryByRole('menuitem', { name: /^Done/ })).toBeNull();
