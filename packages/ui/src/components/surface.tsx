@@ -4,7 +4,8 @@
  * a page shows over what it could read.
  */
 import { CircleAlert, LogIn, RotateCw } from 'lucide-react';
-import type { ComponentProps, ReactNode } from 'react';
+import { focusManager } from '@tanstack/react-query';
+import { useEffect, type ComponentProps, type ReactNode } from 'react';
 import { useHref, useLocation } from 'react-router-dom';
 import { needsSignIn } from '../api/client';
 import { signInAddress } from '../api/connection';
@@ -13,21 +14,27 @@ import { Button } from './ui/button';
 import { NtasksLogo } from './ui/symbols';
 import { cn } from '../lib/utils';
 
-/** A read that failed: what could not be read, the server's words, and Retry. */
+/**
+ * A read that failed: what could not be read, the server's words, and Retry.
+ * `keepsPage` is for one part of a page where someone may be typing: its
+ * Sign in leaves the page open.
+ */
 export function ReadFailed({
   title,
   error,
   retrying,
   onRetry,
   collapseDetails = false,
+  keepsPage = false,
 }: {
   title: string;
   error: unknown;
   retrying: boolean;
   onRetry: () => void;
   collapseDetails?: boolean;
+  keepsPage?: boolean;
 }) {
-  if (needsSignIn(error)) return <SignIn />;
+  if (needsSignIn(error)) return <SignIn onReturn={keepsPage ? onRetry : undefined} />;
   const said = error instanceof Error && error.message !== '' ? error.message : null;
   return (
     <div
@@ -63,7 +70,7 @@ export function ReadFailed({
  * The step a signed-out visitor takes: by default the Worker's sign-in page,
  * which returns here; inside a host, whatever its token source's sign-in does.
  */
-export function SignIn({ standalone = false }: { standalone?: boolean } = {}) {
+export function SignIn({ standalone = false, onReturn }: { standalone?: boolean; onReturn?: () => void } = {}) {
   return (
     <div
       className={cn(
@@ -82,29 +89,39 @@ export function SignIn({ standalone = false }: { standalone?: boolean } = {}) {
       ) : (
         <span className="text-sm font-medium text-ink">Sign in to see your tasks</span>
       )}
-      <SignInButton variant="primary" className={standalone ? 'min-h-11 w-full' : undefined}>
+      <SignInButton variant="primary" className={standalone ? 'min-h-11 w-full' : undefined} onReturn={onReturn}>
         {standalone ? null : <LogIn aria-hidden />}
       </SignInButton>
     </div>
   );
 }
 
-/** Starts a sign-in that comes back to this page. `newTab` opens the sign-in page beside it, which keeps what was typed here. */
+/**
+ * Starts a sign-in that comes back to this page. With `onReturn` the sign-in
+ * page opens in a new tab, which keeps what was typed here, and `onReturn`
+ * runs each time the person comes back to this tab.
+ */
 function SignInButton({
   children,
-  newTab = false,
+  onReturn,
   ...button
 }: {
   children?: ReactNode;
-  newTab?: boolean;
+  onReturn?: () => void;
 } & Pick<ComponentProps<typeof Button>, 'variant' | 'size' | 'className'>) {
   const signIn = useSignIn();
   const page = useHref(useLocation());
+  useEffect(() => {
+    if (onReturn === undefined) return;
+    return focusManager.subscribe((focused) => {
+      if (focused) onReturn();
+    });
+  }, [onReturn]);
   if (typeof signIn === 'string')
     return (
       <Button asChild {...button}>
         {/* A full page load: the sign-in page is not one of this app's. */}
-        <a href={signInAddress(signIn, page)} {...(newTab ? { target: '_blank', rel: 'noreferrer' } : {})}>
+        <a href={signInAddress(signIn, page)} {...(onReturn ? { target: '_blank', rel: 'noreferrer' } : {})}>
           {children}
           Sign in
         </a>
@@ -137,7 +154,8 @@ export function PageSkeleton({ shape }: { shape: 'list' | 'page' }) {
 /**
  * A line across a page that still shows what it read before, saying what
  * could not be read, with a way to read it again: Sign in when `error` says
- * nobody is signed in, and Retry otherwise.
+ * nobody is signed in, which reads it again once the person is back, and Retry
+ * otherwise.
  */
 export function ReadBanner({
   title,
@@ -163,7 +181,7 @@ export function ReadBanner({
       <span className="font-medium">{title}</span>
       {children === undefined ? null : <span>{children}</span>}
       {needsSignIn(error) ? (
-        <SignInButton size="sm" className="ms-auto" newTab />
+        <SignInButton size="sm" className="ms-auto" onReturn={onRetry} />
       ) : (
         <Button size="sm" className="ms-auto" disabled={retrying} onClick={onRetry}>
           {retrying ? 'Retrying…' : 'Retry'}
