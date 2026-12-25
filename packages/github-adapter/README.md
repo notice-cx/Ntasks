@@ -71,9 +71,13 @@ are kept there:
   adapter stops, the write is finished when its sender sends the same call
   again, before the next write, or when the adapter starts, whichever comes
   first. Where no answer was kept, the adapter reads GitHub to see whether
-  the issue, comment or edit is there. A write GitHub made nothing of is
-  forgotten, and until a half-made write can be finished, every other write
-  is refused as `unavailable`.
+  the issue, comment or edit is there. An issue or a comment with the same
+  words, made in GitHub in the five minutes before and in no task's record,
+  counts as the write's own, so the task has one of them and not two. A
+  sender that sends the call again needs write access at that time. A write
+  GitHub made nothing of is forgotten. While GitHub does not answer or the
+  ledger file cannot be saved, every other write is refused as
+  `unavailable`, and the adapter's log says which write waits and why.
 - **Only a person closes a task waiting on one.** A task labelled `human`
   waits on a person: an agent's or a service's close of it is refused, and a
   person closes it through the adapter, signed in as a `person` sender.

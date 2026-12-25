@@ -468,10 +468,11 @@ export class Engine {
       }
       await this.finishOthers(slot);
       const { id, kind, actor, projects } = sender;
-      const kept = { id, kind, actor, projects: Object.fromEntries(projects) };
+      const begun = this.ledger.data.unfinished[slot] ?? { tool, args, request, issues: {}, changes: [] };
+      // The sender as it is now, whose access may have changed since the write began.
       return this.perform(
         slot,
-        this.ledger.data.unfinished[slot] ?? { tool, sender: kept, args, request, issues: {}, changes: [] },
+        { ...begun, sender: { id, kind, actor, projects: Object.fromEntries(projects) }, refused: false },
         false,
       );
     });
@@ -491,8 +492,10 @@ export class Engine {
 
   /**
    * Finishes each write GitHub made part of, apart from the one kept under
-   * `slot`, which its sender is sending again. Throws while one cannot be
-   * finished yet, so that no later write runs over a half-made one.
+   * `slot`, which its sender is sending again. Throws while GitHub or the
+   * ledger may still let one finish, so that no later write runs over it. One
+   * refused for good is skipped: only its sender can take it up again, and
+   * every other write would wait for that.
    */
   private async finishOthers(slot?: string): Promise<void> {
     for (const [each, write] of Object.entries(this.ledger.data.unfinished)) {
@@ -500,11 +503,10 @@ export class Engine {
       try {
         await this.perform(each, write, true);
       } catch (error) {
-        if (mayPass(error))
-          throw new Refused(
-            'unavailable',
-            `unavailable: GitHub made part of an earlier ${write.tool} call, which must finish first: ${String(error)}`,
-          );
+        if (!mayPass(error)) continue;
+        // The error can name a repository or an issue the sender of the next write does not reach.
+        console.error(`An earlier ${write.tool} call is left to finish before the next write: ${String(error)}`);
+        throw new Refused('unavailable', 'unavailable: GitHub made part of an earlier call, which must finish first.');
       }
     }
   }

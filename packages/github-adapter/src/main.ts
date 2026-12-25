@@ -24,9 +24,8 @@ if (token === undefined || token === '') {
 }
 const config = readConfig(values.config);
 const { server, engine } = createAdapter(config, { githubToken: token, githubSpacing: 1000 });
-await engine
-  .finish()
-  .catch((error: unknown) => console.error(`A write is left to finish before the next one: ${String(error)}`));
+// It logs a write it cannot finish yet, which the next write tries again.
+await engine.finish().catch(() => undefined);
 const port = Number(values.port ?? '8790');
 const host = values.host ?? '127.0.0.1';
 server.listen(port, host, () => console.log(`Serving the Shared Work Protocol at http://${host}:${port}${MCP_PATH}`));

@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFECTS, startBrokenServer, type Defect } from '../../../spec/conformance/fixtures/broken.ts';
 import { mcpApi } from '../../../spec/conformance/src/mcp.ts';
 import { McpConnection } from '../../../spec/conformance/src/transport.ts';
@@ -342,13 +342,36 @@ describe('a write that stops partway', () => {
     expect([child, epic].map((id) => ledger.data.tasks[id]!.status)).toEqual(['closed', 'closed']);
   });
 
+  it('is refused to its sender once the sender may only read, and stays to be finished', async () => {
+    const { engine, ledger } = started();
+    const { epic, child, close } = await epicOf(engine);
+    fake.fault = (method, path) => (method === 'PATCH' && path.endsWith(`/${epic.slice(4)}`) ? 422 : undefined);
+    await expect(engine.close(builder, close)).rejects.toThrow(/422/u);
+    fake.fault = null;
+
+    const reader: Sender = { ...builder, projects: new Map([['p1', 'read']]) };
+    await expect(engine.close(reader, close)).rejects.toThrow(/granted to you for reading only/u);
+    expect((await github.getIssue(REPOSITORY, Number(epic.slice(4))))!.state).toBe('open');
+    expect(ledger.data.tasks[child]!.status).toBe('open');
+
+    await engine.close(builder, close);
+    expect(await commentsOn(child)).toHaveLength(1);
+    expect([child, epic].map((id) => ledger.data.tasks[id]!.status)).toEqual(['closed', 'closed']);
+  });
+
   it('is finished before another write when GitHub did not answer its last change', async () => {
     const { engine, ledger } = started();
     const { epic, child, close } = await epicOf(engine);
     fake.fault = (method, path) => (method === 'PATCH' && path.endsWith(`/${epic.slice(4)}`) ? 'unheard' : undefined);
     await expect(engine.close(builder, close)).rejects.toMatchObject({ status: 0 });
     // No other write runs over the half-made one while GitHub still does not answer.
-    await expect(engine.claim(sender('Other'), { task: child })).rejects.toThrow(/^unavailable: /u);
+    // It is told that much; what GitHub said, which names the repository, goes to the log.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(engine.claim(sender('Other'), { task: child })).rejects.toThrow(
+      /^unavailable: GitHub made part of an earlier call, which must finish first\.$/u,
+    );
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^An earlier close_task call is left to finish/u));
+    log.mockRestore();
     fake.fault = null;
 
     await expect(engine.claim(sender('Other'), { task: child })).rejects.toThrow(/is closed/u);
