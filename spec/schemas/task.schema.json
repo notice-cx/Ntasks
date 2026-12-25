@@ -120,7 +120,7 @@
       "enum": ["none", null]
     },
     "version": {
-      "description": "Raised by exactly one with every change. Ntasks returns it on a write's answer.",
+      "description": "Raised by exactly one with every change. Ntasks returns it on a read of the task and on a write's answer.",
       "type": "integer",
       "minimum": 1
     }

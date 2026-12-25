@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Activity as ActivityIcon,
   Check,
@@ -60,7 +60,7 @@ import { LinkedText } from '../components/ui/linked-text';
 import { Button, IconButton } from '../components/ui/button';
 import { OptionList } from '../components/ui/choice';
 import { EmptyState } from '../components/ui/empty-state';
-import { Field, Input, Select, Textarea } from '../components/ui/field';
+import { Field, FieldError, Input, Select, Textarea } from '../components/ui/field';
 import { Kbd } from '../components/ui/kbd';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '../components/ui/menu';
 import { TopBar } from '../components/ui/shell';
@@ -116,6 +116,7 @@ import { ageMs, formatAge } from '../lib/format';
 import { usePaths } from '../lib/paths';
 import { activityOf } from '../lib/live';
 import { linkedWorkspace, linkInWorkspace, taskPrefix } from '../lib/task-path';
+import { changedLines, overtaken, sameText, type ChangedLine, type TextField } from '../lib/text-edit';
 import { cn } from '../lib/utils';
 import { AnswerForm, AutoMergeNote, PerformedButton, PerformedForm } from './tasks/ask-actions';
 import { closeOperation, declinedOnClose, useCloseAs } from './tasks/close-actions';
@@ -391,9 +392,6 @@ type Panel =
   | { kind: 'move' }
   | { kind: 'checks' }
   | null;
-
-/** The task's Markdown fields, each read and edited in place. */
-type TextField = 'description' | 'acceptance' | 'design' | 'notes';
 
 function TaskPage({
   task,
@@ -1416,11 +1414,16 @@ function TaskText({
   const { data: account, refetch: refetchAccount } = useAccount(
     capabilities.acceptanceChecks === true && (canTick || mergeOutcome),
   );
-  const [revision, setRevision] = useState<{ change: Parameters<typeof save>[0]; checks: AcceptanceCheck[] } | null>(
-    null,
-  );
+  const [revision, setRevision] = useState<{
+    change: Parameters<typeof save>[0] & { from: LiveTask };
+    checks: AcceptanceCheck[];
+  } | null>(null);
   const [recordingEvidence, setRecordingEvidence] = useState(false);
   useEffect(() => setRevision(null), [task.id]);
+  // Evidence is for the criteria as they were read. Once they change, the edit is shown again, and the evidence typed
+  // so far waits for the criteria it still fits.
+  const evidenceForm =
+    revision !== null && !overtaken(revision.change.edit, revision.change.from, task) ? revision : null;
 
   async function editOutcome(value: string, tick = false): Promise<boolean> {
     // On the first brief edit, move the old outcome into the description in the same write.
@@ -1434,9 +1437,14 @@ function TaskText({
       label: projectRoot ? 'the description' : 'Done when',
       edit: mergeOutcome ? { description: value, acceptance: next } : { acceptance: next },
       ...(canUndo ? { undo: mergeOutcome ? { description: task.description, acceptance } : { acceptance } } : {}),
+      from: task,
     };
     if (affected.length > 0) {
-      setRevision({ change, checks: affected.map(({ text }) => ({ criterion: text, evidence: '' })) });
+      const typed = new Map(revision?.checks.map(({ criterion, evidence }) => [criterion, evidence]));
+      setRevision({
+        change,
+        checks: affected.map(({ text }) => ({ criterion: text, evidence: typed.get(text) ?? '' })),
+      });
       return false;
     }
     if (tick) {
@@ -1453,10 +1461,10 @@ function TaskText({
   }
 
   async function saveEvidence() {
-    if (!revision || recordingEvidence || revision.checks.some(({ evidence }) => !evidence.trim())) return;
+    if (!evidenceForm || recordingEvidence || evidenceForm.checks.some(({ evidence }) => !evidence.trim())) return;
     setRecordingEvidence(true);
     try {
-      const { change, checks } = revision;
+      const { change, checks } = evidenceForm;
       const saved = await save({ ...change, edit: { ...change.edit, checks } });
       if (saved) {
         setRevision(null);
@@ -1475,14 +1483,19 @@ function TaskText({
         value={mergeOutcome ? description : task.description}
         displayedValue={description}
         fold={decided}
-        hidden={projectRoot && revision !== null}
+        hidden={projectRoot && evidenceForm !== null}
         writable={!closed && fieldAvailable(capabilities, 'description')}
         editing={editing === 'description'}
         onEditing={(on) => onEditing(on ? 'description' : null)}
         onCommit={(next) =>
           mergeOutcome
             ? editOutcome(next)
-            : save({ label: 'the description', edit: { description: next }, undo: { description: task.description } })
+            : save({
+                label: 'the description',
+                edit: { description: next },
+                undo: { description: task.description },
+                from: task,
+              })
         }
       >
         {concise && !decided && description.length > 640 ? (
@@ -1505,7 +1518,7 @@ function TaskText({
           editing={editing === 'acceptance'}
           onEditing={(on) => onEditing(on ? 'acceptance' : null)}
           onCommit={editOutcome}
-          hidden={revision !== null}
+          hidden={evidenceForm !== null}
         >
           <MarkdownText
             source={acceptance}
@@ -1516,7 +1529,7 @@ function TaskText({
           />
         </LongText>
       )}
-      {revision ? (
+      {evidenceForm ? (
         <form
           className="grid min-w-0 gap-3"
           onSubmit={(event) => {
@@ -1527,14 +1540,14 @@ function TaskText({
           <AcceptanceFields
             label="Evidence for the affected acceptance criteria"
             disabled={recordingEvidence}
-            checks={revision.checks}
-            onChange={(checks) => setRevision({ ...revision, checks })}
+            checks={evidenceForm.checks}
+            onChange={(checks) => setRevision({ ...evidenceForm, checks })}
           />
           <div className="flex flex-wrap gap-2">
             <Button
               variant="primary"
               type="submit"
-              disabled={recordingEvidence || revision.checks.some(({ evidence }) => !evidence.trim())}
+              disabled={recordingEvidence || evidenceForm.checks.some(({ evidence }) => !evidence.trim())}
             >
               {recordingEvidence ? 'Saving…' : 'Save with evidence'}
             </Button>
@@ -1558,7 +1571,9 @@ function TaskText({
             writable={!closed && fieldAvailable(capabilities, field)}
             editing={editing === field}
             onEditing={(on) => onEditing(on ? field : null)}
-            onCommit={(next) => save({ label: `the ${field}`, edit: { [field]: next }, undo: { [field]: value } })}
+            onCommit={(next) =>
+              save({ label: `the ${field}`, edit: { [field]: next }, undo: { [field]: value }, from: task })
+            }
           >
             <MarkdownText source={value} />
           </LongText>
@@ -1571,7 +1586,8 @@ function TaskText({
 /**
  * One Markdown field, read and edited in place. A pointer finds its Edit
  * beside it on hover, and the top bar's menu offers it too, and adds the
- * field when it is empty.
+ * field when it is empty. When the field changes while someone types in it,
+ * the form keeps their words and shows the lines that changed.
  */
 function LongText({
   label,
@@ -1606,14 +1622,24 @@ function LongText({
   children: ReactNode;
 }) {
   const [draft, setDraft] = useState(value);
+  /** The text the draft was made from. */
+  const [base, setBase] = useState(value);
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const contentId = useId();
+  const changedId = useId();
+  const saveButton = useRef<HTMLButtonElement>(null);
   const open = expanded || editing;
   const empty = displayedValue.trim() === '';
-  useEffect(() => {
-    if (!editing) setDraft(value);
-  }, [value, editing]);
+  // A form nobody typed in follows the task.
+  if ((!editing || draft === base) && (draft !== value || base !== value)) {
+    setDraft(value);
+    setBase(value);
+  }
+  const changed = useMemo(
+    () => (editing && !saving && !sameText(draft, value) ? changedLines(base, value) : []),
+    [editing, saving, draft, base, value],
+  );
   // An empty field takes no room; the top bar's menu adds it.
   if (empty && !editing) return null;
 
@@ -1688,12 +1714,15 @@ function LongText({
                 onEditing(false);
               } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
-                void commit();
+                // Replacing a newer text takes a press of the button that says so.
+                if (changed.length > 0) saveButton.current?.focus();
+                else void commit();
               }
             }}
           >
             <Textarea
               aria-label={label}
+              aria-describedby={changed.length > 0 ? changedId : undefined}
               rows={8}
               autoFocus
               value={draft}
@@ -1701,9 +1730,15 @@ function LongText({
               onChange={(event) => setDraft(event.target.value)}
               className="font-mono text-code"
             />
+            {changed.length > 0 ? <ChangedSince id={changedId} lines={changed} /> : null}
             <div className="flex items-center gap-2">
-              <Button variant="primary" type="submit" disabled={saving || draft.trim() === value.trim()}>
-                {saving ? 'Saving…' : 'Save'}
+              <Button
+                ref={saveButton}
+                variant="primary"
+                type="submit"
+                disabled={saving || draft.trim() === value.trim()}
+              >
+                {saving ? 'Saving…' : changed.length > 0 ? 'Replace with mine' : 'Save'}
               </Button>
               <Button type="button" variant="ghost" disabled={saving} onClick={() => onEditing(false)}>
                 Cancel
@@ -1715,6 +1750,32 @@ function LongText({
         )}
       </div>
     </section>
+  );
+}
+
+/** The lines of a field that changed while a form edits it, removed ones struck through. */
+function ChangedSince({ id, lines }: { id: string; lines: readonly ChangedLine[] }) {
+  return (
+    <div className="grid min-w-0 gap-1.5" data-text-changed="">
+      <div role="alert">
+        <FieldError id={id}>Changed since you opened it</FieldError>
+      </div>
+      <ul
+        aria-label="What changed"
+        tabIndex={0}
+        className="m-0 max-h-48 min-w-0 list-none overflow-y-auto rounded-md bg-surface px-3 py-2 font-mono text-code"
+      >
+        {lines.map(({ kind, text }, index) => (
+          <li key={index} className={cn('flex min-w-0 gap-2', kind === 'removed' ? 'text-ink-3' : 'text-ink')}>
+            <span aria-hidden className="shrink-0 select-none">
+              {kind === 'removed' ? '−' : '+'}
+            </span>
+            <span className="sr-only">{kind === 'removed' ? 'Removed:' : 'Added:'}</span>
+            <span className={cn('min-w-0 [overflow-wrap:anywhere]', kind === 'removed' && 'line-through')}>{text}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

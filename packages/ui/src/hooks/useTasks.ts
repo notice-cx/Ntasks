@@ -16,7 +16,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useAnswerQueue, useAreaApi, useTasksApi } from '../api/context';
-import type { ShownHold, TasksApi, WriteOptions } from '../api/client';
+import { ApiError, type ShownHold, type TasksApi, type WriteOptions } from '../api/client';
 import type {
   Account,
   CloseOptions,
@@ -39,6 +39,7 @@ import { KEEP_ANSWER_MS, takeAnswers, type KeptAnswer } from '../lib/kept-answer
 import { choiceName, closeAsReason, RESOLUTION_LABELS, type NotDone } from '../lib/task-model';
 import { usePaths } from '../lib/paths';
 import { newRequestId } from '../lib/request-id';
+import { overtaken, TextChanged, type EditedFrom } from '../lib/text-edit';
 import { ACCOUNT_KEY, useAccount, useCallIn, useWorkspace, WORKSPACES_KEY } from './useWorkspace';
 
 /** Until the answer arrives, nothing is offered as writable: a button that
@@ -343,28 +344,61 @@ export function useCreateTask() {
   });
 }
 
-/** Edits a task in the workspace its page is in, even when the edit waits for the one before it, or its Undo is
- * pressed, after another workspace opened. */
+/** How many times a text edit is sent while other changes to its task keep landing first. */
+const EDIT_ATTEMPTS = 3;
+
+/**
+ * Edits a task in the workspace its page is in, even when the edit waits for the one before it, or its Undo is
+ * pressed, after another workspace opened.
+ *
+ * With `from`, the task as its page showed it, the edit names the version it was made from. When the task has changed
+ * since, it is read again: the edit is sent once more while the texts it replaces are as they were, and otherwise
+ * refused as `TextChanged`, with the pages refreshed.
+ */
 export function useUpdateTask() {
   const api = useTasksApi();
   const { workspaceId } = useWorkspace().workspace;
   const callIn = useCallIn();
   const refresh = useTaskRefresh();
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       id,
       project,
       edit,
+      from,
       idempotencyKey,
     }: {
       id: string;
       project: string;
       edit: TaskEdit;
+      from?: EditedFrom;
       idempotencyKey?: string;
-    }) =>
-      callIn(workspaceId, () =>
-        api.updateTask(id, project, edit, idempotencyKey === undefined ? undefined : { idempotencyKey }),
-      ),
+    }) => {
+      const options = idempotencyKey === undefined ? undefined : { idempotencyKey };
+      // A server that sends no version takes none.
+      const send = (version?: number) =>
+        callIn(workspaceId, () =>
+          api.updateTask(id, project, version === undefined ? edit : { ...edit, expectedVersion: version }, options),
+        );
+      if (from === undefined) return send();
+      let { version } = from;
+      for (let attempt = 1; ; attempt += 1) {
+        if (version !== null) {
+          try {
+            return await send(version);
+          } catch (error) {
+            const older = error instanceof ApiError && error.code === 'version_conflict';
+            if (!older || attempt === EDIT_ATTEMPTS) throw error;
+          }
+        }
+        const { task } = await callIn(workspaceId, () => api.task(id, project));
+        if (overtaken(edit, from, task)) {
+          await refresh();
+          throw new TextChanged();
+        }
+        version = task.version;
+      }
+    },
     onSuccess: () => refresh(),
   });
 }
