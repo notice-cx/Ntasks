@@ -147,7 +147,12 @@ the pull request holds an old copy of a file and would take out a change that
 again is not enough, because release-please rebuilds the files only when the
 pull request's description differs from the one it writes. To rebuild it:
 
-1. Edit the pull request's description: add a line with any text and save it.
+1. Edit the pull request's description: add a line with any text at its very
+   end, below "This PR was generated with Release Please", and save it.
+   release-please does not see text added between the packages. When the
+   description is only a link to the full release notes, because they are too
+   long for it, add the line at the end of the file that link opens instead,
+   and commit it to the branch the file is on.
 2. Open **Actions**, choose **Release PRs**, open the newest run and click
    **Re-run all jobs**. release-please writes the files again from `main` and
    removes your line.

@@ -10,17 +10,19 @@ import { readFileSync } from 'node:fs';
 const MANIFEST = '.release-please-manifest.json';
 const VERSION = /\d+\.\d+\.\d+(?:-[\w.-]+)?/u;
 
-/** Each file of a diff made with --no-renames, with the lines it loses and gains. */
+/** Each file of a diff made with --no-renames, with the lines it loses and gains and whether its mode changes. */
 function filesOf(diff) {
   const files = [];
   let inHunk = false;
   for (const line of diff.split('\n')) {
     if (line.startsWith('diff --git ')) {
       const path = /^diff --git a\/(.+) b\/\1$/u.exec(line)?.[1] ?? line;
-      files.push({ path, removed: [], added: [] });
+      files.push({ path, removed: [], added: [], newMode: false });
       inHunk = false;
     } else if (line.startsWith('@@')) {
       inHunk = true;
+    } else if (!inHunk && line.startsWith('new mode ')) {
+      files.at(-1).newMode = true;
     } else if (inHunk && line.startsWith('-')) {
       files.at(-1).removed.push(line.slice(1));
     } else if (inHunk && line.startsWith('+')) {
@@ -71,10 +73,12 @@ const isRelease = [...versionsIn(manifest.removed)].some(
 
 if (isRelease) {
   const problems = files.flatMap((file) => {
-    // A file with no lines in the diff changed its mode or its binary content.
-    if (file.removed.length + file.added.length === 0) return [`${file.path}: changed without a line`];
+    const mode = file.newMode ? [`${file.path}: changed its mode`] : [];
+    // A file with neither lines nor a mode in the diff is empty or binary.
+    if (file.removed.length + file.added.length === 0)
+      return file.newMode ? mode : [`${file.path}: changed without a line`];
     const lines = otherLines(file);
-    return lines.length > 0 ? [`${file.path}:`, ...lines] : [];
+    return lines.length > 0 ? [...mode, `${file.path}:`, ...lines] : mode;
   });
   if (problems.length > 0) {
     console.log(

@@ -37,15 +37,25 @@ test('a release that only raises versions and adds changelog entries passes', ()
   assert.deepEqual(check(release), { status: 0, lines: [''] });
 });
 
-test('a release fails when it loses a changelog entry, changes a marked line or touches another file', () => {
+test('a release fails when it loses a changelog entry, changes a marked line or a mode, or touches another file', () => {
   const marked = "export const SERVER_INFO = Object.freeze({ name: 'ntasks', version: '0.8.0' });";
-  assert.ok(release.includes(marked));
+  const uiHeader = 'diff --git a/packages/ui/package.json b/packages/ui/package.json\n';
+  assert.ok(release.includes(marked) && release.includes(uiHeader));
   for (const [diff, line] of [
     [losing(release, 'CHANGELOG.md', '* an entry main holds'), '-* an entry main holds'],
     [release.replace(marked, marked.replace("name: 'ntasks'", "name: 'old'")), 'workers/api/src/mcp/server.ts:'],
     [
       `${release}diff --git a/install.sh b/install.sh\nold mode 100755\nnew mode 100644\n`,
-      'install.sh: changed without a line',
+      'install.sh: changed its mode',
+    ],
+    // Beside a version the release may raise.
+    [
+      release.replace(uiHeader, `${uiHeader}old mode 100755\nnew mode 100644\n`),
+      'packages/ui/package.json: changed its mode',
+    ],
+    [
+      `${release}diff --git a/logo.png b/logo.png\nindex 1111111..2222222 100644\nBinary files a/logo.png and b/logo.png differ\n`,
+      'logo.png: changed without a line',
     ],
   ] as const) {
     const { status, lines } = check(diff);
