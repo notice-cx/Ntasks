@@ -585,6 +585,8 @@ export interface TasksCapabilities {
   /** The server accepts canonical Area routes and task scope. */
   areas?: boolean;
   areaSearch?: boolean;
+  /** The server lists the templates a new task can start from. */
+  taskTemplates?: boolean;
   /** Area keys where this scoped credential can write. */
   writableAreas?: readonly string[];
   /** The write operations offered; absent means all of them. */
@@ -660,6 +662,8 @@ export interface NewTask {
   labels?: string[];
   parent?: string;
   acceptance?: string;
+  /** Values of the Area's custom fields, by key. */
+  fields?: Record<string, TaskFieldValue>;
   metadata?: Record<string, unknown>;
 }
 

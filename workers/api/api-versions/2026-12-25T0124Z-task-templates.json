@@ -1,0 +1,20 @@
+{
+  "added": "`GET /api/task-templates`, the Markdown templates a new task can start from, each read into the task's fields and naming the Areas it is for; and `taskTemplates` in `GET /api/tasks/capabilities`",
+  "routes": {
+    "GET /api/task-templates": {
+      "templates": "array",
+      "templates[]": "object",
+      "templates[].name": "string",
+      "templates[].areas": "null",
+      "templates[].task": "object",
+      "templates[].task.type": "string",
+      "templates[].task.title": "string",
+      "templates[].task.labels": "array",
+      "templates[].task.labels[]": "string",
+      "templates[].task.description": "string",
+      "templates[].task.acceptance": "string",
+      "templates[].task.fields": "object"
+    },
+    "GET /api/tasks/capabilities": { "taskTemplates": "boolean" }
+  }
+}

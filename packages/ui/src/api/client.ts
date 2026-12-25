@@ -27,6 +27,7 @@ import type {
   Rule,
   RuleEvent,
   TaskResolution,
+  TaskTemplate,
 } from '@ntasks/domain';
 import { RULE_ID } from '@ntasks/domain';
 import { newRequestId } from '../lib/request-id';
@@ -177,6 +178,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   search(text: string, signal?: AbortSignal, area?: string): Promise<TaskSearch>;
   /** The project's custom fields, retired ones included. */
   fields(project: string, signal?: AbortSignal): Promise<ProjectFields>;
+  /** The templates a new task can start from. */
+  taskTemplates?(signal?: AbortSignal): Promise<readonly TaskTemplate[]>;
   /** Every change after sequence number `after`, in every project this sign-in reaches, oldest first. */
   changes(after: number, signal?: AbortSignal): Promise<ChangesPage>;
   /** Seven days of wins: changes shipped, answers given and Projects and epics finished, in one Area or every one this
@@ -529,6 +532,7 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     ...(operations ? { operations } : {}),
     ...(writableAreas ? { writableAreas } : {}),
     ...(record.areaSearch === true ? { areaSearch: true } : {}),
+    ...(record.taskTemplates === true ? { taskTemplates: true } : {}),
     ...(editableFields ? { editableFields } : {}),
     reason: typeof record.reason === 'string' ? record.reason : null,
   };
@@ -833,6 +837,7 @@ export function createHttpTasksApi(
     decisionImpact: (id, project, options, signal) => scope().decisionImpact!(id, project, options, signal),
     search: (text, signal, area) => scope().search(text, signal, area),
     fields: (project, signal) => scope().fields(project, signal),
+    taskTemplates: (signal) => scope().taskTemplates!(signal),
     changes: (after, signal) => scope().changes(after, signal),
     wins: (options, signal) => scope().wins(options, signal),
     burndown: (options, signal) => scope().burndown(options, signal),
@@ -1148,6 +1153,16 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
     async fields(project, signal) {
       const params = new URLSearchParams(await queryScope(project, signal));
       return readFields(await read<unknown>(`/api/fields?${params}`, `The fields of ${project}`, signal), project);
+    },
+    async taskTemplates(signal) {
+      const answer = await read<unknown>('/api/task-templates', 'The task templates', signal);
+      const rows = isRecord(answer) ? answer.templates : undefined;
+      if (
+        !Array.isArray(rows) ||
+        !rows.every((row) => isRecord(row) && typeof row.name === 'string' && isRecord(row.task))
+      )
+        throw new UnreadableAnswer('The task templates could not be read.');
+      return rows as unknown as readonly TaskTemplate[];
     },
     async changes(after, signal) {
       const page = await read<unknown>(

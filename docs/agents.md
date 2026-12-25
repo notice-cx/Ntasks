@@ -185,6 +185,50 @@ Replace the bracketed prompts and keep the sections that apply. Each file
 explains which tool fields to fill. Copy the whole skill folder to keep local
 copies of the templates alongside `SKILL.md`.
 
+People start from the same files: [New task](web-app.md#file-a-task) in the
+web app offers the Task and Bug templates, and `GET /api/task-templates`
+[lists them](api.md#the-http-routes) for other clients.
+
+### Add a template
+
+A template is a Markdown file in `skills/ntasks/templates/`, named in
+`workers/api/src/task-templates.ts`. Agents, the web app and the HTTP API use
+the new words from the next deployment on. A task keeps the words it was filed
+with.
+
+A template that starts a task opens with its metadata between `---` lines:
+
+| Key | Holds |
+|---|---|
+| `type` | The task's type: `task`, `bug`, `feature`, `epic`, `chore` or `decision` |
+| `labels` | A list, such as `[launch, copy]`. Leave it out for none. |
+| `areas` | The keys of the Areas the template is for, as a list. Leave it out for every Area. |
+| `fields` | Values of the Areas' [custom fields](concepts.md#custom-fields), one per line, indented by two spaces. A template with `fields` names its `areas`. |
+
+```markdown
+---
+type: chore
+labels: [launch]
+areas: [web]
+fields:
+  customer_facing: true
+---
+
+# Launch [the feature]
+
+[What people can do now, in one sentence.]
+
+## Acceptance
+
+- [ ] The changelog names the feature.
+```
+
+The first heading is the task's title, the list under `## Acceptance` is its
+**Done when** list, and the rest is its description. A comment, `<!-- -->`,
+instructs the agent that fills the file in, and shows in neither the web app
+nor the HTTP API's answer. A file without metadata, such as the Goal
+template, is served over MCP only.
+
 ## Review changes when you reconnect
 
 Call `list_maintenance_reviews` once to find pending reviews in active Areas
