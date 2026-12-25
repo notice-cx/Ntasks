@@ -25,7 +25,6 @@ import type { Principal } from '../auth.ts';
 import { reportDelivery } from '../delivery.ts';
 import { deliverySignal } from '../engine/validate.ts';
 import { createEngine, type StoreEngine } from '../engine/index.ts';
-import { untoldAnswer, untoldAnswers, updateUntold, type UntoldAnswer } from '../engine/untold.ts';
 import { checkGitHubWork, REQUESTS, type DeployScan } from '../github-check.ts';
 import { heldBy, runTaskTool, type ToolAnswer } from '../mcp/server.ts';
 import { endNextPlaces } from '../next-ends.ts';
@@ -39,6 +38,7 @@ import { abortLoad, beginLoad, commitLoad, stageRows, type LoadAnswer } from './
 import { loadRows, readRows, type ImportResult } from './import.ts';
 import { migrate } from './schema.ts';
 import { newMeter, objectDatabase, type Meter } from './sqlite.ts';
+import { untoldAnswer, untoldAnswers, updateUntold, type UntoldAnswer } from './untold.ts';
 
 /** The bindings a workspace's store is reached through. */
 export interface StoreBinding {

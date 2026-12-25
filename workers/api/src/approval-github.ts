@@ -26,7 +26,7 @@ import {
 } from './access/github-api.ts';
 import { githubAppOf, installationOn, permissionLinks } from './access/github-app.ts';
 import { githubPullOf } from './delivery.ts';
-import type { UntoldAnswer } from './engine/untold.ts';
+import type { UntoldAnswer } from './store/untold.ts';
 
 /** Who records on the approval what GitHub did. */
 const RECORDER: Actor = Object.freeze({ name: 'service:GitHub' });
