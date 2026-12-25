@@ -45,7 +45,7 @@ async function createProject(name: string): Promise<AreaId> {
 }
 
 // A close or a delivery sets the store's check for a few seconds later. Left
-// set, it could run once the stand-in no longer answers for GitHub.
+// set, it would still be there when the next test reads the alarm.
 afterEach(async () => {
   await runInDurableObject(store(), (_instance: TaskStore, state) => state.storage.deleteAlarm());
 });

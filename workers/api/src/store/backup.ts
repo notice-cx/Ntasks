@@ -132,7 +132,9 @@ function positionAfter(storage: DurableObjectStorage, position: Position, last: 
 /**
  * The rows this run of the object has inserted, updated or deleted, as
  * SQLite counts them on its one connection. Every write the store makes
- * moves it, through the engine, an import or any other path.
+ * moves it, through the engine, an import or any other path. So does an alarm
+ * that is set or runs, which the platform keeps in the same database: an
+ * export then starts again though no row it reads changed.
  */
 function changesSoFar(storage: DurableObjectStorage): number {
   const [row] = storage.sql.exec<{ changes: number }>('SELECT total_changes() AS changes').toArray();

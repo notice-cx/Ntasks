@@ -115,7 +115,8 @@ Use the [enforce-in-code skill](.claude/skills/enforce-in-code/SKILL.md) when a 
 - **Tests are vitest.** The Worker's tests run in workerd through
   `@cloudflare/vitest-plugin`, on a local task store, which applies its own
   schema, and a local D1 database that `workers/api/test/apply-migrations.ts`
-  brings to the current schema. Tests
+  brings to the current schema. No store alarm runs by itself there: a test
+  runs it with `runDurableObjectAlarm()` (`workers/api/test/hold-alarms.ts`). Tests
   that Node must run live in `workers/api/test/node/` and run with
   `node --test`: `routing.ts` there puts the Worker behind Cloudflare's
   static-file layer, and `migrations.ts` applies the task store's migrations
@@ -135,8 +136,8 @@ Use the [enforce-in-code skill](.claude/skills/enforce-in-code/SKILL.md) when a 
   ([task store](workers/api/src/store/migrations/README.md),
   [D1](workers/api/migrations/README.md)).
 - **Dependencies are pinned to exact versions.** `wrangler` and
-  `@cloudflare/vitest-plugin` change together: the plugin depends on one exact
-  wrangler version.
+  `@cloudflare/vitest-plugin` change together, to versions that depend on the
+  same version of `miniflare`, the local runtime.
 - **Comments say what the code cannot:** a reason, an invariant, a trap. No
   task ids, decision numbers, dates of past changes, attributions or histories
   of what the code used to do.
