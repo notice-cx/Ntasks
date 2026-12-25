@@ -309,7 +309,7 @@ export const core: readonly Check[] = [
     rule: 'STATE-22',
     level: 'core',
     title:
-      "An epic closes with its last open child, under the server's own actor, as no longer needed only when no child was wanted, and a sender's close replaces that close",
+      "An epic closes with its last open child, under the server's own actor, as done only when a child closed as done, and a sender's close replaces that close",
     async run(context) {
       const api = context.api();
       const epic = await file(context, { type: 'epic' });
@@ -341,6 +341,18 @@ export const core: readonly Check[] = [
       for (const id of [inner, outer]) {
         const task = await taskOf(api, id);
         same([task.status, task.resolution], ['closed', 'no-longer-needed'], `${id}'s status and resolution`);
+      }
+
+      for (const [earlier, resolution] of [
+        ['cant-reproduce', 'no-longer-needed'],
+        ['already-handled', 'already-handled'],
+      ] as const) {
+        const stopped = await file(context, { type: 'epic' });
+        const [one, two] = [await file(context, { parent: stopped }), await file(context, { parent: stopped })];
+        answered(await api.close(one, { reason: 'Checked', resolution: earlier }), `closing ${one}`);
+        answered(await api.close(two, { reason: 'Dropped', resolution: 'wont-do' }), `closing ${two}`);
+        const task = await taskOf(api, stopped);
+        same([task.status, task.resolution], ['closed', resolution], `${stopped}'s status and resolution`);
       }
 
       answered(await api.close(epic, { reason: 'Every part shipped' }), `closing ${epic}, which the server closed`);

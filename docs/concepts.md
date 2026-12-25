@@ -308,9 +308,9 @@ unchecked criteria stays open so an agent can verify and record evidence
 for the combined work.
 
 An automatic close names `service:Ntasks` as the closer and records what
-completed the epic, such as its last child closing. It records
-`no-longer-needed` when every child
-closed as `wont-do` or `no-longer-needed`, and as `done` otherwise. Ntasks
+completed the epic, such as its last child closing. It records `done` when at
+least one child closed as `done`, `already-handled` when none did and at least
+one closed as that, and `no-longer-needed` otherwise. Ntasks
 checks the epic above it next. A child reopening or an open task being filed
 under the epic reopens an epic Ntasks closed. An epic with no children needs
 an explicit close. Removing `keep-open` lets Ntasks check the epic again.

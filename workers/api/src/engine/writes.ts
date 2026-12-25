@@ -1290,7 +1290,8 @@ export class Writes {
           .prepare(
             `INSERT INTO write_guard (ok, refusal)
              SELECT count(*) = ?3 AND coalesce(sum(status <> 'closed'), 0) = ?4
-               AND coalesce(sum(status = 'closed' AND resolution NOT IN ('wont-do', 'no-longer-needed')), 0) = ?7
+               AND coalesce(sum(resolution = 'done'), 0) = ?7
+               AND coalesce(sum(resolution = 'already-handled'), 0) = ?12
                AND EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?5) = ?6
                AND EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?1) = ?9
                AND EXISTS (SELECT 1 FROM tasks WHERE id = ?1 AND (?9 OR acceptance = ?8)
@@ -1305,13 +1306,12 @@ export class Writes {
             results.filter((row) => row.status !== 'closed').length,
             KEEP_OPEN,
             kept ? 1 : 0,
-            results.filter(
-              (row) => row.status === 'closed' && row.resolution !== 'wont-do' && row.resolution !== 'no-longer-needed',
-            ).length,
+            results.filter((row) => row.resolution === 'done').length,
             acceptance,
             project ? 1 : 0,
             project && !written.has(epicId) ? epic.status : null,
             results.filter((row) => row.status === 'deferred').length,
+            results.filter((row) => row.resolution === 'already-handled').length,
           ),
       );
       const children = [

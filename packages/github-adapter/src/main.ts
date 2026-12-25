@@ -23,7 +23,9 @@ if (token === undefined || token === '') {
   process.exit(2);
 }
 const config = readConfig(values.config);
-const { server } = createAdapter(config, { githubToken: token, githubSpacing: 1000 });
+const { server, engine } = createAdapter(config, { githubToken: token, githubSpacing: 1000 });
+// It logs a write it cannot finish yet, which the next write tries again.
+await engine.finish().catch(() => undefined);
 const port = Number(values.port ?? '8790');
 const host = values.host ?? '127.0.0.1';
 server.listen(port, host, () => console.log(`Serving the Shared Work Protocol at http://${host}:${port}${MCP_PATH}`));

@@ -2,10 +2,13 @@
  * The ledger: what GitHub cannot hold for a task, kept by the adapter in one
  * JSON file. Each write runs as a transaction on a copy of the ledger and
  * replaces the file by renaming a complete new one over it, so a change and
- * its history event are kept together or not at all. One adapter process
- * owns a ledger file.
+ * its history event are kept together or not at all. A write that GitHub made
+ * part of is kept beside them until it is finished (journal.ts). One adapter
+ * process owns a ledger file.
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import type { Access, SenderKind } from './config.ts';
+import type { Issue } from './github.ts';
 
 export type LinkType = 'blocks' | 'related' | 'discovered-from' | 'duplicates' | 'supersedes' | 'merges-after';
 
@@ -87,6 +90,34 @@ export interface RetryRecord {
   readonly at: string;
 }
 
+/** One change a write asked GitHub for. */
+export interface GitHubChange {
+  /** The SHA-256 of what it asked. */
+  readonly request: string;
+  readonly at: string;
+  /** What GitHub answered, for an issue or a comment it made; absent until it answered, when it may have made the change. */
+  answer?: { readonly number?: number; readonly id?: number; readonly created_at?: string };
+}
+
+/** A write that GitHub made part of, or may have, and that no task in the ledger shows yet. */
+export interface UnfinishedWrite {
+  readonly tool: string;
+  readonly sender: {
+    readonly id: string;
+    readonly kind: SenderKind;
+    readonly actor: string;
+    readonly projects: Readonly<Record<string, Access>>;
+  };
+  readonly args: Readonly<Record<string, unknown>>;
+  /** What a retry of it must match, as a retry record keeps it. */
+  readonly request: string;
+  /** The issues it read from GitHub, by `owner/name#number`, as they were before it changed them. */
+  readonly issues: Record<string, Issue>;
+  readonly changes: GitHubChange[];
+  /** GitHub or a rule refused the rest, so it is finished only when its sender sends it again. */
+  refused?: boolean;
+}
+
 export interface LedgerData {
   revision: number;
   tasks: Record<string, TaskRecord>;
@@ -94,9 +125,22 @@ export interface LedgerData {
   history: HistoryRecord[];
   comments: Record<string, CommentRecord>;
   retries: Record<string, RetryRecord>;
+  /** The writes to finish, by the key their retry record will have. */
+  unfinished: Record<string, UnfinishedWrite>;
 }
 
-const empty = (): LedgerData => ({ revision: 0, tasks: {}, links: [], history: [], comments: {}, retries: {} });
+const empty = (): LedgerData => ({
+  revision: 0,
+  tasks: {},
+  links: [],
+  history: [],
+  comments: {},
+  retries: {},
+  unfinished: {},
+});
+
+/** The ledger's file could not be written, such as on a full disk. */
+export class LedgerUnsaved extends Error {}
 
 export class Ledger {
   private readonly path: string | null;
@@ -104,7 +148,8 @@ export class Ledger {
 
   constructor(path: string | null) {
     this.path = path;
-    this.data = path !== null && existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as LedgerData) : empty();
+    const kept = path !== null && existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as LedgerData) : {};
+    this.data = { ...empty(), ...kept };
   }
 
   /**
@@ -114,12 +159,36 @@ export class Ledger {
   async transaction<T>(change: (draft: LedgerData) => Promise<T> | T): Promise<T> {
     const draft = structuredClone(this.data);
     const result = await change(draft);
-    if (this.path !== null) {
-      const temporary = `${this.path}.${process.pid}.tmp`;
-      writeFileSync(temporary, JSON.stringify(draft));
-      renameSync(temporary, this.path);
-    }
+    this.save(draft);
     this.data = draft;
     return result;
+  }
+
+  /** Keeps a write to finish, beside the tasks as they are. It stays in memory when the file cannot be written. */
+  keep(slot: string, write: UnfinishedWrite): void {
+    this.data.unfinished[slot] = write;
+    this.save(this.data);
+  }
+
+  /** Drops a write GitHub made nothing of. A file that cannot be written still names it, and GitHub is read again. */
+  forget(slot: string): void {
+    if (this.data.unfinished[slot] === undefined) return;
+    delete this.data.unfinished[slot];
+    try {
+      this.save(this.data);
+    } catch {
+      // The next save drops it from the file.
+    }
+  }
+
+  private save(data: LedgerData): void {
+    if (this.path === null) return;
+    const temporary = `${this.path}.${process.pid}.tmp`;
+    try {
+      writeFileSync(temporary, JSON.stringify(data));
+      renameSync(temporary, this.path);
+    } catch (error) {
+      throw new LedgerUnsaved(`the ledger could not be saved: ${String(error)}`);
+    }
   }
 }

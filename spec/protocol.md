@@ -706,8 +706,9 @@ rule before closing the epic. The close:
   that names the change that closed it: the child that closed last, the
   last open child moving out, a closed child moving in, or the removal of
   `keep-open`;
-- is as `no-longer-needed` when every child closed as `wont-do` or
-  `no-longer-needed`, and as `done` otherwise;
+- is as `done` when at least one child closed as `done`, as
+  `already-handled` when none did and at least one closed as that, and as
+  `no-longer-needed` otherwise;
 - carries no proof ([INV-7](#inv-7)), clears the epic's work in hand
   ([STATE-13](#state-13)), and goes through even when someone holds the epic.
 

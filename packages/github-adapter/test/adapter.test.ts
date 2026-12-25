@@ -5,15 +5,18 @@
  * checks, so the passes are the adapter's own. What the suite cannot see,
  * the GitHub side of each write, is checked against the stand-in directly.
  */
+import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { describe, expect, it } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFECTS, startBrokenServer, type Defect } from '../../../spec/conformance/fixtures/broken.ts';
 import { mcpApi } from '../../../spec/conformance/src/mcp.ts';
 import { McpConnection } from '../../../spec/conformance/src/transport.ts';
 import { runSuite } from '../../../spec/conformance/src/suite.ts';
 import { KNOWN_GAPS, startLocalAdapter } from '../conformance/local.ts';
-import { startFakeGitHub } from '../conformance/fake-github.ts';
+import { startFakeGitHub, type FakeGitHub } from '../conformance/fake-github.ts';
 import { checkConfig, type AdapterConfig } from '../src/config.ts';
 import { Engine, OWN_ACTOR, type Sender } from '../src/engine.ts';
 import { GitHub } from '../src/github.ts';
@@ -240,6 +243,166 @@ describe('an epic the adapter closed', () => {
     } finally {
       await fake.close();
     }
+  });
+});
+
+describe('a write that stops partway', () => {
+  const REPOSITORY = 'example/site';
+  const sender = (name: string): Sender => ({
+    id: name,
+    kind: 'agent',
+    actor: `agent:${name}`,
+    projects: new Map([['p1', 'write']]),
+  });
+  const builder = sender('Builder');
+  let fake: FakeGitHub;
+  let folder: string;
+  let github: GitHub;
+
+  beforeEach(async () => {
+    fake = await startFakeGitHub('token');
+    github = new GitHub(fake.url, 'token');
+    folder = mkdtempSync(join(tmpdir(), 'swp-unfinished-'));
+  });
+  afterEach(async () => {
+    chmodSync(folder, 0o700);
+    rmSync(folder, { recursive: true, force: true });
+    await fake.close();
+  });
+
+  /** The adapter over the ledger file, as a new process starts it. */
+  function started() {
+    const path = join(folder, 'ledger.json');
+    const config = checkConfig({
+      githubApi: fake.url,
+      ledger: path,
+      projects: [{ projectId: 'p1', key: 'web', name: 'Website', prefix: 'web', repository: REPOSITORY }],
+      senders: [],
+    });
+    const ledger = new Ledger(path);
+    return { ledger, engine: new Engine(config, new GitHub(fake.url, 'token'), ledger) };
+  }
+  const commentsOn = async (id: string) =>
+    (await github.listComments(REPOSITORY, Number(id.slice('web-'.length)))).map((comment) => comment.body);
+
+  /** An epic with one open task under it. */
+  async function epicOf(engine: Engine) {
+    const epic = String((await engine.create(builder, { title: 'Launch', type: 'epic' })).id);
+    const child = String((await engine.create(builder, { title: 'Page', parent: epic })).id);
+    return { epic, child, close: { task: child, reason: 'Shipped', link: 'https://example.com/page' } };
+  }
+
+  it.each(['sent again', 'sent again after a restart', 'finished by the restart'])(
+    'is one issue with its claim, links and history when the ledger was not saved after GitHub filed it: %s',
+    async (how) => {
+      const first = started();
+      const design = String((await first.engine.create(builder, { title: 'Draw the page' })).id);
+      const call = { title: 'Build the page', claim: true, related: [design], idempotency_key: 'build-the-page' };
+      fake.fault = (method, path) => {
+        if (method === 'POST' && path.endsWith('/issues')) chmodSync(folder, 0o500);
+        return undefined;
+      };
+      await expect(first.engine.create(builder, call)).rejects.toThrow(/could not be saved/u);
+      chmodSync(folder, 0o700);
+      fake.fault = null;
+
+      const { engine, ledger } = how === 'sent again' ? first : started();
+      if (how === 'finished by the restart') await engine.finish();
+      const { id, replayed } = await engine.create(builder, call);
+
+      expect(replayed).toBe(how === 'finished by the restart');
+      expect((await github.listIssues(REPOSITORY)).map((issue) => issue.title)).toEqual([
+        'Draw the page',
+        'Build the page',
+      ]);
+      expect(ledger.data.tasks[String(id)]).toMatchObject({ status: 'in_progress', assignee: 'agent:Builder' });
+      expect(ledger.data.links).toEqual([{ from: id, to: design, type: 'related' }]);
+      expect(ledger.data.history.filter((event) => event.task === id).map((event) => event.actions)).toEqual([
+        ['created', 'claimed'],
+      ]);
+      expect(ledger.data.unfinished).toEqual({});
+      expect((await engine.create(builder, call)).replayed).toBe(true);
+    },
+  );
+
+  it('leaves one close comment when GitHub refuses its last change and it is sent again', async () => {
+    const { engine, ledger } = started();
+    const { epic, child, close } = await epicOf(engine);
+    fake.fault = (method, path) => (method === 'PATCH' && path.endsWith(`/${epic.slice(4)}`) ? 422 : undefined);
+    await expect(engine.close(builder, close)).rejects.toThrow(/422/u);
+    expect(ledger.data.tasks[child]!.status).toBe('open');
+
+    // The refused write stops no later one, and none of them finishes it.
+    await engine.create(builder, { title: 'Write the copy' });
+    expect(ledger.data.tasks[child]!.status).toBe('open');
+    fake.fault = null;
+    await engine.close(builder, close);
+
+    expect(await commentsOn(child)).toHaveLength(1);
+    expect([child, epic].map((id) => ledger.data.tasks[id]!.status)).toEqual(['closed', 'closed']);
+  });
+
+  it('is refused to its sender once the sender may only read, and stays to be finished', async () => {
+    const { engine, ledger } = started();
+    const { epic, child, close } = await epicOf(engine);
+    fake.fault = (method, path) => (method === 'PATCH' && path.endsWith(`/${epic.slice(4)}`) ? 422 : undefined);
+    await expect(engine.close(builder, close)).rejects.toThrow(/422/u);
+    fake.fault = null;
+
+    const reader: Sender = { ...builder, projects: new Map([['p1', 'read']]) };
+    await expect(engine.close(reader, close)).rejects.toThrow(/granted to you for reading only/u);
+    expect((await github.getIssue(REPOSITORY, Number(epic.slice(4))))!.state).toBe('open');
+    expect(ledger.data.tasks[child]!.status).toBe('open');
+
+    await engine.close(builder, close);
+    expect(await commentsOn(child)).toHaveLength(1);
+    expect([child, epic].map((id) => ledger.data.tasks[id]!.status)).toEqual(['closed', 'closed']);
+  });
+
+  it('is finished before another write when GitHub did not answer its last change', async () => {
+    const { engine, ledger } = started();
+    const { epic, child, close } = await epicOf(engine);
+    fake.fault = (method, path) => (method === 'PATCH' && path.endsWith(`/${epic.slice(4)}`) ? 'unheard' : undefined);
+    await expect(engine.close(builder, close)).rejects.toMatchObject({ status: 0 });
+    // No other write runs over the half-made one while GitHub still does not answer.
+    // It is told that much; what GitHub said, which names the repository, goes to the log.
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    await expect(engine.claim(sender('Other'), { task: child })).rejects.toThrow(
+      /^unavailable: GitHub made part of an earlier call, which must finish first\.$/u,
+    );
+    expect(log).toHaveBeenCalledWith(expect.stringMatching(/^An earlier close_task call is left to finish/u));
+    log.mockRestore();
+    fake.fault = null;
+
+    await expect(engine.claim(sender('Other'), { task: child })).rejects.toThrow(/is closed/u);
+    expect(ledger.data.tasks[child]).toMatchObject({ status: 'closed', closedBy: 'agent:Builder' });
+    expect(ledger.data.tasks[epic]!.status).toBe('closed');
+    expect(await commentsOn(child)).toHaveLength(1);
+  });
+
+  it('is forgotten when GitHub never got its first change', async () => {
+    const { engine, ledger } = started();
+    fake.fault = (method) => (method === 'POST' ? 'unheard' : undefined);
+    await expect(engine.create(builder, { title: 'Build the page' })).rejects.toMatchObject({ status: 0 });
+    fake.fault = null;
+
+    await engine.create(builder, { title: 'Build the new page' });
+    expect((await github.listIssues(REPOSITORY)).map((issue) => issue.title)).toEqual(['Build the new page']);
+    expect(ledger.data.unfinished).toEqual({});
+  });
+
+  it('finds the comment GitHub posted without answering, and closes an issue filed in GitHub that it had already closed there', async () => {
+    const { number } = await github.createIssue(REPOSITORY, { title: 'Filed in GitHub', body: '', labels: [] });
+    const { engine, ledger } = started();
+    const id = `web-${number}`;
+    const close = { task: id, reason: 'Fixed', link: 'https://example.com/fix' };
+    fake.fault = (method, path) => (method === 'POST' && path.endsWith('/comments') ? 'unanswered' : undefined);
+    await expect(engine.close(builder, close)).rejects.toMatchObject({ status: 0 });
+    fake.fault = null;
+
+    await engine.close(builder, close);
+    expect(ledger.data.tasks[id]).toMatchObject({ status: 'closed', closedBy: 'agent:Builder' });
+    expect(await commentsOn(id)).toHaveLength(1);
   });
 });
 

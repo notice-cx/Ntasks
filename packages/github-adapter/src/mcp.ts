@@ -20,6 +20,7 @@ import {
 } from './args.ts';
 import { LINK_TYPES, RESOLUTIONS, STATUSES, TYPES, type Engine, type Sender } from './engine.ts';
 import { GitHubError } from './github.ts';
+import { LedgerUnsaved } from './ledger.ts';
 import { Refused } from './refused.ts';
 
 export const REVISIONS = ['2025-06-18', '2025-11-25', '2025-03-26'];
@@ -279,7 +280,7 @@ export async function answer(engine: Engine, sender: Sender, message: Message): 
         const refusal =
           thrown instanceof Refused
             ? thrown
-            : thrown instanceof GitHubError
+            : thrown instanceof GitHubError || thrown instanceof LedgerUnsaved
               ? new Refused('unavailable', `unavailable: ${thrown.message}`)
               : null;
         if (refusal === null) throw thrown;
