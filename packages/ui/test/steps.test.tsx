@@ -87,6 +87,22 @@ describe('a request to do steps, on its page', () => {
     expect(gate(fixture).steps!.every((step) => step.done !== null)).toBe(true);
   });
 
+  it('shows a tick with no error while a longer list of closed tasks is held from another page', async () => {
+    const fixture = asked();
+    const { queryClient } = renderApp('/tasks/web-g7p2', fixture);
+    await box(1);
+    // As Show more under an epic's closed tasks leaves it.
+    queryClient.setQueryData(['task', 'web', 'web-k3m9', 'closed-children', 'next'], { pages: [], pageParams: [] });
+    fireEvent.click(await box(1));
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: 'Step 1' }).getAttribute('aria-checked')).toBe('true'),
+    );
+    // The page read the task again after the tick.
+    await waitFor(() =>
+      expect(queryClient.getQueryState(['task', 'web', 'web-g7p2'])?.dataUpdateCount).toBeGreaterThan(1),
+    );
+  });
+
   it('sends where the person is stuck and why, and a note, on the step they name', async () => {
     const fixture = asked();
     const { api, marks } = recording(fixture);

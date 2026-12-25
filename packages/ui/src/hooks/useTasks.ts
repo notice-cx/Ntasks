@@ -512,9 +512,10 @@ function markHeldStep(client: QueryClient, id: string, marking: StepMarking) {
     const data = list.state.data as { tasks?: readonly LiveTask[] } | undefined;
     if (Array.isArray(data?.tasks)) list.setState({ data: { ...data, tasks: data.tasks.map(marked) } });
   }
+  // The same key starts the lists read beside a task's page, such as its closed tasks, which hold no `task`.
   for (const page of cache.findAll({ queryKey: ['task'] })) {
-    const data = page.state.data as LiveTaskDetail | undefined;
-    if (data?.task.id === id) page.setState({ data: { ...data, task: marked(data.task) } });
+    const data = page.state.data as Partial<LiveTaskDetail> | undefined;
+    if (data?.task?.id === id) page.setState({ data: { ...data, task: marked(data.task) } });
   }
 }
 
