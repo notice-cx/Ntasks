@@ -7,13 +7,15 @@
  * the pull request as one comment that names the answer, the person and the
  * approval, so an agent watching the pull request learns of it. What GitHub
  * did, or why it did not, is recorded on the approval as a comment by
- * service:GitHub. The task store runs this right after the answer lands
- * (store/index.ts); an approval that gates no pull request asks nothing of GitHub.
+ * service:GitHub. The task store runs this right after the answer lands, and
+ * again on its alarm while GitHub has not answered (store/index.ts); an
+ * approval that gates no pull request asks nothing of GitHub.
  */
-import type { Actor, TaskEngine } from '@ntasks/domain';
+import type { Actor, ApprovalAnswer, Task, TaskEngine } from '@ntasks/domain';
 import { signInSecrets, storedOrigin } from './access/config.ts';
 import {
   appToken,
+  commentedOnPullRequest,
   commentOnPullRequest,
   installationToken,
   RETRY,
@@ -24,10 +26,16 @@ import {
 } from './access/github-api.ts';
 import { githubAppOf, installationOn, permissionLinks } from './access/github-app.ts';
 import { githubPullOf } from './delivery.ts';
-import type { ApprovalAnswer } from './task-writes.ts';
+import type { UntoldAnswer } from './engine/untold.ts';
 
 /** Who records on the approval what GitHub did. */
 const RECORDER: Actor = Object.freeze({ name: 'service:GitHub' });
+
+/** The most requests one attempt makes to GitHub: a token, reading the pull request, its auto-merge, looking for the comment and posting it. */
+export const TELL_REQUESTS = 5;
+
+/** How long after an answer Ntasks keeps trying to tell GitHub. The attempt after that records what it came to. */
+const TELL_FOR_MS = 86_400_000;
 
 /** Whether an answer turns on its pull request's auto-merge: only a person's own approval, which no dispute withdraws. */
 export function turnsOnAutoMerge(answer: ApprovalAnswer): boolean {
@@ -52,12 +60,12 @@ const isRefusal = (value: unknown): value is GitHubRefusal =>
  * (`packages/ui/src/lib/task-path.ts`).
  */
 export function pullRequestComment(
+  gate: Pick<Task, 'id' | 'title'>,
   answer: ApprovalAnswer,
   merge: AutoMerge | null,
   origin: string | null,
   workspaceId: string,
 ): string {
-  const { gate } = answer;
   const page = `${origin}/tasks/${gate.id}?workspace=${encodeURIComponent(workspaceId)}`;
   const approval = `${origin === null ? gate.id : `[${gate.id}](${page})`}, ${plain(gate.title)}`;
   const relayed = answer.relayedBy === null ? '' : `, relayed by ${plain(answer.relayedBy)}`;
@@ -78,7 +86,8 @@ export function pullRequestComment(
 function mergeSentence(merge: AutoMerge | null): string {
   if (merge === null)
     return 'Ntasks turns on auto-merge only for an approval a person gives in Ntasks, not for one an agent relays.';
-  if (merge === RETRY) return 'Auto-merge is off: GitHub did not answer Ntasks.';
+  if (merge === RETRY)
+    return 'Ntasks could not read the pull request from GitHub and asked for no change: check this pull request.';
   if (merge === UNCONFIRMED) return 'GitHub did not confirm turning on auto-merge: check this pull request.';
   if (isRefusal(merge)) return `Auto-merge is off: GitHub refused it (${merge.refused}).`;
   switch (merge) {
@@ -87,9 +96,9 @@ function mergeSentence(merge: AutoMerge | null): string {
     case 'merged':
       return 'Ntasks merged this pull request, which GitHub could merge already.';
     case 'already':
-      return 'Auto-merge was on already.';
+      return 'Auto-merge is on for this pull request.';
     case 'merged-before':
-      return 'This pull request had merged already.';
+      return 'This pull request has merged.';
     case 'closed':
       return 'This pull request is closed, so auto-merge is off.';
   }
@@ -97,7 +106,8 @@ function mergeSentence(merge: AutoMerge | null): string {
 
 /** What became of auto-merge, as the approval's history records it. */
 function mergeRecord(named: string, merge: AutoMerge): string {
-  if (merge === RETRY) return `GitHub did not answer, so auto-merge is not on for ${named}.`;
+  if (merge === RETRY)
+    return `Ntasks could not read ${named} from GitHub and asked for no change: check the pull request on GitHub.`;
   if (merge === UNCONFIRMED)
     return `GitHub did not confirm turning on auto-merge for ${named}: check the pull request on GitHub.`;
   if (isRefusal(merge))
@@ -110,9 +120,9 @@ function mergeRecord(named: string, merge: AutoMerge): string {
     case 'merged':
       return `Merged ${named}, which GitHub could merge already.`;
     case 'already':
-      return `Auto-merge was on already for ${named}.`;
+      return `Auto-merge is on for ${named}.`;
     case 'merged-before':
-      return `${named} had merged already, so auto-merge was not turned on.`;
+      return `${named} has merged.`;
     case 'closed':
       return `${named} is closed, so auto-merge was not turned on.`;
   }
@@ -128,11 +138,30 @@ function commentRecord(named: string, posted: true | GitHubRefusal | typeof UNCO
     : `GitHub refused to post this answer on ${named}: ${posted.refused}.`;
 }
 
-/** Asks GitHub for what the answer does there; answers the lines the approval's history records. */
-async function onGitHub(env: Env, workspaceId: string, answer: ApprovalAnswer): Promise<string[]> {
+/** Keeps what an attempt came to so far, so that the next one takes up from there. */
+type Keep = (progress: Partial<UntoldAnswer>) => void;
+
+/**
+ * Asks GitHub for what the answer does there; answers the lines the
+ * approval's history records, or null while GitHub has not answered and
+ * `last` leaves another attempt. Each attempt reads the pull request before
+ * it asks for a change, and looks for a comment asked for before, so a change
+ * whose answer was lost is not made twice.
+ */
+async function onGitHub(
+  env: Env,
+  workspaceId: string,
+  gate: Task,
+  answer: UntoldAnswer,
+  keep: Keep,
+  last: boolean,
+): Promise<string[] | null> {
   // gatedPullRequest names only a pull request on GitHub.
   const pull = githubPullOf(answer.pullRequest)!;
   const named = `${pull.repository}#${pull.number}`;
+  // A correction of the approval's history can withdraw it before GitHub answers.
+  if (turnsOnAutoMerge(answer) && gate.close?.resolution !== 'done')
+    return [`Posted nothing on ${named}: this approval no longer stands.`];
   const secrets = signInSecrets(env);
   const app = secrets === null ? null : await githubAppOf(env.DB, secrets.secret, workspaceId);
   if (secrets === null || app === null)
@@ -146,11 +175,28 @@ async function onGitHub(env: Env, workspaceId: string, answer: ApprovalAnswer): 
   const jwt = await appToken(app.appId, app.privateKey);
   const token = jwt === null ? null : await installationToken(jwt, installation.installationId);
   if (token === null)
-    return [`Posted nothing on ${named}: GitHub gave the app no token for its installation on ${account}.`];
-  const merge = turnsOnAutoMerge(answer) ? await turnOnAutoMerge(token, pull.repository, pull.number) : null;
+    return last || jwt === null
+      ? [`Posted nothing on ${named}: GitHub gave the app no token for its installation on ${account}.`]
+      : null;
+  let merge = answer.merge ?? null;
+  if (merge === null && turnsOnAutoMerge(answer)) {
+    merge = await turnOnAutoMerge(token, pull.repository, pull.number);
+    const settled = merge !== RETRY && merge !== UNCONFIRMED;
+    if (settled) keep({ merge });
+    else if (!last) return null;
+  }
   const origin = secrets.app?.origin ?? (await storedOrigin(env.DB));
-  const comment = pullRequestComment(answer, merge, origin, workspaceId);
-  const posted = await commentOnPullRequest(token, pull.repository, pull.number, comment);
+  const comment = pullRequestComment(gate, answer, merge, origin, workspaceId);
+  const before =
+    answer.commenting !== undefined &&
+    (await commentedOnPullRequest(token, pull.repository, pull.number, app.appId, answer.commenting, answer.at));
+  let posted: true | GitHubRefusal | typeof UNCONFIRMED;
+  if (before === false) {
+    // It names the answer, the person and the approval; what follows it can change between attempts.
+    keep({ commenting: comment.split('\n\n', 1)[0]! });
+    posted = await commentOnPullRequest(token, pull.repository, pull.number, comment);
+  } else posted = before === RETRY ? UNCONFIRMED : true;
+  if (posted === UNCONFIRMED && !last) return null;
   const lines = [...(merge === null ? [] : [mergeRecord(named, merge)]), commentRecord(named, posted)];
   if ([merge, posted].some((result) => isRefusal(result) && result.forbidden)) {
     const links = permissionLinks(app.slug, installation);
@@ -161,28 +207,44 @@ async function onGitHub(env: Env, workspaceId: string, answer: ApprovalAnswer): 
   return lines;
 }
 
+/** The approval as it is now, wherever it moved since it was answered; null when it is gone. */
+async function gateOf(engine: TaskEngine, { areaId, gateId }: UntoldAnswer): Promise<Task | null> {
+  const gate = await engine.getTask(areaId, gateId);
+  if (gate !== null) return gate;
+  const [moved] = await engine.formerIds([gateId]);
+  return moved === undefined ? null : engine.getTask(moved.areaId, moved.taskId);
+}
+
 /**
  * Posts a landed answer to an approval that gates a pull request on GitHub,
  * turning on its auto-merge for a person's own approval, and records what
- * GitHub did on the approval. It never throws: the answer stands whatever
- * GitHub does.
+ * GitHub did on the approval. False when GitHub has not answered yet, so the
+ * caller tries again later; the first time, the approval says so. It never
+ * throws: the answer stands whatever GitHub does.
  */
 export async function tellGitHub(
   env: Env,
   workspaceId: string,
   engine: TaskEngine,
-  answer: ApprovalAnswer,
-): Promise<void> {
-  let lines: string[];
+  answer: UntoldAnswer,
+  keep: Keep,
+): Promise<boolean> {
+  const last = Date.now() - Date.parse(answer.at) >= TELL_FOR_MS;
   try {
-    lines = await onGitHub(env, workspaceId, answer);
-  } catch (error) {
-    console.error('approval answer not posted on GitHub', error);
-    lines = [`Posted nothing on ${answer.pullRequest}: telling GitHub failed in Ntasks.`];
-  }
-  try {
-    await engine.addComment(answer.gate.areaId, answer.gate.id, lines.join('\n'), RECORDER);
+    const gate = await gateOf(engine, answer);
+    if (gate === null) return true;
+    const lines = await onGitHub(env, workspaceId, gate, answer, keep, last).catch((error: unknown) => {
+      console.error('approval answer not posted on GitHub', error);
+      return last ? [`Posted nothing on ${answer.pullRequest}: telling GitHub failed in Ntasks.`] : null;
+    });
+    if (lines === null && (answer.tries ?? 0) > 0) return false;
+    const text =
+      lines?.join('\n') ??
+      `GitHub has not confirmed this answer on ${answer.pullRequest} yet. Ntasks tries again for up to a day.`;
+    await engine.addComment(gate.areaId, gate.id, text, RECORDER);
+    return lines !== null;
   } catch (error) {
     console.error('what GitHub did with an approval answer was not recorded', error);
+    return last;
   }
 }

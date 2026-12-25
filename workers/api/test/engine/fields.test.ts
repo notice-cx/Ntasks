@@ -264,6 +264,7 @@ function retiringBeforeBatch(areaId: AreaId, key: string): Database {
   let armed = true;
   return {
     prepare: (sql: string) => db.prepare(sql),
+    keep: (key, value) => db.keep(key, value),
     async batch<T>(statements: readonly Statement[]) {
       if (armed) {
         armed = false;

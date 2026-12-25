@@ -51,6 +51,17 @@ class SqliteStatement implements Statement {
   }
 }
 
+/** Keeps a value under a key of the object's storage, which holds it in the same database as the tables. */
+class KeepStatement extends SqliteStatement {
+  constructor(
+    database: SqliteDatabase,
+    readonly key: string,
+    readonly value: object,
+  ) {
+    super(database, '');
+  }
+}
+
 class SqliteDatabase implements Database {
   constructor(
     readonly withStorage: WithStorage,
@@ -59,6 +70,10 @@ class SqliteDatabase implements Database {
 
   prepare(sql: string): Statement {
     return new SqliteStatement(this, sql);
+  }
+
+  keep(key: string, value: object): Statement {
+    return new KeepStatement(this, key, value);
   }
 
   run(statement: SqliteStatement): Promise<Row[]> {
@@ -78,6 +93,10 @@ class SqliteDatabase implements Database {
 
   /** Runs one statement to its end, so its rows read and written are counted. */
   execute(storage: DurableObjectStorage, statement: SqliteStatement): Row[] {
+    if (statement instanceof KeepStatement) {
+      storage.kv.put(statement.key, statement.value);
+      return [];
+    }
     const cursor = storage.sql.exec<Row>(statement.sql, ...statement.values);
     const rows = cursor.toArray();
     if (this.meter) {

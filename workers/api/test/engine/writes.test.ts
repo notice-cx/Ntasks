@@ -897,6 +897,7 @@ describe('changes to other tasks in the same write', () => {
     let beforeBatch: (() => Promise<void>) | null = null;
     const db: Database = {
       prepare: (sql) => inner.prepare(sql),
+      keep: (key, value) => inner.keep(key, value),
       async batch(statements) {
         const hook = beforeBatch;
         beforeBatch = null;

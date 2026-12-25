@@ -59,7 +59,7 @@ If GitHub has no event for a manual deployment, choose **Mark as live** on the c
 
 When an agent requests approval for a linked pull request, the request shows which pull request you are approving. Choose **Approve** to enable auto-merge. GitHub merges once its requirements pass, which may happen immediately.
 
-Ntasks posts the answer on the pull request, including **Did it myself** and an answer relayed by an agent. Only **Approve** from the person directly enables auto-merge. The Ntasks request records the outcome or GitHub’s reason for refusing. [Approval API](api.md#an-approval-that-gates-a-pull-request)
+Ntasks posts the answer on the pull request, including **Did it myself** and an answer relayed by an agent. Only **Approve** from the person directly enables auto-merge. The Ntasks request records the outcome or GitHub’s reason for refusing. If GitHub does not answer, Ntasks tries again for up to a day. [Approval API](api.md#an-approval-that-gates-a-pull-request)
 
 The app needs **Read and write** access to **Contents** and **Pull requests**. If the app predates those permissions, the approval’s comment points to the pages where you can grant them.
 

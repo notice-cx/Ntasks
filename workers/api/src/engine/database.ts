@@ -18,6 +18,8 @@ export interface Statement {
 
 export interface Database {
   prepare(sql: string): Statement;
+  /** A statement that keeps `value` under `key`, outside the tables, in place of a value kept there before. */
+  keep(key: string, value: object): Statement;
   /** Runs the statements in one transaction: all of them land, or none do. */
   batch<T>(statements: readonly Statement[]): Promise<{ readonly results: T[] }[]>;
 }

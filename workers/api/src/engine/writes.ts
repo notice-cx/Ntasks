@@ -76,6 +76,7 @@ import { checkDuplicateRetirement } from './rules.ts';
 import type { Reads } from './reads.ts';
 import { deliveryOf, DROPPED, toField, toTask, type FieldRow, type StoredTaskRow } from './rows.ts';
 import * as check from './validate.ts';
+import { keepUntold } from './untold.ts';
 import { guardVerification, VERIFICATION } from './verification.ts';
 
 /** The helper agent and the agent session a change was made through, as its history event records them. */
@@ -2449,6 +2450,7 @@ export class Writes {
         ...this.#staleReceipt(retry),
         ...(await change.statements(gate, written)),
         ...(writeInput.reviewOwnerAnswer === true ? ownerAnswerReview(this.#db, areaId, taskId, row.version + 1) : []),
+        ...(writeInput.answered === undefined ? [] : [keepUntold(this.#db, areaId, taskId, at, writeInput.answered)]),
         ...(ruleChange ?? []),
         ...beside.flat(),
         ...settled,

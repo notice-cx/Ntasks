@@ -75,6 +75,19 @@ describe('the Worker and the store', () => {
     expect(projects.map((entry) => entry.id)).toContain(project.id);
   });
 
+  it('keeps a value with the rows of its batch, or not at all', async () => {
+    const database = storeDatabase();
+    const kept = () =>
+      runInDurableObject(store(), (_instance: TaskStore, state) => state.storage.kv.get<{ answer: string }>('kept'));
+    const keep = database.keep('kept', { answer: 'approved' });
+
+    await expect(database.batch([keep, database.prepare('SELECT 1 FROM no_such_table')])).rejects.toThrow();
+    expect(await kept()).toBeUndefined();
+
+    await database.batch([keep, database.prepare('SELECT 1')]);
+    expect(await kept()).toEqual({ answer: 'approved' });
+  });
+
   it('applies each schema file once, in order', async () => {
     const applied = await runInDurableObject(store(), (_instance: TaskStore, state) => {
       migrate(state.storage);

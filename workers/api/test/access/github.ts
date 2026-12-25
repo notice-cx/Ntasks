@@ -174,12 +174,16 @@ export interface GitHubCalls {
   readonly autoMerges: StandInMergeRequest[];
   /** Each pull request the Worker merged at once. */
   readonly merges: StandInMergeRequest[];
-  /** Each comment the Worker posted on a pull request, by `owner/name#number`. */
-  readonly comments: { readonly pull: string; readonly body: string }[];
+  /** Each comment the Worker posted on a pull request, by `owner/name#number`, and when. */
+  readonly comments: { readonly pull: string; readonly body: string; readonly at: number }[];
   /** Whether the app holds only read permissions, as before an owner accepts write ones: GitHub refuses every write. */
   readOnly: boolean;
   /** Whether GitHub makes a change asked for but its answer breaks off after the status, as one that stalls past a deadline does. */
   changeAnswersBreak: boolean;
+  /** Whether GitHub makes a change asked for but no answer to it comes. */
+  changeAnswersLost: boolean;
+  /** Runs on each request to GitHub's API, before GitHub reads it: what it returns is answered in GitHub's place. */
+  beforeAnswer: ((request: string) => Response | undefined) | null;
 }
 
 /** The stand-in's node id of a pull request, which its mutations name it by. */
@@ -223,6 +227,7 @@ function mergeAnswer(calls: GitHubCalls, query: string, variables: Record<string
   const pull = String(variables.id).replace(/^PR_/u, '');
   const method = typeof variables.method === 'string' ? variables.method : null;
   (changed === 'mergePullRequest' ? calls.merges : calls.autoMerges).push({ pull, method });
+  if (calls.changeAnswersLost) throw new TypeError('no answer came');
   if (calls.changeAnswersBreak) {
     const broken = new ReadableStream({
       start(controller) {
@@ -272,11 +277,15 @@ export function standInForGitHub(): GitHubCalls {
     mergeables: new Map<string, StandInMergeable>(),
     autoMerges: [] as StandInMergeRequest[],
     merges: [] as StandInMergeRequest[],
-    comments: [] as { pull: string; body: string }[],
+    comments: [] as { pull: string; body: string; at: number }[],
     readOnly: false,
     changeAnswersBreak: false,
+    changeAnswersLost: false,
+    beforeAnswer: null as GitHubCalls['beforeAnswer'],
   };
   const appTokens = new Set<string>();
+  /** The id of the app each installation token was made for, by the token. */
+  const appOf = new Map<string, number>();
   beforeEach(() => {
     calls.tokenClients.length = 0;
     calls.conversions.length = 0;
@@ -300,12 +309,20 @@ export function standInForGitHub(): GitHubCalls {
     calls.comments.length = 0;
     calls.readOnly = false;
     calls.changeAnswersBreak = false;
+    calls.changeAnswersLost = false;
+    calls.beforeAnswer = null;
     appTokens.clear();
+    appOf.clear();
     const original = globalThis.fetch;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
-      if (url.origin === 'https://api.github.com') calls.apiRequests.push(`${request.method} ${url.pathname}`);
+      if (url.origin === 'https://api.github.com') {
+        const asked = `${request.method} ${url.pathname}`;
+        calls.apiRequests.push(asked);
+        const instead = calls.beforeAnswer?.(asked);
+        if (instead !== undefined) return instead;
+      }
       if (url.href === 'https://github.com/login/oauth/access_token') {
         const form = new URLSearchParams(await bodyText(init?.body));
         const client = tokenClient(form, request.headers.get('authorization'));
@@ -360,6 +377,8 @@ export function standInForGitHub(): GitHubCalls {
         const jwt = /^Bearer (.+)$/u.exec(request.headers.get('authorization') ?? '')?.[1] ?? '';
         if (!(await signedByApp(jwt))) return Response.json({ message: 'Bad credentials' }, { status: 401 });
         calls.installationTokens.push(Number(installation));
+        const { iss } = JSON.parse(atob(jwt.split('.')[1]!.replace(/-/gu, '+').replace(/_/gu, '/'))) as { iss: string };
+        appOf.set(installation, Number(iss));
         return Response.json({ token: `installation-token-${installation}` }, { status: 201 });
       }
       const reading = /^Bearer installation-token-(\d+)$/u.exec(request.headers.get('authorization') ?? '')?.[1];
@@ -390,13 +409,25 @@ export function standInForGitHub(): GitHubCalls {
         });
       }
       // GitHub's REST API for a comment on a pull request, which is an issue's comment there.
-      const comment = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/u.exec(url.href);
+      const comment = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/u.exec(
+        url.origin + url.pathname,
+      );
+      if (comment && reading === undefined) return Response.json({ message: 'Bad credentials' }, { status: 401 });
+      if (comment && request.method === 'GET') {
+        const since = Date.parse(url.searchParams.get('since') ?? '');
+        const app = { performed_via_github_app: { id: appOf.get(reading!) } };
+        return Response.json(
+          calls.comments
+            .filter(({ pull, at }) => pull === `${comment[1]}#${comment[2]}` && !(at < since))
+            .map(({ body }) => ({ body, ...app })),
+        );
+      }
       if (comment && request.method === 'POST') {
-        if (reading === undefined) return Response.json({ message: 'Bad credentials' }, { status: 401 });
         if (calls.readOnly)
           return Response.json({ message: 'Resource not accessible by integration' }, { status: 403 });
         const { body } = (await request.json()) as { body: string };
-        calls.comments.push({ pull: `${comment[1]}#${comment[2]}`, body });
+        calls.comments.push({ pull: `${comment[1]}#${comment[2]}`, body, at: Date.now() });
+        if (calls.changeAnswersLost) throw new TypeError('no answer came');
         return Response.json({ id: calls.comments.length, body }, { status: 201 });
       }
       const deployments = /^\/repos\/[^/]+\/[^/]+\/deployments$/u.test(url.pathname);

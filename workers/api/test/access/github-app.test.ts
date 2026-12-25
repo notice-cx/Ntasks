@@ -6,7 +6,7 @@
 import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import type { AreaId, Task } from '@ntasks/domain';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hex, randomSecret } from '../../src/access/crypto.ts';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { githubSender } from '../../src/github-check.ts';
@@ -1779,8 +1779,8 @@ describe('an answer to an approval that gates a pull request', () => {
     const { projectId, gate: id } = await approvalFor(57);
     const gate = { ...(await taskOf(projectId, id)), title: 'Merge [this](https://x.example) @team' };
     const comment = pullRequestComment(
+      gate,
       {
-        gate,
         pullRequest: `https://github.com/${REPOSITORY}/pull/57`,
         answer: 'declined',
         by: '@owner',
@@ -1804,6 +1804,92 @@ describe('an answer to an approval that gates a pull request', () => {
     // GitHub made both changes; only their answers were lost.
     expect(github.autoMerges.map((entry) => entry.pull)).toEqual([`${REPOSITORY}#58`]);
     expect(github.merges.map((entry) => entry.pull)).toEqual([`${REPOSITORY}#59`]);
+  });
+
+  /** Runs the store's alarm as `minutes` from now. */
+  async function alarmAfter(minutes: number): Promise<void> {
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + minutes * 60_000);
+    try {
+      expect(await runDurableObjectAlarm(store())).toBe(true);
+    } finally {
+      clock.mockRestore();
+    }
+  }
+
+  it('turns on auto-merge and posts the comment once when the store stops before GitHub answers', async () => {
+    const { owner } = await installed();
+    github.mergeables.set(`${REPOSITORY}#60`, {});
+    const { projectId, gate } = await approvalFor(60);
+    const stop = await runInDurableObject(store(), (_: TaskStore, state) => () => state.abort('restart'));
+    github.beforeAnswer = () => {
+      stop();
+      return new Response(null, { status: 502 });
+    };
+    await inWorkspace(owner, 'POST', `/api/gates/${gate}/resolve`, { projectId }).catch(() => undefined);
+    github.beforeAnswer = null;
+    expect((await taskOf(projectId, gate)).close?.resolution).toBe('done');
+    expect([github.autoMerges, github.comments, await recorded(projectId, gate)]).toEqual([[], [], []]);
+
+    await alarmAfter(2);
+    await alarmAfter(3);
+    expect(github.autoMerges).toEqual([{ pull: `${REPOSITORY}#60`, method: 'SQUASH' }]);
+    expect(github.comments.map((comment) => comment.pull)).toEqual([`${REPOSITORY}#60`]);
+    expect(await recorded(projectId, gate)).toHaveLength(1);
+  });
+
+  it('repeats no change GitHub made when its answers were lost', async () => {
+    const { owner } = await installed();
+    github.mergeables.set(`${REPOSITORY}#61`, {});
+    const { projectId, gate } = await approvalFor(61);
+    github.changeAnswersLost = true;
+    expect((await inWorkspace(owner, 'POST', `/api/gates/${gate}/resolve`, { projectId })).status).toBe(200);
+    // Auto-merge is on, which Ntasks does not know yet, so the comment that would say so waits.
+    expect([github.autoMerges.length, github.comments.length]).toEqual([1, 0]);
+    await alarmAfter(2);
+    expect([github.autoMerges.length, github.comments.length]).toEqual([1, 1]);
+
+    github.changeAnswersLost = false;
+    await alarmAfter(10);
+    expect([github.autoMerges.length, github.comments.length]).toEqual([1, 1]);
+    expect(github.comments[0]?.body).toContain('Auto-merge is on for this pull request.');
+    const [waiting, done, ...more] = await recorded(projectId, gate);
+    expect(waiting).toContain('Ntasks tries again');
+    expect(done).toContain(`Posted this answer on ${REPOSITORY}#61.`);
+    expect(more).toEqual([]);
+  });
+
+  it('tries for a day while GitHub does not answer, then records that nothing was posted', async () => {
+    const { owner } = await installed();
+    github.mergeables.set(`${REPOSITORY}#62`, {});
+    const { projectId, gate } = await approvalFor(62);
+    github.beforeAnswer = () => new Response(null, { status: 502 });
+    expect((await inWorkspace(owner, 'POST', `/api/gates/${gate}/resolve`, { projectId })).status).toBe(200);
+    await alarmAfter(23 * 60);
+    expect(await recorded(projectId, gate)).toHaveLength(1);
+    await alarmAfter(25 * 60);
+    expect(await recorded(projectId, gate)).toEqual([
+      expect.stringContaining('Ntasks tries again'),
+      expect.stringContaining(`Posted nothing on ${REPOSITORY}#62`),
+    ]);
+
+    github.beforeAnswer = null;
+    await alarmAfter(26 * 60);
+    expect([github.autoMerges, github.comments]).toEqual([[], []]);
+  });
+
+  it('posts only the newest answer when GitHub missed the one before it', async () => {
+    const { owner } = await installed();
+    github.mergeables.set(`${REPOSITORY}#63`, {});
+    const { projectId, gate } = await approvalFor(63);
+    github.beforeAnswer = () => new Response(null, { status: 502 });
+    await relay(projectId, gate, 'approved');
+    github.beforeAnswer = null;
+    expect((await inWorkspace(owner, 'POST', `/api/tasks/${gate}/dispute`, { projectId })).status).toBe(200);
+    await alarmAfter(2);
+
+    expect(github.comments).toHaveLength(1);
+    expect(github.comments[0]?.body).toContain('Approval withdrawn');
   });
 
   it('asks nothing of GitHub for an approval that gates no pull request', async () => {

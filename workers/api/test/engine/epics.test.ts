@@ -44,6 +44,7 @@ function racedEngine() {
   const race: { before: (() => Promise<unknown>) | null } = { before: null };
   const db: Database = {
     prepare: (sql) => inner.prepare(sql),
+    keep: (key, value) => inner.keep(key, value),
     async batch(statements) {
       const hook = race.before;
       race.before = null;
