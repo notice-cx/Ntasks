@@ -48,6 +48,7 @@ import {
   detailArg,
   emptyIsNone,
   estimateArg,
+  expectedVersionArg,
   externalLinksArg,
   fieldsArg,
   handoffMetadataArg,
@@ -219,6 +220,13 @@ const ASSIGNMENT = Object.freeze({
   minimum: 1,
   description:
     'The assignment your claim returned, or get_task shows, for the hold you are working under. Once the task was freed or taken again, even under your name, a write naming it is refused and changes nothing, and a comment keeps only its words.',
+});
+/** The version of the task the sender read: an edit that names one is refused when the task is at another. */
+const EXPECTED_VERSION = Object.freeze({
+  type: 'integer',
+  minimum: 1,
+  description:
+    'The version get_task or your last write showed. If the task has changed since, the edit is refused, changes nothing and names the current version. Send it when you replace title, description, acceptance, notes or design. Left out, the edit is made whatever changed.',
 });
 /** A test run a comment or a close reports, beside its words. */
 const TEST = Object.freeze({
@@ -1025,6 +1033,7 @@ const SHOWN_CHANGES: Readonly<Record<string, McpTaskField | null>> = Object.free
   description: null,
   assignee: 'assignee',
   assignment: 'assignment',
+  expected_version: null,
   parent: 'parent',
   defer: 'deferUntil',
   acceptance: null,
@@ -1174,6 +1183,7 @@ const UPDATE_TASK: TaskTool = Object.freeze({
       description: { type: 'string', maxLength: TASK_LIMITS.description },
       assignee: { type: 'string' },
       assignment: ASSIGNMENT,
+      expected_version: EXPECTED_VERSION,
       parent: { type: 'string', description: 'A parent task id, or "" for none.' },
       defer: { type: 'string', description: 'YYYY-MM-DD to hide it until then, or "" to clear.' },
       acceptance: { type: 'string', maxLength: TASK_LIMITS.acceptance },
@@ -1287,6 +1297,8 @@ const UPDATE_TASK: TaskTool = Object.freeze({
     if (Object.keys(change).length === 0) refuse('invalid arguments: name at least one field to change');
     const assignment = assignmentArg(args);
     if (assignment !== undefined) Object.assign(change, { assignment });
+    const expectedVersion = expectedVersionArg(args, 'expected_version');
+    if (expectedVersion !== undefined) Object.assign(change, { expectedVersion });
     setOrTakeOff(args, ['choices', 'card', 'change_class']);
     const model = modelArg(args);
     const detail = detailArg(args);

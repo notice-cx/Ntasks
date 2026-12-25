@@ -203,6 +203,7 @@ describe('tools/list', () => {
       'claim_task.detail',
       'update_task.promote_to_epic',
       'update_task.assignment',
+      'update_task.expected_version',
       'update_task.checks',
       'update_task.notes',
       'update_task.design',
@@ -2013,6 +2014,39 @@ describe('update_task', () => {
       }),
     ).toBe(
       `refused: ${project.prefix}-none is not a task in Area ${project.name} (${project.key}, prefix ${project.prefix}); list_tasks lists its tasks.`,
+    );
+  });
+
+  it('refuses an edit made from an older copy of the task, naming the current version and changing nothing', async () => {
+    const project = await newProject(engine);
+    const { id } = await task(project);
+    const seen = (await read<{ task: { version: number } }>(target, 'get_task', { task: id })).task.version;
+    const first = { task: id, description: 'The newer brief.', expected_version: seen };
+    expect(await write(target, 'update_task', first)).toMatchObject({ version: seen + 1, replayed: false });
+    // Sent again as it was, it answers the first result, so an agent that lost the answer is not refused.
+    expect(await write(target, 'update_task', first)).toMatchObject({ version: seen + 1, replayed: true });
+
+    const before = await current(project, id);
+    const older = await refusalOf(target, 'update_task', {
+      task: id,
+      description: 'Written from the older copy.',
+      expected_version: seen,
+    });
+    expect(older.retry).toBe('safe');
+    expect(older.sentence).toBe(
+      `refused: this edit was made from version ${seen} of ${id}, which is at version ${seen + 1} now. Read it again with get_task, keep what changed since, and send your edit with expected_version ${seen + 1}.`,
+    );
+    expect(await current(project, id)).toEqual(before);
+
+    const next = { task: id, title: 'From the current copy', expected_version: seen + 1 };
+    expect(await write(target, 'update_task', next)).toMatchObject({ version: seen + 2 });
+    expect(await write(target, 'update_task', { task: id, title: 'Naming no version' })).toMatchObject({
+      version: seen + 3,
+    });
+    // The first edit is no answer any more once the task changed, and its copy is an older one.
+    expect((await refusalOf(target, 'update_task', first)).sentence).toContain(`at version ${seen + 3} now`);
+    expect(await refusal(target, 'update_task', { task: id, title: 'New', expected_version: 0 })).toBe(
+      'invalid arguments: expected_version (the version your read of the task showed: a whole number of 1 or more)',
     );
   });
 

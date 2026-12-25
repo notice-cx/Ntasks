@@ -26,6 +26,7 @@ import {
   deferArg,
   emptyIsNone,
   estimateArg,
+  expectedVersionArg,
   externalLinksArg,
   fieldsArg,
   instantArg,
@@ -299,7 +300,7 @@ export async function updateRoute(
 ): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'update_task', { task: taskId });
   // A claim also takes the helper the sender works through and its work details.
-  only(body, ['projectId', ...EDITABLE_FIELDS, 'for', 'work', 'next', 'checks']);
+  only(body, ['projectId', ...EDITABLE_FIELDS, 'for', 'work', 'next', 'checks', 'expectedVersion']);
   const namedArea = projectArg(body, 'projectId', 'http');
   if (body.next !== undefined) {
     only(body, ['projectId', 'next']);
@@ -366,6 +367,8 @@ export async function updateRoute(
   };
   const change = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as TaskChange;
   if (Object.keys(change).length === 0) refuse('invalid arguments: name at least one field to change');
+  const expectedVersion = expectedVersionArg(body, 'expectedVersion');
+  if (expectedVersion !== undefined) Object.assign(change, { expectedVersion });
   setOrTakeOff(body, ['card', 'changeClass']);
   oneDueDate(change.dueAt, change.card);
   addsOrRemoves(change.addExternalLinks, change.removeExternalLinks, 'addExternalLinks and removeExternalLinks');

@@ -1,0 +1,4 @@
+{
+  "added": "`version` on a task, and `expectedVersion` in `PATCH /api/tasks/:id`, which refuses an edit made from another version as `version_conflict`",
+  "shapes": { "task": { "version": "number" } }
+}

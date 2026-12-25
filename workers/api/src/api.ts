@@ -307,6 +307,7 @@ const REFUSALS: Readonly<Record<RefusalKind, readonly [number, string]>> = Objec
   not_found: [404, 'not_found'],
   forbidden: [403, 'forbidden'],
   state: [409, 'task_refused'],
+  version_conflict: [409, 'version_conflict'],
   retry_conflict: [409, 'idempotency_conflict'],
   unavailable: [503, 'unavailable'],
 });
@@ -445,7 +446,12 @@ async function answer(request: Request, url: URL, principal: Principal, context:
     if (error instanceof Refused) {
       const [status, code] = REFUSALS[error.kind];
       return json(
-        { error: code, detail: error.detail, ...(error.field === undefined ? {} : { field: error.field }) },
+        {
+          error: code,
+          detail: error.detail,
+          ...(error.field === undefined ? {} : { field: error.field }),
+          ...(error.version === undefined ? {} : { version: error.version }),
+        },
         status,
       );
     }

@@ -507,6 +507,8 @@ export interface TaskChange extends WorkArgs {
   readonly claim?: true;
   /** The assignment the sender saw (Task.assignment): the change is refused once it has ended. */
   readonly assignment?: number;
+  /** The version of the task the sender read (Task.version): the change is refused when the task is at another. */
+  readonly expectedVersion?: number;
   readonly promoteToEpic?: true;
   /** On a closed task, any status opens it again. */
   readonly status?: Exclude<TaskStatus, 'closed'>;
@@ -563,6 +565,23 @@ export function endedAssignment(task: Task, assignment: number | undefined): Ref
   return refused(
     `refused: assignment ${assignment} of ${task.id} has ended; ${now}. Nothing changed. Read get_task and continue from its handoff, or reach the holder with comment_on_task.`,
     `${task.id} was taken again after assignment ${assignment}; ${now}. Nothing changed.`,
+  );
+}
+
+/**
+ * The refusal of an edit made from another version of the task than the one
+ * it is at, which would replace words its sender never read. Null when the
+ * edit names the current version, or names none.
+ */
+function olderCopy(task: Task, expected: number | undefined): Refused | null {
+  if (expected === undefined || expected === task.version) return null;
+  return new Refused(
+    'version_conflict',
+    `refused: this edit was made from version ${expected} of ${task.id}, which is at version ${task.version} now. ` +
+      `Read it again with get_task, keep what changed since, and send your edit with expected_version ${task.version}.`,
+    `${task.id} changed since you read it: your edit was made from version ${expected}, and it is at version ${task.version} now. Nothing was saved.`,
+    'expectedVersion',
+    task.version,
   );
 }
 
@@ -819,6 +838,9 @@ export async function updateTask(
     actor,
     retry,
     async (current) => {
+      // Also after a race: the write that landed first made this edit's copy the older one.
+      const older = olderCopy(current, checked.expectedVersion);
+      if (older !== null) throw older;
       const write = planChange(context, current, checked, actor);
       if (
         checked.claim ||
