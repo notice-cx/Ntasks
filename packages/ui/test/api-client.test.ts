@@ -91,6 +91,21 @@ describe('the HTTP Tasks API client', () => {
     expect(sent[1]?.body).toEqual({ operation: 'pause', version: 1 });
   });
 
+  it('keeps the names an answer gives beside a rule and its activity', async () => {
+    const actors = [{ principalId: 'service:Example/tower:1', displayName: 'Sam Rivera' }];
+    const rule = { id: 'rule-1', history: [] };
+    const event = { version: 1, kind: 'activated' };
+    const named = server(({ url }) =>
+      Response.json(
+        url === '/api/rules/activity' ? { events: [{ ruleId: 'rule-1', event }], actors } : { rule, actors },
+      ),
+    ).api;
+    expect(await named.rule('rule-1')).toEqual({ ...rule, actors });
+    expect(await named.ruleActivity()).toEqual([{ ruleId: 'rule-1', event, actors }]);
+    const plain = server(() => Response.json({ rule })).api;
+    expect(await plain.rule('rule-1')).toEqual(rule);
+  });
+
   it('reads a board and a task by the project id the project list gives', async () => {
     const { api, sent } = server(() => Response.json({ project: 'web', tasks: [] }));
     await expect(api.areas()).resolves.toEqual([

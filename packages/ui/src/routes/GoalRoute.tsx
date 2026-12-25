@@ -5,6 +5,7 @@ import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, retryRead } from '../api/client';
 import { planningRefresh } from '../hooks/useOperatorHome';
 import { useTasksApi } from '../api/context';
+import type { NamesActors } from '../api/types';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
@@ -12,6 +13,7 @@ import type { BoardArea } from '../lib/board-read';
 import { useAnswerHides } from '../hooks/useTasks';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
+import { actorsOf } from '../lib/task-model';
 import { PlanningRoots } from './AreaPlanning';
 import { PlanningRequest } from './PlanningRequest';
 import { CriterionLine, GoalDate, GoalEvidence, GoalHeading, measurement } from './GoalOutcome';
@@ -72,6 +74,7 @@ export default function GoalRoute() {
     );
   }
 
+  const actors = actorsOf(read.data?.pages);
   const history = (read.data?.pages.flatMap((page) => page.history) ?? []).filter((entry) =>
     entry.kind === 'criterion'
       ? entry.criterionVersion !== goal.criterionVersion
@@ -82,7 +85,7 @@ export default function GoalRoute() {
       <article className="planning-page" data-goal-detail="" aria-labelledby={`goal-${goal.id}`}>
         <div className="planning-goal">
           {back}
-          <GoalHeading goal={goal} />
+          <GoalHeading goal={goal} actors={actors} />
         </div>
         <PlanningRoots
           key={goal.id}
@@ -101,7 +104,7 @@ export default function GoalRoute() {
             </summary>
             <ol className="m-0 list-none divide-y divide-border p-0">
               {history.map((entry) => (
-                <HistoryRow key={entry.version} entry={entry} />
+                <HistoryRow key={entry.version} entry={entry} actors={actors} />
               ))}
             </ol>
             {read.isFetchNextPageError ? (
@@ -166,7 +169,7 @@ function useGoalWaiting(area: BoardArea, goalId: string) {
   };
 }
 
-function HistoryRow({ entry }: { entry: GoalHistoryEntry }) {
+function HistoryRow({ entry, actors }: { entry: GoalHistoryEntry } & NamesActors) {
   return (
     <li className="grid min-w-0 gap-1 py-2.5">
       {entry.kind === 'criterion' ? (
@@ -181,7 +184,7 @@ function HistoryRow({ entry }: { entry: GoalHistoryEntry }) {
           <strong className="nums text-sm font-semibold text-ink">
             {measurement(entry.observation.value, entry.observation.unit)}
           </strong>
-          <GoalEvidence observation={entry.observation} showActor />
+          <GoalEvidence observation={entry.observation} showActor actors={actors} />
         </>
       )}
     </li>

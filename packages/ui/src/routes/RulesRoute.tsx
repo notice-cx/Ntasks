@@ -4,7 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, type RuleActivityEntry } from '../api/client';
 import { useTasksApi } from '../api/context';
-import type { TaskArea } from '../api/types';
+import type { NamesActors, TaskArea } from '../api/types';
 import { PageSkeleton, ReadFailed } from '../components/surface';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
@@ -136,10 +136,10 @@ function RuleList({ focusComposer, areaKey }: { focusComposer: boolean; areaKey:
   const areas = catalog.data ?? [];
   const rules = read.data?.filter((rule) => rule.status !== 'removed') ?? [];
   const versions = new Map(rules.map((rule) => [rule.id, rule.version]));
-  const reports = new Map<string, RuleReport>();
-  for (const { ruleId, event } of activity.data ?? []) {
+  const reports = new Map<string, { event: RuleReport } & NamesActors>();
+  for (const { ruleId, event, actors } of activity.data ?? []) {
     if (!reports.has(ruleId) && versions.get(ruleId) === event.version && isRuleReport(event)) {
-      reports.set(ruleId, event);
+      reports.set(ruleId, { event, actors });
     }
   }
   usePageTitle('Rules');
@@ -217,7 +217,8 @@ function RuleList({ focusComposer, areaKey }: { focusComposer: boolean; areaKey:
                     ) : null}
                     {ruleEnforcement(rule.action) === 'external' ? (
                       <RuleReportLine
-                        report={reports.get(rule.id)}
+                        report={reports.get(rule.id)?.event}
+                        actors={reports.get(rule.id)?.actors}
                         areas={areas}
                         empty={
                           api.ruleActivity === undefined || activity.isError
@@ -282,7 +283,7 @@ function RuleDetail({ id }: { id: string }) {
   );
 }
 
-function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }) {
+function RuleDetails({ rule, areas }: { rule: Rule & NamesActors; areas: readonly TaskArea[] }) {
   const paths = usePaths();
   const api = useTasksApi();
   const canManage = useCanManageRules() && api.changeRule !== undefined && rule.status !== 'removed';
@@ -353,7 +354,12 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
             </p>
           ) : null}
           {ruleEnforcement(rule.action) === 'external' ? (
-            <RuleReportLine report={latestReport} areas={areas} empty="No report for this version in rule history." />
+            <RuleReportLine
+              report={latestReport}
+              actors={rule.actors}
+              areas={areas}
+              empty="No report for this version in rule history."
+            />
           ) : null}
           {rule.summary ? (
             <section aria-label="Reviewed rule" className="min-w-0 border-t border-border pt-4">
@@ -490,7 +496,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
               </Link>
             ) : null}
             {rule.reviewer ? (
-              <p className="m-0 mt-1 text-label text-ink-2">Reviewed by {actorLabel(rule.reviewer)}</p>
+              <p className="m-0 mt-1 text-label text-ink-2">Reviewed by {actorLabel(rule.reviewer, rule.actors)}</p>
             ) : null}
             {rule.evidence ? (
               <div className="mt-2">
@@ -502,7 +508,7 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
           </section>
           <section aria-label="Rule history" className="min-w-0 border-t border-border pt-4">
             <h2 className="m-0 mb-2 text-sm font-semibold text-ink">Rule history</h2>
-            <RuleHistory events={rule.history.map((event) => ({ ruleId: rule.id, event }))} />
+            <RuleHistory events={rule.history.map((event) => ({ ruleId: rule.id, event, actors: rule.actors }))} />
           </section>
         </div>
       </div>
@@ -512,13 +518,14 @@ function RuleDetails({ rule, areas }: { rule: Rule; areas: readonly TaskArea[] }
 
 function RuleReportLine({
   report,
+  actors,
   areas,
   empty,
 }: {
   report: RuleReport | undefined;
   areas: readonly TaskArea[];
   empty: string;
-}) {
+} & NamesActors) {
   const zone = useTimeZone();
   const now = useTasksApi().sampleNow ?? Date.now();
   return (
@@ -527,7 +534,7 @@ function RuleReportLine({
         empty
       ) : (
         <>
-          Latest report · {areaNames(areas, [report.areaId])} · {actorLabel(report.actor)}{' '}
+          Latest report · {areaNames(areas, [report.areaId])} · {actorLabel(report.actor, actors)}{' '}
           {report.kind === 'blocked' ? 'blocked' : 'confirmed'} an action ·{' '}
           <time dateTime={report.at}>{calendarDay(dayIn(Date.parse(report.at), zone), now, zone)}</time>
         </>
@@ -545,7 +552,7 @@ function RuleHistory({ events, all = false }: { events: readonly RuleActivityEnt
   if (events.length === 0) return <p className="m-0 text-label text-ink-2">No rule activity yet.</p>;
   return (
     <ol className="m-0 min-w-0 list-none p-0">
-      {events.map(({ ruleId, event }, index) => {
+      {events.map(({ ruleId, event, actors }, index) => {
         const date = Date.parse(event.at);
         return (
           <li
@@ -581,7 +588,7 @@ function RuleHistory({ events, all = false }: { events: readonly RuleActivityEnt
                 </details>
               )}
               <p className="m-0 text-meta text-ink-3 [overflow-wrap:anywhere]">
-                {actorLabel(event.actor)}
+                {actorLabel(event.actor, actors)}
                 {Number.isNaN(date) ? null : (
                   <>
                     {' '}

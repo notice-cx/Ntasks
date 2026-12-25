@@ -1,6 +1,7 @@
 import type { Goal, GoalCriterion, GoalObservation } from '@ntasks/domain';
 import { ArrowRight, ArrowUpRight, Target } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import type { NamesActors } from '../api/types';
 import { useNow } from '../hooks/useNow';
 import { httpUrl } from '../lib/custom-fields';
 import { calendarDay, dayIn, useTimeZone } from '../lib/dates';
@@ -44,7 +45,7 @@ export function GoalAssessment({ goal }: { goal: Goal }) {
   return <span className="text-meta font-medium text-ink-2">{OUTCOMES[goal.attainment]}</span>;
 }
 
-export function GoalHeading({ goal, href }: { goal: Goal; href?: string }) {
+export function GoalHeading({ goal, href, actors }: { goal: Goal; href?: string } & NamesActors) {
   const { criterion, latestObservation } = goal;
   return (
     <header className="planning-goal-heading">
@@ -70,7 +71,7 @@ export function GoalHeading({ goal, href }: { goal: Goal; href?: string }) {
           <span className="planning-goal-target nums">Target {goalTarget(criterion, true)}</span>
         </div>
         {latestObservation ? (
-          <GoalEvidence observation={latestObservation} showActor={href === undefined} />
+          <GoalEvidence observation={latestObservation} showActor={href === undefined} actors={actors} />
         ) : (
           <p className="m-0 text-meta text-ink-2">{criterion.population}</p>
         )}
@@ -83,12 +84,16 @@ export function GoalHeading({ goal, href }: { goal: Goal; href?: string }) {
   );
 }
 
-export function GoalEvidence({ observation, showActor }: { observation: GoalObservation; showActor: boolean }) {
+export function GoalEvidence({
+  observation,
+  showActor,
+  actors,
+}: { observation: GoalObservation; showActor: boolean } & NamesActors) {
   const url = httpUrl(observation.source);
   return (
     <p className="planning-goal-evidence">
       <GoalDate at={observation.observedAt} /> · {observation.population}
-      {showActor ? ' · Recorded by ' + actorLabel(observation.actor) : null}
+      {showActor ? ' · Recorded by ' + actorLabel(observation.actor, actors) : null}
       {' · '}
       {url === null ? (
         observation.source

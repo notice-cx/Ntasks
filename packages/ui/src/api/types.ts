@@ -315,9 +315,13 @@ export interface TaskActor {
   readonly displayName: string;
 }
 
+/** An answer that can name the people in it, as a host does whose people act through one service credential. */
+export interface NamesActors {
+  readonly actors?: readonly TaskActor[];
+}
+
 /** One project's board: its open, in-progress, blocked and parked tasks, and its recent closes. */
-export interface LiveTasksPayload {
-  actors?: readonly TaskActor[];
+export interface LiveTasksPayload extends NamesActors {
   /** The project's key. */
   project: string;
   prefix: string;
@@ -337,10 +341,10 @@ export interface LiveTasksPayload {
 }
 
 /** A task a search found, with its project's key. */
-export type FoundTask = LiveTask & { project: string };
+export type FoundTask = LiveTask & { project: string } & NamesActors;
 
 /** What a search of every project this sign-in reaches found. */
-export interface TaskSearch {
+export interface TaskSearch extends NamesActors {
   readAt: string;
   /** How many tasks matched; `tasks` holds the most urgent of them. */
   total: number;
@@ -416,7 +420,7 @@ export interface WinsDay {
 }
 
 /** Seven days of wins (docs/api.md, "Wins"). */
-export interface WinsPage {
+export interface WinsPage extends NamesActors {
   readonly readAt: string;
   /** The time zone the days are cut in; an Ntasks older than API version 10 names none and cuts them in UTC. */
   readonly timeZone?: string;
@@ -494,7 +498,7 @@ export interface TaskChange {
 }
 
 /** The changes after a sequence number, and the number to ask after next. */
-export interface ChangesPage {
+export interface ChangesPage extends NamesActors {
   events: TaskChange[];
   lastSeq: number;
 }
@@ -545,11 +549,10 @@ export interface ParentContext {
 }
 
 /** One task and its comments: the task page's read. */
-export interface LiveTaskDetail {
+export interface LiveTaskDetail extends NamesActors {
   continuation?: TaskContinuation;
   verificationVersion?: number;
   closedChildren?: ClosedChildrenPage;
-  actors?: readonly TaskActor[];
   project: string;
   prefix: string;
   repo: string;

@@ -197,7 +197,7 @@ function actorChoice(actor: string, actors: readonly TaskActor[] | undefined): F
   return {
     value: actor,
     label: name,
-    mark: <Avatar name={name} agent={isAgentActor(actor)} size={18} decorative />,
+    mark: <Avatar name={name} agent={isAgentActor(actor, actors)} size={18} decorative />,
   };
 }
 
@@ -279,7 +279,7 @@ export function TaskFacts({
       display:
         task.assignee && holder ? (
           <>
-            <Avatar name={holder} agent={isAgentActor(task.assignee)} model={model} decorative />
+            <Avatar name={holder} agent={isAgentActor(task.assignee, actors)} model={model} decorative />
             <span>{holder}</span>
           </>
         ) : null,

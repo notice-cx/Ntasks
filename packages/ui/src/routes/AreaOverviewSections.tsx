@@ -1,7 +1,8 @@
-import { actorIdentity, type AreaRoot, type ProjectActivity, type ProjectSummary } from '@ntasks/domain';
+import type { AreaRoot, ProjectActivity, ProjectSummary } from '@ntasks/domain';
 import { ArrowRight, ArrowUpRight, ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import type { NamesActors } from '../api/types';
 import { EpicBadge } from '../components/EpicBadge';
 import { Avatar } from '../components/ui/avatar';
 import { Button } from '../components/ui/button';
@@ -12,7 +13,7 @@ import { isWork, type BoardArea } from '../lib/board-read';
 import { ageMs, formatAge, formatInt, pullRequestName } from '../lib/format';
 import { markdownFirstParagraph, markdownPlainText } from '../lib/markdown-preview';
 import { usePaths } from '../lib/paths';
-import { STATUS_MARK_LABELS, statusMarkFor, statusMarkOfStored, statusTint } from '../lib/symbols';
+import { isAgentActor, STATUS_MARK_LABELS, statusMarkFor, statusMarkOfStored, statusTint } from '../lib/symbols';
 import { actorLabel, askVerb, waitingOn, type BoardTask, type InboxAsk } from '../lib/task-model';
 import { requestQuestion } from './tasks/ask-queue';
 import './planning-overview.css';
@@ -435,7 +436,7 @@ export function PlanningWaiting({ tasks, more }: { tasks: readonly BoardTask[]; 
   );
 }
 
-export function PlanningChanges({ changes }: { changes: readonly ProjectActivity[] }) {
+export function PlanningChanges({ changes, actors }: { changes: readonly ProjectActivity[] } & NamesActors) {
   const paths = usePaths();
   const now = useNow();
   const heading = useId();
@@ -457,11 +458,11 @@ export function PlanningChanges({ changes }: { changes: readonly ProjectActivity
       <ul className="planning-changes" aria-labelledby={heading}>
         {distinct.map((change) => {
           const actor = change.choice?.by ?? change.actor;
-          const name = actorLabel(actor);
+          const name = actorLabel(actor, actors);
           return (
             <li key={change.seq}>
               <Link to={paths.task(change.taskId)} className="planning-change-link">
-                <Avatar name={name} agent={actorIdentity(actor).kind === 'agent'} decorative />
+                <Avatar name={name} agent={isAgentActor(actor, actors)} decorative />
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <strong className="font-semibold text-ink">{name}</strong>{' '}
                   {change.choice ? (

@@ -1119,7 +1119,7 @@ function TaskPage({
 
 /** An actor id as an avatar draws it: their name, whether they are an agent, the model they named. */
 function actorOf(actor: string, model: string | null, actors: readonly TaskActor[] | undefined): Actor {
-  return { name: actorLabel(actor, actors), agent: isAgentActor(actor), model };
+  return { name: actorLabel(actor, actors), agent: isAgentActor(actor, actors), model };
 }
 
 /** Moves a closed task's change to Live by hand, for a release no deploy check or merge reports to Ntasks. */

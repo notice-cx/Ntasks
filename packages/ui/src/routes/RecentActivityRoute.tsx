@@ -1,4 +1,3 @@
-import { actorIdentity } from '@ntasks/domain';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import {
   ArrowRight,
@@ -14,7 +13,16 @@ import {
 import { useId, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTasksApi } from '../api/context';
-import type { AgentResult, BurndownPage, DecidedWin, FinishedWin, ShippedWin, Win, WinsPage } from '../api/types';
+import type {
+  AgentResult,
+  BurndownPage,
+  DecidedWin,
+  FinishedWin,
+  NamesActors,
+  ShippedWin,
+  Win,
+  WinsPage,
+} from '../api/types';
 import { BurndownChart } from '../components/BurndownChart';
 import { DeliveryEvidence } from '../components/DeliveryEvidence';
 import { PageSkeleton, ReadFailed } from '../components/surface';
@@ -32,6 +40,7 @@ import { ageMs, formatAge, formatInt } from '../lib/format';
 import { markdownPlainText } from '../lib/markdown-preview';
 import { usePageTitle } from '../lib/page-title';
 import { areaFilter, setAreaFilter, usePaths } from '../lib/paths';
+import { isNamedPerson } from '../lib/symbols';
 import { actorLabel, stageLabel } from '../lib/task-model';
 import { holdsTasks, isRecorded, openChange, taskWord, type RecordedDay } from '../lib/burndown';
 import { calendarDay, dayIn, dayLabel, useTimeZone } from '../lib/dates';
@@ -359,11 +368,12 @@ function WinsFeed({
             ) : null}
             {shown.map((win) =>
               win.kind === 'result' ? (
-                <AgentResultRow key={`result ${win.id}`} result={win} nowMs={nowMs} />
+                <AgentResultRow key={`result ${win.id}`} result={win} actors={page.actors} nowMs={nowMs} />
               ) : (
                 <WinRow
                   key={`${win.kind} ${idOf(win)}`}
                   win={win}
+                  actors={page.actors}
                   nowMs={nowMs}
                   areaName={areaNames.get(win.projectId)}
                 />
@@ -421,18 +431,23 @@ function DayChip({ stat }: { stat: DayStat }) {
 
 const idOf = (win: Win) => (win.kind === 'shipped' ? (win.tasks[0]?.id ?? win.at) : win.id);
 
-function WinRow({ win, nowMs, areaName }: { win: Win; nowMs: number; areaName: string | undefined }) {
+function WinRow({
+  win,
+  actors,
+  nowMs,
+  areaName,
+}: { win: Win; nowMs: number; areaName: string | undefined } & NamesActors) {
   if (win.kind === 'shipped') return <ShippedRow win={win} nowMs={nowMs} areaName={areaName} />;
-  if (win.kind === 'decided') return <DecidedRow win={win} nowMs={nowMs} />;
+  if (win.kind === 'decided') return <DecidedRow win={win} actors={actors} nowMs={nowMs} />;
   return <FinishedRow win={win} nowMs={nowMs} />;
 }
 
 /** A completed agent result with the evidence available on its source task. */
-function AgentResultRow({ result, nowMs }: { result: AgentResult; nowMs: number }) {
-  const actor = actorIdentity(result.by).name;
+function AgentResultRow({ result, actors, nowMs }: { result: AgentResult; nowMs: number } & NamesActors) {
+  const actor = actorLabel(result.by, actors);
   return (
     <Row data-wins-row="result" className="h-auto items-start px-0 py-3 max-sm:px-0">
-      <Avatar name={result.by} model={result.model} agent decorative />
+      <Avatar name={actor} model={result.model} agent={!isNamedPerson(result.by, actors)} decorative />
       <RowId>{result.id}</RowId>
       <div className="min-w-0 flex-1">
         <RowTitle className="block">
@@ -530,7 +545,7 @@ function ShippedRow({ win, nowMs, areaName }: { win: ShippedWin; nowMs: number; 
   );
 }
 
-function DecidedRow({ win, nowMs }: { win: DecidedWin; nowMs: number }) {
+function DecidedRow({ win, actors, nowMs }: { win: DecidedWin; nowMs: number } & NamesActors) {
   const paths = usePaths();
   return (
     <ActivityRow
@@ -543,7 +558,7 @@ function DecidedRow({ win, nowMs }: { win: DecidedWin; nowMs: number }) {
       nowMs={nowMs}
     >
       <span className="wrap-anywhere">Chose {win.label}</span>
-      <span className="wrap-anywhere text-ink-3">{actorLabel(win.by)}</span>
+      <span className="wrap-anywhere text-ink-3">{actorLabel(win.by, actors)}</span>
     </ActivityRow>
   );
 }

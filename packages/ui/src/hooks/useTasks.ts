@@ -217,7 +217,10 @@ export function useTaskSearch(text: string, scope: string | null = null) {
   const search = useQuery<TaskSearch>({
     // An object, so no project's key, which is text, can name the same query.
     queryKey: ['tasks', { search: asked, area }],
-    queryFn: ({ signal }) => api.search(asked, signal, area),
+    queryFn: async ({ signal }) => {
+      const { tasks, actors, ...found } = await api.search(asked, signal, area);
+      return { ...found, tasks: actors === undefined ? tasks : tasks.map((task) => ({ ...task, actors })) };
+    },
     enabled: asked !== '',
     staleTime: 15_000,
     refetchOnWindowFocus: false,

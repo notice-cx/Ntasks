@@ -265,7 +265,7 @@ export function readBoard(
   const beyond = found
     .filter((task) => inView.has(task.project) && !onBoards.has(task.id))
     .filter((task) => task.awaitType === null || task.awaitType === 'human')
-    .flatMap((task) => boardRows(task.project, [task]));
+    .flatMap((task) => boardRows(task.project, [task], task.actors));
   const beyondIds = new Set(beyond.map((task) => task.id));
   const statuses = new Map([...allTasks, ...beyond].map((task) => [task.id, task.status]));
   const filterStatus = (task: BoardTask) => statusKey(isWork(task) ? workStatus(task, statuses) : task.status);

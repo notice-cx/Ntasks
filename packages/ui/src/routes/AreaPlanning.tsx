@@ -9,7 +9,7 @@ import { Button } from '../components/ui/button';
 import { StatusMark } from '../components/ui/symbols';
 import { planningRefresh } from '../hooks/useOperatorHome';
 import type { BoardArea } from '../lib/board-read';
-import type { BoardTask } from '../lib/task-model';
+import { actorsOf, type BoardTask } from '../lib/task-model';
 import { formatInt } from '../lib/format';
 import { usePaths } from '../lib/paths';
 import {
@@ -124,7 +124,7 @@ export function AreaPlanning({
             preview={loose}
             projectTitle={groups.length ? 'Projects without a Goal' : 'Projects'}
             excluded={excluded}
-            changes={changes.length ? <PlanningChanges changes={changes} /> : null}
+            changes={changes.length ? <PlanningChanges changes={changes} actors={actorsOf(read.data?.pages)} /> : null}
           />
           {!hasWaiting ? <PlanningRequest key={area.key} area={area.key} /> : null}
         </div>

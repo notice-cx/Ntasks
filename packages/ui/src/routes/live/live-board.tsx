@@ -305,7 +305,7 @@ function Card({
                 aria-label={name}
                 className="shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
-                <Avatar name={name} agent={isAgentActor(actor)} model={model} size={18} decorative />
+                <Avatar name={name} agent={isAgentActor(actor, task.actors)} model={model} size={18} decorative />
               </button>
             </Tooltip>
           ) : null}

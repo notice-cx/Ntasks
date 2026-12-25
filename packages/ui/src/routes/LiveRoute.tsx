@@ -321,7 +321,7 @@ function LiveRow({
       {/* On a phone the title takes the free width, which the spacer would halve. */}
       <RowSpacer className="max-sm:hidden" />
       {task.assignee && holder ? (
-        <Avatar name={holder} agent={isAgentActor(task.assignee)} model={claimedModel(task)} />
+        <Avatar name={holder} agent={isAgentActor(task.assignee, task.actors)} model={claimedModel(task)} />
       ) : null}
       <RowAge>
         {age !== null ? (
