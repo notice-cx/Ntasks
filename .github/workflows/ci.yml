@@ -33,12 +33,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The checked-out commit and its parents, for the release check below.
+          fetch-depth: 2
       # Reads the pnpm version from package.json's packageManager.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: pnpm
+      # A release pull request can hold an old copy of a file, and would then
+      # undo a change that merged beside it (.github/scripts/release-diff.mjs).
+      # On a pull request and in the merge queue, the checked-out commit is what
+      # the merge makes of main, its first parent. `shell: bash` turns on
+      # pipefail, so a diff git cannot read fails the step.
+      - name: Check that a release changes only versions and changelogs
+        shell: bash
+        run: git diff --no-renames HEAD^1 HEAD | node .github/scripts/release-diff.mjs
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
