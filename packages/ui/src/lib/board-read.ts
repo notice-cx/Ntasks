@@ -248,6 +248,7 @@ export function keptByFilters(
  * task holds the search, and one no board in view holds (closed before the
  * board's week, or in a project whose board has not arrived) is a row too,
  * though no count includes it. `now` decides which decisions set aside for later are back.
+ * `keep` names rows that stay, as the project last answered, when its latest read failed; no count includes them.
  */
 export function readBoard(
   catalog: readonly TaskArea[],
@@ -255,19 +256,29 @@ export function readBoard(
   filters: BoardFilters,
   found: readonly FoundTask[] = [],
   now: number = Date.now(),
+  keep: ReadonlySet<string> = NONE,
 ) {
   const available = catalog.map((project) => readProject(project, reads.get(project.key), now));
   const projects = available.filter((project) => filters.project === 'all' || project.key === filters.project);
   const allTasks = projects.flatMap((project) => project.tasks);
-  const onBoards = new Set(allTasks.map((task) => task.id));
   const inView = new Set(projects.map((project) => project.key));
+  const failed = new Set(projects.filter((project) => project.error !== null).map((project) => project.key));
+  const lastRead = catalog
+    .filter((project) => keep.size > 0 && failed.has(project.key))
+    .map((project) => readProject(project, { ...reads.get(project.key), error: null }, now))
+    .filter((project) => project.tasks.some((task) => keep.has(task.id)));
+  const keptTasks = lastRead.flatMap((project) => project.tasks.filter((task) => keep.has(task.id)));
+  const keptWaiting = lastRead.flatMap((project) => project.waiting.filter((task) => keep.has(task.id)));
+  const onBoards = new Set([...allTasks, ...keptTasks].map((task) => task.id));
   // As a board draws them: only approvals a person answers.
   const beyond = found
     .filter((task) => inView.has(task.project) && !onBoards.has(task.id))
     .filter((task) => task.awaitType === null || task.awaitType === 'human')
     .flatMap((task) => boardRows(task.project, [task], task.actors));
   const beyondIds = new Set(beyond.map((task) => task.id));
-  const statuses = new Map([...allTasks, ...beyond].map((task) => [task.id, task.status]));
+  const statuses = new Map(
+    [...lastRead.flatMap((project) => project.tasks), ...allTasks, ...beyond].map((task) => [task.id, task.status]),
+  );
   const filterStatus = (task: BoardTask) => statusKey(isWork(task) ? workStatus(task, statuses) : task.status);
 
   const hits = new Set(found.map((task) => task.id));
@@ -289,8 +300,7 @@ export function readBoard(
   }
 
   // A request that is part of a task is that task's row, so either one holding the filters keeps it.
-  const inbox = projects
-    .flatMap((project) => project.waiting)
+  const inbox = [...projects.flatMap((project) => project.waiting), ...keptWaiting]
     .filter((task) => matches(task) || (task.partOfTask !== undefined && matches(task.partOfTask)))
     .sort(inboxOrder);
   const laterUntil = new Map(projects.flatMap((project) => [...project.laterUntil]));
@@ -301,10 +311,8 @@ export function readBoard(
   // A decision is answered in the Waiting for you group, or waits in Later, so no other group lists it, or the task
   // it is part of, again.
   const waitingIds = new Set(
-    projects.flatMap((project) =>
-      [...project.waiting, ...project.later].flatMap((task) =>
-        task.partOfTask ? [task.id, task.partOfTask.id] : [task.id],
-      ),
+    [...projects.flatMap((project) => [...project.waiting, ...project.later]), ...keptWaiting].flatMap((task) =>
+      task.partOfTask ? [task.id, task.partOfTask.id] : [task.id],
     ),
   );
   const work = allTasks.filter(isWork);
@@ -323,13 +331,16 @@ export function readBoard(
     laterUntil,
     /** Every task the filters keep, epics included, except the decisions in `inbox`. An approval on a board is
      * only ever a decision; one the search found beyond the boards is a row. */
-    rows: [...allTasks, ...beyond]
+    rows: [...allTasks, ...keptTasks, ...beyond]
       .filter((task) => (!isGate(task) || beyondIds.has(task.id)) && matches(task) && !waitingIds.has(task.id))
       .sort(boardOrder),
     /** Every task's status by id, for `statusMarkFor` and `groupRows`. */
     statuses,
     /** The tasks a pending approval holds, for `statusMarkFor` and `groupRows`. */
-    held: new Set(projects.flatMap((project) => [...project.held])) as ReadonlySet<string>,
+    held: new Set([...projects, ...lastRead].flatMap((project) => [...project.held])) as ReadonlySet<string>,
+    /** The rows `keep` holds on to, by task id, and their projects as they last answered. */
+    kept: new Set(keptTasks.map((task) => task.id)) as ReadonlySet<string>,
+    lastRead,
     statusCounts,
     priorityCounts,
     assigneeCounts,

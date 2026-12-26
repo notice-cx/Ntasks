@@ -556,6 +556,12 @@ title is never cut to make room for it. When this sign-in cannot answer, the con
 disabled and each carries the reason as its description (`aria-describedby`;
 `Segmented` takes `describedBy`), shown to a pointer as a tip.
 
+When a read behind All tasks or an Area's board fails, that Area's rows
+leave the board and its counts, and a `ReadBanner` under the top bar says
+what could not be read. A row with a box open under it stays, with what is
+typed in it, until the box closes or a read works. A group left with only
+such rows shows no count.
+
 `GroupHeader` heads a group: its status mark, its name and its count on
 Surface, 36 px or 44 px on a phone. The Waiting for you group is Waiting text on Waiting soft.
 Only requests for a person appear in the Waiting for you view. Activity’s

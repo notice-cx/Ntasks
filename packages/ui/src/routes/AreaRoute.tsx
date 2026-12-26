@@ -42,9 +42,12 @@ export default function AreaRoute() {
   const onTasks = useMatch({ path: queue, end: true }) !== null;
   const canCreate = operationAvailable(useCapabilities(key), 'create');
 
-  const showingOutlet = outlet !== null && area !== undefined && board.readFailure === null;
+  // The task board shows its own failed reads, and keeps a row someone is typing in through them.
+  const showingOutlet = outlet !== null && area !== undefined && (onTasks || board.readFailure === null);
   let content: ReactNode;
-  if (board.readFailure !== null) {
+  if (showingOutlet) {
+    content = outlet;
+  } else if (board.readFailure !== null) {
     content = (
       <ReadFailed
         title="Couldn't load your Areas"
@@ -53,7 +56,7 @@ export default function AreaRoute() {
         onRetry={() => void board.refetch()}
       />
     );
-  } else if (board.catalog.isPending || (area && !outlet && !area.ok && area.error === null)) {
+  } else if (board.catalog.isPending || (area && !area.ok && area.error === null)) {
     content = <PageSkeleton shape="page" />;
   } else if (!area) {
     content = (
@@ -67,7 +70,7 @@ export default function AreaRoute() {
         }
       />
     );
-  } else if (!outlet && !area.ok) {
+  } else if (!area.ok) {
     content = (
       <ReadFailed
         title="Couldn't load this Area"
@@ -76,8 +79,6 @@ export default function AreaRoute() {
         onRetry={() => void board.refetch()}
       />
     );
-  } else if (outlet) {
-    content = outlet;
   } else {
     content = <Overview area={area} statuses={board.statuses} held={board.held} />;
   }

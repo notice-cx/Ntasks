@@ -28,6 +28,8 @@ interface BoardsRead {
 
 const BoardsContext = createContext<BoardsRead | null>(null);
 
+const NO_ROWS: ReadonlySet<string> = new Set();
+
 /**
  * Combines the board again when the soonest request set aside for later, as
  * of the board's last combine, comes back, rather than at its next read. A
@@ -116,9 +118,14 @@ export function BoardsProvider({
  *
  * An Area whose latest read failed counts as not read, so its rows go. A page
  * that holds what someone is typing passes `keepLast`: such an Area stays as
- * it last answered, and `refreshFailure` says why it is not current.
+ * it last answered, and `refreshFailure` says why it is not current. A page
+ * of many rows names in `keepRows` the ones someone is typing in: those alone
+ * stay, and no count includes them.
  */
-export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast?: boolean } = {}) {
+export function useBoard(
+  filters: BoardFilters,
+  { keepLast = false, keepRows = NO_ROWS }: { keepLast?: boolean; keepRows?: ReadonlySet<string> } = {},
+) {
   const shared = useContext(BoardsContext);
   if (!shared) throw new Error('useBoard needs a BoardsProvider around it.');
   const fieldProject = fieldsArea(filters, shared.active);
@@ -131,6 +138,8 @@ export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast
   const narrowedVersion = `${narrowed.status}:${narrowed.fetchStatus}:${narrowed.dataUpdatedAt}:${narrowed.errorUpdatedAt}`;
   const fixed = useTasksApi().sampleNow;
   const [returns, setReturns] = useState(0);
+  // Read only while something failed, so opening a box under a row does not combine the boards again.
+  const keep = shared.boards.some((board) => board.isError) || narrowed.isError ? keepRows : NO_ROWS;
   const combined = useMemo(() => {
     const now = fixed ?? Date.now();
     const { catalog, active, keys, boards } = shared;
@@ -141,7 +150,7 @@ export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast
     });
     const reads = new Map(keys.map((key, index) => [key, areaRead(boards[index])]));
     const boardFilters = JSON.parse(filterKey) as BoardFilters;
-    let read = readBoard(active, reads, boardFilters, search.found, now);
+    let read = readBoard(active, reads, boardFilters, search.found, now, keep);
     if (filtering && fieldProject !== null) {
       const whole = read;
       const data = narrowed.data && withRequests(narrowed.data, reads.get(fieldProject)?.data);
@@ -154,6 +163,7 @@ export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast
         // without bringing rows excluded by the field query back in.
         search.found.filter((hit) => included.has(hit.id)),
         now,
+        keep,
       );
       // The Filter menu's counts are the whole project's, as no other filter narrows them either.
       read = {
@@ -206,7 +216,7 @@ export function useBoard(filters: BoardFilters, { keepLast = false }: { keepLast
     return { board, now };
     // `narrowedVersion` and `search.version` stand for those reads, as `shared` does for the others, and
     // `returns` for the time a decision set aside comes back.
-  }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering, fixed, returns, keepLast]);
+  }, [shared, filterKey, narrowedVersion, search.version, fieldProject, filtering, fixed, returns, keepLast, keep]);
   // A board filtered by custom field shows that read's requests, so its times count too.
   useLaterReturns(
     [...shared.boards.map((board) => board.data), ...(filtering ? [narrowed.data] : [])],

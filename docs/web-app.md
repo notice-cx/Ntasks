@@ -71,6 +71,8 @@ The Project opens on its brief, with work grouped by phase and open tasks first.
 
 **All tasks** searches across Areas. The **Tasks** tab in an Area starts with that Area selected. Use **Filter** to narrow the work and **Sort** to order each group. The address keeps the current filters and order, so you can share that view. The Area’s **Epics** tab groups subtasks under their parent tasks.
 
+If the page can’t refresh while a box is open under a row, such as an answer you are typing, that row and everything typed in it stay. A note says what could not be read, and the counts leave the row out until a refresh works. Choose **Retry** to try again. When your session has ended, choose **Sign in**, which opens a new tab.
+
 To prioritize a task, choose **Add to Next** on its row or task page. The task page lets you leave the agent a note. Use **Reopen and add to Next** to bring back closed work. Tasks leave Next when work starts or they close. A plan connected to Ntasks can put a task in Next until a time; the task page then shows **In Next** with that time, and the plan that set it when the plan named itself, and the task leaves Next when the time passes. Agents see ready tasks in Next first. [Ready work](concepts.md#ready-work)
 
 ### File a task
