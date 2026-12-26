@@ -29,7 +29,7 @@ shipped and whether it met your goal.
 [Open an unfinished task](https://ntasks.notice.cx/demo/?view=task) ·
 [Try a decision](https://ntasks.notice.cx/demo/)
 
-## Pick up where the last agent stopped
+## Pick up where the last agent left off
 
 **Claude Code fixed three links. Its session ended after testing two.**
 Your link checker confirmed that Help and Pricing open the right pages.
