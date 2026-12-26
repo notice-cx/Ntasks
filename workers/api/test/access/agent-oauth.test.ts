@@ -632,6 +632,29 @@ describe('revoking an agent', () => {
     expect((await client.refresh(left.refresh_token)).status).toBe(400);
   });
 
+  // An old device renews on its own, and sends its token when the person signs out there (RFC 7009).
+  it.each([
+    ['renews', '/api/auth/oauth2/token', { grant_type: 'refresh_token' }, 'refresh_token'],
+    ['signs out', '/api/auth/oauth2/revoke', { token_type_hint: 'refresh_token' }, 'token'],
+  ])('keeps the new sign-in when a device from before the agent ended %s', async (_, path, form, field) => {
+    const project = await createProject('OldDevice');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens: used } = await connectAgent(browser, [project]);
+    const held = await (await client.refresh(used.refresh_token ?? '')).json<{ refresh_token: string }>();
+    expect((await browser.fetch(`/api/access/agents/${client.clientId}/revoke`, { method: 'POST' })).status).toBe(200);
+    const again = await connectAgent(browser, [project], undefined, undefined, client);
+
+    for (const old of [used.refresh_token ?? '', held.refresh_token]) {
+      const body = new URLSearchParams({ ...form, client_id: client.clientId, [field]: old }).toString();
+      const headers = { 'content-type': 'application/x-www-form-urlencoded' };
+      const answer = await call(path, { method: 'POST', headers, body });
+      if (field === 'refresh_token') expect(await answer.json()).toMatchObject({ error: 'invalid_grant' });
+      expect(await listedAreas(again.tokens.access_token)).toEqual([project]);
+    }
+    expect((await client.refresh(again.tokens.refresh_token ?? '')).status).toBe(200);
+  });
+
   it('refuses the old tokens of a removed member’s agent once they join and allow it again', async () => {
     const project = await createProject('JoinedAgain');
     const person = new Browser({ joinTestWorkspace: false });

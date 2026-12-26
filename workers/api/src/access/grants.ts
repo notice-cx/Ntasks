@@ -241,37 +241,49 @@ export async function revokeAgent(db: D1Database, userId: string, clientId: stri
   const [, consents] = await db.batch([
     db.prepare('DELETE FROM access_agent_area_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
     db.prepare('DELETE FROM auth_oauth_consent WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
-    ...endUnapproved(db, userId),
+    ...endUnapproved(db, userId, clientId),
   ]);
   return (consents?.meta.changes ?? 0) > 0;
 }
 
 /**
- * Ends what consents that are gone leave behind: the person's access and
- * refresh tokens, and the sign-in codes not exchanged yet, of every client
- * they do not allow now. The verifier refuses such a token anyway; this keeps
- * it from working again once the person allows the client again.
+ * Ends what a consent that is gone leaves behind: the access and refresh
+ * tokens the client holds for the person, and its sign-in codes not exchanged
+ * yet. Nothing ends while the person allows the client. The verifier refuses
+ * such a token anyway; this keeps it from working again once the person allows
+ * the client again.
+ *
+ * The hash of each refresh token goes too, of the used ones as well. Better
+ * Auth takes a revoked refresh token that is sent again for a stolen one, and
+ * ends every token the client holds for the person: an old device that renews
+ * or signs out would end the sign-in allowed after it. A token it does not
+ * know, it only refuses.
  */
-export function endUnapproved(db: D1Database, userId: string): D1PreparedStatement[] {
+export function endUnapproved(db: D1Database, userId: string, clientId: string): D1PreparedStatement[] {
   const now = new Date().toISOString();
-  const allowed = 'SELECT client_id FROM auth_oauth_consent WHERE user_id = ?1';
+  const notAllowed = 'NOT EXISTS (SELECT 1 FROM auth_oauth_consent WHERE user_id = ?1 AND client_id = ?2)';
   return [
-    ...['auth_oauth_access_token', 'auth_oauth_refresh_token'].map((table) =>
-      db
-        .prepare(
-          `UPDATE ${table} SET revoked = ?2 WHERE user_id = ?1 AND revoked IS NULL AND client_id NOT IN (${allowed})`,
-        )
-        .bind(userId, now),
-    ),
+    db
+      .prepare(
+        `UPDATE auth_oauth_access_token SET revoked = ?3
+         WHERE user_id = ?1 AND client_id = ?2 AND revoked IS NULL AND ${notAllowed}`,
+      )
+      .bind(userId, clientId, now),
+    db
+      .prepare(
+        `UPDATE auth_oauth_refresh_token SET revoked = coalesce(revoked, ?3), token = 'ended ' || id
+         WHERE user_id = ?1 AND client_id = ?2 AND token <> 'ended ' || id AND ${notAllowed}`,
+      )
+      .bind(userId, clientId, now),
     // Better Auth keeps a code's person and client only in its JSON. CASE, since json_extract fails on a value that is not JSON.
     db
       .prepare(
-        `DELETE FROM auth_verification WHERE CASE WHEN json_valid(value) THEN
+        `DELETE FROM auth_verification WHERE ${notAllowed} AND CASE WHEN json_valid(value) THEN
            value ->> '$.type' = 'authorization_code' AND value ->> '$.userId' = ?1
-           AND value ->> '$.query.client_id' NOT IN (${allowed})
+           AND value ->> '$.query.client_id' = ?2
          END`,
       )
-      .bind(userId),
+      .bind(userId, clientId),
   ];
 }
 
@@ -284,14 +296,14 @@ export function endUnapproved(db: D1Database, userId: string): D1PreparedStateme
 export async function stillApproved(db: D1Database, accessToken: string): Promise<boolean> {
   const issued = await db
     .prepare(
-      `SELECT t.user_id, EXISTS (SELECT 1 FROM auth_oauth_consent k
+      `SELECT t.user_id, t.client_id, EXISTS (SELECT 1 FROM auth_oauth_consent k
          WHERE k.client_id = t.client_id AND k.user_id = t.user_id) AS approved
        FROM auth_oauth_access_token t WHERE t.token = ?`,
     )
     .bind(base64url(await sha256(accessToken)))
-    .first<{ user_id: string; approved: number }>();
+    .first<{ user_id: string; client_id: string; approved: number }>();
   if (issued?.approved === 1) return true;
-  if (issued) await db.batch(endUnapproved(db, issued.user_id));
+  if (issued) await db.batch(endUnapproved(db, issued.user_id, issued.client_id));
   return false;
 }
 

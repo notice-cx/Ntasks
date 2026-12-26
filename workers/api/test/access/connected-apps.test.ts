@@ -463,7 +463,7 @@ describe('ending a connected app’s access', () => {
     // acts as them, and the tokens from before stay refused.
     await addMember(TEST_WORKSPACE, userId, 'member');
     expect((await meWithToken(tokenHere)).status).toBe(401);
-    const again = await connectApp(person, here, 'tasks:read');
+    const again = await connectApp(person, here, 'tasks:read offline_access');
     expect((await meWithToken(again.access_token)).status).toBe(200);
     expect((await meWithToken(tokenHere)).status).toBe(401);
     const refresh = await appTokenRequest(here, {
@@ -472,6 +472,8 @@ describe('ending a connected app’s access', () => {
       resource: MCP_RESOURCE,
     });
     expect(refresh.status).toBe(400);
+    // An old token is refused, and does not end the sign-in allowed after it.
+    expect((await meWithToken(again.access_token)).status).toBe(200);
   });
 
   it('refuses the token and its refresh once the person revokes their sign-in, and the app shows signed out', async () => {
