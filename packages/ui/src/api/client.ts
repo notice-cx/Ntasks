@@ -859,7 +859,12 @@ export function createHttpTasksApi(
       return readAgents(await readJson<unknown>(fetch, '/api/access/agents', 'The agent list', signal));
     },
     async revokeAgent(clientId) {
-      await writeJson(fetch, 'POST', `/api/access/agents/${encodeURIComponent(clientId)}/revoke`, {}, 'The agent');
+      const path = `/api/access/agents/${encodeURIComponent(clientId)}/revoke`;
+      const response = await writeJson(fetch, 'POST', path, {}, 'The agent');
+      // A page put in the way, such as a sign-in page, can answer 200 too: only the server's own word counts.
+      const unconfirmed = 'The server did not confirm that access ended.';
+      const answer = await answerJson(response, unconfirmed);
+      if (!isRecord(answer) || answer.revoked !== true) throw new UnreadableAnswer(unconfirmed);
     },
     capabilities: (signal) => scope().capabilities(signal),
     home: (signal) => scope().home(signal),

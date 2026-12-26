@@ -592,6 +592,9 @@ describe('the workspace a call is made in', () => {
       ['GET', '/api/access/agents'],
       ['POST', '/api/access/agents/c-1/revoke'],
     ]);
+    // Any other 200 is no proof that the access ended.
+    for (const answer of [() => Response.json({}), () => new Response('<html>Sign in</html>')])
+      await expect(server(answer).api.revokeAgent('c-1')).rejects.toBeInstanceOf(UnreadableAnswer);
     // An access the page has no word for is never shown as less than it is.
     grants = [{ ...area('ws-a', 'p-web'), access: 'admin' }];
     await expect(api.agents()).rejects.toBeInstanceOf(UnreadableAnswer);
