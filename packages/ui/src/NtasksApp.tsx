@@ -9,6 +9,7 @@ import type { SidebarPlace } from './components/ui/shell';
 import { AppToaster } from './components/ui/toaster';
 import type { DecisionsMode } from './lib/decisions';
 import { appPaths } from './lib/paths';
+import { newRequestId } from './lib/request-id';
 import { useResolvedTheme, type Theme } from './lib/theme';
 
 const DesignRoute = lazy(() => import('./routes/DesignRoute'));
@@ -42,7 +43,8 @@ export interface NtasksAppProps {
   theme?: Theme;
   /**
    * Calls to read and write through in place of `apiOrigin` and
-   * `tokenSource`, such as `@notice-cx/ntasks-ui/fixture`'s.
+   * `tokenSource`, such as `@notice-cx/ntasks-ui/fixture`'s. Keep the instance
+   * stable for the duration of a sign-in. Replacing it starts a fresh session.
    */
   api?: TasksApi;
   /**
@@ -118,6 +120,8 @@ function Placed({
     source.current = current;
   });
   const calls = useMemo(() => api ?? connect(apiOrigin, () => source.current), [api, apiOrigin]);
+  // A replacement custom API can represent another sign-in even on the same server.
+  const sessionKey = useMemo(() => (api ? newRequestId() : apiOrigin), [api, apiOrigin]);
   // In a host's `<basePath>/*` route the pages' routes are relative to it;
   // at the top of a router they sit under the base path themselves.
   const inHostRoute = '*' in useParams();
@@ -125,7 +129,7 @@ function Placed({
     <Root theme={theme}>
       {/* A new Ntasks starts the app again, with none of the last one's reads. */}
       <App
-        key={api?.rememberWorkspace === false ? `isolated:${apiOrigin ?? ''}` : apiOrigin}
+        key={sessionKey}
         api={calls}
         paths={paths}
         atSiteRoot={atSiteRoot}

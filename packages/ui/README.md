@@ -296,7 +296,8 @@ server can resume it for six days, with the same retry key so an answer that
 arrived is recorded once. The next signed-in visit removes expired entries and
 older entries without a server or account ID (`src/lib/kept-answers.ts`).
 Custom APIs must supply a stable `answerOrigin` and account `userId` to
-resume answers. An API with `rememberWorkspace: false` keeps none.
+resume answers. Keep the same API instance across renders and replace it
+when the sign-in changes. Replacing the API clears the previous account cache. An API with `rememberWorkspace: false` keeps none.
 
 A write made offline fails at once and the form keeps what was typed. None
 waits for the connection, since another workspace could be open by then.

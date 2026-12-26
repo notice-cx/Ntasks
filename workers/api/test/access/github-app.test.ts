@@ -1923,6 +1923,38 @@ describe('an answer to an approval that gates a pull request', () => {
     expect([github.autoMerges, github.merges, github.comments]).toEqual([[], [], []]);
   });
 
+  it('retains a confirmed merge when the comment expires and the local history write fails once', async () => {
+    const { owner } = await installed();
+    github.mergeables.set(`${REPOSITORY}#65`, { mergeStateStatus: 'CLEAN' });
+    const { projectId, gate } = await approvalFor(65);
+    github.beforeAnswer = (request) =>
+      request.endsWith('/comments') ? new Response(null, { status: 502 }) : undefined;
+    expect((await inWorkspace(owner, 'POST', `/api/gates/${gate}/resolve`, { projectId })).status).toBe(200);
+    github.beforeAnswer = null;
+    expect(github.merges).toHaveLength(1);
+
+    await runInDurableObject(store(), (_, state) => {
+      state.storage.sql.exec(
+        "CREATE TRIGGER fail_history BEFORE INSERT ON task_comments BEGIN SELECT RAISE(ABORT, 'history unavailable'); END",
+      );
+    });
+    try {
+      await alarmAfter(25 * 60);
+    } finally {
+      await runInDurableObject(store(), (_, state) => {
+        state.storage.sql.exec('DROP TRIGGER fail_history');
+      });
+    }
+    expect(await recorded(projectId, gate)).toHaveLength(1);
+    await alarmAfter(26 * 60);
+    const history = await recorded(projectId, gate);
+    expect(history).toHaveLength(2);
+    expect(history[1]).toContain(`Merged ${REPOSITORY}#65`);
+    expect(history[1]).toContain('did not confirm the comment');
+    expect(github.merges).toHaveLength(1);
+    expect(github.comments).toEqual([]);
+  });
+
   it('posts only the newest answer when GitHub missed the one before it', async () => {
     const { owner } = await installed();
     github.mergeables.set(`${REPOSITORY}#63`, {});

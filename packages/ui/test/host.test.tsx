@@ -71,6 +71,44 @@ afterEach(() => {
 });
 
 describe('a host page', () => {
+  it('reads the new account before taking any saved answer when the host replaces its custom API', async () => {
+    const previous = createFixtureTasksApi();
+    const next = createFixtureTasksApi();
+    const other = await next.account();
+    const origin = 'https://another.test';
+    const key = 'ntasks.answer.saved';
+    const resolveGate = vi.fn(next.resolveGate);
+    const newApi = {
+      ...next,
+      answerOrigin: origin,
+      resolveGate,
+      account: async () => ({ ...other, userId: 'new-user' }),
+    };
+    const page = (api: typeof previous) => (
+      <MemoryRouter initialEntries={['/tasks?view=all']}>
+        <NtasksApp api={api} />
+      </MemoryRouter>
+    );
+    const host = render(page(previous));
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        origin,
+        userId: other.userId,
+        workspace: (await next.workspaces())[0],
+        retryKey: 'saved',
+        givenAt: Date.now(),
+        answer: { id: 'web-g7p2', title: 'Check first', kind: 'approve', project: 'web' },
+      }),
+    );
+    host.rerender(page(newApi));
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(localStorage.getItem(key)).not.toBeNull();
+    expect(resolveGate).not.toHaveBeenCalled();
+    localStorage.removeItem(key);
+  });
+
   it('sends a saved approval only on return to the original server, even with matching account and task ids', async () => {
     const sent = ntasks();
     const visit = (apiOrigin: string) =>

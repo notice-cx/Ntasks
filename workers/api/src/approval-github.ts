@@ -208,6 +208,16 @@ async function onGitHub(
   return lines;
 }
 
+/** Comment delivery can time out after GitHub already confirmed the merge. */
+function expiredHistory(answer: UntoldAnswer): string[] {
+  const pull = githubPullOf(answer.pullRequest)!;
+  const named = `${pull.repository}#${pull.number}`;
+  const lines = answer.merge === undefined ? [] : [mergeRecord(named, answer.merge)];
+  if (answer.commenting) lines.push(commentRecord(named, UNCONFIRMED));
+  lines.push(`Ntasks stopped trying to reach GitHub after one day. Check the result on ${answer.pullRequest}.`);
+  return lines;
+}
+
 /** The approval as it is now, wherever it moved since it was answered; null when it is gone. */
 async function gateOf(engine: TaskEngine, { areaId, gateId }: UntoldAnswer): Promise<Task | null> {
   const gate = await engine.getTask(areaId, gateId);
@@ -235,7 +245,7 @@ export async function tellGitHub(
     const gate = await gateOf(engine, answer);
     if (gate === null) return true;
     const lines = expired(answer)
-      ? [`Ntasks stopped trying to reach GitHub after one day. Check the result on ${answer.pullRequest}.`]
+      ? expiredHistory(answer)
       : await onGitHub(env, workspaceId, gate, answer, keep, retry);
     if (lines === null && (answer.tries ?? 0) > 0) return false;
     const text =
@@ -245,6 +255,7 @@ export async function tellGitHub(
     return lines !== null;
   } catch (error) {
     console.error('what GitHub did with an approval answer was not recorded', error);
-    return expired(answer);
+    // Expiry stops GitHub calls. The local history still needs to be written.
+    return false;
   }
 }
