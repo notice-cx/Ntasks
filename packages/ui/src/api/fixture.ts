@@ -693,6 +693,21 @@ export function createFixtureTasksApi({
     task.nextPlace = null;
   }
 
+  /** Reopening keeps the required checks, but their previous results no longer count. */
+  function clearClose(task: FixtureTask): void {
+    const plan = task.continuation?.verification;
+    if (plan) plan.results = [];
+    task.closedAt = null;
+    task.closeReason = null;
+    task.closeLink = null;
+    task.closeTest = null;
+    task.resolution = null;
+    task.duplicateOf = null;
+    task.closeAcceptance = null;
+    task.delivery = null;
+    task.proof = null;
+  }
+
   function close(task: FixtureTask, reason: string, resolution: TaskResolution = 'done', duplicateOf?: string): void {
     if (task.status === 'closed') throw new ApiError(`Task ${task.id} is already closed.`, 409, 'task_refused');
     if (resolution === 'duplicate' && (duplicateOf === undefined || !isTaskId(duplicateOf))) {
@@ -1809,19 +1824,10 @@ export function createFixtureTasksApi({
             if (othersPlace) refuseSource('that place stays as it is.');
             if (reopen) {
               endWork(task, true);
-              if (plan) plan.results = [];
-              Object.assign(task, {
-                status: 'open',
-                assignee: null,
-                deferUntil: null,
-                closedAt: null,
-                closeReason: null,
-                resolution: null,
-                duplicateOf: null,
-                closeAcceptance: null,
-                delivery: null,
-                proof: null,
-              });
+              clearClose(task);
+              task.status = 'open';
+              task.assignee = null;
+              task.deferUntil = null;
             }
             // A place with no end and no source shows as none, as the API shows it.
             task.nextPlace =
@@ -1847,6 +1853,7 @@ export function createFixtureTasksApi({
         if ((edit.addLinks !== undefined || edit.removeLinks !== undefined) && others.length > 0)
           invalid(`unknown ${others.join(', ')}`);
         const held = task.assignee;
+        const wasClosed = task.status === 'closed';
         if (edit.claim) {
           if (task.status === 'closed') throw new ApiError(`Task ${id} is closed.`, 409, 'task_refused');
           if (task.assignee !== null && task.assignee !== FIXTURE_ACTOR) {
@@ -1881,6 +1888,7 @@ export function createFixtureTasksApi({
           if (edit.defer === '' && task.status === 'deferred') task.status = 'open';
           if (edit.defer !== '') task.status = 'deferred';
         }
+        if (wasClosed && task.status !== 'closed') clearClose(task);
         if (edit.title !== undefined) task.title = edit.title;
         if (edit.description !== undefined) task.description = edit.description;
         if (edit.acceptance !== undefined) task.acceptance = edit.acceptance;
@@ -2004,11 +2012,7 @@ export function createFixtureTasksApi({
       if ((task.issueType !== 'gate' && !relayedAcceptance) || task.status !== 'closed')
         throw new ApiError(`Task ${id} is not an answer an agent recorded.`, 409, 'task_refused');
       task.status = 'open';
-      task.closedAt = null;
-      task.closeReason = null;
-      task.resolution = null;
-      task.closeAcceptance = null;
-      task.proof = null;
+      clearClose(task);
       touch(task);
     },
     async release(id, key, shown) {

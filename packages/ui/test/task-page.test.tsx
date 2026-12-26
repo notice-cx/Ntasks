@@ -46,12 +46,23 @@ describe('a task page', () => {
     ).rejects.toThrow('protected item');
     await expect(api.closeTask(task.id, 'web', 'All done')).rejects.toThrow('No result for item 3');
     expect((await api.task(task.id, 'web')).task).toMatchObject({ status: 'in_progress', acceptance: task.acceptance });
-
-    // A person's own acceptance can waive a check. Reopening requires fresh results.
-    await api.accept(task.id, 'web', [1, 2]);
-    await api.updateTask(task.id, 'web', { next: { queued: true, reopen: true } });
-    expect((await api.task(task.id, 'web')).continuation?.verification?.results).toEqual([]);
   });
+
+  it.each([{ status: 'open' }, { next: { queued: true, reopen: true } }])(
+    'only clears check results on reopening with %j',
+    async (edit) => {
+      const api = createFixtureTasksApi({ seed: sampleWorkspace() });
+      const read = () => api.task(HANDOFF_TASK, 'web');
+      await api.accept(HANDOFF_TASK, 'web', [1, 2]);
+      await api.updateTask(HANDOFF_TASK, 'web', { priority: 1 });
+      expect((await read()).continuation?.verification?.results).toHaveLength(2);
+      await api.updateTask(HANDOFF_TASK, 'web', edit);
+      const reopened = await read();
+      expect(reopened.task).toMatchObject({ status: 'open', closedAt: null, closeAcceptance: null });
+      expect(reopened.continuation?.verification?.results).toEqual([]);
+      await expect(api.closeTask(HANDOFF_TASK, 'web', 'All done')).rejects.toThrow('No result for item 1');
+    },
+  );
 
   it('requires a writable service for selected items and shows its results on the current revision', async () => {
     const api = createFixtureTasksApi();
