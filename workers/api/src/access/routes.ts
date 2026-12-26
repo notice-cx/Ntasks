@@ -1005,7 +1005,8 @@ async function answerConsent(
   accept: boolean,
 ): Promise<Response> {
   // Tokens from before access ended must not work again. While the client is still allowed, this ends nothing.
-  if (accept) await env.DB.batch(endUnapproved(env.DB, userId));
+  const clientId = new URLSearchParams(oauthQuery).get('client_id') ?? '';
+  if (accept) await env.DB.batch(endUnapproved(env.DB, userId, clientId));
   // Built only once it is used: building starts database reads that must
   // finish before the response does.
   const response = await callLibrary(createAuth(env.DB, config), config, request, `${AUTH_BASE_PATH}/oauth2/consent`, {

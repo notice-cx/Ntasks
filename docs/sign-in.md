@@ -266,6 +266,8 @@ again after its access ended first ends every token and sign-in code left
 from before. Allowing it again while it is still allowed ends nothing: its
 earlier tokens keep working and reach the Areas chosen last. To cut off a
 token that may have leaked, end the access first, then allow the agent again.
+A device that still holds a token from before access ended is refused when it
+renews or signs out, and the sign-in allowed after it keeps working.
 
 ### Additional Area access
 
