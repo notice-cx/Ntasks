@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import { createFixtureTasksApi } from '@/api/fixture';
-import { FIXTURE_ACTOR } from '@/api/fixture-data';
+import { FIXTURE_ACTOR, HANDOFF_TASK, sampleWorkspace } from '@/api/fixture-data';
 import type { LiveTask, TaskEdit, TaskPause } from '@/api/types';
 import { linkGroups } from '@/routes/TaskRoute';
 import { enabledButton, renderApp } from './render';
@@ -32,6 +32,38 @@ async function addField(name: string): Promise<void> {
 }
 
 describe('a task page', () => {
+  it('keeps the previous agent’s checks across a handoff and refuses an unverified close', async () => {
+    const api = createFixtureTasksApi({ seed: sampleWorkspace() });
+    const { task } = await api.task(HANDOFF_TASK, 'web');
+    renderApp('/tasks/' + task.id, api);
+    const summary = await screen.findByRole('region', { name: 'Work summary' });
+    expect(within(summary).getByText('Next step from Claude')).toBeTruthy();
+    expect(screen.getByText(/claimed this/).textContent).toContain('Codex');
+    fireEvent.click(within(summary).getByText('2 of 3 checks passed'));
+    expect(within(summary).getByText('Missing').parentElement?.textContent).toContain('Account');
+    await expect(
+      api.updateTask(task.id, 'web', { acceptance: task.acceptance.replaceAll('[ ]', '[x]') }),
+    ).rejects.toThrow('protected item');
+    await expect(api.closeTask(task.id, 'web', 'All done')).rejects.toThrow('No result for item 3');
+    expect((await api.task(task.id, 'web')).task).toMatchObject({ status: 'in_progress', acceptance: task.acceptance });
+  });
+
+  it.each([{ status: 'open' }, { next: { queued: true, reopen: true } }])(
+    'only clears check results on reopening with %j',
+    async (edit) => {
+      const api = createFixtureTasksApi({ seed: sampleWorkspace() });
+      const read = () => api.task(HANDOFF_TASK, 'web');
+      await api.accept(HANDOFF_TASK, 'web', [1, 2]);
+      await api.updateTask(HANDOFF_TASK, 'web', { priority: 1 });
+      expect((await read()).continuation?.verification?.results).toHaveLength(2);
+      await api.updateTask(HANDOFF_TASK, 'web', edit);
+      const reopened = await read();
+      expect(reopened.task).toMatchObject({ status: 'open', closedAt: null, closeAcceptance: null });
+      expect(reopened.continuation?.verification?.results).toEqual([]);
+      await expect(api.closeTask(HANDOFF_TASK, 'web', 'All done')).rejects.toThrow('No result for item 1');
+    },
+  );
+
   it('requires a writable service for selected items and shows its results on the current revision', async () => {
     const api = createFixtureTasksApi();
     const id = 'web-b2r6';

@@ -3,7 +3,16 @@
  * task the pages draw, with times relative to `nowMs` so ages read the same
  * on any day. Nothing here describes a real project, person or task.
  */
-import type { AreaId, Goal, HomeArea, HomeOutcome, HomeProject, ProjectId, Rule } from '@ntasks/domain';
+import type {
+  AreaId,
+  Goal,
+  HomeArea,
+  HomeOutcome,
+  HomeProject,
+  ProjectId,
+  Rule,
+  TaskContinuation,
+} from '@ntasks/domain';
 import type {
   ConnectedAgent,
   ConnectedApp,
@@ -23,6 +32,7 @@ import type {
 export interface FixtureTask extends LiveTask {
   /** The project's key. */
   project: string;
+  continuation?: TaskContinuation;
 }
 
 export interface FixtureSeed {
@@ -664,6 +674,8 @@ export function fixtureSeed(nowMs: number, planning = false): FixtureSeed {
   return { projects, tasks, comments, fields, aliases: new Map() };
 }
 
+export const HANDOFF_TASK = 'web-f8k2';
+
 /** The workspace shared by the development app, screenshots and public demo. */
 export function sampleWorkspace() {
   const now = Date.now();
@@ -671,12 +683,61 @@ export function sampleWorkspace() {
   const reviewed = fixtureRule(now);
   seed.rules = [reviewed.rule];
   const task = taskAt(now);
+  const minutesAgo = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const commit = 'a745b98a2176b29a04e53b67b50f4c8be6a052bf';
+  const checker = { by: 'service:Link checker', result: 'passed', commit, at: minutesAgo(32) } as const;
   const decision = { id: 'web-d4x1', type: 'blocks', title: null, status: null } as const;
   seed.tasks.push(
     reviewed.task,
     task('web', 'web-p3s8', 'Update the sign-in form', { dependencies: [decision] }),
     task('web', 'web-y7m4', 'Write the sign-in guide', { dependencies: [decision] }),
+    {
+      ...task('web', HANDOFF_TASK, 'Check the three footer links', {
+        status: 'in_progress',
+        assignee: CODEX,
+        createdAt: minutesAgo(45),
+        startedAt: minutesAgo(8),
+        lastActivityAt: minutesAgo(2),
+        updatedAt: minutesAgo(2),
+        metadata: { noticeos_claimed_model: MODELS[CODEX] },
+        acceptance:
+          '- [ ] Help opens the guide\n- [ ] Pricing opens the plans\n- [ ] Account opens the signed-in visitor’s profile',
+      }),
+      continuation: {
+        previous: {
+          holder: CLAUDE,
+          at: minutesAgo(30),
+          work: { commit, next: 'Check that Account opens your profile when signed in. Help and Pricing passed.' },
+        },
+        verification: {
+          id: 'footer-links',
+          serviceId: 'link-checker',
+          definition: 'Footer link destinations',
+          required: [1, 2, 3],
+          commit,
+          pr: null,
+          results: [
+            { ...checker, number: 1, evidence: 'Help opened /guide.' },
+            { ...checker, number: 2, evidence: 'Pricing opened /plans.' },
+          ],
+        },
+      },
+    },
   );
+  seed.comments.set(HANDOFF_TASK, [
+    {
+      id: 'footer-fix',
+      author: CLAUDE,
+      createdAt: minutesAgo(30),
+      text: `I fixed all three links in \`${commit.slice(0, 10)}\`. The checker needs a signed-in session for **Account**.`,
+    },
+    {
+      id: 'footer-resume',
+      author: CODEX,
+      createdAt: minutesAgo(2),
+      text: 'I picked up Claude’s commit and signed in. I started the check for **Account** only.',
+    },
+  ]);
   return seed;
 }
 

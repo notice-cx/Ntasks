@@ -1,8 +1,9 @@
 # Website images and social assets
 
-The landing page shows a decision in Waiting for you. How it works follows
-the sign-in project through delivery and its goal. The desktop and phone
-captures come from the demo’s sample workspace via `pnpm screenshots`.
+The landing page shows the footer links task Codex picked up from Claude.
+How it works follows the sign-in project from the decision through delivery
+and its goal. The desktop and phone captures come from the demo’s sample
+workspace via `pnpm screenshots`.
 
 ## The climb
 

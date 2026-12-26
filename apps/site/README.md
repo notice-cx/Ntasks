@@ -14,7 +14,7 @@ and a day version, and the trail up it is drawn in the page.
 |---|---|
 | `protocol/` | The Shared Work Protocol: VitePress reads `spec/` in place and serves it at `/spec/` with the docs' theme, and copies `spec/schemas/` to `/spec/v0/schemas/`, the address each schema's `$id` names |
 | `index.html`, `how-it-works/`, `ntasks-vs-paperclip/`, `build/`, `404.html`, `partials/`, `src/` | The product and error pages built with Vite, with shared navigation and theme. |
-| `demo/index.html`, `src/demo.tsx` | The same React app and invented tasks as the UI development server. The demo opens a decision as a workspace member. Owner settings such as GitHub and Services are unavailable. The walkthrough links to the project, Live and goal. Hash routing keeps app navigation on the static page. Changes exist in memory until reload |
+| `demo/index.html`, `src/demo.tsx` | The same React app and invented tasks as the UI development server. The demo opens the footer links task that Codex picked up from Claude. `/demo/?view=decision` opens the sign-in decision. The visitor is a workspace member, so owner settings such as GitHub and Services are unavailable. Hash routing keeps app navigation on the static page. Changes exist in memory until reload |
 | `.vitepress/` | The docs: [VitePress](https://vitepress.dev) reads `docs/` in place, with its default theme in those colours and fonts |
 | `lib/` | The rules both builds share: how the docs' Markdown renders, the sidebar, the link check |
 | `partials/climb.html`, `src/climb.css`, `lib/climb.ts` | The mountain and the trail at the top of the landing page, which the social cards show too: the trail, its stops and the agents’ names, their styles, and the pictures under them ([notes](design/README.md#the-climb)) |
@@ -37,7 +37,7 @@ pnpm --filter @ntasks/site run dev:spec   # serve the spec at http://localhost:5
 
 `pnpm --filter @ntasks/site run dev:landing` serves the landing page while you
 edit it. This command and the site build first build the workspace UI package.
-Restart the command after editing the UI. Run `pnpm screenshots focus focus-phone
+Restart the command after editing the UI. Run `pnpm screenshots handoff handoff-phone focus focus-phone
 project project-phone live live-phone goal goal-phone` to update the walkthrough
 from the same sample workspace.
 

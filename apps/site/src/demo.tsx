@@ -2,7 +2,12 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { NtasksApp } from '@notice-cx/ntasks-ui';
 import { createFixtureTasksApi } from '@notice-cx/ntasks-ui/fixture';
-import { FIXTURE_USER, fixtureWorkspaces, sampleWorkspace } from '../../../packages/ui/src/api/fixture-data';
+import {
+  FIXTURE_USER,
+  fixtureWorkspaces,
+  HANDOFF_TASK,
+  sampleWorkspace,
+} from '../../../packages/ui/src/api/fixture-data';
 import '@notice-cx/ntasks-ui/styles.css';
 import '../../web/src/home.css';
 import '@fontsource-variable/stack-sans-notch/index.css';
@@ -25,12 +30,13 @@ if (!location.hash) {
   const view = new URLSearchParams(location.search).get('view');
   const goal = seed.home?.planning?.web?.goal;
   const pages = new Map([
+    ['decision', '/tasks/focus?task=web-d4x1'],
     ['task', '/tasks/web-k3m9.2'],
     ['project', '/areas/web/projects/web-k3m9'],
     ['live', '/tasks/activity'],
     ['goal', goal && '/areas/web/goals/' + goal.id],
   ]);
-  history.replaceState(null, '', '#' + (pages.get(view ?? '') ?? '/tasks/focus?task=web-d4x1'));
+  history.replaceState(null, '', '#' + (pages.get(view ?? '') ?? '/tasks/' + HANDOFF_TASK));
 }
 document.getElementById('reset')!.addEventListener('click', () => {
   history.replaceState(null, '', location.pathname + location.search);

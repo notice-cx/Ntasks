@@ -85,6 +85,7 @@ const SHOTS: readonly Shot[] = [
     ready: 'section[aria-labelledby] h2',
     framed: true,
   },
+  ...walkthrough('handoff', '/tasks/web-f8k2', '[aria-label="Work summary"] summary', 780, 860),
   ...walkthrough('goal', '/areas/web/goals/f6b3dddd-adfb-4279-bf26-dd001a493c23', '[data-goal-detail]', 740, 700),
   ...walkthrough('project', '/areas/web/projects/web-k3m9', 'section[aria-label="Task progress"]', 840, 850),
   {
@@ -102,7 +103,7 @@ const SHOTS: readonly Shot[] = [
     890,
     964,
   ),
-  ...walkthrough('live', '/tasks/activity', '[data-board-card]', 520, 920),
+  ...walkthrough('live', '/tasks/activity', '[data-board-card]', 520, 1020),
   {
     name: 'rules',
     address: '/tasks/rules',
