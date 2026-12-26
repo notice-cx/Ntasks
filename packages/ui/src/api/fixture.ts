@@ -34,6 +34,8 @@ import {
   releaseComment,
   returnsToAgentsAfterGate,
   reviewLaterUntil,
+  reopenChecks,
+  verifiedChecklist,
   TASK_LIMITS,
   RULE_CATALOG,
   type AreaId,
@@ -182,6 +184,10 @@ function gatedPullRequest(task: FixtureTask): string | null {
 }
 
 export interface FixtureOptions {
+  /** The actor making calls against the shared sample data. */
+  actor?: string;
+  /** Called when this client records a task change. */
+  onTaskChange?: () => void;
   /** The seed's clock and every change's time. */
   now?: () => number;
   /** The first workspace's projects and tasks. */
@@ -199,6 +205,8 @@ export interface FixtureOptions {
 }
 
 export function createFixtureTasksApi({
+  actor: sender = FIXTURE_ACTOR,
+  onTaskChange,
   now = Date.now,
   seed,
   workspaces: given,
@@ -577,11 +585,12 @@ export function createFixtureTasksApi({
       projectId,
       taskId: task.id,
       kind,
-      actor: FIXTURE_ACTOR,
+      actor: sender,
       model: null,
       at,
       changes: fields,
     });
+    onTaskChange?.();
   }
 
   /** A seeded or new task is at version 1 until its first change. */
@@ -595,7 +604,7 @@ export function createFixtureTasksApi({
     // A change to the task, which a comment is not, comes after every drop it relied on, as the Worker counts them.
     if (kind !== 'commented') task.reliesOnDropped = [];
     returnChanged(task);
-    if (task.assignee === FIXTURE_ACTOR) task.lastActivityAt = at;
+    if (task.assignee === sender) task.lastActivityAt = at;
     logChange(task, kind, fields);
     return at;
   }
@@ -671,7 +680,7 @@ export function createFixtureTasksApi({
     const list = state.comments.get(task.id) ?? [];
     const comment: TaskComment = {
       id: `c${list.length + 1}-${task.id}`,
-      author: FIXTURE_ACTOR,
+      author: sender,
       text,
       createdAt: touch(task, 'commented', { text }),
       pinned: false,
@@ -696,7 +705,10 @@ export function createFixtureTasksApi({
   /** Reopening keeps the required checks, but their previous results no longer count. */
   function clearClose(task: FixtureTask): void {
     const plan = task.continuation?.verification;
-    if (plan) plan.results = [];
+    if (plan) {
+      plan.results = [];
+      task.acceptance = reopenChecks(task.acceptance, plan.required);
+    }
     task.closedAt = null;
     task.closeReason = null;
     task.closeLink = null;
@@ -724,10 +736,10 @@ export function createFixtureTasksApi({
     task.closeReason = reason;
     task.resolution = resolution;
     task.duplicateOf = resolution === 'duplicate' ? (duplicateOf ?? null) : null;
-    // The page closes without a commit, pull request or link, so work it closes as done has no proof.
+    // A verified close takes its commit and pull request from the check plan in closeTask.
     task.proof = resolution === 'done' && (PROVED_TYPES as readonly string[]).includes(task.issueType) ? 'none' : null;
     task.closeAcceptance = null;
-    task.metadata = { ...task.metadata, noticeos_closed_by: FIXTURE_ACTOR, noticeos_closed_at: at };
+    task.metadata = { ...task.metadata, noticeos_closed_by: sender, noticeos_closed_at: at };
   }
 
   /** A person's own answer to an approval, recorded on it as the Worker records one. */
@@ -736,7 +748,7 @@ export function createFixtureTasksApi({
       option,
       quote,
       source: null,
-      recordedBy: FIXTURE_ACTOR,
+      recordedBy: sender,
       relayed: false,
       proposalVersion: task.proposalVersion ?? null,
       at: task.closedAt ?? new Date(now()).toISOString(),
@@ -1289,14 +1301,14 @@ export function createFixtureTasksApi({
       taskId,
       status: 'draft',
       updatedAt: at,
-      author: FIXTURE_ACTOR,
+      author: sender,
       summary: null,
       evidence: null,
       reviewer: null,
       adaptations: [],
       ...(lastApproved ? { previous: lastApproved } : {}),
       history: [
-        { version, at, actor: FIXTURE_ACTOR, kind: 'draft', detail: `Review requested for ${title}.` },
+        { version, at, actor: sender, kind: 'draft', detail: `Review requested for ${title}.` },
         ...(previous?.history ?? []),
       ],
     };
@@ -1324,7 +1336,7 @@ export function createFixtureTasksApi({
     async account() {
       reachServer();
       return {
-        name: FIXTURE_ACTOR,
+        name: sender,
         userId: 'fixture-person',
         ...(offersRules ? { session: 'browser' as const } : {}),
         deploymentAdmin,
@@ -1342,7 +1354,7 @@ export function createFixtureTasksApi({
         );
       timeZone = zone;
       return {
-        name: FIXTURE_ACTOR,
+        name: sender,
         userId: 'fixture-person',
         ...(offersRules ? { session: 'browser' as const } : {}),
         deploymentAdmin,
@@ -1432,7 +1444,7 @@ export function createFixtureTasksApi({
                   {
                     version: previous.version + 1,
                     at,
-                    actor: FIXTURE_ACTOR,
+                    actor: sender,
                     kind: status,
                     detail: status === 'removed' ? 'The owner removed this rule.' : 'The owner paused this rule.',
                   },
@@ -1763,7 +1775,7 @@ export function createFixtureTasksApi({
           dependencies: [],
           comments: 0,
           metadata: { ...input.metadata },
-          filedBy: FIXTURE_ACTOR,
+          filedBy: sender,
           filedModel: null,
           startedAt: null,
           closeReason: null,
@@ -1856,14 +1868,14 @@ export function createFixtureTasksApi({
         const wasClosed = task.status === 'closed';
         if (edit.claim) {
           if (task.status === 'closed') throw new ApiError(`Task ${id} is closed.`, 409, 'task_refused');
-          if (task.assignee !== null && task.assignee !== FIXTURE_ACTOR) {
+          if (task.assignee !== null && task.assignee !== sender) {
             throw new ApiError(`Task ${id} is held by ${task.assignee}.`, 409, 'task_refused');
           }
-          if (task.assignee !== FIXTURE_ACTOR) {
+          if (task.assignee !== sender) {
             endWork(task);
             task.assignment = ++assignments;
           }
-          task.assignee = FIXTURE_ACTOR;
+          task.assignee = sender;
           task.status = 'in_progress';
           task.startedAt ??= new Date(now()).toISOString();
         }
@@ -1916,6 +1928,21 @@ export function createFixtureTasksApi({
           if (missing) throw new ApiError(missing, 409, 'task_refused');
         }
         close(task, reason, resolution, duplicateOf);
+        if (plan?.commit && task.resolution === 'done') {
+          task.delivery = {
+            stage: 'built',
+            commit: plan.commit,
+            pullRequest: plan.pr,
+            mergeCommit: null,
+            builtAt: task.closedAt!,
+            mergedAt: null,
+            liveAt: null,
+          };
+          task.proof = null;
+          if (criteriaOf(task.acceptance).every((item, i) => item.ticked || plan.required.includes(i + 1))) {
+            task.acceptance = verifiedChecklist(task.acceptance);
+          }
+        }
       });
     },
     async comment(id, key, text, options) {
@@ -1946,7 +1973,7 @@ export function createFixtureTasksApi({
         task.choice = {
           option,
           label: picked.label,
-          by: FIXTURE_ACTOR,
+          by: sender,
           at: new Date(now()).toISOString(),
           ...(note ? { note } : {}),
         };
@@ -1978,7 +2005,7 @@ export function createFixtureTasksApi({
         close(task, reason ?? ACCEPTED_REASON);
         task.proof = null;
         task.closeAcceptance = {
-          by: FIXTURE_ACTOR,
+          by: sender,
           criteria: criteria.map(({ text }, index) => ({ text, met: met.includes(index + 1) })),
         };
       });
@@ -2031,7 +2058,7 @@ export function createFixtureTasksApi({
           work: task.work ?? {},
         },
         state.comments.get(id) ?? [],
-        FIXTURE_ACTOR,
+        sender,
       );
       addComment(task, comment);
       endWork(task);
@@ -2049,7 +2076,7 @@ export function createFixtureTasksApi({
       const asked = task.pause ?? null;
       if (withdraw) {
         if (asked === null) throw new ApiError(`Nobody asked ${holder} to pause ${id}.`, 409, 'task_refused');
-        addComment(task, pauseWithdrawnComment(id, FIXTURE_ACTOR, holder, asked.code));
+        addComment(task, pauseWithdrawnComment(id, sender, holder, asked.code));
         task.pause = null;
         return;
       }
@@ -2060,11 +2087,11 @@ export function createFixtureTasksApi({
           'task_refused',
         );
       const code = randomKey(5);
-      addComment(task, pauseRequestComment(id, FIXTURE_ACTOR, holder, code));
+      addComment(task, pauseRequestComment(id, sender, holder, code));
       task.pause = {
         state: 'requested',
         code,
-        requestedBy: FIXTURE_ACTOR,
+        requestedBy: sender,
         requestedAt: new Date(now()).toISOString(),
         holder,
         assignment: task.assignment ?? null,
@@ -2121,7 +2148,7 @@ export function createFixtureTasksApi({
         answerHere(task, 'done', note ?? null);
         handBackWaiting(
           task,
-          `${FIXTURE_ACTOR} did the action of ${task.id} themselves, so no agent does it. Check the result yourself before continuing.`,
+          `${sender} did the action of ${task.id} themselves, so no agent does it. Check the result yourself before continuing.`,
         );
       });
     },
@@ -2150,7 +2177,7 @@ export function createFixtureTasksApi({
         const step = steps[marking.step - 1];
         if (step === undefined)
           throw new ApiError(`${id} has steps 1 to ${steps.length}.`, 400, 'invalid_request', 'step');
-        const next = markedStep(step, marking, { by: FIXTURE_ACTOR, at: new Date(now()).toISOString() });
+        const next = markedStep(step, marking, { by: sender, at: new Date(now()).toISOString() });
         if (next === step) return;
         task.steps = steps.map((entry, index) => (index === marking.step - 1 ? next : entry));
         if (task.steps.every((entry) => entry.done !== null)) close(task, 'Every step done');

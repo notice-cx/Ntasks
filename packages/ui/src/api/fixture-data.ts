@@ -79,7 +79,7 @@ export function emptySeed(): FixtureSeed {
   return { projects: [], tasks: [], comments: new Map(), fields: new Map(), aliases: new Map() };
 }
 
-/** Who the fixture API records as the sender of every change. */
+/** The default sender for the fixture API. */
 export const FIXTURE_ACTOR = 'Example Owner';
 
 /** The two agents, as the API records them, and the names a read gives them. */

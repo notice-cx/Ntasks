@@ -10,10 +10,10 @@
     <script type="module" src="/src/demo.tsx"></script>
   </head>
   <body>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><!--agent-marks--></svg>
     <header class="demo-bar">
       <a href="/" aria-label="Back to the Ntasks website">← <!--Ntasks--></a>
-      <span>Sample workspace<span class="hint"> · Changes reset on reload</span></span>
-      <button type="button" id="reset">Reset demo</button>
+      <div id="demo-controls"></div>
     </header>
     <div id="root">
       <noscript>Turn on JavaScript to try the app or <a href="/how-it-works/">see how Ntasks works</a>.</noscript>
