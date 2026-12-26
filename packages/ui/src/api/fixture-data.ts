@@ -5,6 +5,7 @@
  */
 import type { AreaId, Goal, HomeArea, HomeOutcome, HomeProject, ProjectId, Rule } from '@ntasks/domain';
 import type {
+  ConnectedAgent,
   ConnectedApp,
   DetectedDeploy,
   GitHubInstallation,
@@ -816,6 +817,40 @@ export function fixtureWorkspaces(nowMs: number, seed: FixtureSeed = fixtureSeed
         { ...FIXTURE_USER, role: 'member' },
       ],
       invitations: [],
+    },
+  ];
+}
+
+/**
+ * The agents the fixture API's sign-in allowed: one that changes every Area
+ * of Example, one that changes a single Area there and reads all of Example
+ * Labs, and one that only reads.
+ */
+export function fixtureAgents(nowMs: number): ConnectedAgent[] {
+  const at = (ago: number) => new Date(nowMs - ago).toISOString();
+  const example = '0f6c2a52-6d1e-4c39-9a57-2f1b8e4d7a10';
+  const labs = '5b3e9d84-1c27-4f60-8e2a-7c4d1a9b6e35';
+  return [
+    {
+      clientId: 'c-example-claude',
+      name: 'Claude Code',
+      approvedAt: at(3 * HOUR),
+      reach: [{ workspaceId: example, access: 'write', areaIds: null }],
+    },
+    {
+      clientId: 'c-example-codex',
+      name: 'Codex',
+      approvedAt: at(6 * DAY),
+      reach: [
+        { workspaceId: example, access: 'write', areaIds: ['p-web'] },
+        { workspaceId: labs, access: 'read', areaIds: null },
+      ],
+    },
+    {
+      clientId: 'c-example-reporter',
+      name: 'Example Reporter',
+      approvedAt: at(40 * DAY),
+      reach: [{ workspaceId: example, access: 'read', areaIds: ['p-web', 'p-docs'] }],
     },
   ];
 }

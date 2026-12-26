@@ -5,11 +5,13 @@
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { createContext, useCallback, useContext } from 'react';
+import type { TasksApi } from '../api/client';
 import { useAreaApi, useTasksApi } from '../api/context';
 import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
   AreaEdit,
   AreaServiceCredential,
+  ConnectedAgent,
   ConnectedApp,
   GitHubWebhook,
   GitHubWebhookSettings,
@@ -27,6 +29,7 @@ export const WORKSPACES_KEY = ['workspaces'] as const;
 export const ACCOUNT_KEY = ['account'] as const;
 const MEMBERS_KEY = ['members'] as const;
 const APPS_KEY = ['apps'] as const;
+const AGENTS_KEY = ['agents'] as const;
 const SERVICES_KEY = ['services'] as const;
 const GITHUB_KEY = ['github'] as const;
 const REPOSITORIES_KEY = ['repositories'] as const;
@@ -267,6 +270,43 @@ export function useRevokeApp() {
 export function useRemoveApp() {
   const api = useTasksApi();
   return useAppsWrite((clientId: string) => api.removeApp(clientId));
+}
+
+const agentsRead = (api: TasksApi) => ({
+  queryKey: AGENTS_KEY,
+  queryFn: ({ signal }: { signal: AbortSignal }): Promise<ConnectedAgent[]> => api.agents(signal),
+});
+
+/** The agents the person signed in allowed, in every workspace. */
+export function useAgents() {
+  return useQuery({ ...agentsRead(useTasksApi()), staleTime: 15_000 });
+}
+
+/** How a try to end an agent came out. `unknown`: no answer came, and the list could not be read either. */
+export type EndedAgent = 'ended' | 'working' | 'unknown';
+
+/**
+ * Ends one agent, then reads the list again, which decides how it came out:
+ * an answer can be lost after the server ended the agent, and an agent ended
+ * in another tab is refused as unknown. So the page never says that an agent
+ * has ended, or that it still works, without the server saying so.
+ */
+export function useRevokeAgent() {
+  const api = useTasksApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (clientId: string): Promise<EndedAgent> => {
+      const accepted = await api.revokeAgent(clientId).then(
+        () => true,
+        () => false,
+      );
+      // A read that began before the agent ended would still list it.
+      await client.cancelQueries({ queryKey: AGENTS_KEY });
+      const agents = await client.fetchQuery({ ...agentsRead(api), staleTime: 0 }).catch(() => null);
+      if (agents === null) return accepted ? 'ended' : 'unknown';
+      return agents.some((agent) => agent.clientId === clientId) ? 'working' : 'ended';
+    },
+  });
 }
 
 /** The open workspace's service credentials, which only its owners read. */

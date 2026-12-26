@@ -1067,8 +1067,9 @@ reaches back 8 weeks. An empty first week says No recent outcomes or agent resul
 ### Settings and the first workspace
 
 Settings is one tab at a time under a `TopBar` whose `TabLinks` name the
-tabs: Workspace, Areas, Members, GitHub, Apps, Services and You, each at
-its own address; a member has no Members, GitHub or Services tab. Below 1024 px the tabs leave
+tabs: Workspace, Areas, Members, GitHub, Apps, Services, Agents and You, each at
+its own address; a member has no Members, GitHub or Services tab, and a
+connected app's page has no Apps or Agents tab either. Below 1024 px the tabs leave
 the top bar for a row of their own under it, which scrolls sideways with the
 current tab in view. Each tab is a `SettingsSection` (`settings.tsx`), 720 px
 at most: its title in `text-heading`, one line in Text 2 saying what it
@@ -1100,6 +1101,20 @@ while any are pending, one of invitation rows: a member's row is an
 `Avatar`, the name, the GitHub username, a role `Badge` and Remove, which
 asks again in the row before it removes; an invitation's row is the
 username, its role, its age and Revoke.
+
+Agents lists the agents the person allowed, in every workspace. A row is an
+`Avatar`, the name, Allowed with its date and time, and End access. Under
+them is a line for each workspace: a pencil and Read and change or an eye and
+Read, the `WorkspaceIcon` and name when the person has several workspaces,
+then All Areas or each Area with its icon. Another workspace's Areas are
+counted. On a phone the date takes its own line and the facts wrap. End
+access opens a step under the row that says what ending does, with Cancel
+focused, then End access; Escape closes it. While it ends, the button says
+Ending… and keeps the focus. Then the list is read again. An agent still in it
+keeps the step open, which says that it still works and to try again. One that
+is gone leaves its row, and the focus moves to the list. When the list cannot
+be read either, `ReadFailed` says that the agent may still have access. With no agents the tab shows `EmptyState`'s No agents allowed and
+Connect an agent.
 
 `ProjectBadge` draws the icon read from an Area's website, through
 `AreaIcon`, which reads it with the page's sign-in, and the prefix's

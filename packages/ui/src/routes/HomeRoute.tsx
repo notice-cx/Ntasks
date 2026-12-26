@@ -24,6 +24,7 @@ import { httpUrl } from '../lib/custom-fields';
 import { useNow } from '../hooks/useNow';
 import { calendarDay, dayIn, useTimeZone } from '../lib/dates';
 import { formatInt, pullRequestName } from '../lib/format';
+import { CONNECT_AGENT } from '../lib/guides';
 import { markdownFirstParagraph, markdownPlainText } from '../lib/markdown-preview';
 import { NEW_AREA_STATE } from '../lib/page-state';
 import { useHomeName, usePageTitle } from '../lib/page-title';
@@ -42,7 +43,6 @@ const ITEM_WIDE = 'min-w-0 lg:col-span-2 lg:grid lg:grid-cols-subgrid lg:items-s
 const FACTS_WIDE = 'min-w-0 lg:*:first:mt-0';
 const PROOF =
   'inline-flex min-h-11 w-fit items-center gap-1 rounded-sm text-label font-medium text-accent-text no-underline hover:underline hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-accent';
-const CONNECT_AGENT = 'https://ntasks.notice.cx/docs/agents#set-up-with-one-command';
 const REQUEST_KIND = {
   approve: 'Approval',
   choose: 'Decision',
