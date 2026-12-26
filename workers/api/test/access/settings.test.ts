@@ -5,7 +5,17 @@ import { loadSignIn, signInSecrets } from '../../src/access/config.ts';
 import { registrationDay, registrationsOn, REGISTRATIONS_PER_DAY } from '../../src/access/grants.ts';
 import { handleAccess } from '../../src/access/routes.ts';
 import { refusal, verifyRequest } from '../../src/access/verify.ts';
-import { Browser, call, connectAgent, connectApp, createProject, freshAddress, ORIGIN } from './client.ts';
+import {
+  appTokenRequest,
+  Browser,
+  call,
+  connectAgent,
+  connectApp,
+  createProject,
+  freshAddress,
+  MCP_RESOURCE,
+  ORIGIN,
+} from './client.ts';
 import { standInForGitHub } from './github.ts';
 
 standInForGitHub();
@@ -221,6 +231,34 @@ describe('the sign-in rate limit', () => {
       expect(await withToken(signIn, token)).toBe(429);
     }
     expect(signIn.keys.every((key) => /^(agent|person):/u.test(key))).toBe(true);
+  });
+
+  it('counts one person in two connected apps separately, and a renewed token with the one it replaces', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const appOf = async (name: string) => {
+      const redirect = `https://${name}-${crypto.randomUUID().slice(0, 8)}.example.com/signed-in`;
+      const made = await owner.fetchJson('/api/access/apps', { name: `Example ${name}`, redirectUris: [redirect] });
+      expect(made.status).toBe(201);
+      const { app } = await made.json<{ app: { clientId: string } }>();
+      return { clientId: app.clientId, redirect };
+    };
+    const [busy, quiet] = [await appOf('busy'), await appOf('quiet')];
+    const [tokens, other] = [await connectApp(owner, busy), await connectApp(owner, quiet)];
+    const signIn = limiter(30);
+    for (let i = 0; i < 30; i += 1) expect(await withToken(signIn, tokens.access_token)).toBe(200);
+    expect(await withToken(signIn, tokens.access_token)).toBe(429);
+
+    const renewal = { grant_type: 'refresh_token', refresh_token: tokens.refresh_token ?? '', resource: MCP_RESOURCE };
+    const renewed = await (await appTokenRequest(busy, renewal)).json<{ access_token: string }>();
+    expect(renewed.access_token).not.toBe(tokens.access_token);
+    expect(await withToken(signIn, renewed.access_token, '/api/workspaces')).toBe(429);
+    expect(await withToken(signIn, other.access_token)).toBe(200);
+    expect(await withToken(signIn, other.access_token, '/api/workspaces')).toBe(200);
+    const [busyKey, quietKey, ...more] = new Set(signIn.keys);
+    expect(more).toEqual([]);
+    expect(busyKey).toMatch(new RegExp(`^person:[^:]+:${busy.clientId}$`, 'u'));
+    expect(quietKey).toBe(busyKey!.replace(busy.clientId, quiet.clientId));
   });
 
   it('counts the steps of signing in by address, whatever key they carry', async () => {
