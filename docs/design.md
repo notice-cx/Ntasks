@@ -1110,9 +1110,10 @@ then All Areas or each Area with its icon. Another workspace's Areas are
 counted. On a phone the date takes its own line and the facts wrap. End
 access opens a step under the row that says what ending does, with Cancel
 focused, then End access; Escape closes it. While it ends, the button says
-Ending… and keeps the focus. A refusal shows in the step, which stays open to
-try again. Once the agent has ended, its row goes and the focus moves to the
-list. With no agents the tab shows `EmptyState`'s No agents allowed and
+Ending… and keeps the focus. Then the list is read again. An agent still in it
+keeps the step open, which says that it still works and to try again. One that
+is gone leaves its row, and the focus moves to the list. When the list cannot
+be read either, `ReadFailed` says that the agent may still have access. With no agents the tab shows `EmptyState`'s No agents allowed and
 Connect an agent.
 
 `ProjectBadge` draws the icon read from an Area's website, through

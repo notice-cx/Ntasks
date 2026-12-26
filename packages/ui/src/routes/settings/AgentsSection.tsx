@@ -13,7 +13,7 @@ import { SettingsGroup, SettingsSection } from '../../components/ui/settings';
 import { WorkspaceIcon } from '../../components/ui/symbols';
 import { useNow } from '../../hooks/useNow';
 import { useTaskAreas } from '../../hooks/useTasks';
-import { useAgents, useRevokeAgent, useWorkspace } from '../../hooks/useWorkspace';
+import { useAgents, useRevokeAgent, useWorkspace, type EndedAgent } from '../../hooks/useWorkspace';
 import { calendarTime, useTimeZone } from '../../lib/dates';
 import { CONNECT_AGENT } from '../../lib/guides';
 import { cn } from '../../lib/utils';
@@ -35,21 +35,26 @@ export function AgentsSection() {
   const list = useRef<HTMLDivElement>(null);
   return (
     <SettingsSection title="Agents" description="Agents you allowed to work on tasks, across all your workspaces.">
-      {/* Takes the focus an ended agent's row held, so the keyboard stays in the list. */}
+      {/* Takes the focus a row held when the row goes, so the keyboard stays in the list. */}
       <div ref={list} tabIndex={-1} className="outline-none">
-        <AgentList onEnded={() => list.current?.focus()} />
+        <AgentList takeFocus={() => list.current?.focus()} />
       </div>
     </SettingsSection>
   );
 }
 
-function AgentList({ onEnded }: { onEnded: () => void }) {
+function AgentList({ takeFocus }: { takeFocus: () => void }) {
   const agents = useAgents();
   const catalog = useTaskAreas();
+  /** The agent whose end got no answer, until the list is read again and shows whether it is there. */
+  const [unsure, setUnsure] = useState<string | null>(null);
+  useEffect(() => setUnsure(null), [agents.dataUpdatedAt]);
   if (agents.isError)
     return (
       <ReadFailed
-        title="Couldn't load your agents"
+        title={
+          unsure === null ? "Couldn't load your agents" : `No answer from Ntasks. ${unsure} may still have access.`
+        }
         error={agents.error}
         retrying={agents.isFetching}
         onRetry={() => void agents.refetch()}
@@ -75,7 +80,17 @@ function AgentList({ onEnded }: { onEnded: () => void }) {
     <SettingsGroup>
       <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Agents">
         {agents.data.map((agent) => (
-          <AgentRow key={agent.clientId} agent={agent} areas={catalog.data ?? []} onEnded={onEnded} />
+          <AgentRow
+            key={agent.clientId}
+            agent={agent}
+            areas={catalog.data ?? []}
+            onOutcome={(outcome, name) => {
+              if (outcome === 'working') return;
+              if (outcome === 'ended') toast.success(`Ended access for ${name}`);
+              else setUnsure(name);
+              takeFocus();
+            }}
+          />
         ))}
       </ul>
     </SettingsGroup>
@@ -86,11 +101,11 @@ function AgentList({ onEnded }: { onEnded: () => void }) {
 function AgentRow({
   agent,
   areas,
-  onEnded,
+  onOutcome,
 }: {
   agent: ConnectedAgent;
   areas: readonly TaskArea[];
-  onEnded: () => void;
+  onOutcome: (outcome: EndedAgent, name: string) => void;
 }) {
   const now = useNow();
   const zone = useTimeZone();
@@ -133,7 +148,12 @@ function AgentRow({
       </div>
       <Reach reach={agent.reach} areas={areas} />
       {confirming ? (
-        <ConfirmEnd clientId={agent.clientId} name={name} onCancel={() => setConfirming(false)} onEnded={onEnded} />
+        <ConfirmEnd
+          clientId={agent.clientId}
+          name={name}
+          onCancel={() => setConfirming(false)}
+          onOutcome={(outcome) => onOutcome(outcome, name)}
+        />
       ) : null}
     </li>
   );
@@ -191,17 +211,17 @@ function Reach({ reach, areas }: { reach: readonly AgentReach[]; areas: readonly
   );
 }
 
-/** The step before an agent ends: what ending does, and the button that does it. A refusal shows here, with the button to try again. */
+/** The step before an agent ends: what ending does, and the button that does it. An agent that still works says so here, with the button to try again. */
 function ConfirmEnd({
   clientId,
   name,
   onCancel,
-  onEnded,
+  onOutcome,
 }: {
   clientId: string;
   name: string;
   onCancel: () => void;
-  onEnded: () => void;
+  onOutcome: (outcome: EndedAgent) => void;
 }) {
   const end = useRevokeAgent();
   const effectId = useId();
@@ -210,13 +230,7 @@ function ConfirmEnd({
   function confirm() {
     if (end.isPending) return;
     // The row goes with the agent, so what follows runs from the promise and not from the row's own callbacks.
-    end.mutateAsync(clientId).then(
-      () => {
-        toast.success(`Ended access for ${name}`);
-        onEnded();
-      },
-      () => undefined,
-    );
+    end.mutateAsync(clientId).then(onOutcome, () => undefined);
   }
 
   return (
@@ -236,7 +250,9 @@ function ConfirmEnd({
         Its next call is refused. To use it again, sign in from the agent and allow it.
       </p>
       <div role="alert">
-        {end.isError ? <FieldError id={errorId}>Couldn't end access. {end.error.message}</FieldError> : null}
+        {end.data === 'working' ? (
+          <FieldError id={errorId}>Couldn't end access. It still works. Try again.</FieldError>
+        ) : null}
       </div>
       {/* Only marked as disabled while it ends: a button that is disabled drops the keyboard's focus. */}
       <span className="flex items-center gap-1.5 self-end">

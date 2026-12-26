@@ -5,7 +5,7 @@
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { createContext, useCallback, useContext } from 'react';
-import { ApiError } from '../api/client';
+import type { TasksApi } from '../api/client';
 import { useAreaApi, useTasksApi } from '../api/context';
 import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
@@ -272,30 +272,40 @@ export function useRemoveApp() {
   return useAppsWrite((clientId: string) => api.removeApp(clientId));
 }
 
+const agentsRead = (api: TasksApi) => ({
+  queryKey: AGENTS_KEY,
+  queryFn: ({ signal }: { signal: AbortSignal }): Promise<ConnectedAgent[]> => api.agents(signal),
+});
+
 /** The agents the person signed in allowed, in every workspace. */
 export function useAgents() {
-  const api = useTasksApi();
-  return useQuery<ConnectedAgent[]>({
-    queryKey: AGENTS_KEY,
-    queryFn: ({ signal }) => api.agents(signal),
-    staleTime: 15_000,
-  });
+  return useQuery({ ...agentsRead(useTasksApi()), staleTime: 15_000 });
 }
 
+/** How a try to end an agent came out. `unknown`: no answer came, and the list could not be read either. */
+export type EndedAgent = 'ended' | 'working' | 'unknown';
+
 /**
- * Ends one agent. The list is read again before this settles, so the agent is
- * gone from it only when the server says so. An agent the server no longer
- * knows, ended in another tab or by a try whose answer was lost, leaves the
- * list the same way.
+ * Ends one agent, then reads the list again, which decides how it came out:
+ * an answer can be lost after the server ended the agent, and an agent ended
+ * in another tab is refused as unknown. So the page never says that an agent
+ * has ended, or that it still works, without the server saying so.
  */
 export function useRevokeAgent() {
   const api = useTasksApi();
   const client = useQueryClient();
-  const readAgain = () => client.invalidateQueries({ queryKey: AGENTS_KEY });
   return useMutation({
-    mutationFn: (clientId: string) => api.revokeAgent(clientId),
-    onSuccess: readAgain,
-    onError: (error) => (error instanceof ApiError && error.status === 404 ? readAgain() : undefined),
+    mutationFn: async (clientId: string): Promise<EndedAgent> => {
+      const accepted = await api.revokeAgent(clientId).then(
+        () => true,
+        () => false,
+      );
+      // A read that began before the agent ended would still list it.
+      await client.cancelQueries({ queryKey: AGENTS_KEY });
+      const agents = await client.fetchQuery({ ...agentsRead(api), staleTime: 0 }).catch(() => null);
+      if (agents === null) return accepted ? 'ended' : 'unknown';
+      return agents.some((agent) => agent.clientId === clientId) ? 'working' : 'ended';
+    },
   });
 }
 

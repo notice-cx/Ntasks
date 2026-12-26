@@ -99,7 +99,7 @@ describe('agents on the Settings page', () => {
     expect((await api.agents()).length).toBe(3);
   });
 
-  it('says that it is ending, then why it could not, and ends on the next try', async () => {
+  it('says that it is ending, then that the agent still works, and ends on the next try', async () => {
     const fixture = createFixtureTasksApi();
     let fail: ((error: Error) => void) | null = null;
     let tries = 0;
@@ -125,9 +125,7 @@ describe('agents on the Settings page', () => {
 
     fail!(new ApiError('The agent: the server answered 503.', 503, null));
     await waitFor(() =>
-      expect(within(step).getByRole('alert').textContent).toBe(
-        "Couldn't end access. The agent: the server answered 503.",
-      ),
+      expect(within(step).getByRole('alert').textContent).toBe("Couldn't end access. It still works. Try again."),
     );
     expect(rowOf('c-example-codex')).not.toBeNull();
     press(step, 'End access');
@@ -140,6 +138,41 @@ describe('agents on the Settings page', () => {
     await api.revokeAgent('c-example-codex');
     press(step, 'End access');
     await waitFor(() => expect(rowOf('c-example-codex')).toBeNull());
+  });
+
+  it('says that an agent ended when only the answer was lost', async () => {
+    const fixture = createFixtureTasksApi();
+    renderApp(TAB, {
+      ...fixture,
+      revokeAgent: async (clientId) => {
+        await fixture.revokeAgent(clientId);
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    press(await askToEnd('Codex'), 'End access');
+    expect(await screen.findByText('Ended access for Codex')).toBeTruthy();
+    expect(rowOf('c-example-codex')).toBeNull();
+    expect(rowOf('c-example-claude')).not.toBeNull();
+  });
+
+  it('says that an agent may still have access when neither the answer nor the list arrives', async () => {
+    const fixture = createFixtureTasksApi();
+    let down = false;
+    renderApp(TAB, {
+      ...fixture,
+      agents: () => (down ? Promise.reject(new TypeError('Failed to fetch')) : fixture.agents()),
+      revokeAgent: () => {
+        down = true;
+        return Promise.reject(new TypeError('Failed to fetch'));
+      },
+    });
+    press(await askToEnd('Codex'), 'End access');
+    expect(await screen.findByText('No answer from Ntasks. Codex may still have access.')).toBeTruthy();
+    expect(screen.queryByText('Ended access for Codex')).toBeNull();
+    down = false;
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await agentRow('c-example-codex')).toBeTruthy();
+    expect(screen.queryByText(/may still have access/)).toBeNull();
   });
 
   it('offers the way to connect an agent when none is allowed', async () => {
