@@ -259,6 +259,14 @@ The Worker is both the authorization server and the only resource server,
 and every call reads the database to see revocations and grants, so a
 signed token would save no database read.
 
+A token works only while the person's approval stands. When the consent is
+gone by the time the Worker has stored the new tokens, it revokes them and
+answers `400` with `invalid_grant`. Allowing an agent or a connected app
+again after its access ended first ends every token and sign-in code left
+from before. Allowing it again while it is still allowed ends nothing: its
+earlier tokens keep working and reach the Areas chosen last. To cut off a
+token that may have leaked, end the access first, then allow the agent again.
+
 ### Additional Area access
 
 For each workspace with individual grants, `list_workspaces` includes an
@@ -687,7 +695,7 @@ Each of these takes effect at the caller's next request.
 
 | To cut off                       | Do this                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An agent                         | **End access** on the Agents tab of Settings, as the person who approved it; or `POST /api/access/agents/<client id>/revoke`, signed in as that person. Its Area grants in every workspace and the person's consent are deleted, and its access and refresh tokens are marked revoked. It can call again once the person approves it again.                                                                                                    |
+| An agent                         | **End access** on the Agents tab of Settings, as the person who approved it; or `POST /api/access/agents/<client id>/revoke`, signed in as that person. Its Area grants in every workspace and the person's consent are deleted, and its access and refresh tokens and unused sign-in codes end. It can call again once the person approves it again, with new tokens.                                                                         |
 | A connected app, for one person  | `POST /api/access/apps/<client id>/revoke`, signed in as that person ([above](#revoking-and-removing)).                                                                                                                                                                                                                                                                                                                                        |
 | A connected app, for everyone    | `POST /api/access/apps/<client id>/remove`, signed in as an owner of its workspace.                                                                                                                                                                                                                                                                                                                                                            |
 | A service                        | Revoke on the Services tab of Settings, as an owner of the credential's workspace; or `POST /api/access/services/<credential id>/revoke`, naming that workspace when they belong to several.                                                                                                                                                                                                                                                   |

@@ -148,16 +148,18 @@ describe('agents on the Settings page', () => {
     await waitFor(() => expect(rowOf('c-example-codex')).toBeNull());
   });
 
-  it('drops an agent that another tab already ended', async () => {
+  it('says only that an agent is gone from the list when another tab already ended it', async () => {
     const { api } = renderApp(TAB);
     const step = await askToEnd('Codex');
     await api.revokeAgent('c-example-codex');
     press(step, 'End access');
-    await waitFor(() => expect(rowOf('c-example-codex')).toBeNull());
+    expect(await screen.findByText('Codex is no longer in your list')).toBeTruthy();
+    expect(screen.queryByText('Ended access for Codex')).toBeNull();
+    expect(rowOf('c-example-codex')).toBeNull();
     await expectFocusInList();
   });
 
-  it('says that an agent ended when only the answer was lost', async () => {
+  it('says only that an agent is gone from the list when the answer was lost', async () => {
     const fixture = createFixtureTasksApi();
     renderApp(TAB, {
       ...fixture,
@@ -167,9 +169,27 @@ describe('agents on the Settings page', () => {
       },
     });
     press(await askToEnd('Codex'), 'End access');
-    expect(await screen.findByText('Ended access for Codex')).toBeTruthy();
+    expect(await screen.findByText('Codex is no longer in your list')).toBeTruthy();
+    expect(screen.queryByText('Ended access for Codex')).toBeNull();
     expect(rowOf('c-example-codex')).toBeNull();
     expect(rowOf('c-example-claude')).not.toBeNull();
+  });
+
+  it('never says that an agent ended when another person signed in meanwhile', async () => {
+    const mine = createFixtureTasksApi();
+    const theirs = createFixtureTasksApi({ agents: [] });
+    let session = mine;
+    renderApp(TAB, {
+      ...mine,
+      agents: () => session.agents(),
+      revokeAgent: (clientId) => session.revokeAgent(clientId),
+    });
+    const step = await askToEnd('Codex');
+    session = theirs;
+    press(step, 'End access');
+    expect(await screen.findByText('Codex is no longer in your list')).toBeTruthy();
+    expect(screen.queryByText('Ended access for Codex')).toBeNull();
+    expect((await mine.agents()).map((agent) => agent.clientId)).toContain('c-example-codex');
   });
 
   it('says that an agent may still have access when neither the answer nor the list arrives', async () => {

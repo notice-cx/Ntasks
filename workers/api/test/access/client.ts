@@ -253,6 +253,8 @@ export class McpClient {
   readonly address = freshAddress();
   clientId = '';
   clientSecret = '';
+  /** The Worker's bindings for this client's token requests, when not the test bindings. */
+  bindings: Env | undefined;
 
   constructor(readonly auth: ClientAuth = 'none') {}
 
@@ -314,17 +316,23 @@ export class McpClient {
       '/api/auth/oauth2/token',
       { method: 'POST', headers, body: new URLSearchParams({ ...credentials, ...form }).toString() },
       this.address,
+      this.bindings,
     );
   }
 
-  async exchange(code: string, verifier: string): Promise<Tokens> {
-    const response = await this.token({
+  /** Asks for tokens with a sign-in code, and returns the answer whatever it is. */
+  redeem(code: string, verifier: string): Promise<Response> {
+    return this.token({
       grant_type: 'authorization_code',
       code,
       redirect_uri: REDIRECT_URI,
       code_verifier: verifier,
       resource: MCP_RESOURCE,
     });
+  }
+
+  async exchange(code: string, verifier: string): Promise<Tokens> {
+    const response = await this.redeem(code, verifier);
     expect(response.status).toBe(200);
     return response.json<Tokens>();
   }
@@ -337,6 +345,30 @@ export class McpClient {
 /** The approval page's value for a project: one of the test workspace's, unless it already names its workspace. */
 export function choiceOf(project: string): string {
   return project.includes('/') ? project : areaChoice(TEST_WORKSPACE.id, project);
+}
+
+/** Allows the client the given projects through the person's signed-in browser, and returns the sign-in code it gets. */
+export async function allowAgent(
+  browser: Browser,
+  client: McpClient,
+  projects: readonly string[] | { areas: readonly string[]; all: string[] },
+  scope = 'tasks:read tasks:write offline_access',
+): Promise<{ code: string; verifier: string }> {
+  const { landing, verifier } = await client.authorize(browser, scope);
+  expect(landing.pathname).toBe('/agent-access');
+  const approved = await browser.fetch('/agent-access', {
+    form: {
+      oauth_query: landing.search.slice(1),
+      decision: 'allow',
+      ...('all' in projects
+        ? { area: projects.areas.map(choiceOf), all: projects.all }
+        : { project: projects.map(choiceOf) }),
+    },
+  });
+  const back = locationOf(approved);
+  expect(`${back.origin}${back.pathname}`).toBe(REDIRECT_URI);
+  expect(back.searchParams.get('state')).toBe('client-state');
+  return { code: back.searchParams.get('code') ?? '', verifier };
 }
 
 /**
@@ -353,21 +385,7 @@ export async function connectAgent(
   client = new McpClient(),
 ): Promise<{ client: McpClient; tokens: Tokens }> {
   if (client.clientId === '') await client.register(name);
-  const { landing, verifier } = await client.authorize(browser, scope);
-  expect(landing.pathname).toBe('/agent-access');
-  const approved = await browser.fetch('/agent-access', {
-    form: {
-      oauth_query: landing.search.slice(1),
-      decision: 'allow',
-      ...('all' in projects
-        ? { area: projects.areas.map(choiceOf), all: projects.all }
-        : { project: projects.map(choiceOf) }),
-    },
-  });
-  const back = locationOf(approved);
-  expect(`${back.origin}${back.pathname}`).toBe(REDIRECT_URI);
-  expect(back.searchParams.get('state')).toBe('client-state');
-  const code = back.searchParams.get('code') ?? '';
+  const { code, verifier } = await allowAgent(browser, client, projects, scope);
   return { client, tokens: await client.exchange(code, verifier) };
 }
 
