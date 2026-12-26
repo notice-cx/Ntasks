@@ -705,11 +705,12 @@ Cloudflare's rate limiting binding, answer `429` once reached:
   minute from one address (`SIGN_IN_LIMIT`). On `/api/access` and the paths
   under it, except `/api/access/return`, and on `/api/workspaces`, a request
   whose bearer token is valid counts against its sender instead: the service
-  credential, the agent of one person, or the person who signed in to a
-  connected app. Each takes about 30 a minute of its own, so one server that
-  holds the credentials of several workspaces does not use up one allowance
-  for all of them. A token that is unknown, expired or revoked counts against
-  the address, as a request with no token or with a browser's session does.
+  credential, the agent of one person, or one person in one connected app.
+  Each takes about 30 a minute of its own, so one server that holds the
+  credentials of several workspaces does not use up one allowance for all of
+  them, and neither does a person who uses several connected apps. A token
+  that is unknown, expired or revoked counts against the address, as a
+  request with no token or with a browser's session does.
 - Agent registration takes about 3 requests a minute from one address
   (`REGISTER_ADDRESS_LIMIT`), and about 10 a minute from all addresses
   together (`REGISTER_LIMIT`). A registration refused for its address does

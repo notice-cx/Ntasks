@@ -154,6 +154,16 @@ function isSenderPath(pathname: string): boolean {
   return pathname === WORKSPACES_API || pathname === ACCESS_API || pathname.startsWith(`${ACCESS_API}/`);
 }
 
+/**
+ * What a request with a valid token counts under. An agent's id names its
+ * client already; a person's is the same in every connected app, so the app
+ * is added, and one busy app leaves the person's others their own allowance.
+ */
+function senderKey(principal: Principal): string {
+  const app = principal.kind === 'person' ? principal.app : undefined;
+  return app === undefined ? principal.id : `${principal.id}:${app.clientId}`;
+}
+
 /** Answers a sign-in path, or returns null when the path is not one. */
 export async function handleAccess(request: Request, env: AccessEnv): Promise<Response | null> {
   const url = new URL(request.url);
@@ -173,7 +183,7 @@ export async function handleAccess(request: Request, env: AccessEnv): Promise<Re
   // One with no token, or with a token refused here, counts against its address.
   const byToken =
     forSender && typeof bearerToken(request.headers) === 'string' ? await verifyRequest(request, env) : null;
-  const { success } = await env.SIGN_IN_LIMIT.limit({ key: byToken?.ok ? byToken.principal.id : address });
+  const { success } = await env.SIGN_IN_LIMIT.limit({ key: byToken?.ok ? senderKey(byToken.principal) : address });
   if (!success) return json({ error: 'rate_limited' }, 429, { 'retry-after': '60' });
   try {
     if (forSender) {
