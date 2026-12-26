@@ -746,7 +746,7 @@ const failureWords = (error: unknown, id: string) =>
  * answer that arrives after it says so there, with the name of its own.
  */
 export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void) => void {
-  const { rememberWorkspace } = useTasksApi();
+  const { rememberWorkspace, answerOrigin } = useTasksApi();
   const client = useQueryClient();
   const queue = useAnswerQueue();
   const refresh = useTaskRefresh();
@@ -761,7 +761,7 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
       const retryKey = newRequestId();
       const givenAt = Date.now();
       const signedIn = () =>
-        rememberWorkspace === false ? undefined : client.getQueryData<Account>(ACCOUNT_KEY)?.name;
+        rememberWorkspace === false ? undefined : client.getQueryData<Account>(ACCOUNT_KEY)?.userId;
       const giver = signedIn();
       toastCount += 1;
       const toastId = `answer-${toastCount}`;
@@ -779,8 +779,10 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
         givenAt,
         // An answer can be given before the account is read, so who gave it is asked again as the page closes.
         keep: () => {
-          const person = giver ?? signedIn();
-          return person ? { person, workspace: place, answer: captured, retryKey, givenAt } : undefined;
+          const userId = giver ?? signedIn();
+          return userId && answerOrigin
+            ? { origin: answerOrigin, userId, workspace: place, answer: captured, retryKey, givenAt }
+            : undefined;
         },
         onSent: () => {
           toast.dismiss(toastId);
@@ -798,7 +800,7 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
         onUndo: () => toast.dismiss(toastId),
       });
     },
-    [rememberWorkspace, client, queue, refresh, isOpen, send, failed, workspaceId, name],
+    [rememberWorkspace, answerOrigin, client, queue, refresh, isOpen, send, failed, workspaceId, name],
   );
 }
 
@@ -808,19 +810,19 @@ export function useInboxAnswer(): (answer: InboxAnswer, onConfirmed?: () => void
  * showed when it was given. One that does not says so, with its task.
  */
 export function useKeptAnswers(): void {
-  const { rememberWorkspace } = useTasksApi();
+  const { rememberWorkspace, answerOrigin } = useTasksApi();
   const queue = useAnswerQueue();
   const refresh = useTaskRefresh();
   const { isOpen, send, failed } = useAnswerSending();
   // Sample data can share this browser's storage with a real sign-in, and its account is read elsewhere on the page.
   const remember = rememberWorkspace !== false;
   const account = useAccount(remember).data;
-  const person = remember ? account?.name : undefined;
+  const userId = account?.userId;
   useEffect(() => {
-    if (!person) return;
+    if (!remember || !account) return;
     const resend = (kept: KeptAnswer) => {
       const { answer, workspace, retryKey, givenAt } = kept;
-      if (Date.now() - givenAt > KEEP_ANSWER_MS) {
+      if (Date.now() - givenAt >= KEEP_ANSWER_MS) {
         failed(answer, workspace, 'Answer not sent', true);
         return;
       }
@@ -837,8 +839,8 @@ export function useKeptAnswers(): void {
         onFailed: (error) => failed(answer, workspace, failureWords(error, answer.id), true),
       });
     };
-    for (const kept of takeAnswers(person)) resend(kept);
-  }, [person, queue, refresh, isOpen, send, failed]);
+    for (const kept of takeAnswers(answerOrigin, userId)) resend(kept);
+  }, [remember, account, answerOrigin, userId, queue, refresh, isOpen, send, failed]);
 }
 
 /**

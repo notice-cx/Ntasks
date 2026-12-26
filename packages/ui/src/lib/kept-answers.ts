@@ -19,8 +19,9 @@ const STORAGE_PREFIX = 'ntasks.answer.';
 export const KEEP_ANSWER_MS = 6 * 24 * 60 * 60_000;
 
 export interface KeptAnswer {
-  /** Who gave it, as the account names them. Nobody else's sign-in sends it. */
-  person: string;
+  /** Both are required. Older entries named only a person and cannot be safely replayed. */
+  origin: string;
+  userId: string;
   workspace: { workspaceId: string; name: string };
   answer: InboxAnswer;
   retryKey: string;
@@ -32,9 +33,11 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 function isKept(row: unknown): row is KeptAnswer {
   return (
     isRecord(row) &&
-    typeof row.person === 'string' &&
+    typeof row.origin === 'string' &&
+    typeof row.userId === 'string' &&
     typeof row.retryKey === 'string' &&
     typeof row.givenAt === 'number' &&
+    Number.isFinite(row.givenAt) &&
     isRecord(row.workspace) &&
     typeof row.workspace.workspaceId === 'string' &&
     typeof row.workspace.name === 'string' &&
@@ -79,12 +82,17 @@ export function forgetAnswers(answers: readonly KeptAnswer[]): void {
 }
 
 /** Takes this person's kept answers out of the browser, in the order they were given. */
-export function takeAnswers(person: string): KeptAnswer[] {
+export function takeAnswers(origin: string | undefined, userId: string | undefined): KeptAnswer[] {
   const theirs = withStorage((storage) =>
     Object.keys(storage)
       .filter((key) => key.startsWith(STORAGE_PREFIX))
-      .flatMap((key) => readAnswer(storage, key) ?? [])
-      .filter((row) => row.person === person)
+      .flatMap((key) => {
+        const row = readAnswer(storage, key);
+        if (row && row.origin === origin && row.userId === userId && row.retryKey === key.slice(STORAGE_PREFIX.length))
+          return [row];
+        if (!row || Date.now() - row.givenAt >= KEEP_ANSWER_MS) storage.removeItem(key);
+        return [];
+      })
       .sort((a, b) => a.givenAt - b.givenAt || a.turn - b.turn),
   );
   forgetAnswers(theirs ?? []);

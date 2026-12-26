@@ -1827,8 +1827,8 @@ describe('an answer to an approval that gates a pull request', () => {
     github.mergeables.set(`${REPOSITORY}#58`, {});
     github.mergeables.set(`${REPOSITORY}#59`, { mergeStateStatus: 'CLEAN' });
     github.changeAnswersBreak = true;
-    expect(await turnOnAutoMerge('installation-token-1', REPOSITORY, 58)).toBe(UNCONFIRMED);
-    expect(await turnOnAutoMerge('installation-token-1', REPOSITORY, 59)).toBe(UNCONFIRMED);
+    expect(await turnOnAutoMerge('installation-token-1', REPOSITORY, 58, () => true)).toBe(UNCONFIRMED);
+    expect(await turnOnAutoMerge('installation-token-1', REPOSITORY, 59, () => true)).toBe(UNCONFIRMED);
     // GitHub made both changes; only their answers were lost.
     expect(github.autoMerges.map((entry) => entry.pull)).toEqual([`${REPOSITORY}#58`]);
     expect(github.merges.map((entry) => entry.pull)).toEqual([`${REPOSITORY}#59`]);
@@ -1845,7 +1845,7 @@ describe('an answer to an approval that gates a pull request', () => {
     }
   }
 
-  it('turns on auto-merge and posts the comment once when the store stops before GitHub answers', async () => {
+  it('posts one comment without merging a later revision after a store restart', async () => {
     const { owner } = await installed();
     github.mergeables.set(`${REPOSITORY}#60`, {});
     const { projectId, gate } = await approvalFor(60);
@@ -1859,9 +1859,11 @@ describe('an answer to an approval that gates a pull request', () => {
     expect((await taskOf(projectId, gate)).close?.resolution).toBe('done');
     expect([github.autoMerges, github.comments, await recorded(projectId, gate)]).toEqual([[], [], []]);
 
+    github.mergeables.set(`${REPOSITORY}#60`, { head: 'b'.repeat(40), mergeStateStatus: 'CLEAN' });
     await alarmAfter(2);
     await alarmAfter(3);
-    expect(github.autoMerges).toEqual([{ pull: `${REPOSITORY}#60`, method: 'SQUASH' }]);
+    expect([github.autoMerges, github.merges]).toEqual([[], []]);
+    expect(github.comments[0]?.body).toContain('could not confirm');
     expect(github.comments.map((comment) => comment.pull)).toEqual([`${REPOSITORY}#60`]);
     expect(await recorded(projectId, gate)).toHaveLength(1);
   });
@@ -1887,23 +1889,38 @@ describe('an answer to an approval that gates a pull request', () => {
     expect(more).toEqual([]);
   });
 
-  it('tries for a day while GitHub does not answer, then records that nothing was posted', async () => {
+  it('respects a maintainer switching auto-merge off after GitHub lost the reply', async () => {
     const { owner } = await installed();
-    github.mergeables.set(`${REPOSITORY}#62`, {});
+    github.mergeables.set(`${REPOSITORY}#64`, {});
+    const { projectId, gate } = await approvalFor(64);
+    github.changeAnswersLost = true;
+    expect((await inWorkspace(owner, 'POST', `/api/gates/${gate}/resolve`, { projectId })).status).toBe(200);
+    expect(github.autoMerges).toHaveLength(1);
+    github.autoMerges.length = 0;
+    github.changeAnswersLost = false;
+    await alarmAfter(2);
+    expect([github.autoMerges, github.merges]).toEqual([[], []]);
+    expect(github.comments).toHaveLength(1);
+    expect(github.comments[0]?.body).toContain('could not confirm');
+  });
+
+  it('stops before any new GitHub action after one day, even if GitHub recovers', async () => {
+    const { owner } = await installed();
+    github.mergeables.set(`${REPOSITORY}#62`, { mergeStateStatus: 'CLEAN' });
     const { projectId, gate } = await approvalFor(62);
     github.beforeAnswer = () => new Response(null, { status: 502 });
     expect((await inWorkspace(owner, 'POST', `/api/gates/${gate}/resolve`, { projectId })).status).toBe(200);
     await alarmAfter(23 * 60);
     expect(await recorded(projectId, gate)).toHaveLength(1);
+    github.beforeAnswer = null;
     await alarmAfter(25 * 60);
     expect(await recorded(projectId, gate)).toEqual([
       expect.stringContaining('Ntasks tries again'),
-      expect.stringContaining(`Posted nothing on ${REPOSITORY}#62`),
+      expect.stringContaining('stopped trying to reach GitHub after one day'),
     ]);
 
-    github.beforeAnswer = null;
     await alarmAfter(26 * 60);
-    expect([github.autoMerges, github.comments]).toEqual([[], []]);
+    expect([github.autoMerges, github.merges, github.comments]).toEqual([[], [], []]);
   });
 
   it('posts only the newest answer when GitHub missed the one before it', async () => {

@@ -90,5 +90,5 @@ export function connect(apiOrigin: string | undefined, source: () => TokenSource
         throw new Error('Could not reach Ntasks. Check your connection and try again.', { cause: error });
       throw error;
     }
-  });
+  }, apiOrigin ?? window.location.origin);
 }

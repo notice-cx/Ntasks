@@ -291,10 +291,12 @@ go one at a time, in the order they were given, except that opening another
 workspace sends the ones still in their Undo window at once, and leaving the
 page sends every one not sent yet (`src/lib/answer-queue.ts`). An answer never
 goes before an earlier one to the same task. The browser keeps each answer the
-server had not confirmed when the page closed, for up to six days, and the next
-visit by the same person sends it again with the same retry key, so one that
-had arrived is recorded once (`src/lib/kept-answers.ts`). An API with
-`rememberWorkspace: false` keeps none.
+server had not confirmed when the page closed. The same person on the same
+server can resume it for six days, with the same retry key so an answer that
+arrived is recorded once. The next signed-in visit removes expired entries and
+older entries without a server or account ID (`src/lib/kept-answers.ts`).
+Custom APIs must supply a stable `answerOrigin` and account `userId` to
+resume answers. An API with `rememberWorkspace: false` keeps none.
 
 A write made offline fails at once and the form keeps what was typed. None
 waits for the connection, since another workspace could be open by then.

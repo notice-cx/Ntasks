@@ -1038,10 +1038,11 @@ Ntasks keeps the answer until GitHub confirms it. When GitHub does not
 answer, or the store stops before it does, the store tries again after 1, 5,
 15 and 60 minutes, then every hour, for a day from the answer. After a first
 attempt GitHub did not confirm, a comment by `service:GitHub` says that
-Ntasks tries again, and another records what the last attempt came to. Each
-new attempt reads the pull request first, and its comments when one may have
-been posted, so auto-merge is not turned on twice and the answer is not
-posted twice. A newer answer to the same approval takes the place of one
+Ntasks tries again, and another records what the last attempt came to. Only
+the original attempt can ask GitHub to merge or enable auto-merge, for
+the exact commit it just read. Retries check the result and look for an
+existing comment before posting. If the original attempt stopped before a
+merge request, check the pull request and merge it on GitHub if appropriate. A newer answer to the same approval takes the place of one
 GitHub has not confirmed.
 
 ## Agent statistics

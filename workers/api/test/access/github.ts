@@ -44,6 +44,7 @@ export interface StandInPull {
 
 /** A pull request an approval gates, as the stand-in's GraphQL API answers it, by `owner/name#number`. */
 export interface StandInMergeable {
+  readonly head?: string;
   /** OPEN unless a test names another. */
   readonly state?: 'OPEN' | 'MERGED' | 'CLOSED';
   /** GitHub's merge state: BLOCKED, as while required checks run, unless a test names another. */
@@ -210,6 +211,7 @@ function mergeAnswer(calls: GitHubCalls, query: string, variables: Record<string
               ? null
               : {
                   id: nodeIdOf(pull),
+                  headRefOid: found.head ?? 'a'.repeat(40),
                   state: found.state ?? 'OPEN',
                   isDraft: false,
                   isInMergeQueue: false,
@@ -225,6 +227,11 @@ function mergeAnswer(calls: GitHubCalls, query: string, variables: Record<string
   if (changed === undefined) return null;
   if (calls.readOnly) return forbidden();
   const pull = String(variables.id).replace(/^PR_/u, '');
+  if (
+    !query.includes('expectedHeadOid: $head') ||
+    variables.head !== (calls.mergeables.get(pull)?.head ?? 'a'.repeat(40))
+  )
+    return forbidden();
   const method = typeof variables.method === 'string' ? variables.method : null;
   (changed === 'mergePullRequest' ? calls.merges : calls.autoMerges).push({ pull, method });
   if (calls.changeAnswersLost) throw new TypeError('no answer came');

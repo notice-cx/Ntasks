@@ -486,6 +486,7 @@ const PULL_TO_MERGE = `query ($owner: String!, $name: String!, $number: Int!) {
     rebaseMergeAllowed
     pullRequest(number: $number) {
       id
+      headRefOid
       state
       isDraft
       isInMergeQueue
@@ -496,12 +497,12 @@ const PULL_TO_MERGE = `query ($owner: String!, $name: String!, $number: Int!) {
   }
 }`;
 
-const ENABLE_AUTO_MERGE = `mutation ($id: ID!, $method: PullRequestMergeMethod) {
-  enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: $method }) { clientMutationId }
+const ENABLE_AUTO_MERGE = `mutation ($id: ID!, $head: GitObjectID!, $method: PullRequestMergeMethod) {
+  enablePullRequestAutoMerge(input: { pullRequestId: $id, expectedHeadOid: $head, mergeMethod: $method }) { clientMutationId }
 }`;
 
-const MERGE_NOW = `mutation ($id: ID!, $method: PullRequestMergeMethod!) {
-  mergePullRequest(input: { pullRequestId: $id, mergeMethod: $method }) { clientMutationId }
+const MERGE_NOW = `mutation ($id: ID!, $head: GitObjectID!, $method: PullRequestMergeMethod!) {
+  mergePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head, mergeMethod: $method }) { clientMutationId }
 }`;
 
 /** The merge states in which GitHub can merge a pull request now, where it refuses to turn on auto-merge. */
@@ -513,7 +514,7 @@ const MERGEABLE_NOW = new Set(['CLEAN', 'HAS_HOOKS', 'UNSTABLE']);
  * merge it at once and did; `already`, its auto-merge was on or it was in the
  * queue; `merged-before` or `closed`, there was nothing left to merge; or why
  * GitHub refused; RETRY when it gave no answer before anything was asked to
- * change, and UNCONFIRMED when the change was sent and its answer never came.
+ * change, and UNCONFIRMED when we cannot establish the result of a change.
  */
 export type AutoMerge =
   'on' | 'merged' | 'already' | 'merged-before' | 'closed' | GitHubRefusal | typeof RETRY | typeof UNCONFIRMED;
@@ -529,7 +530,12 @@ export const UNCONFIRMED = 'unconfirmed';
  * would merge it. The merge method is squash, else a merge commit, else
  * rebase, whichever the repository allows first; a merge queue uses its own.
  */
-export async function turnOnAutoMerge(token: string, repository: string, number: number): Promise<AutoMerge> {
+export async function turnOnAutoMerge(
+  token: string,
+  repository: string,
+  number: number,
+  mayMerge: () => boolean,
+): Promise<AutoMerge> {
   const [owner = '', name = ''] = repository.split('/');
   const read = await graphql(token, PULL_TO_MERGE, { owner, name, number });
   if (read === RETRY || !('data' in read)) return read;
@@ -541,6 +547,9 @@ export async function turnOnAutoMerge(token: string, repository: string, number:
   if (state === 'MERGED') return 'merged-before';
   if (state === 'CLOSED') return 'closed';
   if (at(pull, 'autoMergeRequest') || at(pull, 'isInMergeQueue') === true) return 'already';
+  const head = at(pull, 'headRefOid');
+  // Only the original attempt can request a merge, and only for the commit we just read.
+  if (typeof head !== 'string' || !head || !mayMerge()) return UNCONFIRMED;
   if (at(pull, 'isDraft') === true) return refusalOf('The pull request is a draft, and GitHub merges no draft');
   const queue = at(pull, 'isMergeQueueEnabled') === true;
   const method =
@@ -553,8 +562,8 @@ export async function turnOnAutoMerge(token: string, repository: string, number:
           : 'SQUASH';
   const now = !queue && MERGEABLE_NOW.has(String(at(pull, 'mergeStateStatus')));
   const changed = now
-    ? await graphql(token, MERGE_NOW, { id, method })
-    : await graphql(token, ENABLE_AUTO_MERGE, { id, method: queue ? null : method });
+    ? await graphql(token, MERGE_NOW, { id, head, method })
+    : await graphql(token, ENABLE_AUTO_MERGE, { id, head, method: queue ? null : method });
   if (changed === RETRY) return UNCONFIRMED;
   if (!('data' in changed)) return changed;
   // Only an answer that names the change confirms it.

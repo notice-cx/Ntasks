@@ -333,7 +333,8 @@ describe('the Undo window', () => {
     const leave = () => window.dispatchEvent(new Event('pagehide'));
 
     const answered = (id: string, words: string, givenAt: number): KeptAnswer => ({
-      person: 'Jordan Lee',
+      origin: 'https://tasks.test',
+      userId: 'jordan',
       workspace: { workspaceId: 'one', name: 'Example' },
       answer: { id, title: id, project: 'web', kind: 'answer', text: words },
       retryKey: `key-${words}`,
@@ -360,7 +361,9 @@ describe('the Undo window', () => {
       return { give, sent, finish, detach: queue.attach(window) };
     }
     const keptWords = () =>
-      takeAnswers('Jordan Lee').map(({ answer }) => (answer.kind === 'answer' ? answer.text : answer.kind));
+      takeAnswers('https://tasks.test', 'jordan').map(({ answer }) =>
+        answer.kind === 'answer' ? answer.text : answer.kind,
+      );
 
     it('sends an answer an earlier page kept before a newer one to its task, and drops neither', async () => {
       const { give, sent, finish, detach } = visit();

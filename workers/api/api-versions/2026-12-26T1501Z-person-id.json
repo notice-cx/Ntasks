@@ -1,0 +1,7 @@
+{
+  "added": "A signed-in person's stable `userId` in `GET /api/access/me` and `PATCH /api/access/me`",
+  "routes": {
+    "GET /api/access/me": { "userId": "absent|string" },
+    "PATCH /api/access/me": { "userId": "string" }
+  }
+}

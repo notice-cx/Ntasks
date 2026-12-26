@@ -1495,14 +1495,14 @@ function describe(principal: Principal): Record<string, unknown> {
             scopes: reach.scopes,
           },
         };
-  const zone = principal.kind === 'person' ? { timeZone: principal.timeZone ?? null } : {};
+  const person = principal.kind === 'person' ? { userId: principal.userId, timeZone: principal.timeZone ?? null } : {};
   return {
     kind: principal.kind,
     name: principal.name,
     deploymentAdmin,
     projects,
     ...(allAreas.length === 0 ? {} : { allAreas }),
-    ...zone,
+    ...person,
     ...app,
   };
 }

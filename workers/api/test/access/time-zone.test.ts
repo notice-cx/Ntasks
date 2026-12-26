@@ -16,7 +16,8 @@ describe("a person's time zone", () => {
     const browser = new Browser();
     await browser.signInAsOwner();
     await me(browser, 'PATCH', { timeZone: null });
-    expect((await me(browser)).body).toMatchObject({ kind: 'person', timeZone: null });
+    const person = (await me(browser)).body;
+    expect(person).toMatchObject({ kind: 'person', userId: expect.any(String), timeZone: null });
 
     expect(await me(browser, 'PATCH', { timeZone: 'America/Los_Angeles' })).toMatchObject({
       status: 200,
@@ -26,7 +27,7 @@ describe("a person's time zone", () => {
     // Another browser signed in to the same account reads the same zone.
     const other = new Browser();
     await other.signInAsOwner();
-    expect((await me(other)).body).toMatchObject({ timeZone: 'America/Los_Angeles' });
+    expect((await me(other)).body).toMatchObject({ userId: person.userId, timeZone: 'America/Los_Angeles' });
 
     expect(await me(browser, 'PATCH', { timeZone: null })).toMatchObject({ status: 200, body: { timeZone: null } });
     expect((await me(other)).body).toMatchObject({ timeZone: null });
