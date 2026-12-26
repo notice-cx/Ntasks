@@ -7,6 +7,7 @@
  * holder rename.
  */
 import type { WorkspaceRole } from '../workspaces.ts';
+import { endUnapproved } from './grants.ts';
 import { appReference } from './protocol.ts';
 
 export interface Member {
@@ -276,17 +277,10 @@ export async function removeMember(
            AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2)`,
       )
       .bind(workspaceId, userId, appReference('')),
-    // Their tokens for this workspace's apps go too, so allowing an app again
-    // after they rejoin starts from the scopes they allow then.
-    ...['auth_oauth_access_token', 'auth_oauth_refresh_token'].map((table) =>
-      db
-        .prepare(
-          `UPDATE ${table} SET revoked = ?3 WHERE user_id = ?2 AND revoked IS NULL
-             AND client_id IN (SELECT client_id FROM auth_oauth_client WHERE reference_id = ?4 || ?1)
-             AND NOT EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id = ?1 AND user_id = ?2)`,
-        )
-        .bind(workspaceId, userId, now, appReference('')),
-    ),
+    // Whatever holds no approval now loses its tokens and sign-in codes in the
+    // same step: a device that renews while the person, back in the workspace,
+    // allows the client again would otherwise get tokens that work.
+    ...endUnapproved(db, userId),
   ]);
   if ((removed?.meta.changes ?? 0) > 0) return 'removed';
   const still = await db

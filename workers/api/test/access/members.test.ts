@@ -241,7 +241,10 @@ describe('removing a member', () => {
     await invited(owner, kept, 'person-2106');
     const person = await admitted(2106);
     const personId = await idOf(2106);
-    const { tokens } = await connectAgent(person, [areaChoice(left, leftProject), areaChoice(kept, keptProject)]);
+    const { client, tokens } = await connectAgent(person, [
+      areaChoice(left, leftProject),
+      areaChoice(kept, keptProject),
+    ]);
     const agent = tokens.access_token;
     const projectsOf = (answer: Answer) => (answer.body.projects as { projectId: string }[]).map((p) => p.projectId);
     expect(projectsOf(await as(person, 'GET', '/api/tasks/projects', { workspace: left }))).toEqual([leftProject]);
@@ -254,6 +257,7 @@ describe('removing a member', () => {
     expect(await workspacesOf(person)).toEqual([{ workspaceId: kept, name: 'Kept', role: 'member' }]);
     expect(projectsOf(await as(person, 'GET', '/api/tasks/projects', { workspace: kept }))).toEqual([keptProject]);
     expect(projectsOf(await withToken(agent, '/api/tasks/projects', kept))).toEqual([keptProject]);
+    expect((await client.refresh(tokens.refresh_token ?? '')).status).toBe(200);
     const grants = await env.DB.prepare(
       'SELECT workspace_id FROM access_agent_area_grants WHERE user_id = ? ORDER BY workspace_id',
     )
