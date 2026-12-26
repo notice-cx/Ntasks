@@ -165,14 +165,15 @@ function AgentRow({
  * named; another's are counted, since only their ids are known here.
  */
 function Reach({ reach, areas }: { reach: readonly AgentReach[]; areas: readonly TaskArea[] }) {
-  const { workspaces } = useWorkspace();
+  const { workspace: open, workspaces } = useWorkspace();
   if (reach.length === 0) return <p className="m-0 ps-7.5 text-meta text-ink-3">No Areas</p>;
   return (
     <ul className="m-0 grid list-none grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 p-0 ps-7.5 pe-2 text-meta text-ink-2 max-sm:flex max-sm:flex-col max-sm:gap-y-2">
       {reach.map(({ workspaceId, access, areaIds }) => {
         const { words, Icon } = ACCESS[access];
         const workspace = workspaces.find((row) => row.workspaceId === workspaceId);
-        const named = areas.filter((area) => areaIds?.includes(area.areaId));
+        // Workspaces restored from one backup share Area ids, and each names its Areas itself.
+        const named = workspaceId === open.workspaceId ? areas.filter((area) => areaIds?.includes(area.areaId)) : [];
         const unnamed = (areaIds?.length ?? 0) - named.length;
         return (
           // On a phone the facts follow each other and wrap, so no name is cut to fit a column.

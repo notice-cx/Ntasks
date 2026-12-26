@@ -22,6 +22,13 @@ async function askToEnd(name: string): Promise<HTMLElement> {
   return screen.findByRole('group', { name: `End access for ${name}` });
 }
 
+/** Expects the keyboard to go on from the list, not from the top of the page, once a row that held it is gone. */
+async function expectFocusInList(): Promise<void> {
+  const list = screen.getByRole('list', { name: 'Agents' }).closest('[tabindex="-1"]');
+  expect(list).not.toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(list));
+}
+
 const press = (scope: HTMLElement, name: string) => fireEvent.click(within(scope).getByRole('button', { name }));
 
 describe('agents on the Settings page', () => {
@@ -70,6 +77,18 @@ describe('agents on the Settings page', () => {
     expect((await agentRow('c-none')).textContent).toContain('No Areas');
   });
 
+  it('names no Area of another workspace, even one with the id of an Area here', async () => {
+    const [example, labs] = fixtureWorkspaces(NOW);
+    const allowed = { name: 'Codex', approvedAt: new Date(NOW).toISOString() };
+    const reach = [{ workspaceId: labs!.workspaceId, access: 'read' as const, areaIds: ['p-docs'] }];
+    renderApp(
+      TAB,
+      createFixtureTasksApi({ workspaces: [example!, labs!], agents: [{ ...allowed, clientId: 'c-restored', reach }] }),
+    );
+    const line = within(await agentRow('c-restored')).getByRole('listitem').textContent;
+    expect(line).toMatch(/Example Labs1 Area$/);
+  });
+
   it('ends one agent after saying what that does, and leaves the others', async () => {
     const { api } = renderApp(TAB);
     const step = await askToEnd('Codex');
@@ -82,10 +101,7 @@ describe('agents on the Settings page', () => {
     expect(await screen.findByText('Ended access for Codex')).toBeTruthy();
     expect((await api.agents()).map((agent) => agent.clientId)).toEqual(['c-example-claude', 'c-example-reporter']);
     expect(rowOf('c-example-claude')).not.toBeNull();
-    // The keyboard goes on from the list, not from the top of the page.
-    const list = screen.getByRole('list', { name: 'Agents' }).closest('[tabindex="-1"]');
-    expect(list).not.toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(list));
+    await expectFocusInList();
   });
 
   it('starts the step on Cancel, and Escape returns to the button that opened it', async () => {
@@ -138,6 +154,7 @@ describe('agents on the Settings page', () => {
     await api.revokeAgent('c-example-codex');
     press(step, 'End access');
     await waitFor(() => expect(rowOf('c-example-codex')).toBeNull());
+    await expectFocusInList();
   });
 
   it('says that an agent ended when only the answer was lost', async () => {
