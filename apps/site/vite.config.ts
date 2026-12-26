@@ -69,7 +69,9 @@ function landing(): Plugin {
       const guide = guides.find(({ file }) => normalizePath(filename).endsWith('/' + file));
       const { title, description } = guide ?? { title: SITE_TITLE, description: DESCRIPTION };
       const header = read('apps/site/partials/header.html').toString();
-      const page = withStatcounter(html)
+      // Keep third-party scripts out of the workspace where visitors can enter task details.
+      const demo = normalizePath(filename).endsWith('/demo/index.html');
+      const page = (demo ? html : withStatcounter(html))
         .replace('<!--theme-->', read('apps/site/partials/theme.html').toString())
         .replace(
           '<!--site-header-->',

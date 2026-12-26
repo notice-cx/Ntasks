@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { HashRouter } from 'react-router-dom';
 import { NtasksApp } from '@notice-cx/ntasks-ui';
 import { createFixtureTasksApi } from '@notice-cx/ntasks-ui/fixture';
-import { sampleWorkspace } from '../../../packages/ui/src/api/fixture-data';
+import { FIXTURE_USER, fixtureWorkspaces, sampleWorkspace } from '../../../packages/ui/src/api/fixture-data';
 import '@notice-cx/ntasks-ui/styles.css';
 import '../../web/src/home.css';
 import '@fontsource-variable/stack-sans-notch/index.css';
@@ -10,13 +10,15 @@ import './tokens.css';
 import './demo.css';
 
 const seed = sampleWorkspace();
-const api = {
-  ...createFixtureTasksApi({ seed, rules: true }),
-  rememberWorkspace: false,
-  async connectGitHub(): Promise<never> {
-    throw new Error('Connect GitHub in your own workspace. This demo uses sample data.');
-  },
-};
+// A member can answer requests and edit tasks but can't configure real-world integrations.
+const workspaces = fixtureWorkspaces(Date.now(), seed);
+for (const workspace of workspaces) {
+  workspace.role = 'member';
+  workspace.members = workspace.members.map((member) =>
+    member.userId === FIXTURE_USER.userId ? { ...member, role: 'member' } : member,
+  );
+}
+const api = { ...createFixtureTasksApi({ workspaces, rules: true }), rememberWorkspace: false };
 
 // Keep app navigation on the static demo page, including Back and reload.
 if (!location.hash) {

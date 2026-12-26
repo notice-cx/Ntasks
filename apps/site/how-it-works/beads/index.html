@@ -69,7 +69,7 @@
       <section class="how-row">
         <h2>What carried over?</h2>
         <div>
-          <p>The <a href="https://github.com/gastownhall/beads">Beads</a> dependency graph is the idea behind the <a href="/how-it-works/">map example</a>. Saving directions can start immediately. Testing has to wait for both the directions and the map.</p>
+          <p>The <a href="https://github.com/gastownhall/beads">Beads</a> dependency graph is the idea behind the <a href="/how-it-works/#decision">sign-in example</a>. Updating the form and writing the guide both depend on the sign-in decision. Once you answer, both tasks can start.</p>
           <p>In Beads, <code>bd ready</code> lists work an agent can start. In Ntasks, the agent asks for the same thing with <code>list_tasks</code> and <code>ready: true</code>. It can then use <code>claim_task</code> to take responsibility for a task.</p>
           <p>We implemented the model independently. Beads uses Dolt to version its database. Ntasks keeps each workspace in its own SQLite database on Cloudflare. People use the web app and agents use MCP to work with the same tasks.</p>
           <a class="text-link" href="/docs/concepts#ntasks-and-beads">See the technical differences <svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></a>

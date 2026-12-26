@@ -26,6 +26,9 @@ test('the dev server serves the guides and the images on the site and social car
     await server.listen();
     const origin = server.resolvedUrls?.local[0];
     assert.ok(origin);
+    const demo = await fetch(new URL('/demo/', origin));
+    assert.equal(demo.status, 200);
+    assert.doesNotMatch(await demo.text(), /statcounter\.com/iu);
     for (const path of [
       '/',
       '/how-it-works/',
@@ -36,6 +39,7 @@ test('the dev server serves the guides and the images on the site and social car
     ]) {
       const page: URL = new URL(path, origin);
       const html = await (await fetch(page)).text();
+      if (path === '/') assert.match(html, /statcounter\.com/iu);
       if (path === '/how-it-works/') assert.match(html, /<title>How Ntasks works<\/title>/u);
       if (path === '/build/') assert.match(html, /<title>Build with Ntasks<\/title>/u);
       if (path === '/ntasks-vs-paperclip/') {
