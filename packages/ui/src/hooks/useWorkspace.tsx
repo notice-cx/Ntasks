@@ -11,7 +11,7 @@ import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
   AreaEdit,
   AreaServiceCredential,
-  ConnectedAgent,
+  AgentList,
   ConnectedApp,
   GitHubWebhook,
   GitHubWebhookSettings,
@@ -274,7 +274,7 @@ export function useRemoveApp() {
 
 const agentsRead = (api: TasksApi) => ({
   queryKey: AGENTS_KEY,
-  queryFn: ({ signal }: { signal: AbortSignal }): Promise<ConnectedAgent[]> => api.agents(signal),
+  queryFn: ({ signal }: { signal: AbortSignal }): Promise<AgentList> => api.agents(signal),
 });
 
 /** The agents the person signed in allowed, in every workspace. */
@@ -306,10 +306,10 @@ export function useRevokeAgent() {
       );
       // A read that began before the agent ended would still list it.
       await client.cancelQueries({ queryKey: AGENTS_KEY });
-      const agents = await client.fetchQuery({ ...agentsRead(api), staleTime: 0 }).catch(() => null);
-      if (agents?.some((agent) => agent.clientId === clientId)) return 'working';
+      const list = await client.fetchQuery({ ...agentsRead(api), staleTime: 0 }).catch(() => null);
+      if (list?.agents.some((agent) => agent.clientId === clientId)) return 'working';
       if (confirmed) return 'ended';
-      return agents === null ? 'unknown' : 'gone';
+      return list === null ? 'unknown' : 'gone';
     },
   });
 }

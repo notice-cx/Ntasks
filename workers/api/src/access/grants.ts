@@ -192,8 +192,18 @@ export interface ConnectedAgent {
   readonly allAreas?: readonly Omit<AgentAreaGrant, 'areaId'>[];
 }
 
-/** The agents a person approved and has not revoked. The connected apps they signed in to are listed with their workspace's apps (apps.ts). */
-export async function listAgents(db: D1Database, userId: string): Promise<ConnectedAgent[]> {
+/** At most this many agents are listed: the ones allowed last. */
+const AGENT_LIST_LIMIT = 200;
+
+/**
+ * The agents a person approved and has not revoked, and whether they approved
+ * `more` than are listed. The connected apps they signed in to are listed with
+ * their workspace's apps (apps.ts).
+ */
+export async function listAgents(
+  db: D1Database,
+  userId: string,
+): Promise<{ readonly agents: ConnectedAgent[]; readonly more: boolean }> {
   const { results } = await db
     .prepare(
       `SELECT k.client_id, c.name, c.uri, k.scopes, max(k.updated_at) AS approved_at,
@@ -201,7 +211,7 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
            FROM access_agent_area_grants g WHERE g.user_id = k.user_id AND g.client_id = k.client_id) AS grants
        FROM auth_oauth_consent k JOIN auth_oauth_client c ON c.client_id = k.client_id
        WHERE k.user_id = ? AND ${notAnApp('c.reference_id')}
-       GROUP BY k.client_id ORDER BY approved_at DESC LIMIT 200`,
+       GROUP BY k.client_id ORDER BY approved_at DESC LIMIT ${AGENT_LIST_LIMIT + 1}`,
     )
     .bind(userId)
     .all<{
@@ -212,7 +222,7 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
       approved_at: string;
       grants: string;
     }>();
-  return results.map((row) => {
+  const agents = results.slice(0, AGENT_LIST_LIMIT).map((row) => {
     const grants: AgentGrant[] = [];
     const allAreas: Omit<AgentAreaGrant, 'areaId'>[] = [];
     for (const { areaId, ...grant } of JSON.parse(row.grants) as AgentAreaGrant[]) {
@@ -229,6 +239,7 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
       ...(allAreas.length === 0 ? {} : { allAreas }),
     };
   });
+  return { agents, more: results.length > AGENT_LIST_LIMIT };
 }
 
 /**

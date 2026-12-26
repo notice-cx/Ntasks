@@ -42,6 +42,8 @@ To change the access level or connect another workspace, authorize the client ag
 
 In Ntasks, open **Settings → Agents**. It lists the agents you allowed in
 every workspace, with what each may do, in which Areas, and when you allowed it.
+If you allowed more than 200, it lists the 200 you allowed last and says that you
+have more. Older ones appear as you end access.
 
 1. Choose **End access** beside the agent. The date tells apart two agents of
    the same name, such as Claude Code on two computers.

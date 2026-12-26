@@ -44,25 +44,26 @@ export function AgentsSection() {
 }
 
 function AgentList({ takeFocus }: { takeFocus: () => void }) {
-  const agents = useAgents();
+  const list = useAgents();
   const catalog = useTaskAreas();
   /** The agent whose end got no answer, until the list is read again and shows whether it is there. */
   const [unsure, setUnsure] = useState<string | null>(null);
-  useEffect(() => setUnsure(null), [agents.dataUpdatedAt]);
-  if (agents.isError)
+  useEffect(() => setUnsure(null), [list.dataUpdatedAt]);
+  if (list.isError)
     return (
       <ReadFailed
         title={
           unsure === null ? "Couldn't load your agents" : `No answer from Ntasks. ${unsure} may still have access.`
         }
-        error={agents.error}
-        retrying={agents.isFetching}
-        onRetry={() => void agents.refetch()}
+        error={list.error}
+        retrying={list.isFetching}
+        onRetry={() => void list.refetch()}
       />
     );
   // Without the Areas' names a row counts them, so a catalog that failed still leaves every agent to end.
-  if (agents.isPending || catalog.isPending) return <PageSkeleton shape="list" />;
-  if (agents.data.length === 0)
+  if (list.isPending || catalog.isPending) return <PageSkeleton shape="list" />;
+  const { agents, more } = list.data;
+  if (agents.length === 0)
     return (
       <EmptyState
         icon={<Bot />}
@@ -77,24 +78,31 @@ function AgentList({ takeFocus }: { takeFocus: () => void }) {
       />
     );
   return (
-    <SettingsGroup>
-      <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Agents">
-        {agents.data.map((agent) => (
-          <AgentRow
-            key={agent.clientId}
-            agent={agent}
-            areas={catalog.data ?? []}
-            onOutcome={(outcome, name) => {
-              if (outcome === 'working') return;
-              if (outcome === 'ended') toast.success(`Ended access for ${name}`);
-              else if (outcome === 'gone') toast(`${name} is no longer in your list`);
-              else setUnsure(name);
-              takeFocus();
-            }}
-          />
-        ))}
-      </ul>
-    </SettingsGroup>
+    <>
+      {more ? (
+        <p className="m-0 mb-3 text-sm text-ink-2">
+          You have more agents than these {agents.length}. Older ones appear here as you end access.
+        </p>
+      ) : null}
+      <SettingsGroup>
+        <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Agents">
+          {agents.map((agent) => (
+            <AgentRow
+              key={agent.clientId}
+              agent={agent}
+              areas={catalog.data ?? []}
+              onOutcome={(outcome, name) => {
+                if (outcome === 'working') return;
+                if (outcome === 'ended') toast.success(`Ended access for ${name}`);
+                else if (outcome === 'gone') toast(`${name} is no longer in your list`);
+                else setUnsure(name);
+                takeFocus();
+              }}
+            />
+          ))}
+        </ul>
+      </SettingsGroup>
+    </>
   );
 }
 
