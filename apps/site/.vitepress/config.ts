@@ -106,6 +106,7 @@ export default defineConfig({
     logoLink: { link: '/', target: '_self' },
     nav: [
       { text: 'How it works', link: `${SITE_ORIGIN}/how-it-works/`, target: '_self', noIcon: true },
+      { text: 'Demo', link: `${SITE_ORIGIN}/demo/`, target: '_self', noIcon: true },
       { text: 'Docs', link: '/', activeMatch: '^/' },
       { text: 'Spec', link: `${SITE_ORIGIN}${SPEC_BASE}`, target: '_self', noIcon: true },
     ],

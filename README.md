@@ -26,8 +26,8 @@ In the web app, you can compare options and unblock several tasks with one
 answer. Ntasks can keep a task open until your tests pass, then show what
 shipped and whether it met your goal.
 
-[Try an agent handoff](https://ntasks.notice.cx/#see-it-work) ·
-[Try a decision](https://ntasks.notice.cx/#decision-example)
+[Open an unfinished task](https://ntasks.notice.cx/demo/?view=task) ·
+[Try a decision](https://ntasks.notice.cx/demo/)
 
 ## Pick up where the last agent stopped
 
@@ -64,7 +64,7 @@ tasks your answer unblocks. Choose **Email link only** and both agents
 see that choice when they pick up their tasks.
 
 <p align="center">
-  <a href="https://ntasks.notice.cx/#decision-example">
+  <a href="https://ntasks.notice.cx/demo/">
     <picture>
       <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/focus-phone-dark.webp">
       <source media="(max-width: 540px)" srcset="docs/images/focus-phone-light.webp">

@@ -2,7 +2,9 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "customConditions": ["ntasks-source"],
     "types": ["node", "vite/client"]
   },
-  "include": [".vitepress/**/*.ts", "protocol/.vitepress/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts", "src/**/*.ts", "test/**/*.ts", "vite.config.ts"]
+  "include": [".vitepress/**/*.ts", "protocol/.vitepress/**/*.ts", "lib/**/*.ts", "scripts/**/*.ts", "src", "test/**/*.ts", "vite.config.ts"]
 }

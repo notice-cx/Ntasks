@@ -44,6 +44,29 @@
   font-size: 16px;
   margin-top: 0;
 }
+.evidence {
+  padding: 4px 0;
+}
+.evidence ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.evidence li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.evidence li strong {
+  margin-left: auto;
+  font-size: 13px;
+}
+.evidence li .icon {
+  width: 16px;
+  height: 16px;
+}
 .review-paths .evidence li:last-child {
   border-bottom: 1px solid var(--border);
 }
@@ -158,6 +181,12 @@
 }
 .guide p code {
   overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .build-picture {
+    width: min(390px, 100%);
+    margin-inline: auto;
+  }
 }
 @media (max-width: 900px) {
   .review-paths {

@@ -1,0 +1,45 @@
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--ink);
+  font: 14px/1.5 var(--font-sans);
+}
+.demo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-inline: clamp(12px, 2vw, 32px);
+  min-height: 48px;
+  color: var(--ink-2);
+  background: var(--canvas);
+  border-bottom: 1px solid var(--border);
+}
+.demo-bar a {
+  color: var(--ink);
+  font-size: 18px;
+  text-decoration: none;
+}
+.demo-bar button {
+  background: none;
+  border: none;
+  color: var(--accent-text);
+  font: inherit;
+  font-weight: 550;
+  padding: 12px 0;
+  cursor: pointer;
+}
+.demo-bar :is(button, a):hover {
+  text-decoration: underline;
+}
+@media (max-width: 580px) {
+  .demo-bar {
+    font-size: 12px;
+  }
+  .demo-bar a {
+    font-size: 16px;
+  }
+  .hint {
+    display: none;
+  }
+}

@@ -882,7 +882,12 @@ function TaskPage({
             ) : task.issueType === 'epic' ? (
               <EpicBadge />
             ) : null}
-            <h1 className="m-0 text-task-title text-ink [overflow-wrap:anywhere] max-sm:text-page-title">
+            <h1
+              className={cn(
+                'm-0 text-task-title text-ink [overflow-wrap:anywhere]',
+                choices ? 'font-bold' : 'max-sm:text-page-title',
+              )}
+            >
               <LinkedText text={choices?.question.trim() || task.title} />
             </h1>
             {capabilities.rules === true && typeof reviewRuleId === 'string' && RULE_ID.test(reviewRuleId) ? (
