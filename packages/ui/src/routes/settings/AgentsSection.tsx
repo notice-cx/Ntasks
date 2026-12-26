@@ -87,6 +87,7 @@ function AgentList({ takeFocus }: { takeFocus: () => void }) {
             onOutcome={(outcome, name) => {
               if (outcome === 'working') return;
               if (outcome === 'ended') toast.success(`Ended access for ${name}`);
+              else if (outcome === 'gone') toast(`${name} is no longer in your list`);
               else setUnsure(name);
               takeFocus();
             }}

@@ -282,29 +282,34 @@ export function useAgents() {
   return useQuery({ ...agentsRead(useTasksApi()), staleTime: 15_000 });
 }
 
-/** How a try to end an agent came out. `unknown`: no answer came, and the list could not be read either. */
-export type EndedAgent = 'ended' | 'working' | 'unknown';
+/**
+ * How a try to end an agent came out. `gone`: the server did not say that it
+ * ended the agent, and the list no longer has it. `unknown`: the server did
+ * not say so, and the list could not be read.
+ */
+export type EndedAgent = 'ended' | 'gone' | 'working' | 'unknown';
 
 /**
- * Ends one agent, then reads the list again, which decides how it came out:
- * an answer can be lost after the server ended the agent, and an agent ended
- * in another tab is refused as unknown. So the page never says that an agent
- * has ended, or that it still works, without the server saying so.
+ * Ends one agent, then reads the list again: an answer can be lost after the
+ * server ended the agent. An agent missing from the list has not always
+ * ended. Another tab may have ended it, or signed in another person, whose
+ * list this then is.
  */
 export function useRevokeAgent() {
   const api = useTasksApi();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (clientId: string): Promise<EndedAgent> => {
-      const accepted = await api.revokeAgent(clientId).then(
+      const confirmed = await api.revokeAgent(clientId).then(
         () => true,
         () => false,
       );
       // A read that began before the agent ended would still list it.
       await client.cancelQueries({ queryKey: AGENTS_KEY });
       const agents = await client.fetchQuery({ ...agentsRead(api), staleTime: 0 }).catch(() => null);
-      if (agents === null) return accepted ? 'ended' : 'unknown';
-      return agents.some((agent) => agent.clientId === clientId) ? 'working' : 'ended';
+      if (agents?.some((agent) => agent.clientId === clientId)) return 'working';
+      if (confirmed) return 'ended';
+      return agents === null ? 'unknown' : 'gone';
     },
   });
 }
