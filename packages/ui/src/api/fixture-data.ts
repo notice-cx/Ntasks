@@ -664,6 +664,22 @@ export function fixtureSeed(nowMs: number, planning = false): FixtureSeed {
   return { projects, tasks, comments, fields, aliases: new Map() };
 }
 
+/** The workspace shared by the development app, screenshots and public demo. */
+export function sampleWorkspace() {
+  const now = Date.now();
+  const seed = fixtureSeed(now, true);
+  const reviewed = fixtureRule(now);
+  seed.rules = [reviewed.rule];
+  const task = taskAt(now);
+  const decision = { id: 'web-d4x1', type: 'blocks', title: null, status: null } as const;
+  seed.tasks.push(
+    reviewed.task,
+    task('web', 'web-p3s8', 'Update the sign-in form', { dependencies: [decision] }),
+    task('web', 'web-y7m4', 'Write the sign-in guide', { dependencies: [decision] }),
+  );
+  return seed;
+}
+
 /** Who signs in to the fixture API, as a member of a workspace. */
 export const FIXTURE_USER: WorkspaceMember = {
   userId: 'u-example-owner',

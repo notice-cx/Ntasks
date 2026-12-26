@@ -1,7 +1,8 @@
 # Website images and social assets
 
-The landing page shows Home, Goals, Projects and Live. The app captures
-come from the example workspace via `pnpm screenshots`.
+The landing page shows a decision in Waiting for you. How it works follows
+the sign-in project through delivery and its goal. The desktop and phone
+captures come from the demo’s sample workspace via `pnpm screenshots`.
 
 ## The climb
 
@@ -10,7 +11,7 @@ the solid part Claude Code finished, up to a green check mark, and the dotted
 part Codex carries on to the summit. `partials/climb.html` draws the trail,
 its stops and the names over the picture. Its coordinates are pixels of the
 1502 × 588 art, so the trail stays on the rock at every size. The trail
-starts behind the demo card and draws itself once when the page opens. With
+starts behind the app preview and draws itself once when the page opens. With
 reduced motion it is complete from the start.
 
 The art is the right side of `src/images/ridgeline.webp`, a Yosemite Valley
@@ -65,7 +66,7 @@ package’s agent marks.
 
 Keep `public/ntasks-intro.mp4`, the English captions in
 `public/ntasks-intro.vtt` and the transcript in `index.html` in sync.
-The browser loads the film when the visitor presses **Watch the handoff**.
+The browser loads the film when the visitor presses **Watch a handoff example**.
 
 ## README banner
 

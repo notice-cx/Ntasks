@@ -32,7 +32,7 @@ function optionName(option: ChoiceOption): string {
 }
 
 const RecommendedStar = ({ size = 12 }: { size?: number }) => (
-  <Star aria-hidden size={size} strokeWidth={2} className="shrink-0 text-ink-3" />
+  <Star aria-hidden size={size} strokeWidth={2} className="shrink-0 fill-current" />
 );
 
 /**
@@ -62,7 +62,7 @@ export function Segmented({
       role="group"
       aria-label={question}
       className={cn(
-        'inline-flex max-w-full overflow-hidden rounded-md bg-background inset-ring inset-ring-border',
+        'inline-flex max-w-full overflow-hidden rounded-md bg-accent-soft inset-ring inset-ring-accent/60',
         'max-sm:flex-wrap max-sm:gap-1.5 max-sm:overflow-visible max-sm:bg-transparent max-sm:inset-ring-0',
         className,
       )}
@@ -76,17 +76,19 @@ export function Segmented({
           aria-describedby={describedBy}
           data-choice-option={option.key}
           className={cn(
-            'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap ps-1.25 pe-2.25 text-meta font-medium text-ink outline-none',
-            'transition-colors duration-120 hover:bg-hover focus-visible:bg-hover focus-visible:inset-ring-2 focus-visible:inset-ring-accent',
+            'inline-flex h-6.5 items-center gap-1.5 whitespace-nowrap ps-1.25 pe-2.25 text-meta font-semibold text-accent-text outline-none',
+            'transition-colors duration-120 hover:bg-accent hover:text-on-accent focus-visible:inset-ring-2 focus-visible:inset-ring-accent',
             'disabled:pointer-events-none disabled:opacity-45',
-            index > 0 && 'shadow-[inset_1px_0_0_var(--border)]',
-            'max-sm:rounded-md max-sm:bg-background max-sm:shadow-none max-sm:inset-ring max-sm:inset-ring-border',
+            index > 0 && 'shadow-[inset_1px_0_0_var(--accent)]',
+            'max-sm:rounded-md max-sm:bg-accent-soft max-sm:shadow-none max-sm:inset-ring max-sm:inset-ring-accent/60',
             // On a phone a long label takes more lines rather than running past the screen.
             'max-sm:h-auto max-sm:min-h-7.5 max-sm:max-w-full max-sm:whitespace-normal max-sm:py-1 max-sm:text-start',
           )}
           onClick={() => onChoose(option.key)}
         >
-          <Kbd size="sm">{option.key.toUpperCase()}</Kbd>
+          <Kbd size="sm" className="text-accent-text">
+            {option.key.toUpperCase()}
+          </Kbd>
           {option.label}
           {option.recommended ? <RecommendedStar /> : null}
         </button>
@@ -96,9 +98,7 @@ export function Segmented({
 }
 
 /**
- * The decision card's options, one per line: key, label in 14 px semibold,
- * the detail under it in Text 3, and Recommended at the end of its line.
- * The selected option is ringed in Accent on Accent soft. Inside the list, a
+ * Each answer is a radio button with a letter shortcut. Inside the list, a
  * letter selects its option and ↑ ↓ move between them. `readOnly` draws the
  * options as the record of a choice already made: nothing to press, the
  * chosen one ringed and ticked.
@@ -132,7 +132,10 @@ export function OptionList({
           return (
             <li
               key={option.key}
-              className={cn(OPTION_BOX, optionRing(chosen))}
+              className={cn(
+                OPTION_BOX,
+                chosen ? 'bg-accent-soft inset-ring-2 inset-ring-accent' : 'inset-ring inset-ring-border',
+              )}
               data-choice-option={option.key}
               data-choice-chosen={chosen ? '' : undefined}
               aria-current={chosen ? 'true' : undefined}
@@ -172,15 +175,25 @@ export function OptionList({
             data-choice-option={option.key}
             className={cn(
               OPTION_BOX,
-              'transition-[background-color,box-shadow] duration-120',
+              'cursor-pointer shadow-raise transition-colors duration-120',
               'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
               'disabled:pointer-events-none disabled:opacity-45',
-              optionRing(selected),
-              !selected && 'hover:bg-hover',
+              selected
+                ? 'bg-accent text-on-accent'
+                : 'bg-accent-soft/70 text-accent-text inset-ring inset-ring-accent/60 hover:bg-accent-soft hover:inset-ring-2 hover:inset-ring-accent',
             )}
             onClick={() => onChange?.(option.key)}
           >
-            <OptionFace option={option} detailId={detailId} />
+            <span
+              aria-hidden
+              className={cn(
+                'mt-0.5 grid size-5 place-items-center rounded-full border-2 border-current',
+                selected && 'border-on-accent bg-on-accent text-accent',
+              )}
+            >
+              {selected ? <Check size={14} strokeWidth={3} /> : null}
+            </span>
+            <OptionFace option={option} detailId={detailId} selected={selected} />
           </button>
         );
       })}
@@ -189,39 +202,46 @@ export function OptionList({
 }
 
 const OPTION_BOX =
-  'grid grid-cols-[22px_minmax(0,1fr)_auto] gap-x-2.5 gap-y-0.5 rounded-lg px-3 py-2.75 text-start max-sm:grid-cols-[22px_minmax(0,1fr)]';
+  'grid grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-x-2.5 gap-y-1 rounded-lg px-3.5 py-3 text-start';
 
-function optionRing(selected: boolean): string {
-  return selected ? 'bg-accent-soft inset-ring-[1.5px] inset-ring-accent' : 'inset-ring inset-ring-border';
-}
-
-/** An option's key, label, detail, and Recommended, or the tick of the option chosen. */
 function OptionFace({
   option,
-  chosen = false,
+  chosen,
+  selected = false,
   detailId,
 }: {
   option: ChoiceOption;
+  /** Only the read-only list marks a recorded choice. */
   chosen?: boolean;
+  selected?: boolean;
   detailId?: string | undefined;
 }) {
+  const readOnly = chosen !== undefined;
   return (
     <>
-      <Kbd className="row-span-2 mt-px">{option.key.toUpperCase()}</Kbd>
-      <span className="col-start-2 text-sm font-semibold text-ink [overflow-wrap:anywhere]">{option.label}</span>
-      {chosen ? (
-        <span className="col-start-3 row-start-1 inline-flex items-center gap-1 text-chip font-medium text-accent-text max-sm:col-start-2 max-sm:row-start-2">
-          <Check aria-hidden size={14} strokeWidth={2} />
-          Chosen
-        </span>
-      ) : option.recommended ? (
-        <span className="col-start-3 row-start-1 inline-flex items-center gap-1 text-chip font-medium text-ink-2 max-sm:col-start-2 max-sm:row-start-2">
-          <RecommendedStar />
-          Recommended
-        </span>
-      ) : null}
+      <Kbd className={cn('mt-0.5', readOnly ? 'text-ink-2' : 'col-start-3 row-start-1 text-accent-text inset-ring-0')}>
+        {option.key.toUpperCase()}
+      </Kbd>
+      <span className="col-start-2 row-start-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-body font-semibold [overflow-wrap:anywhere]">
+        {option.label}
+        {chosen ? (
+          <span className="inline-flex items-center gap-1 text-chip text-accent-text">
+            <Check aria-hidden size={14} /> Chosen
+          </span>
+        ) : option.recommended ? (
+          <span className="inline-flex items-center gap-1 text-chip">
+            <RecommendedStar /> Recommended
+          </span>
+        ) : null}
+      </span>
       {option.detail ? (
-        <span id={detailId} className="col-start-2 text-label font-normal text-ink-3 [overflow-wrap:anywhere]">
+        <span
+          id={detailId}
+          className={cn(
+            'col-span-2 col-start-2 text-label font-normal [overflow-wrap:anywhere]',
+            !selected && 'text-ink-2',
+          )}
+        >
           {option.detail}
         </span>
       ) : null}

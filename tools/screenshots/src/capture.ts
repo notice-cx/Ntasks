@@ -66,11 +66,13 @@ const workspace = {
   ],
 };
 
-// Keep the same question and options in both sizes of the README picture.
-const SIGN_IN_DECISION = {
-  address: '/tasks/focus?task=web-d4x1',
-  ready: '[data-focus-decision] [role="radio"]',
-};
+/** Both sizes of a walkthrough step open the same app page. */
+function walkthrough(name: string, address: string, ready: string, height: number, phoneHeight: number): Shot[] {
+  return [
+    { name, address, ready, width: 1100, height, scale: 1.5 },
+    { name: name + '-phone', address, ready, width: 390, height: phoneHeight, scale: 2 },
+  ];
+}
 
 // Desktop app captures allow room for the sidebar, content, and task details.
 const SHOTS: readonly Shot[] = [
@@ -83,22 +85,8 @@ const SHOTS: readonly Shot[] = [
     ready: 'section[aria-labelledby] h2',
     framed: true,
   },
-  {
-    name: 'goal',
-    address: '/areas/web/goals/f6b3dddd-adfb-4279-bf26-dd001a493c23',
-    width: 1100,
-    height: 740,
-    scale: 1.5,
-    ready: '[data-goal-detail]',
-  },
-  {
-    name: 'project',
-    address: '/areas/web/projects/web-k3m9',
-    width: 1100,
-    height: 840,
-    scale: 1.5,
-    ready: 'section[aria-label="Task progress"]',
-  },
+  ...walkthrough('goal', '/areas/web/goals/f6b3dddd-adfb-4279-bf26-dd001a493c23', '[data-goal-detail]', 740, 700),
+  ...walkthrough('project', '/areas/web/projects/web-k3m9', 'section[aria-label="Task progress"]', 840, 850),
   {
     name: 'task',
     address: '/tasks/web-b2r6',
@@ -107,10 +95,14 @@ const SHOTS: readonly Shot[] = [
     scale: 1.5,
     ready: '[data-markdown] pre .hljs-keyword',
   },
-  { name: 'focus', ...SIGN_IN_DECISION, width: 1100, height: 760, scale: 1.5 },
-  { name: 'focus-phone', ...SIGN_IN_DECISION, width: 390, height: 810, scale: 2 },
-  // The board: the example data's tasks in progress, then one each built, merged and live.
-  { name: 'live', address: '/tasks/activity', width: 1100, height: 520, scale: 1.5, ready: '[data-board-card]' },
+  ...walkthrough(
+    'focus',
+    '/tasks/focus?task=web-d4x1',
+    '[data-focus-decision] [aria-label="Work directly waiting on this decision"] a',
+    890,
+    964,
+  ),
+  ...walkthrough('live', '/tasks/activity', '[data-board-card]', 520, 920),
   {
     name: 'rules',
     address: '/tasks/rules',

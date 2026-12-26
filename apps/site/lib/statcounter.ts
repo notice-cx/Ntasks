@@ -1,14 +1,14 @@
 import { SITE_ORIGIN } from './site.ts';
 
 // Statcounter counts the site's visits for the owner's project. The project
-// id and security code are public: every page sends them.
+// id and security code are public: pages with the counter send them.
 const PROJECT = 13366041;
 const SECURITY = 'daa19c1d';
 const HOST = new URL(SITE_ORIGIN).hostname;
 
 /**
  * The counter, which the landing page's build and both VitePress builds put
- * before `</body>` on every page. Its script loads only at the site's own
+ * before `</body>` on every page except the demo. Its script loads only at the site's own
  * address, so a local build or preview counts no visit. The `<noscript>`
  * image, which counts visitors without JavaScript, has no such check: a local
  * preview opened with JavaScript off counts one.

@@ -9,9 +9,8 @@ import {
   CLAUDE_VIEWBOX,
 } from '../../packages/ui/src/components/ui/brand-marks.ts';
 import { climbPictures, climbPreload } from './lib/climb.ts';
-import { docsList } from './lib/landing-docs.ts';
 import { withWordmarks, wordmark } from './lib/mark.ts';
-import { DESCRIPTION, DOCS_BASE, PRODUCT_TITLE, SITE_TITLE } from './lib/site.ts';
+import { DESCRIPTION, PRODUCT_TITLE, SITE_TITLE } from './lib/site.ts';
 import { headHtml, iconHead, socialHead } from './lib/social.ts';
 import { withStatcounter } from './lib/statcounter.ts';
 import { landingSchema, llmsText } from './lib/discovery.ts';
@@ -41,7 +40,7 @@ const guides = [
     file: 'how-it-works/index.html',
     title: 'How Ntasks works',
     description:
-      'Follow a decision through a team of AI agents. See how Ntasks tracks dependencies, carries work across sessions and checks results.',
+      'Follow a sign-in project through Ntasks. Try a decision, pick up work from another agent and check the result against a goal.',
   },
   {
     file: 'how-it-works/beads/index.html',
@@ -70,7 +69,9 @@ function landing(): Plugin {
       const guide = guides.find(({ file }) => normalizePath(filename).endsWith('/' + file));
       const { title, description } = guide ?? { title: SITE_TITLE, description: DESCRIPTION };
       const header = read('apps/site/partials/header.html').toString();
-      const page = withStatcounter(html)
+      // Keep third-party scripts out of the workspace where visitors can enter task details.
+      const demo = normalizePath(filename).endsWith('/demo/index.html');
+      const page = (demo ? html : withStatcounter(html))
         .replace('<!--theme-->', read('apps/site/partials/theme.html').toString())
         .replace(
           '<!--site-header-->',
@@ -94,8 +95,7 @@ function landing(): Plugin {
             ...(guide ? [] : [landingSchema]),
           ]),
         )
-        .replace('<!--icons-->', headHtml(iconHead))
-        .replace('<!--docs-->', docsList(read('docs/index.md').toString(), DOCS_BASE));
+        .replace('<!--icons-->', headHtml(iconHead));
       // The build bundles each file a relative URL names, such as
       // ../../docs/images/. The dev server serves only this folder at /, so
       // there a URL that leaves it goes through Vite's /@fs/ file route.
@@ -134,7 +134,7 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    rolldownOptions: { input: ['index.html', ...guides.map(({ file }) => file), '404.html'] },
+    rolldownOptions: { input: ['index.html', 'demo/index.html', ...guides.map(({ file }) => file), '404.html'] },
   },
   plugins: [climb(), landing()],
 });

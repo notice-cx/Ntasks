@@ -515,15 +515,17 @@ function FocusDecision({
           ) : null}
         </div>
         <div className="nums mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-ink-3">
-          <StatusMark status="waiting" label={null} />
-          <b className="font-semibold text-wait-text">{ASK_WORDS[ask]}</b>
+          <b className="inline-flex items-center gap-1.5 rounded-md bg-wait-soft px-2 py-1 font-semibold text-wait-text">
+            <StatusMark status="waiting" label={null} />
+            {ASK_WORDS[ask]}
+          </b>
           <span>{task.id}</span>
           {waited !== null ? <span className="ms-auto">{formatAge(waited)}</span> : null}
         </div>
         <h1
           ref={headingRef}
           tabIndex={-1}
-          className="m-0 mt-2.5 text-task-title text-ink [overflow-wrap:anywhere] focus:outline-none"
+          className="m-0 mt-3 text-task-title font-bold text-ink [overflow-wrap:anywhere] focus:outline-none"
         >
           <Link to={paths.task(task.id)} className="text-ink no-underline underline-offset-3 hover:underline">
             {requestQuestion(task)}

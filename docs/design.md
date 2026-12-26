@@ -65,7 +65,7 @@ a hex value.
 | Accent | `--accent` | `#2745D4` | `#4565EF` | Primary buttons, focus, in progress |
 | On accent | `--on-accent` | `#FFFFFF` | `#FFFFFF` | Text and icons on Accent |
 | Accent text | `--accent-text` | `#2745D4` | `#B0B9FF` | Links, task ids in text, code keywords |
-| Accent soft | `--accent-soft` | `#EEF0FF` | `#1C2347` | The selected option, the focus halo of a field |
+| Accent soft | `--accent-soft` | `#EEF0FF` | `#1C2347` | Available options, the focus halo of a field |
 | Waiting for you | `--wait` | `#B57100` | `#F0B13C` | The Waiting for you mark |
 | Waiting text | `--wait-text` | `#8A5300` | `#F3C062` | The Waiting for you heading and count, measurements short of the target |
 | Waiting soft | `--wait-soft` | `#FDF5E6` | `#221C10` | The Waiting for you group's background |
@@ -486,10 +486,12 @@ A decision's options are named by letter, `a` to `f`.
   ringed strip, each its key, its label and a star when recommended; one press
   is the answer. On a phone the options wrap, each in its own ring, and a
   label longer than the screen takes more lines.
-- `OptionList` is a decision card's list: each option is its key, its label
-  in 14 px semibold, its detail in Text 3, and Recommended with a star at the
-  end of its line. A press or the option's letter selects it, and the card's
-  Answer sends it. The selected option is ringed in Accent on Accent soft.
+- `OptionList` shows each available option as a tinted button with an Accent
+  outline and a radio circle. The letter shortcut sits beside a semibold Body
+  label. Text 2 gives the detail and a star marks the recommendation. A
+  press or the option's letter selects it, and Answer sends it. The selected
+  option fills with Accent and shows a check in the circle. Keyboard focus
+  adds an outer outline.
   `readOnly` draws a choice already made: nothing to press, the chosen option
   ringed with Chosen and a tick.
 - `Tabs` switches a page's view, such as All, Active and Done: the current
@@ -504,8 +506,9 @@ is the question, an `OptionList`, then a Note field, whatever the page seats
 beside it (Not now on Focus) and Answer with its `↵`. Answer is disabled
 until an option is selected; Enter sends the selected option, and Enter on a
 focused option sends that one. Focus draws it on a card with `shadow-pop`,
-headed by Your choice, the id, the Area and the age; a task's page draws
-the question as the heading and shows the options before the description.
+headed by Your choice, the id, the Area and the age. Both Focus and the
+task page show the question in bold. The task page shows options before
+the description.
 Affected work appears before Answer. On a completed choice, show the
 answer and note first. All options and Description open on demand.
 On Focus, an approval that gates a pull request
