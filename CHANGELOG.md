@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.10.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.9.0...ntasks-v0.10.0) (2026-12-26)
+
+
+### Features
+
+* **ui:** end an agent's access from Settings ([#391](https://github.com/notice-cx/Ntasks/issues/391)) ([2a877b8](https://github.com/notice-cx/Ntasks/commit/2a877b86330e0fa21778926af3cc7f5e577aa186))
+
+
+### Bug Fixes
+
+* **api:** end a removed member's agent sign-ins at once ([#395](https://github.com/notice-cx/Ntasks/issues/395)) ([af94359](https://github.com/notice-cx/Ntasks/commit/af9435938ce89631f38bb9a39c8179f31b126463))
+* **api:** give each connected app its own access request limit ([#389](https://github.com/notice-cx/Ntasks/issues/389)) ([5322216](https://github.com/notice-cx/Ntasks/commit/5322216833e1f8404b4447aa1bbc2b58f9460ad9))
+* **api:** keep an ended agent's old tokens from working again ([#392](https://github.com/notice-cx/Ntasks/issues/392)) ([9f418f1](https://github.com/notice-cx/Ntasks/commit/9f418f150140f21e53df88245b7e45743d77262f))
+* **api:** keep an old token from ending a sign-in allowed after it ([#393](https://github.com/notice-cx/Ntasks/issues/393)) ([488ae2f](https://github.com/notice-cx/Ntasks/commit/488ae2f082332383ba7df925ab5d808e152eb349))
+* keep approval retries with the original account and prevent delayed merges ([#396](https://github.com/notice-cx/Ntasks/issues/396)) ([7ac011f](https://github.com/notice-cx/Ntasks/commit/7ac011fd01bc74338c7d2c2fe2329c1ac974c08c))
+* preserve Markdown edits and make older agents reachable in Settings ([#399](https://github.com/notice-cx/Ntasks/issues/399)) ([d686dfc](https://github.com/notice-cx/Ntasks/commit/d686dfc3c1b2ba5b5546c0ac07c6cd19fd56f287))
+* recover GitHub issues and comments by a unique write marker ([#397](https://github.com/notice-cx/Ntasks/issues/397)) ([58430b6](https://github.com/notice-cx/Ntasks/commit/58430b67e3b7937e593cea6d2ea4c40626c16fa1))
+* track every merged commit when a large push deploys ([#398](https://github.com/notice-cx/Ntasks/issues/398)) ([c6e5958](https://github.com/notice-cx/Ntasks/commit/c6e5958766ff2dad7ff7fb3ea5c27e30ee094505))
+* **ui:** keep an answer typed in a row when a reload fails ([#388](https://github.com/notice-cx/Ntasks/issues/388)) ([d42894c](https://github.com/notice-cx/Ntasks/commit/d42894c1b76fcc1e02f8ef907ecdfec2a7b17652))
+* **ui:** say when a person has more agents than Settings lists ([#394](https://github.com/notice-cx/Ntasks/issues/394)) ([e09eb38](https://github.com/notice-cx/Ntasks/commit/e09eb3830a363ee74c0b0b86c0d588f1b2d9bd36))
+
 ## [0.9.0](https://github.com/notice-cx/Ntasks/compare/ntasks-v0.8.0...ntasks-v0.9.0) (2026-12-25)
 
 
