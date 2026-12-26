@@ -167,7 +167,7 @@ describe('the adapter', () => {
       const issue = (await github.getIssue(repository, number))!;
       expect([issue.title, issue.body, issue.state, issue.state_reason]).toEqual([
         'Shrink the images',
-        'They load slowly.',
+        expect.stringMatching(/^They load slowly\.\n\n<!-- ntasks-write:[\da-f-]+ -->$/u),
         'closed',
         'completed',
       ]);
@@ -177,8 +177,10 @@ describe('the adapter', () => {
       ]);
       const comments = (await github.listComments(repository, number)).map((comment) => comment.body);
       expect(comments).toEqual([
-        'Measured: 2 MB each.\n\n— agent:Conformance agent A',
-        'Closed as done: Shrunk to 200 KB\nhttps://example.com/report\n\n— agent:Conformance agent A',
+        expect.stringContaining('Measured: 2 MB each.\n\n— agent:Conformance agent A\n\n<!-- ntasks-write:'),
+        expect.stringContaining(
+          'Closed as done: Shrunk to 200 KB\nhttps://example.com/report\n\n— agent:Conformance agent A\n\n<!-- ntasks-write:',
+        ),
       ]);
 
       const outside = await github.createIssue(repository, {
@@ -378,6 +380,34 @@ describe('a write that stops partway', () => {
     expect(ledger.data.tasks[child]).toMatchObject({ status: 'closed', closedBy: 'agent:Builder' });
     expect(ledger.data.tasks[epic]!.status).toBe('closed');
     expect(await commentsOn(child)).toHaveLength(1);
+  });
+
+  it('recovers the same issue after a label change and a restart', async () => {
+    const { engine } = started();
+    const call = { title: 'Build search', claim: true, idempotency_key: 'file-search' };
+    fake.fault = (method, path) => (method === 'POST' && path.endsWith('/issues') ? 'unanswered' : undefined);
+    await expect(engine.create(builder, call)).rejects.toMatchObject({ status: 0 });
+    fake.fault = null;
+    const [issue] = await github.listIssues(REPOSITORY);
+    await github.updateIssue(REPOSITORY, issue!.number, { labels: ['triage'] });
+    const restarted = started();
+    const { id } = await restarted.engine.create(builder, call);
+    expect(id).toBe(`web-${issue!.number}`);
+    expect(restarted.ledger.data.tasks[String(id)]?.assignee).toBe(builder.actor);
+    expect(await github.listIssues(REPOSITORY)).toHaveLength(1);
+  });
+
+  it('leaves a matching issue alone when GitHub never got the request', async () => {
+    const existing = await github.createIssue(REPOSITORY, { title: 'Build search', body: '', labels: [] });
+    fake.fault = (method) => (method === 'POST' ? 'unheard' : undefined);
+    await expect(started().engine.create(builder, { title: 'Build search', claim: true })).rejects.toMatchObject({
+      status: 0,
+    });
+    fake.fault = null;
+    const { engine, ledger } = started();
+    await engine.finish();
+    expect(ledger.data.tasks[`web-${existing.number}`]).toBeUndefined();
+    expect(await github.listIssues(REPOSITORY)).toHaveLength(1);
   });
 
   it('is forgotten when GitHub never got its first change', async () => {

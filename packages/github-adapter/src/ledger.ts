@@ -94,7 +94,8 @@ export interface RetryRecord {
 export interface GitHubChange {
   /** The SHA-256 of what it asked. */
   readonly request: string;
-  readonly at: string;
+  /** Saved before creating an issue or comment. Older writes have no marker. */
+  readonly marker?: string;
   /** What GitHub answered, for an issue or a comment it made; absent until it answered, when it may have made the change. */
   answer?: { readonly number?: number; readonly id?: number; readonly created_at?: string };
 }
