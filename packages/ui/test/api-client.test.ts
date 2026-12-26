@@ -566,6 +566,37 @@ describe('the workspace a call is made in', () => {
     ]);
   });
 
+  it('reads what each agent may do in each workspace, and ends the one named', async () => {
+    const approvedAt = '2026-11-20T15:00:00.000Z';
+    const agent = { clientId: 'c-1', name: 'Example Agent', uri: null, scopes: ['tasks:write'], approvedAt };
+    const area = (workspaceId: string, projectId: string) => ({ workspaceId, projectId, access: 'write' });
+    let grants: unknown[] = [area('ws-a', 'p-web'), area('ws-a', 'p-docs')];
+    const { api, sent } = server(({ method }) =>
+      method === 'GET'
+        ? Response.json({ agents: [{ ...agent, grants, allAreas: [{ workspaceId: 'ws-b', access: 'read' }] }] })
+        : Response.json({ revoked: true }),
+    );
+    await expect(api.agents()).resolves.toEqual([
+      {
+        clientId: 'c-1',
+        name: 'Example Agent',
+        approvedAt,
+        reach: [
+          { workspaceId: 'ws-b', access: 'read', areaIds: null },
+          { workspaceId: 'ws-a', access: 'write', areaIds: ['p-web', 'p-docs'] },
+        ],
+      },
+    ]);
+    await api.revokeAgent('c-1');
+    expect(sent.map(({ method, url }) => [method, url])).toEqual([
+      ['GET', '/api/access/agents'],
+      ['POST', '/api/access/agents/c-1/revoke'],
+    ]);
+    // An access the page has no word for is never shown as less than it is.
+    grants = [{ ...area('ws-a', 'p-web'), access: 'admin' }];
+    await expect(api.agents()).rejects.toBeInstanceOf(UnreadableAnswer);
+  });
+
   it('makes, lists and revokes service credentials in the selected workspace, reading the token only when made', async () => {
     const credential = {
       id: '00000000-0000-4000-8000-000000000001',

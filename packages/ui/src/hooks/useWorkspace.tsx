@@ -5,11 +5,13 @@
  */
 import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { createContext, useCallback, useContext } from 'react';
+import { ApiError } from '../api/client';
 import { useAreaApi, useTasksApi } from '../api/context';
 import { AREAS_KEY, OPERATOR_HOME_KEY } from './useTasks';
 import type {
   AreaEdit,
   AreaServiceCredential,
+  ConnectedAgent,
   ConnectedApp,
   GitHubWebhook,
   GitHubWebhookSettings,
@@ -27,6 +29,7 @@ export const WORKSPACES_KEY = ['workspaces'] as const;
 export const ACCOUNT_KEY = ['account'] as const;
 const MEMBERS_KEY = ['members'] as const;
 const APPS_KEY = ['apps'] as const;
+const AGENTS_KEY = ['agents'] as const;
 const SERVICES_KEY = ['services'] as const;
 const GITHUB_KEY = ['github'] as const;
 const REPOSITORIES_KEY = ['repositories'] as const;
@@ -267,6 +270,33 @@ export function useRevokeApp() {
 export function useRemoveApp() {
   const api = useTasksApi();
   return useAppsWrite((clientId: string) => api.removeApp(clientId));
+}
+
+/** The agents the person signed in allowed, in every workspace. */
+export function useAgents() {
+  const api = useTasksApi();
+  return useQuery<ConnectedAgent[]>({
+    queryKey: AGENTS_KEY,
+    queryFn: ({ signal }) => api.agents(signal),
+    staleTime: 15_000,
+  });
+}
+
+/**
+ * Ends one agent. The list is read again before this settles, so the agent is
+ * gone from it only when the server says so. An agent the server no longer
+ * knows, ended in another tab or by a try whose answer was lost, leaves the
+ * list the same way.
+ */
+export function useRevokeAgent() {
+  const api = useTasksApi();
+  const client = useQueryClient();
+  const readAgain = () => client.invalidateQueries({ queryKey: AGENTS_KEY });
+  return useMutation({
+    mutationFn: (clientId: string) => api.revokeAgent(clientId),
+    onSuccess: readAgain,
+    onError: (error) => (error instanceof ApiError && error.status === 404 ? readAgain() : undefined),
+  });
 }
 
 /** The open workspace's service credentials, which only its owners read. */

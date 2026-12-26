@@ -820,6 +820,24 @@ export interface ConnectedApp {
   connectedAt: string | null;
 }
 
+/** What an agent may do in one workspace. */
+export interface AgentReach {
+  workspaceId: string;
+  access: 'read' | 'write';
+  /** The Areas the person chose, or null for all of them, later ones included. */
+  areaIds: string[] | null;
+}
+
+/** An agent the person signed in allowed, as `GET /api/access/agents` lists it. */
+export interface ConnectedAgent {
+  clientId: string;
+  /** The name the agent registered with, or null when it gave none. */
+  name: string | null;
+  /** When the person last allowed it. */
+  approvedAt: string;
+  reach: AgentReach[];
+}
+
 /** The workspace's GitHub connection, as `GET /api/access/github` shows it to an owner: never a secret. */
 export interface GitHubWebhook {
   /** Where GitHub sends deliveries: the webhook's Payload URL. */

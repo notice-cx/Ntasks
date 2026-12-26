@@ -21,7 +21,7 @@ import { navigate, until } from './devtools.ts';
 /** The smallest phone screen still in use, and the width of most phones. */
 const WIDTHS = [320, 390] as const;
 
-const SETTINGS_TABS = ['workspace', 'areas', 'members', 'github', 'apps', 'services', 'you'];
+const SETTINGS_TABS = ['workspace', 'areas', 'members', 'github', 'apps', 'services', 'agents', 'you'];
 
 /** The pages with fixed addresses; each task's page is added from the board's links. */
 const PAGES = [

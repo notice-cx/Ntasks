@@ -58,12 +58,14 @@ import {
   fixtureIconPath,
   FIXTURE_ACTORS,
   FIXTURE_USER,
+  fixtureAgents,
   fixtureWorkspaces,
   type FixtureSeed,
   type FixtureTask,
   type FixtureWorkspace,
 } from './fixture-data';
 import type {
+  ConnectedAgent,
   ConnectedApp,
   GitHubWebhook,
   FieldFilters,
@@ -185,6 +187,8 @@ export interface FixtureOptions {
   seed?: FixtureSeed;
   /** Every workspace the sign-in reaches, `fixtureWorkspaces` unless given. The first is selected at the start. */
   workspaces?: FixtureWorkspace[];
+  /** The agents the sign-in allowed, `fixtureAgents` unless given. */
+  agents?: ConnectedAgent[];
   /** The sign-in is one of the deployment's admins, who may create workspaces. */
   deploymentAdmin?: boolean;
   /** Fails every call, as a server that cannot be reached would. */
@@ -197,6 +201,7 @@ export function createFixtureTasksApi({
   now = Date.now,
   seed,
   workspaces: given,
+  agents: allowed,
   deploymentAdmin = false,
   unreachable = false,
   rules: offersRules = false,
@@ -207,6 +212,7 @@ export function createFixtureTasksApi({
   const spaces = given ?? fixtureWorkspaces(now(), seed);
   const offersHome = spaces.some((item) => item.seed.home !== undefined);
   const offersPlanning = spaces.some((item) => item.seed.home?.planning !== undefined);
+  let agents = allowed ?? fixtureAgents(now());
   let selected: string | null = spaces[0]?.workspaceId ?? null;
   /** The time zone the person chose in Settings; null uses the browser's. */
   let timeZone: string | null = null;
@@ -1322,6 +1328,16 @@ export function createFixtureTasksApi({
         deploymentAdmin,
         timeZone,
       };
+    },
+    async agents() {
+      reachServer();
+      return copy(agents);
+    },
+    async revokeAgent(clientId) {
+      reachServer();
+      if (!agents.some((agent) => agent.clientId === clientId))
+        throw new ApiError('no such connected agent', 404, 'not_found');
+      agents = agents.filter((agent) => agent.clientId !== clientId);
     },
     async createWorkspace(name, options) {
       reachServer();

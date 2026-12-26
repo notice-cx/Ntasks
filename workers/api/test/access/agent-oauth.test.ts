@@ -456,6 +456,56 @@ describe('revoking an agent', () => {
     expect(refresh.status).toBe(400);
   });
 
+  it('lists and ends only the agents of the person signed in, even when the call names another person’s', async () => {
+    const project = await createProject('Shared');
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    // An owner of the same workspace, so only whose agent it is can refuse them.
+    const other = new Browser();
+    await other.signInWithGitHub(1002);
+    const owners = await connectAgent(owner, [project]);
+    const others = await connectAgent(other, [project]);
+    // One client that both people allowed: ending it for one leaves it to the other.
+    const ownersShared = await connectAgent(owner, [project]);
+    const { client: shared } = ownersShared;
+    const othersShared = await connectAgent(other, [project], undefined, undefined, shared);
+
+    const listed = await (await other.fetch('/api/access/agents')).json<{ agents: { clientId: string }[] }>();
+    const ids = listed.agents.map((agent) => agent.clientId);
+    expect(ids).toEqual(expect.arrayContaining([others.client.clientId, shared.clientId]));
+    expect(ids).not.toContain(owners.client.clientId);
+
+    const end = (clientId: string) => other.fetch(`/api/access/agents/${clientId}/revoke`, { method: 'POST' });
+    const refused = await end(owners.client.clientId);
+    expect(refused.status).toBe(404);
+    // The same answer as for an id nobody has, so it does not say that the agent exists.
+    expect(await refused.text()).toBe(await (await end('no-such-agent')).text());
+
+    expect((await end(shared.clientId)).status).toBe(200);
+    expect((await callTool(othersShared.tokens.access_token, 'list_areas')).status).toBe(401);
+    expect((await shared.refresh(othersShared.tokens.refresh_token ?? '')).status).toBe(400);
+    for (const { client, tokens } of [owners, ownersShared, others]) {
+      expect(await listedAreas(tokens.access_token)).toEqual([project]);
+      const renewed = await client.refresh(tokens.refresh_token ?? '');
+      expect(renewed.status).toBe(200);
+      expect(await listedAreas((await renewed.json<{ access_token: string }>()).access_token)).toEqual([project]);
+    }
+  });
+
+  it('asks the person to allow an ended agent again, which leaves its old tokens refused', async () => {
+    const project = await createProject('AllowedAgain');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project]);
+    expect((await browser.fetch(`/api/access/agents/${client.clientId}/revoke`, { method: 'POST' })).status).toBe(200);
+
+    // connectAgent goes through the approval page, and fails when the agent is let in without it.
+    const again = await connectAgent(browser, [project], undefined, undefined, client);
+    expect(await listedAreas(again.tokens.access_token)).toEqual([project]);
+    expect((await callTool(tokens.access_token, 'list_areas')).status).toBe(401);
+    expect((await client.refresh(tokens.refresh_token ?? '')).status).toBe(400);
+  });
+
   it('refuses a token the client revoked itself (RFC 7009)', async () => {
     const project = await createProject('SelfRevoked');
     const browser = new Browser();

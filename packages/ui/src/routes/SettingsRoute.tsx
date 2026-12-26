@@ -37,19 +37,21 @@ import { browserTimeZone, timeZoneNames } from '../lib/dates';
 import { usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { MembersSection } from './settings/MembersSection';
+import { AgentsSection } from './settings/AgentsSection';
 import { AreasSection } from './settings/AreasSection';
 import { ServicesSection } from './settings/ServicesSection';
 
 /** Settings's tabs, in order: the workspace's first, then the person's own. An owner alone sees Members, GitHub and
- * Services. */
+ * Services. Apps and Agents need the person's own browser session: the server lets nothing else end a sign-in. */
 const TABS = [
-  { key: 'workspace', label: 'Workspace', owner: false },
-  { key: 'areas', label: 'Areas', owner: false },
-  { key: 'members', label: 'Members', owner: true },
-  { key: 'github', label: 'GitHub', owner: true },
-  { key: 'apps', label: 'Apps', owner: false },
-  { key: 'services', label: 'Services', owner: true },
-  { key: 'you', label: 'You', owner: false },
+  { key: 'workspace', label: 'Workspace', owner: false, browser: false },
+  { key: 'areas', label: 'Areas', owner: false, browser: false },
+  { key: 'members', label: 'Members', owner: true, browser: true },
+  { key: 'github', label: 'GitHub', owner: true, browser: true },
+  { key: 'apps', label: 'Apps', owner: false, browser: true },
+  { key: 'services', label: 'Services', owner: true, browser: true },
+  { key: 'agents', label: 'Agents', owner: false, browser: true },
+  { key: 'you', label: 'You', owner: false, browser: false },
 ] as const;
 type Tab = (typeof TABS)[number]['key'];
 
@@ -61,7 +63,8 @@ const NARROW = '(width < 64rem)';
  * tabs. Workspace holds its name and ID; Areas and Members show its
  * Areas and people; GitHub how merges and deploys reach it; Apps the apps
  * that act for whoever signs in to them; Services the credentials services
- * sign in with; You the person's own settings in every workspace.
+ * sign in with; Agents the agents the person allowed and You their own
+ * settings, both in every workspace.
  * `/settings` opens the first tab, as does a tab this
  * sign-in may not open, except that GitHub's return from an installation,
  * which names `installation_id` or `github`, opens the GitHub tab.
@@ -76,7 +79,7 @@ export default function SettingsRoute() {
   const browserSession =
     !account.isError && (account.data?.session === undefined || account.data.session === 'browser');
   const owner = workspace.role === 'owner' && browserSession;
-  const tabs = TABS.filter((entry) => (owner || !entry.owner) && (entry.key !== 'apps' || browserSession));
+  const tabs = TABS.filter((entry) => (owner || !entry.owner) && (browserSession || !entry.browser));
   const current = tabs.find((entry) => entry.key === tab);
   usePageTitle(current?.label ?? 'Settings', current === undefined ? null : 'Settings');
   if (account.isPending)
@@ -136,6 +139,8 @@ function TabContent({ tab, workspace, owner }: { tab: Tab; workspace: Workspace;
       return <ConnectedApps owner={owner} />;
     case 'services':
       return <ServicesSection />;
+    case 'agents':
+      return <AgentsSection />;
   }
 }
 

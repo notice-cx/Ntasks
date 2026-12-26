@@ -58,7 +58,7 @@ With `basePath="/tasks"`:
 | Recent activity | `/tasks/activity/recent` (also accepts `/tasks/productivity` and preserves its filters) |
 | Area Overview and Tasks | `/tasks/areas/<key>` and `/tasks/areas/<key>/tasks`; with `areaBasePath="/areas"`, both start at `/areas/<key>` |
 | Goal and Project | `/tasks/areas/<key>/goals/<id>` and `/tasks/areas/<key>/projects/<id>` |
-| Settings | `/tasks/settings/<tab>`: `workspace`, `areas`, `members`, `github`, `apps`, `services` or `you`. `/tasks/settings` opens `workspace`. |
+| Settings | `/tasks/settings/<tab>`: `workspace`, `areas`, `members`, `github`, `apps`, `services`, `agents` or `you`. `/tasks/settings` opens `workspace`. |
 
 A task id always holds a hyphen, so it is never the name of another page.
 An address under `basePath` that is none of these shows No page.
@@ -247,6 +247,7 @@ resolution, Vite's default.
 | `/tasks/settings/github` | For an owner: Connect GitHub, where it is installed, the deploys it saw, Disconnect, and the webhook set up by hand. |
 | `/tasks/settings/apps` | Available to a person using a browser session. Lists the workspace's connected apps. An owner registers an app, copies its client ID and removes it; anyone else revokes their own sign-in to an app. |
 | `/tasks/settings/services` | For an owner: the workspace's service credentials, each with the Areas it reaches, Backup and Load. New credential takes a Name, required, each Area's access (No access, Read, or Read and change), Back up the workspace and Load tasks into this workspace while it is empty; it needs an Area grant, Backup or Load. The token shows once, with Copy token, until Done. Each credential has Revoke; a revoked one stays listed under Revoked, since it keeps its name. Anyone else has no such tab. |
+| `/tasks/settings/agents` | Available to a person using a browser session. Lists the agents they allowed in every workspace, each with its access, its Areas and when it was allowed. End access ends one: its next call and its next renewal are refused until the person allows it again. |
 | `/tasks/settings/you` | The current identity’s name. A person can set the time zone for dates across workspaces. |
 
 By default, every page opens in a workspace (`src/components/WorkspaceGate.tsx`): the
