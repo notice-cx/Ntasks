@@ -22,6 +22,7 @@ import {
   AccessRefused,
   createServiceCredential,
   createWorkspace,
+  endUnapproved,
   registrationDay,
   takeRegistration,
   listAgents,
@@ -32,6 +33,7 @@ import {
   revokeAgent,
   revokeServiceCredential,
   setAgentGrants,
+  stillApproved,
   WORKSPACE_ID,
   workspaceNameOf,
 } from './grants.ts';
@@ -383,8 +385,7 @@ async function library(request: Request, env: AccessEnv, config: SignInConfig, u
   const headers = new Headers(request.headers);
   headers.delete('content-length');
   const answer = await createAuth(env.DB, config).handler(new Request(request.url, { method, headers, body }));
-  if (url.pathname === TOKEN_PATH) await keepRenewalScopes(env.DB, new URLSearchParams(body), answer);
-  return answer;
+  return url.pathname === TOKEN_PATH ? tokenAnswer(env.DB, new URLSearchParams(body), answer) : answer;
 }
 
 const AUTHORIZE_PATH = `${AUTH_BASE_PATH}/oauth2/authorize`;
@@ -450,6 +451,18 @@ function libraryTokenBody(text: string, headers: Headers, origin: string): strin
     form.set('scope', `${scope} ${OFFLINE_ACCESS}`);
   }
   return form.toString();
+}
+
+/** The library's answer to a token request, or a refusal when the person's access to it ended while the library answered. */
+async function tokenAnswer(db: D1Database, form: URLSearchParams, answer: Response): Promise<Response> {
+  if (answer.status !== 200) return answer;
+  const tokens: unknown = await answer.clone().json();
+  const issued = isRecord(tokens) && typeof tokens.access_token === 'string' ? tokens.access_token : null;
+  if (issued === null || !(await stillApproved(db, issued))) {
+    return json({ error: 'invalid_grant', error_description: 'the person ended this access' }, 400);
+  }
+  await keepRenewalScopes(db, form, answer);
+  return answer;
 }
 
 /**
@@ -922,11 +935,11 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
     if (decision === 'allow' && held && !(await allowAddress(env.DB, workspaceId, clientId, address))) {
       return expiredPage();
     }
-    return answerConsent(request, env, config, oauthQuery, decision === 'allow');
+    return answerConsent(request, env, config, oauthQuery, person.userId, decision === 'allow');
   }
   const access = scopeAccess(scopes);
   const decision = form?.get('decision') ?? null;
-  if (decision === 'deny') return answerConsent(request, env, config, oauthQuery, false);
+  if (decision === 'deny') return answerConsent(request, env, config, oauthQuery, person.userId, false);
   const reaches = reachesOf(person);
   const many = reaches.length > APPROVAL_WORKSPACES;
   // An approval page opened before the Area rename posts the previous field name.
@@ -971,7 +984,7 @@ async function agentAccess(request: Request, env: AccessEnv, config: SignInConfi
   if (!grants) return show('A chosen Area no longer exists. Choose again.');
   // Grants first: a consent without grants would let the agent reach nothing.
   await setAgentGrants(env.DB, person.userId, clientId, grants);
-  return answerConsent(request, env, config, oauthQuery, true);
+  return answerConsent(request, env, config, oauthQuery, person.userId, true);
 }
 
 /** Records the person's Allow or Deny with the library, and sends the browser back to the client. */
@@ -980,8 +993,11 @@ async function answerConsent(
   env: AccessEnv,
   config: SignInConfig,
   oauthQuery: string,
+  userId: string,
   accept: boolean,
 ): Promise<Response> {
+  // An allowed client starts from this approval, never from tokens an earlier one left.
+  if (accept) await env.DB.batch(endUnapproved(env.DB, userId));
   // Built only once it is used: building starts database reads that must
   // finish before the response does.
   const response = await callLibrary(createAuth(env.DB, config), config, request, `${AUTH_BASE_PATH}/oauth2/consent`, {

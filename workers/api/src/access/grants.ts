@@ -8,7 +8,7 @@ import { NTASKS_ACTOR, type AreaId } from '@ntasks/domain';
 import type { AreaAccess } from '../auth.ts';
 import { workspaceStore, type StoreBinding } from '../store/index.ts';
 import type { Workspace } from '../workspaces.ts';
-import { hex, randomSecret, sha256 } from './crypto.ts';
+import { base64url, hex, randomSecret, sha256 } from './crypto.ts';
 import { notAnApp } from './protocol.ts';
 import { serviceToken } from './service-token.ts';
 
@@ -233,25 +233,66 @@ export async function listAgents(db: D1Database, userId: string): Promise<Connec
 
 /**
  * Revokes an agent or a connected app for a person, in one batch: its
- * project grants and the person's consent go, and every access and refresh
- * token it holds for the person is marked revoked. Its next call is refused,
- * and its next refresh. False when the person had not allowed it.
+ * project grants and the person's consent go, and with them every token and
+ * sign-in code it holds for the person (endUnapproved). Its next call is
+ * refused, and its next refresh. False when the person had not allowed it.
  */
 export async function revokeAgent(db: D1Database, userId: string, clientId: string): Promise<boolean> {
-  const now = new Date().toISOString();
-  const [, , , consents] = await db.batch([
+  const [, consents] = await db.batch([
     db.prepare('DELETE FROM access_agent_area_grants WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
-    db
-      .prepare('UPDATE auth_oauth_access_token SET revoked = ? WHERE user_id = ? AND client_id = ? AND revoked IS NULL')
-      .bind(now, userId, clientId),
-    db
-      .prepare(
-        'UPDATE auth_oauth_refresh_token SET revoked = ? WHERE user_id = ? AND client_id = ? AND revoked IS NULL',
-      )
-      .bind(now, userId, clientId),
     db.prepare('DELETE FROM auth_oauth_consent WHERE user_id = ? AND client_id = ?').bind(userId, clientId),
+    ...endUnapproved(db, userId),
   ]);
   return (consents?.meta.changes ?? 0) > 0;
+}
+
+/**
+ * Ends what consents that are gone leave behind: the person's access and
+ * refresh tokens, and the sign-in codes not exchanged yet, of every client
+ * they do not allow now. The verifier refuses such a token anyway; this keeps
+ * it from working again once the person allows the client again.
+ */
+export function endUnapproved(db: D1Database, userId: string): D1PreparedStatement[] {
+  const now = new Date().toISOString();
+  const allowed = 'SELECT client_id FROM auth_oauth_consent WHERE user_id = ?1';
+  return [
+    ...['auth_oauth_access_token', 'auth_oauth_refresh_token'].map((table) =>
+      db
+        .prepare(
+          `UPDATE ${table} SET revoked = ?2 WHERE user_id = ?1 AND revoked IS NULL AND client_id NOT IN (${allowed})`,
+        )
+        .bind(userId, now),
+    ),
+    // Better Auth keeps a code's person and client only in its JSON. CASE, since json_extract fails on a value that is not JSON.
+    db
+      .prepare(
+        `DELETE FROM auth_verification WHERE CASE WHEN json_valid(value) THEN
+           value ->> '$.type' = 'authorization_code' AND value ->> '$.userId' = ?1
+           AND value ->> '$.query.client_id' NOT IN (${allowed})
+         END`,
+      )
+      .bind(userId),
+  ];
+}
+
+/**
+ * Whether the person still allows the client that Better Auth has just issued
+ * this access token to. It never reads the consent while it answers a token
+ * request, and it ends a refresh token before it stores the next one, so
+ * access that ends in between misses the new tokens. They end here.
+ */
+export async function stillApproved(db: D1Database, accessToken: string): Promise<boolean> {
+  const issued = await db
+    .prepare(
+      `SELECT t.user_id, EXISTS (SELECT 1 FROM auth_oauth_consent k
+         WHERE k.client_id = t.client_id AND k.user_id = t.user_id) AS approved
+       FROM auth_oauth_access_token t WHERE t.token = ?`,
+    )
+    .bind(base64url(await sha256(accessToken)))
+    .first<{ user_id: string; approved: number }>();
+  if (issued?.approved === 1) return true;
+  if (issued) await db.batch(endUnapproved(db, issued.user_id));
+  return false;
 }
 
 export interface ServiceCredential {

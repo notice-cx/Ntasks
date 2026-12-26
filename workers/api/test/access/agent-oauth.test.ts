@@ -4,6 +4,7 @@ import { verifyRequest } from '../../src/access/verify.ts';
 import { TEST_WORKSPACE } from '../store.ts';
 import {
   addMember,
+  allowAgent,
   Browser,
   call,
   choiceOf,
@@ -285,6 +286,17 @@ describe('an agent connecting over OAuth', () => {
   });
 });
 
+/** How many access and refresh tokens the client holds that are not revoked, whatever became of its approval. */
+async function unrevoked(clientId: string): Promise<number> {
+  const row = await env.DB.prepare(
+    `SELECT (SELECT count(*) FROM auth_oauth_access_token WHERE client_id = ?1 AND revoked IS NULL)
+       + (SELECT count(*) FROM auth_oauth_refresh_token WHERE client_id = ?1 AND revoked IS NULL) AS count`,
+  )
+    .bind(clientId)
+    .first<{ count: number }>();
+  return row?.count ?? -1;
+}
+
 describe('an agent staying connected through renewals', () => {
   it.each<[ClientAuth, string]>([
     ['none', 'a public client with PKCE alone'],
@@ -454,6 +466,81 @@ describe('revoking an agent', () => {
     expect(refused.headers.get('www-authenticate')).toContain('error="invalid_token"');
     const refresh = await client.refresh(tokens.refresh_token ?? '');
     expect(refresh.status).toBe(400);
+  });
+
+  it('refuses a sign-in code from before the agent ended, also after the person allows the agent again', async () => {
+    const project = await createProject('EndedBeforeSignIn');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const client = new McpClient();
+    await client.register();
+    const end = () => browser.fetch(`/api/access/agents/${client.clientId}/revoke`, { method: 'POST' });
+
+    const first = await allowAgent(browser, client, [project]);
+    expect((await end()).status).toBe(200);
+    const refused = await client.redeem(first.code, first.verifier);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: 'invalid_grant' });
+
+    const second = await allowAgent(browser, client, [project]);
+    expect((await end()).status).toBe(200);
+    const third = await allowAgent(browser, client, [project]);
+    expect((await client.redeem(second.code, second.verifier)).status).toBe(400);
+    expect(await unrevoked(client.clientId)).toBe(0);
+    const tokens = await client.exchange(third.code, third.verifier);
+    expect(await listedAreas(tokens.access_token)).toEqual([project]);
+  });
+
+  // The library writes in steps. A trigger ends access between two of them, which no timing in a test could do.
+  it.each([
+    ['the exchange of a sign-in code', "AFTER DELETE ON auth_verification WHEN OLD.value ->> '$.query.client_id'"],
+    ['a renewal', 'AFTER UPDATE OF rotated_at ON auth_oauth_refresh_token WHEN NEW.client_id'],
+  ])('leaves no token that works when access ends during %s', async (step, between) => {
+    const project = await createProject('EndedMeanwhile');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const client = new McpClient();
+    await client.register();
+    const { code, verifier } = await allowAgent(browser, client, [project]);
+    const tokens = step === 'a renewal' ? await client.exchange(code, verifier) : null;
+
+    await env.DB.prepare(
+      `CREATE TRIGGER end_meanwhile ${between} = '${client.clientId}'
+       BEGIN DELETE FROM auth_oauth_consent WHERE client_id = '${client.clientId}'; END`,
+    ).run();
+    try {
+      const refused = await (tokens ? client.refresh(tokens.refresh_token ?? '') : client.redeem(code, verifier));
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toEqual({
+        error: 'invalid_grant',
+        error_description: 'the person ended this access',
+      });
+    } finally {
+      await env.DB.prepare('DROP TRIGGER end_meanwhile').run();
+    }
+    expect(await unrevoked(client.clientId)).toBe(0);
+  });
+
+  it('refuses the old tokens of a removed member’s agent once they join and allow it again', async () => {
+    const project = await createProject('JoinedAgain');
+    const person = new Browser({ joinTestWorkspace: false });
+    await person.signInWithGitHub(1004);
+    const userId = (await userIdOf(1004))!;
+    await addMember(TEST_WORKSPACE, userId, 'member');
+    const { client, tokens } = await connectAgent(person, [project]);
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const removed = await owner.fetch(`/api/access/members/${userId}/remove`, {
+      method: 'POST',
+      headers: { 'x-ntasks-workspace': TEST_WORKSPACE.id },
+    });
+    expect(removed.status).toBe(200);
+
+    await addMember(TEST_WORKSPACE, userId, 'member');
+    const again = await connectAgent(person, [project], undefined, undefined, client);
+    expect(await listedAreas(again.tokens.access_token)).toEqual([project]);
+    expect((await callTool(tokens.access_token, 'list_areas')).status).toBe(401);
+    expect((await client.refresh(tokens.refresh_token ?? '')).status).toBe(400);
   });
 
   it('refuses a token the client revoked itself (RFC 7009)', async () => {
