@@ -766,6 +766,8 @@ export interface Workspace {
 /** Who is signed in, as `GET /api/access/me` answers. */
 export interface Account {
   name: string;
+  /** Stable across sessions on this server. Older servers omit it. */
+  userId?: string;
   /** Only a person's browser session manages access and workspace settings. */
   session?: 'browser' | 'connected' | 'credential';
   /** One of the deployment's admins, who alone create workspaces. */

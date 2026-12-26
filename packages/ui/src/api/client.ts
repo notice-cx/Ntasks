@@ -126,6 +126,8 @@ export interface RuleActivityEntry extends NamesActors {
 export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** Set false for a sample to keep workspace and sidebar choices in memory only. */
   readonly rememberWorkspace?: boolean;
+  /** The server these calls reach. Without it the browser never replays answers. */
+  readonly answerOrigin?: string;
   /** Fixed time for relative dates in sample data, in milliseconds since the Unix epoch. */
   readonly sampleNow?: number;
   /** The workspace every call that starts after this one is made in, to its end; null names none, as a sender who
@@ -585,6 +587,7 @@ function readAccount(payload: unknown): Account {
   return {
     name: typeof payload.name === 'string' ? payload.name : '',
     ...(session === undefined ? {} : { session }),
+    ...(typeof payload.userId === 'string' ? { userId: payload.userId } : {}),
     deploymentAdmin: payload.deploymentAdmin === true,
     // An Ntasks older than API version 11 names none.
     timeZone: typeof payload.timeZone === 'string' ? payload.timeZone : null,
@@ -817,6 +820,7 @@ async function writeJson(
 /** The Tasks API over HTTP, on the page's own origin. */
 export function createHttpTasksApi(
   fetch: Fetch,
+  answerOrigin?: string,
 ): TasksApi & AreaCalls & PlanningCalls & WorkspaceOptionalReads & RuleWrites {
   let selected: string | null = null;
   /** Each workspace's calls, made once, so each keeps its own project list. */
@@ -835,6 +839,7 @@ export function createHttpTasksApi(
   const scope = () => callsIn(selected);
 
   return {
+    ...(answerOrigin ? { answerOrigin } : {}),
     selectWorkspace(workspaceId) {
       selected = workspaceId;
     },

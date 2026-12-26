@@ -97,9 +97,10 @@ protocol appears in neither table.
 | STATE-25 | `workers/api/test/access/github-app.test.ts` › "posts %s on the pull request, naming the owner and the agent, and turns on no auto-merge" |
 | STATE-25 | `workers/api/test/access/github-app.test.ts` › "posts a person’s report that they did it themselves, and turns on no auto-merge" |
 | STATE-25 | `workers/api/test/access/github-app.test.ts` › "records on the approval that GitHub refused for lack of permission, with the links that give it" |
-| STATE-25 | `workers/api/test/access/github-app.test.ts` › "turns on auto-merge and posts the comment once when the store stops before GitHub answers" |
+| STATE-25 | `workers/api/test/access/github-app.test.ts` › "posts one comment without merging a later revision after a store restart" |
 | STATE-25 | `workers/api/test/access/github-app.test.ts` › "repeats no change GitHub made when its answers were lost" |
-| STATE-25 | `workers/api/test/access/github-app.test.ts` › "tries for a day while GitHub does not answer, then records that nothing was posted" |
+| STATE-25 | `workers/api/test/access/github-app.test.ts` › "respects a maintainer switching auto-merge off after GitHub lost the reply" |
+| STATE-25 | `workers/api/test/access/github-app.test.ts` › "stops before any new GitHub action after one day, even if GitHub recovers" |
 | STATE-25 | `workers/api/test/access/github-app.test.ts` › "asks nothing of GitHub for an approval that gates no pull request" |
 | STATE-10 | `workers/api/test/api/write-tools.test.ts` › "opens an approval once, returning the open one when asked the same again" |
 | STATE-10 | `workers/api/test/api/write-tools.test.ts` › "opens an approval with the title and Markdown description it is given" |

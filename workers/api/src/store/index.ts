@@ -218,12 +218,12 @@ export class TaskStore extends DurableObject<Env> {
 
   /** Posts the untold answer to the approval `gateId` on its pull request (approval-github.ts), and keeps it for a
    * later alarm when GitHub did not answer. */
-  readonly #approvalAnswered = async (gateId: string): Promise<void> => {
+  readonly #approvalAnswered = async (gateId: string, retry = false): Promise<void> => {
     const workspaceId = this.#workspaceId();
     const answer = untoldAnswer(this.ctx.storage, gateId);
     if (workspaceId === null || answer === undefined) return;
     const keep = (progress: Partial<UntoldAnswer> | null) => updateUntold(this.ctx.storage, answer, progress);
-    if (await tellGitHub(this.env, workspaceId, this.tasks, answer, keep)) return keep(null);
+    if (await tellGitHub(this.env, workspaceId, this.tasks, answer, keep, retry)) return keep(null);
     const tries = answer.tries ?? 0;
     const delay = GITHUB_RETRY_DELAYS_MS[Math.min(tries, GITHUB_RETRY_DELAYS_MS.length - 1)]!;
     keep({ tries: tries + 1, notBefore: Date.now() + delay });
@@ -262,7 +262,7 @@ export class TaskStore extends DurableObject<Env> {
       run === null || run.refused.length > 0 ? Date.now() + PARK_RETRY_MS : 0;
     const untold = untoldAnswers(this.ctx.storage).filter((answer) => dueAt(answer) <= Date.now());
     try {
-      for (const { gateId } of untold.slice(0, ANSWERS_PER_ALARM)) await this.#approvalAnswered(gateId);
+      for (const { gateId } of untold.slice(0, ANSWERS_PER_ALARM)) await this.#approvalAnswered(gateId, true);
       if (untold.length > 0) await this.#checkGitHubIn(CHECK_DELAY_MS);
       else await this.#askGitHub(workspaceId);
     } finally {

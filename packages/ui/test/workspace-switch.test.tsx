@@ -349,9 +349,9 @@ describe('answers given right before the page is closed', () => {
     expect(await screen.findByRole('heading', { name: title })).toBeTruthy();
   });
 
-  it('sends neither for another person, and still sends both for the one who gave them', async () => {
+  it('sends neither for another person with the same name, and still sends both for the one who gave them', async () => {
     const { api, inExample } = await closeWithTwoAnswers();
-    const account = async () => ({ ...(await api.account()), name: 'Sam Rivera' });
+    const account = async () => ({ ...(await api.account()), userId: 'another-person' });
     const page = open('/tasks', { ...api, account });
     await screen.findByRole('region', { name: 'Waiting for you' });
     await pass(100);
@@ -361,6 +361,20 @@ describe('answers given right before the page is closed', () => {
     open('/tasks', api);
     await waitFor(() => expect(inExample('web-d4x1')?.choice?.option).toBe('b'));
     expect(inExample('web-g7p2')?.status).toBe('closed');
+  });
+
+  it('removes expired and unscoped answers without showing them to another person', async () => {
+    const { api, inExample } = await closeWithTwoAnswers();
+    vi.setSystemTime(Date.now() + KEEP_ANSWER_MS + 1000);
+    localStorage.setItem('ntasks.answer.legacy', JSON.stringify({ person: 'Sam' }));
+    const account = async () => ({ ...(await api.account()), userId: 'another-person' });
+    open('/tasks', { ...api, account });
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    await waitFor(() =>
+      expect(Object.keys(localStorage).filter((key) => key.startsWith('ntasks.answer.'))).toEqual([]),
+    );
+    expect(screen.queryByText('Answer not sent')).toBeNull();
+    expect(inExample('web-g7p2')?.status).not.toBe('closed');
   });
 
   it('says they were not sent once the server may have forgotten them', async () => {

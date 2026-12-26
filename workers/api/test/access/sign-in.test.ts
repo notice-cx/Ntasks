@@ -23,6 +23,7 @@ describe('owner sign-in with GitHub', () => {
       name: `Person ${OWNER_GITHUB_ID}`,
       deploymentAdmin: true,
       projects: 'all',
+      userId: expect.any(String),
       timeZone: null,
     });
   });

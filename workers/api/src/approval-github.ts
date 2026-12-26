@@ -36,6 +36,7 @@ export const TELL_REQUESTS = 5;
 
 /** How long after an answer Ntasks keeps trying to tell GitHub. The attempt after that records what it came to. */
 const TELL_FOR_MS = 86_400_000;
+const expired = (answer: UntoldAnswer) => Date.now() >= Date.parse(answer.at) + TELL_FOR_MS;
 
 /** Whether an answer turns on its pull request's auto-merge: only a person's own approval, which no dispute withdraws. */
 export function turnsOnAutoMerge(answer: ApprovalAnswer): boolean {
@@ -88,7 +89,8 @@ function mergeSentence(merge: AutoMerge | null): string {
     return 'Ntasks turns on auto-merge only for an approval a person gives in Ntasks, not for one an agent relays.';
   if (merge === RETRY)
     return 'Ntasks could not read the pull request from GitHub and asked for no change: check this pull request.';
-  if (merge === UNCONFIRMED) return 'GitHub did not confirm turning on auto-merge: check this pull request.';
+  if (merge === UNCONFIRMED)
+    return 'Ntasks could not confirm a merge or auto-merge. Check this pull request before merging.';
   if (isRefusal(merge)) return `Auto-merge is off: GitHub refused it (${merge.refused}).`;
   switch (merge) {
     case 'on':
@@ -109,7 +111,7 @@ function mergeRecord(named: string, merge: AutoMerge): string {
   if (merge === RETRY)
     return `Ntasks could not read ${named} from GitHub and asked for no change: check the pull request on GitHub.`;
   if (merge === UNCONFIRMED)
-    return `GitHub did not confirm turning on auto-merge for ${named}: check the pull request on GitHub.`;
+    return `Ntasks could not confirm a merge or auto-merge for ${named}. Check the pull request on GitHub.`;
   if (isRefusal(merge))
     return merge.forbidden
       ? `GitHub refused to turn on auto-merge for ${named}, because the app lacks permission: ${merge.refused}.`
@@ -143,10 +145,9 @@ type Keep = (progress: Partial<UntoldAnswer>) => void;
 
 /**
  * Asks GitHub for what the answer does there; answers the lines the
- * approval's history records, or null while GitHub has not answered and
- * `last` leaves another attempt. Each attempt reads the pull request before
- * it asks for a change, and looks for a comment asked for before, so a change
- * whose answer was lost is not made twice.
+ * approval's history records, or null while GitHub has not answered.
+ * A retry can confirm a merge or post the answer, but cannot tell whether
+ * the head changed or a maintainer cancelled auto-merge in the meantime.
  */
 async function onGitHub(
   env: Env,
@@ -154,7 +155,7 @@ async function onGitHub(
   gate: Task,
   answer: UntoldAnswer,
   keep: Keep,
-  last: boolean,
+  retry: boolean,
 ): Promise<string[] | null> {
   // gatedPullRequest names only a pull request on GitHub.
   const pull = githubPullOf(answer.pullRequest)!;
@@ -175,15 +176,14 @@ async function onGitHub(
   const jwt = await appToken(app.appId, app.privateKey);
   const token = jwt === null ? null : await installationToken(jwt, installation.installationId);
   if (token === null)
-    return last || jwt === null
+    return jwt === null
       ? [`Posted nothing on ${named}: GitHub gave the app no token for its installation on ${account}.`]
       : null;
   let merge = answer.merge ?? null;
   if (merge === null && turnsOnAutoMerge(answer)) {
-    merge = await turnOnAutoMerge(token, pull.repository, pull.number);
-    const settled = merge !== RETRY && merge !== UNCONFIRMED;
-    if (settled) keep({ merge });
-    else if (!last) return null;
+    merge = await turnOnAutoMerge(token, pull.repository, pull.number, () => !retry && !expired(answer));
+    if (merge === RETRY || (merge === UNCONFIRMED && !retry)) return null;
+    keep({ merge });
   }
   const origin = secrets.app?.origin ?? (await storedOrigin(env.DB));
   const comment = pullRequestComment(gate, answer, merge, origin, workspaceId);
@@ -192,11 +192,12 @@ async function onGitHub(
     (await commentedOnPullRequest(token, pull.repository, pull.number, app.appId, answer.commenting, answer.at));
   let posted: true | GitHubRefusal | typeof UNCONFIRMED;
   if (before === false) {
+    if (expired(answer)) return null;
     // It names the answer, the person and the approval; what follows it can change between attempts.
     keep({ commenting: comment.split('\n\n', 1)[0]! });
     posted = await commentOnPullRequest(token, pull.repository, pull.number, comment);
   } else posted = before === RETRY ? UNCONFIRMED : true;
-  if (posted === UNCONFIRMED && !last) return null;
+  if (posted === UNCONFIRMED) return null;
   const lines = [...(merge === null ? [] : [mergeRecord(named, merge)]), commentRecord(named, posted)];
   if ([merge, posted].some((result) => isRefusal(result) && result.forbidden)) {
     const links = permissionLinks(app.slug, installation);
@@ -204,6 +205,16 @@ async function onGitHub(
       `To give the app that permission, set Contents and Pull requests to Read and write at ${links.appPermissions}, then accept the new permissions at ${links.installation}.`,
     );
   }
+  return lines;
+}
+
+/** Comment delivery can time out after GitHub already confirmed the merge. */
+function expiredHistory(answer: UntoldAnswer): string[] {
+  const pull = githubPullOf(answer.pullRequest)!;
+  const named = `${pull.repository}#${pull.number}`;
+  const lines = answer.merge === undefined ? [] : [mergeRecord(named, answer.merge)];
+  if (answer.commenting) lines.push(commentRecord(named, UNCONFIRMED));
+  lines.push(`Ntasks stopped trying to reach GitHub after one day. Check the result on ${answer.pullRequest}.`);
   return lines;
 }
 
@@ -228,15 +239,14 @@ export async function tellGitHub(
   engine: TaskEngine,
   answer: UntoldAnswer,
   keep: Keep,
+  retry: boolean,
 ): Promise<boolean> {
-  const last = Date.now() - Date.parse(answer.at) >= TELL_FOR_MS;
   try {
     const gate = await gateOf(engine, answer);
     if (gate === null) return true;
-    const lines = await onGitHub(env, workspaceId, gate, answer, keep, last).catch((error: unknown) => {
-      console.error('approval answer not posted on GitHub', error);
-      return last ? [`Posted nothing on ${answer.pullRequest}: telling GitHub failed in Ntasks.`] : null;
-    });
+    const lines = expired(answer)
+      ? expiredHistory(answer)
+      : await onGitHub(env, workspaceId, gate, answer, keep, retry);
     if (lines === null && (answer.tries ?? 0) > 0) return false;
     const text =
       lines?.join('\n') ??
@@ -245,6 +255,7 @@ export async function tellGitHub(
     return lines !== null;
   } catch (error) {
     console.error('what GitHub did with an approval answer was not recorded', error);
-    return last;
+    // Expiry stops GitHub calls. The local history still needs to be written.
+    return false;
   }
 }

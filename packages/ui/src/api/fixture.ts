@@ -1289,6 +1289,7 @@ export function createFixtureTasksApi({
   }
 
   const api: TasksApi & { readonly state: FixtureSeed } = {
+    answerOrigin: 'https://fixture.test',
     get state() {
       return state;
     },
@@ -1307,6 +1308,7 @@ export function createFixtureTasksApi({
       reachServer();
       return {
         name: FIXTURE_ACTOR,
+        userId: 'fixture-person',
         ...(offersRules ? { session: 'browser' as const } : {}),
         deploymentAdmin,
         timeZone,
@@ -1324,6 +1326,7 @@ export function createFixtureTasksApi({
       timeZone = zone;
       return {
         name: FIXTURE_ACTOR,
+        userId: 'fixture-person',
         ...(offersRules ? { session: 'browser' as const } : {}),
         deploymentAdmin,
         timeZone,

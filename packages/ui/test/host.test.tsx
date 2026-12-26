@@ -71,6 +71,75 @@ afterEach(() => {
 });
 
 describe('a host page', () => {
+  it('reads the new account before taking any saved answer when the host replaces its custom API', async () => {
+    const previous = createFixtureTasksApi();
+    const next = createFixtureTasksApi();
+    const other = await next.account();
+    const origin = 'https://another.test';
+    const key = 'ntasks.answer.saved';
+    const resolveGate = vi.fn(next.resolveGate);
+    const newApi = {
+      ...next,
+      answerOrigin: origin,
+      resolveGate,
+      account: async () => ({ ...other, userId: 'new-user' }),
+    };
+    const page = (api: typeof previous) => (
+      <MemoryRouter initialEntries={['/tasks?view=all']}>
+        <NtasksApp api={api} />
+      </MemoryRouter>
+    );
+    const host = render(page(previous));
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    localStorage.setItem(
+      key,
+      JSON.stringify({
+        origin,
+        userId: other.userId,
+        workspace: (await next.workspaces())[0],
+        retryKey: 'saved',
+        givenAt: Date.now(),
+        answer: { id: 'web-g7p2', title: 'Check first', kind: 'approve', project: 'web' },
+      }),
+    );
+    host.rerender(page(newApi));
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(localStorage.getItem(key)).not.toBeNull();
+    expect(resolveGate).not.toHaveBeenCalled();
+    localStorage.removeItem(key);
+  });
+
+  it('sends a saved approval only on return to the original server, even with matching account and task ids', async () => {
+    const sent = ntasks();
+    const visit = (apiOrigin: string) =>
+      render(
+        <MemoryRouter initialEntries={['/tasks?view=all']}>
+          <Routes>
+            <Route
+              path="/tasks/*"
+              element={<NtasksApp apiOrigin={apiOrigin} tokenSource={person()} basePath="/tasks" />}
+            />
+          </Routes>
+        </MemoryRouter>,
+      );
+    const approvals = () =>
+      sent.filter((request) => request.url.includes('/resolve')).map((request) => new URL(request.url).origin);
+    const first = visit(NTASKS);
+    const waiting = await screen.findByRole('region', { name: 'Waiting for you' });
+    const button = await within(waiting).findByRole('button', { name: 'Approve' });
+    await waitFor(() => expect(button.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button);
+    window.dispatchEvent(new Event('pagehide'));
+    first.unmount();
+    const second = visit('https://second.test');
+    await screen.findByRole('region', { name: 'Waiting for you' });
+    expect(approvals()).toEqual([NTASKS]);
+    second.unmount();
+    visit(NTASKS);
+    await waitFor(() => expect(approvals()).toEqual([NTASKS, NTASKS]));
+    expect(Object.keys(localStorage).filter((key) => key.startsWith('ntasks.answer.'))).toEqual([]);
+  });
+
   it("renders the board in its own router's /tasks route, links a task at /tasks/<id> and reads the Ntasks it names as the person", async () => {
     const sent = ntasks();
     render(
