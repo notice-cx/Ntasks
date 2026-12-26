@@ -1739,15 +1739,19 @@ export class Writes {
   #pushed(signal: DeliverySignal, pushedAt: string, at: string): Statement[] {
     if (signal.stage !== 'merged' || signal.mergeCommit === undefined || signal.repository === undefined) return [];
     const since = new Date(Date.parse(at) - PUSH_KEPT_MS).toISOString();
+    // Store the head with the first part. Later parts and redeliveries use its time for the indexed deploy lookup.
+    const commits = new Set([signal.mergeCommit, ...signal.commits]);
     return [
       this.#db.prepare('DELETE FROM pushed_commits WHERE pushed_at < ?1').bind(since),
       this.#db
         .prepare(
           `INSERT INTO pushed_commits (commit_sha, repository, head, pushed_at)
-           SELECT value, ?2, ?3, ?4 FROM json_each(?1) WHERE true
+           SELECT value, ?2, ?3, coalesce(
+             (SELECT pushed_at FROM pushed_commits WHERE commit_sha = ?3 AND repository = ?2 AND head = ?3), ?4
+           ) FROM json_each(?1) WHERE true
            ON CONFLICT (commit_sha, repository) DO NOTHING`,
         )
-        .bind(JSON.stringify(signal.commits), signal.repository, signal.mergeCommit, pushedAt),
+        .bind(JSON.stringify([...commits]), signal.repository, signal.mergeCommit, pushedAt),
     ];
   }
 
