@@ -3,7 +3,7 @@
  * their projects and their members. `WorkspaceGate` chooses the workspace and
  * provides it; every task read below it is made in that workspace.
  */
-import { useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type Query } from '@tanstack/react-query';
 import { createContext, useCallback, useContext } from 'react';
 import type { TasksApi } from '../api/client';
 import { useAreaApi, useTasksApi } from '../api/context';
@@ -274,12 +274,15 @@ export function useRemoveApp() {
 
 const agentsRead = (api: TasksApi) => ({
   queryKey: AGENTS_KEY,
-  queryFn: ({ signal }: { signal: AbortSignal }): Promise<AgentList> => api.agents(signal),
+  initialPageParam: undefined as string | undefined,
+  queryFn: ({ signal, pageParam }: { signal: AbortSignal; pageParam: string | undefined }) =>
+    api.agents(signal, pageParam),
+  getNextPageParam: (last: AgentList) => (last.more ? last.cursor : undefined),
 });
 
 /** The agents the person signed in allowed, in every workspace. */
 export function useAgents() {
-  return useQuery({ ...agentsRead(useTasksApi()), staleTime: 15_000 });
+  return useInfiniteQuery({ ...agentsRead(useTasksApi()), staleTime: 15_000 });
 }
 
 /**
@@ -306,8 +309,8 @@ export function useRevokeAgent() {
       );
       // A read that began before the agent ended would still list it.
       await client.cancelQueries({ queryKey: AGENTS_KEY });
-      const list = await client.fetchQuery({ ...agentsRead(api), staleTime: 0 }).catch(() => null);
-      if (list?.agents.some((agent) => agent.clientId === clientId)) return 'working';
+      const list = await client.fetchInfiniteQuery({ ...agentsRead(api), staleTime: 0 }).catch(() => null);
+      if (list?.pages.some((page) => page.agents.some((agent) => agent.clientId === clientId))) return 'working';
       if (confirmed) return 'ended';
       return list === null ? 'unknown' : 'gone';
     },

@@ -670,6 +670,24 @@ describe('a task page', () => {
       return box;
     }
 
+    it.each([
+      ['\n\n', 'Blank line'],
+      ['  \n', 'First paragraph.··'],
+    ])('keeps a second writer’s Markdown break %j until replacement is confirmed', async (separator, preview) => {
+      const api = createFixtureTasksApi();
+      task(api, id)!.description = 'First paragraph.\nSecond paragraph.';
+      renderApp(`/tasks/${id}`, api);
+      const mine = 'First paragraph.\nSecond paragraph. More detail.';
+      const box = await typeDescription(mine);
+      const description = `First paragraph.${separator}Second paragraph.`;
+      await api.updateTask(id, 'web', { description });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('button', { name: 'Replace with mine' })).toBeTruthy();
+      expect(screen.getByRole('list', { name: 'What changed' }).textContent).toContain(preview);
+      expect(task(api, id)?.description).toBe(description);
+      expect(box.value).toBe(mine);
+    });
+
     it('keeps the typed text and shows the lines that changed, and replaces them once the person says so', async () => {
       const api = createFixtureTasksApi();
       task(api, id)!.description = 'The link is broken.\nIt uses the old host.';

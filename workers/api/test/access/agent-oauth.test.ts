@@ -541,8 +541,12 @@ describe('revoking an agent', () => {
     const browser = new Browser();
     await browser.signInWithGitHub(1003);
     const userId = (await userIdOf(1003))!;
-    const listed = async () =>
-      (await browser.fetch('/api/access/agents')).json<{ agents: { clientId: string }[]; more: boolean }>();
+    const listed = async (before?: string) =>
+      (await browser.fetch('/api/access/agents' + (before ? '?before=' + encodeURIComponent(before) : ''))).json<{
+        agents: { clientId: string }[];
+        more: boolean;
+        cursor?: string;
+      }>();
     const before = (await listed()).agents.length;
     const numbers = `WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${201 - before})`;
     await env.DB.batch([
@@ -550,11 +554,11 @@ describe('revoking an agent', () => {
         `INSERT INTO auth_oauth_client (id, client_id, redirect_uris, created_at, updated_at)
          ${numbers} SELECT 'many-' || i, 'many-' || i, '[]', '2026-12-01', '2026-12-01' FROM n`,
       ),
-      // The first is the one allowed longest ago.
+      // The two oldest share an approval time at the page boundary.
       env.DB.prepare(
         `INSERT INTO auth_oauth_consent (id, client_id, user_id, scopes, created_at, updated_at)
          ${numbers} SELECT 'many-' || i, 'many-' || i, ?, '["tasks:read"]', '2000-01-01',
-           strftime('%Y-%m-%dT%H:%M:%fZ', '2000-01-01', '+' || i || ' minutes') FROM n`,
+           strftime('%Y-%m-%dT%H:%M:%fZ', '2000-01-01', '+' || max(2,i) || ' minutes') FROM n`,
       ).bind(userId),
     ]);
 
@@ -562,10 +566,13 @@ describe('revoking an agent', () => {
     expect(full.agents).toHaveLength(200);
     expect(full.agents.map((agent) => agent.clientId)).not.toContain('many-1');
     expect(full.more).toBe(true);
-    expect((await browser.fetch('/api/access/agents/many-2/revoke', { method: 'POST' })).status).toBe(200);
+    const older = await listed(full.cursor);
+    expect(older.agents.map((agent) => agent.clientId)).toEqual(['many-1']);
+    expect(older.more).toBe(false);
+    expect((await browser.fetch('/api/access/agents/many-1/revoke', { method: 'POST' })).status).toBe(200);
     const all = await listed();
     expect(all.agents).toHaveLength(200);
-    expect(all.agents.at(-1)?.clientId).toBe('many-1');
+    expect(all.agents).toEqual(full.agents);
     expect(all.more).toBe(false);
   });
 

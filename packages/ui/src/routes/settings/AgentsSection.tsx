@@ -45,11 +45,12 @@ export function AgentsSection() {
 
 function AgentList({ takeFocus }: { takeFocus: () => void }) {
   const list = useAgents();
+  const olderError = useId();
   const catalog = useTaskAreas();
   /** The agent whose end got no answer, until the list is read again and shows whether it is there. */
   const [unsure, setUnsure] = useState<string | null>(null);
   useEffect(() => setUnsure(null), [list.dataUpdatedAt]);
-  if (list.isError)
+  if (list.isError && !list.isFetchNextPageError)
     return (
       <ReadFailed
         title={
@@ -62,7 +63,8 @@ function AgentList({ takeFocus }: { takeFocus: () => void }) {
     );
   // Without the Areas' names a row counts them, so a catalog that failed still leaves every agent to end.
   if (list.isPending || catalog.isPending) return <PageSkeleton shape="list" />;
-  const { agents, more } = list.data;
+  const agents = list.data.pages.flatMap((page) => page.agents);
+  const last = list.data.pages.at(-1);
   if (agents.length === 0)
     return (
       <EmptyState
@@ -79,11 +81,6 @@ function AgentList({ takeFocus }: { takeFocus: () => void }) {
     );
   return (
     <>
-      {more ? (
-        <p className="m-0 mb-3 text-sm text-ink-2">
-          You have more agents than these {agents.length}. Older ones appear here as you end access.
-        </p>
-      ) : null}
       <SettingsGroup>
         <ul className="m-0 list-none p-0 [&>li+li]:border-t [&>li+li]:border-border" aria-label="Agents">
           {agents.map((agent) => (
@@ -102,6 +99,20 @@ function AgentList({ takeFocus }: { takeFocus: () => void }) {
           ))}
         </ul>
       </SettingsGroup>
+      {list.hasNextPage ? (
+        <div className="mt-3">
+          {list.isFetchNextPageError ? <FieldError id={olderError}>Couldn’t load older agents.</FieldError> : null}
+          <Button
+            aria-describedby={list.isFetchNextPageError ? olderError : undefined}
+            disabled={list.isFetching}
+            onClick={() => void list.fetchNextPage()}
+          >
+            {list.isFetchingNextPage ? 'Loading…' : 'Show older agents'}
+          </Button>
+        </div>
+      ) : last?.more ? (
+        <p className="mt-3 text-sm text-ink-2">Update Ntasks to see older agents.</p>
+      ) : null}
     </>
   );
 }

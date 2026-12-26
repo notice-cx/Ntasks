@@ -1150,7 +1150,8 @@ async function accessApi(request: Request, env: AccessEnv, url: URL, principal: 
       403,
     );
   }
-  if (path === '/agents' && request.method === 'GET') return json(await listAgents(env.DB, principal.userId), 200);
+  if (path === '/agents' && request.method === 'GET')
+    return json(await listAgents(env.DB, principal.userId, url.searchParams.get('before')), 200);
   const agent = /^\/agents\/([A-Za-z0-9_-]{1,255})\/revoke$/u.exec(path);
   if (agent?.[1] && request.method === 'POST') {
     // A connected app is revoked from its workspace's list of apps.

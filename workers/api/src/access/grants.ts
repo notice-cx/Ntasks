@@ -192,7 +192,7 @@ export interface ConnectedAgent {
   readonly allAreas?: readonly Omit<AgentAreaGrant, 'areaId'>[];
 }
 
-/** At most this many agents are listed: the ones allowed last. */
+/** Agents per page, most recently allowed first. */
 const AGENT_LIST_LIMIT = 200;
 
 /**
@@ -203,7 +203,12 @@ const AGENT_LIST_LIMIT = 200;
 export async function listAgents(
   db: D1Database,
   userId: string,
-): Promise<{ readonly agents: ConnectedAgent[]; readonly more: boolean }> {
+  before: string | null = null,
+): Promise<{ readonly agents: ConnectedAgent[]; readonly more: boolean; readonly cursor?: string }> {
+  // The client id breaks ties when two approvals share a timestamp.
+  const cursor = before?.split('/');
+  if (cursor && (cursor.length !== 2 || !cursor[0] || !cursor[1]))
+    throw new AccessRefused('invalid_request', 'Use the cursor from the previous page', 'before');
   const { results } = await db
     .prepare(
       `SELECT k.client_id, c.name, c.uri, k.scopes, max(k.updated_at) AS approved_at,
@@ -211,9 +216,11 @@ export async function listAgents(
            FROM access_agent_area_grants g WHERE g.user_id = k.user_id AND g.client_id = k.client_id) AS grants
        FROM auth_oauth_consent k JOIN auth_oauth_client c ON c.client_id = k.client_id
        WHERE k.user_id = ? AND ${notAnApp('c.reference_id')}
-       GROUP BY k.client_id ORDER BY approved_at DESC LIMIT ${AGENT_LIST_LIMIT + 1}`,
+       GROUP BY k.client_id
+       HAVING ?2 IS NULL OR (max(k.updated_at), k.client_id) < (?2, ?3)
+       ORDER BY approved_at DESC, k.client_id DESC LIMIT ${AGENT_LIST_LIMIT + 1}`,
     )
-    .bind(userId)
+    .bind(userId, cursor?.[0] ?? null, cursor?.[1] ?? null)
     .all<{
       client_id: string;
       name: string | null;
@@ -239,7 +246,12 @@ export async function listAgents(
       ...(allAreas.length === 0 ? {} : { allAreas }),
     };
   });
-  return { agents, more: results.length > AGENT_LIST_LIMIT };
+  const last = agents.at(-1);
+  return {
+    agents,
+    more: results.length > AGENT_LIST_LIMIT,
+    ...(last ? { cursor: `${last.approvedAt}/${last.clientId}` } : {}),
+  };
 }
 
 /**

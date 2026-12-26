@@ -142,7 +142,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** Saves the time zone dates are shown in for the person signed in, an IANA name; null uses the browser's. */
   setTimeZone(timeZone: string | null): Promise<Account>;
   /** The agents the person signed in allowed, in every workspace. */
-  agents(signal?: AbortSignal): Promise<AgentList>;
+  agents(signal?: AbortSignal, before?: string): Promise<AgentList>;
   /** End one of their agents: its next call and its next renewal are refused. */
   revokeAgent(clientId: string): Promise<void>;
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
@@ -746,7 +746,11 @@ function readAgents(payload: unknown): AgentList {
       reach,
     };
   });
-  return { agents, more: payload.more === true };
+  return {
+    agents,
+    more: payload.more === true,
+    ...(typeof payload.cursor === 'string' && payload.cursor ? { cursor: payload.cursor } : {}),
+  };
 }
 
 /** Waits for `promise`, or stops waiting when `signal` aborts. The promise
@@ -857,8 +861,9 @@ export function createHttpTasksApi(
       const response = await writeJson(fetch, 'PATCH', '/api/access/me', { timeZone }, 'The time zone');
       return readAccount(await answerJson(response, 'The time zone was saved, but the answer could not be read.'));
     },
-    async agents(signal) {
-      return readAgents(await readJson<unknown>(fetch, '/api/access/agents', 'The agent list', signal));
+    async agents(signal, before) {
+      const path = '/api/access/agents' + (before ? '?before=' + encodeURIComponent(before) : '');
+      return readAgents(await readJson<unknown>(fetch, path, 'The agent list', signal));
     },
     async revokeAgent(clientId) {
       const path = `/api/access/agents/${encodeURIComponent(clientId)}/revoke`;
