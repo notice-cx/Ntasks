@@ -453,13 +453,21 @@ function libraryTokenBody(text: string, headers: Headers, origin: string): strin
   return form.toString();
 }
 
-/** The library's answer to a token request, or a refusal when the person's access to it ended while the library answered. */
+/**
+ * The library's answer to a token request, or a refusal when the person's
+ * access to it ended while the library answered. When this check fails, the
+ * answer still goes to the client: its old refresh token is used up, so
+ * refusing would sign a working agent out. The tokens reach nothing without
+ * the approval, and endUnapproved ends them before the next one.
+ */
 async function tokenAnswer(db: D1Database, form: URLSearchParams, answer: Response): Promise<Response> {
   if (answer.status !== 200) return answer;
-  const tokens: unknown = await answer.clone().json();
-  const issued = isRecord(tokens) && typeof tokens.access_token === 'string' ? tokens.access_token : null;
-  if (issued === null || !(await stillApproved(db, issued))) {
-    return json({ error: 'invalid_grant', error_description: 'the person ended this access' }, 400);
+  try {
+    const tokens: unknown = await answer.clone().json();
+    if (isRecord(tokens) && typeof tokens.access_token === 'string' && !(await stillApproved(db, tokens.access_token)))
+      return json({ error: 'invalid_grant', error_description: 'the person ended this access' }, 400);
+  } catch (error) {
+    console.error('a token request was answered without checking that its approval still stands', error);
   }
   await keepRenewalScopes(db, form, answer);
   return answer;
@@ -996,7 +1004,7 @@ async function answerConsent(
   userId: string,
   accept: boolean,
 ): Promise<Response> {
-  // An allowed client starts from this approval, never from tokens an earlier one left.
+  // Tokens from before access ended must not work again. While the client is still allowed, this ends nothing.
   if (accept) await env.DB.batch(endUnapproved(env.DB, userId));
   // Built only once it is used: building starts database reads that must
   // finish before the response does.

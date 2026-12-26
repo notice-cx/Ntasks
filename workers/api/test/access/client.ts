@@ -253,6 +253,8 @@ export class McpClient {
   readonly address = freshAddress();
   clientId = '';
   clientSecret = '';
+  /** The Worker's bindings for this client's token requests, when not the test bindings. */
+  bindings: Env | undefined;
 
   constructor(readonly auth: ClientAuth = 'none') {}
 
@@ -314,6 +316,7 @@ export class McpClient {
       '/api/auth/oauth2/token',
       { method: 'POST', headers, body: new URLSearchParams({ ...credentials, ...form }).toString() },
       this.address,
+      this.bindings,
     );
   }
 

@@ -259,11 +259,13 @@ The Worker is both the authorization server and the only resource server,
 and every call reads the database to see revocations and grants, so a
 signed token would save no database read.
 
-A token works only under the approval it was issued for. When the person's
-consent is gone by the time the Worker has stored the new tokens, it revokes
-them and answers `400` with `invalid_grant`. When a person allows an agent or
-a connected app again, tokens and sign-in codes left from before are ended
-first.
+A token works only while the person's approval stands. When the consent is
+gone by the time the Worker has stored the new tokens, it revokes them and
+answers `400` with `invalid_grant`. Allowing an agent or a connected app
+again after its access ended first ends every token and sign-in code left
+from before. Allowing it again while it is still allowed ends nothing: its
+earlier tokens keep working and reach the Areas chosen last. To cut off a
+token that may have leaked, end the access first, then allow the agent again.
 
 ### Additional Area access
 
