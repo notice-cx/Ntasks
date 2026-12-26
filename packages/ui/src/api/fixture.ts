@@ -23,6 +23,7 @@ import {
   isTaskStatus,
   isTaskType,
   markedStep,
+  nextCheck,
   NEXT_LABEL,
   PARENT_CONTEXT_LIMITS,
   partOfTask,
@@ -338,7 +339,7 @@ export function createFixtureTasksApi({
   }
 
   function withLinks(task: FixtureTask): LiveTask {
-    const { project: _key, ...row } = task;
+    const { project: _key, continuation: _continuation, ...row } = task;
     const requests = task.dependencies.flatMap((edge) => {
       const gate = edge.type === 'blocks' ? state.tasks.find((candidate) => candidate.id === edge.id) : undefined;
       if (gate === undefined || gate.status === 'closed' || partOf(gate) !== task.id) return [];
@@ -700,6 +701,7 @@ export function createFixtureTasksApi({
     const at = touch(task, 'closed', { status: 'closed' });
     endWork(task, true);
     task.status = 'closed';
+    if (task.continuation) delete task.continuation.previous;
     // touch ran before the status changed, so the close is what drops a review time here.
     returnChanged(task);
     leaveNext(task);
@@ -1647,6 +1649,7 @@ export function createFixtureTasksApi({
         repo: '',
         readAt: new Date(now()).toISOString(),
         task: withLinks(task),
+        ...(task.continuation ? { continuation: task.continuation } : {}),
         comments: (state.comments.get(task.id) ?? []).map((comment) => ({
           ...comment,
           pinned: comment.pinned === true,
@@ -1767,6 +1770,21 @@ export function createFixtureTasksApi({
             'version_conflict',
             'expectedVersion',
           );
+        const plan = task.continuation?.verification;
+        if (plan && edit.acceptance !== undefined) {
+          const before = criteriaOf(task.acceptance);
+          const after = criteriaOf(edit.acceptance);
+          if (
+            plan.required.some(
+              (n) => before[n - 1]?.text !== after[n - 1]?.text || before[n - 1]?.ticked !== after[n - 1]?.ticked,
+            )
+          )
+            throw new ApiError(
+              'An owner must change the required checks before editing, moving or ticking a protected item.',
+              409,
+              'task_refused',
+            );
+        }
         if (edit.next !== undefined) {
           const { queued, reopen = false, note, until, source } = edit.next;
           // As the API does: a change naming a source acts only on that source's own place.
@@ -1791,6 +1809,7 @@ export function createFixtureTasksApi({
             if (othersPlace) refuseSource('that place stays as it is.');
             if (reopen) {
               endWork(task, true);
+              if (plan) plan.results = [];
               Object.assign(task, {
                 status: 'open',
                 assignee: null,
@@ -1882,7 +1901,13 @@ export function createFixtureTasksApi({
       reach();
       once(idempotencyKey, ['close', id, key, reason, resolution ?? 'done', duplicateOf ?? null], () => {
         if (reason.trim() === '') throw new ApiError('A close needs its reason.', 409, 'task_refused');
-        close(find(id, key), reason, resolution, duplicateOf);
+        const task = find(id, key);
+        const plan = task.continuation?.verification;
+        if (plan && (resolution ?? 'done') === 'done') {
+          const missing = nextCheck(plan, criteriaOf(task.acceptance));
+          if (missing) throw new ApiError(missing, 409, 'task_refused');
+        }
+        close(task, reason, resolution, duplicateOf);
       });
     },
     async comment(id, key, text, options) {

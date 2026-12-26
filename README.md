@@ -26,21 +26,23 @@ In the web app, you can compare options and unblock several tasks with one
 answer. Ntasks can keep a task open until your tests pass, then show what
 shipped and whether it met your goal.
 
-[Open an unfinished task](https://ntasks.notice.cx/demo/?view=task) ·
-[Try a decision](https://ntasks.notice.cx/demo/)
+[See the handoff from Claude to Codex](https://ntasks.notice.cx/demo/) ·
+[Try a decision](https://ntasks.notice.cx/demo/?view=decision)
 
 ## Pick up where the last agent left off
 
-**Claude Code fixed three links. Its session ended after testing two.**
-Your link checker confirmed that Help and Pricing open the right pages.
-When Codex picks up the task, it sees both results, the commit they cover
-and the next step. Account still needs a signed-in test.
+**Claude Code fixed three footer links.** The link checker confirmed Help
+and Pricing. Codex picked up Claude’s commit and started the remaining
+check for Account as a signed-in visitor. Open **2 of 3 checks passed**
+to see the results and the commit they cover.
 
 <p align="center">
-  <a href="docs/images/agent-handoff-1080.webp">
+  <a href="https://ntasks.notice.cx/demo/">
     <picture>
-      <source media="(max-width: 540px)" srcset="docs/images/agent-handoff-390.webp">
-      <img src="docs/images/agent-handoff-1080.webp" width="960" alt="River’s handoff shows two of three checks passed, one instruction changed and the next step to check the Account link.">
+      <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/handoff-phone-dark.webp">
+      <source media="(max-width: 540px)" srcset="docs/images/handoff-phone-light.webp">
+      <source media="(prefers-color-scheme: dark)" srcset="docs/images/handoff-dark.webp">
+      <img src="docs/images/handoff-light.webp" width="960" alt="Claude left the signed-in Account check for Codex. The activity shows Codex claiming the same task and starting that check.">
     </picture>
   </a>
 </p>
@@ -64,7 +66,7 @@ tasks your answer unblocks. Choose **Email link only** and both agents
 see that choice when they pick up their tasks.
 
 <p align="center">
-  <a href="https://ntasks.notice.cx/demo/">
+  <a href="https://ntasks.notice.cx/demo/?view=decision">
     <picture>
       <source media="(max-width: 540px) and (prefers-color-scheme: dark)" srcset="docs/images/focus-phone-dark.webp">
       <source media="(max-width: 540px)" srcset="docs/images/focus-phone-light.webp">
