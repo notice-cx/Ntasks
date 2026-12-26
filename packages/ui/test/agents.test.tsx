@@ -89,17 +89,39 @@ describe('agents on the Settings page', () => {
     expect(line).toMatch(/Example Labs1 Area$/);
   });
 
+  it('says that more agents exist while the server lists only some, and stops once it lists them all', async () => {
+    const fixture = createFixtureTasksApi();
+    renderApp(TAB, {
+      ...fixture,
+      // The fixture allowed three, and this server lists two at a time.
+      agents: async () => {
+        const { agents } = await fixture.agents();
+        return { agents: agents.slice(0, 2), more: agents.length > 2 };
+      },
+    });
+    const more = 'You have more agents than these 2. Older ones appear here as you end access.';
+    expect(await screen.findByText(more)).toBeTruthy();
+    expect(rowOf('c-example-reporter')).toBeNull();
+
+    press(await askToEnd('Codex'), 'End access');
+    expect(await agentRow('c-example-reporter')).toBeTruthy();
+    expect(screen.queryByText(more)).toBeNull();
+  });
+
   it('ends one agent after saying what that does, and leaves the others', async () => {
     const { api } = renderApp(TAB);
     const step = await askToEnd('Codex');
     const effect = document.getElementById(step.getAttribute('aria-describedby') ?? '');
     expect(effect?.textContent).toBe('Its next call is refused. To use it again, sign in from the agent and allow it.');
-    expect((await api.agents()).length).toBe(3);
+    expect((await api.agents()).agents.length).toBe(3);
 
     press(step, 'End access');
     await waitFor(() => expect(rowOf('c-example-codex')).toBeNull());
     expect(await screen.findByText('Ended access for Codex')).toBeTruthy();
-    expect((await api.agents()).map((agent) => agent.clientId)).toEqual(['c-example-claude', 'c-example-reporter']);
+    expect((await api.agents()).agents.map((agent) => agent.clientId)).toEqual([
+      'c-example-claude',
+      'c-example-reporter',
+    ]);
     expect(rowOf('c-example-claude')).not.toBeNull();
     await expectFocusInList();
   });
@@ -112,7 +134,7 @@ describe('agents on the Settings page', () => {
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'End access for Codex' })),
     );
-    expect((await api.agents()).length).toBe(3);
+    expect((await api.agents()).agents.length).toBe(3);
   });
 
   it('says that it is ending, then that the agent still works, and ends on the next try', async () => {
@@ -189,7 +211,7 @@ describe('agents on the Settings page', () => {
     press(step, 'End access');
     expect(await screen.findByText('Codex is no longer in your list')).toBeTruthy();
     expect(screen.queryByText('Ended access for Codex')).toBeNull();
-    expect((await mine.agents()).map((agent) => agent.clientId)).toContain('c-example-codex');
+    expect((await mine.agents()).agents.map((agent) => agent.clientId)).toContain('c-example-codex');
   });
 
   it('says that an agent may still have access when neither the answer nor the list arrives', async () => {

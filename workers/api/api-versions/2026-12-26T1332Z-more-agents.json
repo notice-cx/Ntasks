@@ -1,0 +1,4 @@
+{
+  "added": "`more` in `GET /api/access/agents`: whether the person allowed more agents than the 200 listed",
+  "routes": { "GET /api/access/agents": { "more": "boolean" } }
+}

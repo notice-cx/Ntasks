@@ -49,6 +49,7 @@ import type {
   ChangesPage,
   ClosedChildrenPage,
   CloseOptions,
+  AgentList,
   AgentReach,
   ConnectedAgent,
   ConnectedApp,
@@ -141,7 +142,7 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   /** Saves the time zone dates are shown in for the person signed in, an IANA name; null uses the browser's. */
   setTimeZone(timeZone: string | null): Promise<Account>;
   /** The agents the person signed in allowed, in every workspace. */
-  agents(signal?: AbortSignal): Promise<ConnectedAgent[]>;
+  agents(signal?: AbortSignal): Promise<AgentList>;
   /** End one of their agents: its next call and its next renewal are refused. */
   revokeAgent(clientId: string): Promise<void>;
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
@@ -711,10 +712,10 @@ function readApps(payload: unknown): ConnectedApp[] {
  * workspace. A row that cannot be read fails the list, so no agent that has
  * access is left out of it without a word.
  */
-function readAgents(payload: unknown): ConnectedAgent[] {
+function readAgents(payload: unknown): AgentList {
   const unreadable = 'The agent list could not be read.';
   if (!isRecord(payload) || !Array.isArray(payload.agents)) throw new UnreadableAnswer(unreadable);
-  return payload.agents.map((row: unknown): ConnectedAgent => {
+  const agents = payload.agents.map((row: unknown): ConnectedAgent => {
     if (!isRecord(row) || typeof row.clientId !== 'string' || typeof row.approvedAt !== 'string')
       throw new UnreadableAnswer(unreadable);
     const reach: AgentReach[] = [];
@@ -745,6 +746,7 @@ function readAgents(payload: unknown): ConnectedAgent[] {
       reach,
     };
   });
+  return { agents, more: payload.more === true };
 }
 
 /** Waits for `promise`, or stops waiting when `signal` aborts. The promise

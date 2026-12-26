@@ -576,17 +576,20 @@ describe('the workspace a call is made in', () => {
         ? Response.json({ agents: [{ ...agent, grants, allAreas: [{ workspaceId: 'ws-b', access: 'read' }] }] })
         : Response.json({ revoked: true }),
     );
-    await expect(api.agents()).resolves.toEqual([
-      {
-        clientId: 'c-1',
-        name: 'Example Agent',
-        approvedAt,
-        reach: [
-          { workspaceId: 'ws-b', access: 'read', areaIds: null },
-          { workspaceId: 'ws-a', access: 'write', areaIds: ['p-web', 'p-docs'] },
-        ],
-      },
-    ]);
+    await expect(api.agents()).resolves.toEqual({
+      agents: [
+        {
+          clientId: 'c-1',
+          name: 'Example Agent',
+          approvedAt,
+          reach: [
+            { workspaceId: 'ws-b', access: 'read', areaIds: null },
+            { workspaceId: 'ws-a', access: 'write', areaIds: ['p-web', 'p-docs'] },
+          ],
+        },
+      ],
+      more: false,
+    });
     await api.revokeAgent('c-1');
     expect(sent.map(({ method, url }) => [method, url])).toEqual([
       ['GET', '/api/access/agents'],

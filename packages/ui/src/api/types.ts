@@ -838,6 +838,12 @@ export interface ConnectedAgent {
   reach: AgentReach[];
 }
 
+/** The agents the person allowed last, and whether they allowed more than the server lists. */
+export interface AgentList {
+  agents: ConnectedAgent[];
+  more: boolean;
+}
+
 /** The workspace's GitHub connection, as `GET /api/access/github` shows it to an owner: never a secret. */
 export interface GitHubWebhook {
   /** Where GitHub sends deliveries: the webhook's Payload URL. */

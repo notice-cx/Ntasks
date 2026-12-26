@@ -1331,7 +1331,7 @@ export function createFixtureTasksApi({
     },
     async agents() {
       reachServer();
-      return copy(agents);
+      return { agents: copy(agents), more: false };
     },
     async revokeAgent(clientId) {
       reachServer();
