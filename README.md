@@ -26,15 +26,15 @@ In the web app, you can compare options and unblock several tasks with one
 answer. Ntasks can keep a task open until your tests pass, then show what
 shipped and whether it met your goal.
 
-[See the handoff from Claude to Codex](https://ntasks.notice.cx/demo/) ·
+[Watch the handoff from Claude to Codex](https://ntasks.notice.cx/demo/) ·
 [Try a decision](https://ntasks.notice.cx/demo/?view=decision)
 
 ## Pick up where the last agent left off
 
 **Claude Code fixed three footer links.** The link checker confirmed Help
-and Pricing. Codex picked up Claude’s commit and started the remaining
-check for Account as a signed-in visitor. Open **2 of 3 checks passed**
-to see the results and the commit they cover.
+and Pricing. In the [interactive demo](https://ntasks.notice.cx/demo/),
+Codex picks up the same commit, checks Account as a signed-in visitor
+and closes the task when the link checker confirms it passed.
 
 <p align="center">
   <a href="https://ntasks.notice.cx/demo/">
@@ -47,7 +47,7 @@ to see the results and the commit they cover.
   </a>
 </p>
 
-**If Codex says “all done” now, Ntasks refuses to close the task.** Only
+**Until Account passes, Ntasks refuses an ordinary close.** Only
 the service you selected can report a pass for Account. Record a different
 commit and the old passes become outdated.
 

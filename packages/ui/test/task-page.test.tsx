@@ -33,9 +33,17 @@ async function addField(name: string): Promise<void> {
 
 describe('a task page', () => {
   it('keeps the previous agent’s checks across a handoff and refuses an unverified close', async () => {
-    const api = createFixtureTasksApi({ seed: sampleWorkspace() });
+    const onEdit = vi.fn();
+    const api = createFixtureTasksApi({ seed: sampleWorkspace(), onTaskChange: onEdit });
     const { task } = await api.task(HANDOFF_TASK, 'web');
-    renderApp('/tasks/' + task.id, api);
+    const updates = new EventTarget();
+    renderApp('/tasks/' + task.id, {
+      ...api,
+      subscribeToTasks(refresh) {
+        updates.addEventListener('change', refresh);
+        return () => updates.removeEventListener('change', refresh);
+      },
+    });
     const summary = await screen.findByRole('region', { name: 'Work summary' });
     expect(within(summary).getByText('Next step from Claude')).toBeTruthy();
     expect(screen.getByText(/claimed this/).textContent).toContain('Codex');
@@ -46,6 +54,24 @@ describe('a task page', () => {
     ).rejects.toThrow('protected item');
     await expect(api.closeTask(task.id, 'web', 'All done')).rejects.toThrow('No result for item 3');
     expect((await api.task(task.id, 'web')).task).toMatchObject({ status: 'in_progress', acceptance: task.acceptance });
+
+    const plan = api.state.tasks.find((item) => item.id === task.id)!.continuation!.verification!;
+    plan.results = [...plan.results, { ...plan.results[0]!, number: 3, evidence: 'Opened the profile.' }];
+    const codex = createFixtureTasksApi({ seed: api.state, actor: task.assignee! });
+    await codex.closeTask(task.id, 'web', 'All links passed');
+    act(() => {
+      updates.dispatchEvent(new Event('change'));
+    });
+    expect((await screen.findByText(/closed this/)).textContent).toContain('Codex');
+    expect(within(summary).getByText('3 of 3 checks passed')).toBeTruthy();
+    expect((await api.task(task.id, 'web')).task).toMatchObject({
+      delivery: { stage: 'built', commit: plan.commit },
+      acceptance: task.acceptance.replaceAll('[ ]', '[x]'),
+      proof: null,
+    });
+    await api.updateTask(task.id, 'web', { status: 'open' });
+    expect(onEdit).toHaveBeenCalledOnce();
+    expect((await api.task(task.id, 'web')).task).toMatchObject({ acceptance: task.acceptance, delivery: null });
   });
 
   it.each([{ status: 'open' }, { next: { queued: true, reopen: true } }])(

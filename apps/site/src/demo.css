@@ -15,12 +15,67 @@ body {
   background: var(--canvas);
   border-bottom: 1px solid var(--border);
 }
+#demo-controls {
+  display: contents;
+}
+.handoff {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-inline-start: 12px;
+  padding-block: 8px;
+}
+.demo-label {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.demo-label span {
+  white-space: nowrap;
+  margin-inline-start: 4px;
+}
+.handoff strong {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.handoff svg {
+  width: 24px;
+  height: 24px;
+  flex: none;
+}
+.playback {
+  display: flex;
+  gap: 8px;
+  justify-content: end;
+  min-width: 148px;
+}
+.playback button {
+  cursor: pointer;
+  font-weight: 550;
+  font-size: 14px;
+  padding: 8px 12px;
+  min-width: 70px;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+.playback button:last-child {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
 .demo-bar a {
   color: var(--ink);
   font-size: 18px;
   text-decoration: none;
 }
-.demo-bar button {
+.demo-bar #reset {
   background: none;
   border: none;
   color: var(--accent-text);
@@ -31,6 +86,44 @@ body {
 }
 .demo-bar :is(button, a):hover {
   text-decoration: underline;
+}
+@media (max-width: 900px) {
+  .demo-bar:has(.handoff) {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    padding-block: 6px 10px;
+    gap: 6px 12px;
+  }
+  .handoff {
+    display: contents;
+  }
+  .handoff strong {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    font-size: 15px;
+    min-height: 1.5em;
+  }
+  .demo-label {
+    font-size: 12px;
+  }
+  .playback {
+    gap: 4px;
+    min-width: 0;
+  }
+  .playback button {
+    min-height: 44px;
+    min-width: 54px;
+    padding: 6px 8px;
+  }
+}
+@media (max-width: 490px) {
+  .handoff strong {
+    min-height: 3em;
+  }
+  .demo-label span {
+    display: block;
+    margin: 0;
+  }
 }
 @media (max-width: 580px) {
   .demo-bar {

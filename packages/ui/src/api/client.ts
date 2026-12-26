@@ -128,6 +128,8 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   readonly rememberWorkspace?: boolean;
   /** The server these calls reach. Without it the browser never replays answers. */
   readonly answerOrigin?: string;
+  /** A local data source can notify open boards and task pages when another actor writes. */
+  subscribeToTasks?(refresh: () => void): () => void;
   /** Fixed time for relative dates in sample data, in milliseconds since the Unix epoch. */
   readonly sampleNow?: number;
   /** The workspace every call that starts after this one is made in, to its end; null names none, as a sender who

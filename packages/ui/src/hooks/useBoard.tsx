@@ -14,7 +14,7 @@ import { useTasksApi } from '../api/context';
 import type { LiveTasksPayload, TaskArea } from '../api/types';
 import { fieldsArea, readBoard, type BoardFilters, type AreaRead } from '../lib/board-read';
 import { useChangeFeed, type RecentChange } from './useChangeFeed';
-import { useBoards, useFilteredBoard, useTaskAreas, useTaskSearch } from './useTasks';
+import { useBoards, useFilteredBoard, useTaskAreas, useTaskRefresh, useTaskSearch } from './useTasks';
 
 interface BoardsRead {
   catalog: UseQueryResult<readonly TaskArea[], Error>;
@@ -79,6 +79,9 @@ export function BoardsProvider({
   /** How often to ask the change feed. */
   pollMs?: number;
 }) {
+  const api = useTasksApi();
+  const refresh = useTaskRefresh();
+  useEffect(() => api.subscribeToTasks?.(() => void refresh()), [api, refresh]);
   const catalog = useTaskAreas();
   const active = useMemo(() => (catalog.data ?? []).filter((project) => project.disabled !== true), [catalog.data]);
   const keys = useMemo(() => {
