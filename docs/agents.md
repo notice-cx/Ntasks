@@ -38,6 +38,21 @@ Adding Areas carries forward the current access level. Choose **Deny** to close 
 
 To change the access level or connect another workspace, authorize the client again. **A fresh OAuth approval replaces the previous selection** for that client and account. Include every workspace and Area you want to keep. One approval can include [up to ten workspaces](sign-in.md#how-an-ai-agent-connects).
 
+## End an agent's access
+
+In Ntasks, open **Settings → Agents**. It lists the agents you allowed in
+every workspace, with what each may do, in which Areas, and when you allowed it.
+
+1. Choose **End access** beside the agent. The date tells apart two agents of
+   the same name, such as Claude Code on two computers.
+2. Confirm with **End access**. The agent's next call and its next renewal are
+   refused. Your other agents keep working.
+
+To use the agent again, sign in from it and [choose its
+Areas](#choose-areas-when-connecting). A person sees and ends only the agents
+they allowed. [Cutting a caller off](sign-in.md#cutting-a-caller-off) covers
+people, services and connected apps.
+
 ## Set up with one command
 
 Run this on each machine your agents use:

@@ -41,7 +41,7 @@ async function editProject(name: string): Promise<HTMLElement> {
 describe('Settings', () => {
   it('shows one tab at a time, each at its own address, opening on Workspace', async () => {
     renderApp('/tasks/settings');
-    expect(await tabNames()).toEqual(['Workspace', 'Areas', 'Members', 'GitHub', 'Apps', 'Services', 'You']);
+    expect(await tabNames()).toEqual(['Workspace', 'Areas', 'Members', 'GitHub', 'Apps', 'Services', 'Agents', 'You']);
     const tabs = await settingsTabs();
     expect(within(tabs).getByRole('link', { name: 'Workspace' }).getAttribute('aria-current')).toBe('page');
     expect(await shownTab()).toBe('workspace');
@@ -88,7 +88,7 @@ describe('Settings', () => {
           };
     renderApp('/tasks/settings', api);
     expect(await tabNames()).toEqual(
-      session === 'member' ? ['Workspace', 'Areas', 'Apps', 'You'] : ['Workspace', 'Areas', 'You'],
+      session === 'member' ? ['Workspace', 'Areas', 'Apps', 'Agents', 'You'] : ['Workspace', 'Areas', 'You'],
     );
     expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
     fireEvent.click(within(await settingsTabs()).getByRole('link', { name: 'Areas' }));

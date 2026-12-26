@@ -8,13 +8,14 @@
  * resolves that key to its Area ID, using the scope spelling the server
  * advertises. A key absent from the catalog cannot reach another Area.
  *
- * Every call but the four about the sign-in and its workspaces (`workspaces`,
- * `account`, `createWorkspace` and `renameWorkspace`, which names its
- * workspace in its body) and `workspacesOfTask`, which looks in the workspaces
- * it is given, is made in the workspace `selectWorkspace` chose, and names it
- * in the `x-ntasks-workspace` header. A call takes the workspace selected when
- * it starts, so a call still running after a switch finishes in the workspace
- * it began in.
+ * Every call but those about the sign-in, its agents and its workspaces
+ * (`workspaces`, `account`, `setTimeZone`, `agents`, `revokeAgent`,
+ * `createWorkspace` and `renameWorkspace`, which names its workspace in its
+ * body) and `workspacesOfTask`, which looks in the workspaces it is given, is
+ * made in the workspace `selectWorkspace` chose, and names it in the
+ * `x-ntasks-workspace` header. A call takes the workspace selected when it
+ * starts, so a call still running after a switch finishes in the workspace it
+ * began in.
  */
 import type {
   AreaOverview,
@@ -48,6 +49,8 @@ import type {
   ChangesPage,
   ClosedChildrenPage,
   CloseOptions,
+  AgentReach,
+  ConnectedAgent,
   ConnectedApp,
   DetectedDeploy,
   GitHubAppStart,
@@ -137,6 +140,10 @@ export interface TasksApi extends Partial<AreaCalls>, Partial<PlanningCalls> {
   renameWorkspace(workspaceId: string, name: string, options?: WriteOptions): Promise<Workspace>;
   /** Saves the time zone dates are shown in for the person signed in, an IANA name; null uses the browser's. */
   setTimeZone(timeZone: string | null): Promise<Account>;
+  /** The agents the person signed in allowed, in every workspace. */
+  agents(signal?: AbortSignal): Promise<ConnectedAgent[]>;
+  /** End one of their agents: its next call and its next renewal are refused. */
+  revokeAgent(clientId: string): Promise<void>;
   capabilities(signal?: AbortSignal): Promise<TasksCapabilities>;
   /** One workspace read for Home. Null means this server does not offer it. */
   home?(signal?: AbortSignal): Promise<(HomePage & NamesActors) | null>;
@@ -297,7 +304,14 @@ type RuleWrites = Required<Pick<TasksApi, 'createRule' | 'changeRule'>>;
 /** The calls made in one workspace. */
 type WorkspaceCalls = Omit<
   TasksApi,
-  'selectWorkspace' | 'workspaces' | 'account' | 'createWorkspace' | 'renameWorkspace' | 'setTimeZone'
+  | 'selectWorkspace'
+  | 'workspaces'
+  | 'account'
+  | 'createWorkspace'
+  | 'renameWorkspace'
+  | 'setTimeZone'
+  | 'agents'
+  | 'revokeAgent'
 > &
   AreaCalls &
   PlanningCalls &
@@ -692,6 +706,47 @@ function readApps(payload: unknown): ConnectedApp[] {
   return payload.apps.map((row: unknown) => readApp(row, unreadable));
 }
 
+/**
+ * The agents as the server lists them, each with what it may do gathered by
+ * workspace. A row that cannot be read fails the list, so no agent that has
+ * access is left out of it without a word.
+ */
+function readAgents(payload: unknown): ConnectedAgent[] {
+  const unreadable = 'The agent list could not be read.';
+  if (!isRecord(payload) || !Array.isArray(payload.agents)) throw new UnreadableAnswer(unreadable);
+  return payload.agents.map((row: unknown): ConnectedAgent => {
+    if (!isRecord(row) || typeof row.clientId !== 'string' || typeof row.approvedAt !== 'string')
+      throw new UnreadableAnswer(unreadable);
+    const reach: AgentReach[] = [];
+    const granted = (grants: unknown, areaOf: (grant: Record<string, unknown>) => unknown) => {
+      if (!Array.isArray(grants)) throw new UnreadableAnswer(unreadable);
+      for (const grant of grants as unknown[]) {
+        if (!isRecord(grant)) throw new UnreadableAnswer(unreadable);
+        const { workspaceId, access } = grant;
+        const areaId = areaOf(grant);
+        if (
+          typeof workspaceId !== 'string' ||
+          (access !== 'read' && access !== 'write') ||
+          (areaId !== null && typeof areaId !== 'string')
+        )
+          throw new UnreadableAnswer(unreadable);
+        const known = reach.find((entry) => entry.workspaceId === workspaceId && entry.access === access);
+        if (known === undefined) reach.push({ workspaceId, access, areaIds: areaId === null ? null : [areaId] });
+        else if (areaId === null) known.areaIds = null;
+        else known.areaIds?.push(areaId);
+      }
+    };
+    granted(row.allAreas ?? [], () => null);
+    granted(row.grants, (grant) => grant.projectId);
+    return {
+      clientId: row.clientId,
+      name: typeof row.name === 'string' && row.name.trim() !== '' ? row.name : null,
+      approvedAt: row.approvedAt,
+      reach,
+    };
+  });
+}
+
 /** Waits for `promise`, or stops waiting when `signal` aborts. The promise
  * itself runs on, so a cancelled caller never fails its other waiters. */
 function until<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
@@ -799,6 +854,17 @@ export function createHttpTasksApi(
     async setTimeZone(timeZone) {
       const response = await writeJson(fetch, 'PATCH', '/api/access/me', { timeZone }, 'The time zone');
       return readAccount(await answerJson(response, 'The time zone was saved, but the answer could not be read.'));
+    },
+    async agents(signal) {
+      return readAgents(await readJson<unknown>(fetch, '/api/access/agents', 'The agent list', signal));
+    },
+    async revokeAgent(clientId) {
+      const path = `/api/access/agents/${encodeURIComponent(clientId)}/revoke`;
+      const response = await writeJson(fetch, 'POST', path, {}, 'The agent');
+      // A page put in the way, such as a sign-in page, can answer 200 too: only the server's own word counts.
+      const unconfirmed = 'The server did not confirm that access ended.';
+      const answer = await answerJson(response, unconfirmed);
+      if (!isRecord(answer) || answer.revoked !== true) throw new UnreadableAnswer(unconfirmed);
     },
     capabilities: (signal) => scope().capabilities(signal),
     home: (signal) => scope().home(signal),
