@@ -515,7 +515,7 @@ export class Engine {
   private async perform(slot: string, write: UnfinishedWrite, finishing: boolean): Promise<Record<string, unknown>> {
     const { tool, args, request } = write;
     const sender: Sender = { ...write.sender, projects: new Map(Object.entries(write.sender.projects)) };
-    const journal = new Journal(this.github, this.ledger, slot, write, finishing, this.now);
+    const journal = new Journal(this.github, this.ledger, slot, write, finishing);
     try {
       return await this.ledger.transaction(async (draft) => {
         const model = typeof args.model === 'string' ? args.model : null;

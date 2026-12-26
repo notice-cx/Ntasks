@@ -65,16 +65,18 @@ are kept there:
   against the ledger, makes its GitHub calls, then writes the ledger with the
   change, its history event and its retry record. A write GitHub refuses
   leaves the ledger as it was ([INV-5](../../spec/protocol.md#inv-5)).
-- **A write that stops partway is finished, and nothing in it is done
-  twice.** The ledger names each GitHub change before the adapter asks for
+- **The adapter resumes an interrupted write.** The ledger names each GitHub change before the adapter asks for
   it. When GitHub does not answer, the ledger file cannot be saved or the
   adapter stops, the write is finished when its sender sends the same call
   again, before the next write, or when the adapter starts, whichever comes
   first. Where no answer was kept, the adapter reads GitHub to see whether
-  the issue, comment or edit is there. An issue or a comment with the same
-  words, made in GitHub in the five minutes before and in no task's record,
-  counts as the write's own, so the task has one of them and not two. A
-  sender that sends the call again needs write access at that time. A write
+  the issue, comment or edit is there. The adapter saves a unique marker
+  before creating an issue or comment and includes it as an HTML comment.
+  It looks for that marker even if the title or labels changed. Removing
+  the marker before recovery or retrying before GitHub lists the entry
+  can cause a duplicate. If more than one entry has the marker, or an
+  unconfirmed creation predates markers, the adapter stops that write
+  for manual review. A sender that sends the call again needs write access at that time. A write
   GitHub made nothing of is forgotten. While GitHub does not answer or the
   ledger file cannot be saved, every other write is refused as
   `unavailable`, and the adapter's log says which write waits and why.

@@ -5,12 +5,19 @@
  * is finished later without asking GitHub twice for an issue or a comment.
  * Where no answer was kept, GitHub is read to see whether it made the change.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { GitHubError, labelName, type GitHub, type Issue } from './github.ts';
 import { LedgerUnsaved, type GitHubChange, type Ledger, type UnfinishedWrite } from './ledger.ts';
 
-/** How far GitHub's clock may run behind this one, when a change is looked for by the time it was asked. */
-const CLOCK_MS = 5 * 60_000;
+/** A label, title or timestamp can change or belong to a different write. */
+function marked<T extends { body: string | null }>(rows: T[], marker: string): T | undefined {
+  const matches = rows.filter((row) => row.body?.includes(marker));
+  if (matches.length > 1)
+    throw new Error('Multiple GitHub entries carry this write marker. Check them before retrying.');
+  return matches[0];
+}
+
+const withMarker = (body: string, marker: string) => (body ? `${body}\n\n${marker}` : marker);
 
 /** A write taken up again whose first change GitHub never made: nothing of it is left to finish. */
 export class NothingMade extends Error {}
@@ -35,25 +42,16 @@ export class Journal {
   private readonly write: UnfinishedWrite;
   /** Whether the adapter finishes the write by itself, rather than its sender sending it. */
   private readonly finishing: boolean;
-  private readonly now: () => string;
   private readonly used = new Set<GitHubChange>();
   /** The change being asked for, and whether the request went out. */
   private asking: { readonly change: GitHubChange; sent: boolean } | null = null;
 
-  constructor(
-    github: GitHub,
-    ledger: Ledger,
-    slot: string,
-    write: UnfinishedWrite,
-    finishing: boolean,
-    now: () => string,
-  ) {
+  constructor(github: GitHub, ledger: Ledger, slot: string, write: UnfinishedWrite, finishing: boolean) {
     this.github = github;
     this.ledger = ledger;
     this.slot = slot;
     this.write = write;
     this.finishing = finishing;
-    this.now = now;
   }
 
   /** An issue as it was when this write first read it, before the write changed it. */
@@ -72,16 +70,12 @@ export class Journal {
   ): Promise<{ readonly number: number }> {
     const { number } = await this.make(
       { repository, issue },
-      async () => ({ number: (await this.github.createIssue(repository, issue)).number }),
-      async (since) => {
-        const found = (await this.github.listIssues(repository, issue.labels[0])).find(
-          (each) =>
-            Date.parse(each.created_at) >= since &&
-            !taken(each.number) &&
-            text(each.title) === text(issue.title) &&
-            text(each.body) === text(issue.body) &&
-            sameLabels(each.labels.map(labelName), issue.labels),
-        );
+      async (marker) => ({
+        number: (await this.github.createIssue(repository, { ...issue, body: withMarker(issue.body, marker) })).number,
+      }),
+      async (marker) => {
+        const found = marked(await this.github.listIssues(repository), marker);
+        if (found && taken(found.number)) throw new Error('The recovered issue already belongs to a task.');
         return found === undefined ? null : { number: found.number };
       },
     );
@@ -118,17 +112,14 @@ export class Journal {
   ): Promise<{ readonly id: number; readonly created_at: string }> {
     const { id, created_at } = await this.make(
       { repository, number, body },
-      async () => {
-        const posted = await this.github.createComment(repository, number, body);
+      async (marker) => {
+        const posted = await this.github.createComment(repository, number, withMarker(body, marker));
         return { id: posted.id, created_at: posted.created_at };
       },
-      async (since) => {
-        const found = (await this.github.listComments(repository, number)).find(
-          (each) =>
-            Date.parse(each.created_at) >= since &&
-            this.ledger.data.comments[String(each.id)] === undefined &&
-            text(each.body) === text(body),
-        );
+      async (marker) => {
+        const found = marked(await this.github.listComments(repository, number), marker);
+        if (found && this.ledger.data.comments[String(found.id)] !== undefined)
+          throw new Error('The recovered comment already belongs to a task.');
         return found === undefined ? null : { id: found.id, created_at: found.created_at };
       },
     );
@@ -137,31 +128,34 @@ export class Journal {
 
   /**
    * Makes one change unless an earlier attempt of the write made it. `find`
-   * reads GitHub for a change asked for since a time whose answer never came,
+   * reads GitHub for a change whose answer never came,
    * and `again` says that making the change twice is harmless.
    */
   private async make(
     asked: unknown,
-    ask: () => Promise<Answer>,
-    find: (since: number) => Promise<Answer | null>,
+    ask: (marker: string) => Promise<Answer>,
+    find: (marker: string) => Promise<Answer | null>,
     again = false,
   ): Promise<Answer> {
     const request = createHash('sha256').update(JSON.stringify(asked)).digest('hex');
     const { changes } = this.write;
     let change = changes.find((each) => each.request === request && !this.used.has(each));
-    if (change !== undefined && change.answer === undefined && (this.finishing || !again))
-      change.answer = (await find(Date.parse(change.at) - CLOCK_MS)) ?? undefined;
+    if (change !== undefined && change.answer === undefined && (this.finishing || !again)) {
+      if (!again && !change.marker) throw new Error('This older write has no marker. Check GitHub before resuming it.');
+      change.answer = (await find(change.marker ?? '')) ?? undefined;
+    }
     if (change?.answer !== undefined && !again) {
       this.used.add(change);
       return change.answer;
     }
     if (this.finishing && changes.every((each) => each.answer === undefined)) throw new NothingMade();
-    if (change === undefined) changes.push((change = { request, at: this.now() }));
+    if (change === undefined)
+      changes.push((change = again ? { request } : { request, marker: `<!-- ntasks-write:${randomUUID()} -->` }));
     this.used.add(change);
     this.asking = { change, sent: false };
     this.ledger.keep(this.slot, this.write);
     this.asking.sent = true;
-    change.answer = await ask();
+    change.answer = await ask(change.marker ?? '');
     this.asking = null;
     return change.answer;
   }
