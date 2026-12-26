@@ -673,11 +673,12 @@ several.
   the workspace; they keep their other workspaces. In the same step, so that
   nothing they control brings them back:
   - the Area grants their agents hold in the workspace are deleted, and an
-    agent left with no grant anywhere loses its approval, so inviting them
-    again shows each agent's approval page again;
+    agent left with no grant anywhere loses its approval, its access and
+    refresh tokens and its unused sign-in codes, so inviting them again shows
+    each agent's approval page again;
   - their sign-in to each of the workspace's connected apps ends, with its
-    access and refresh tokens, and their sign-in to another workspace's apps
-    stays;
+    access and refresh tokens and unused sign-in codes, and their sign-in to
+    another workspace's apps stays;
   - the open invitations they sent in the workspace are revoked, and so are
     open invitations there for a login they joined under;
   - the service credentials they made in the workspace are revoked: they hold

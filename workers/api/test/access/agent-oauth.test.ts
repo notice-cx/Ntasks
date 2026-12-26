@@ -312,17 +312,19 @@ function failingApprovalCheck(): Env {
   return { ...env, DB };
 }
 
-/** Runs a step while a trigger ends the client's approval at `between`, two of the writes the library makes. */
-async function endingAccess<T>(client: McpClient, between: string, step: () => Promise<T>): Promise<T> {
-  await env.DB.prepare(
-    `CREATE TRIGGER end_meanwhile ${between} = '${client.clientId}'
-     BEGIN DELETE FROM auth_oauth_consent WHERE client_id = '${client.clientId}'; END`,
-  ).run();
+/** Runs a step while a trigger runs `change` for the client at `between`, two of the writes the library makes. */
+async function meanwhile<T>(client: McpClient, between: string, change: string, step: () => Promise<T>): Promise<T> {
+  await env.DB.prepare(`CREATE TRIGGER meanwhile ${between} = '${client.clientId}' BEGIN ${change}; END`).run();
   try {
     return await step();
   } finally {
-    await env.DB.prepare('DROP TRIGGER end_meanwhile').run();
+    await env.DB.prepare('DROP TRIGGER meanwhile').run();
   }
+}
+
+/** Runs a step while the client's approval ends at `between`. */
+function endingAccess<T>(client: McpClient, between: string, step: () => Promise<T>): Promise<T> {
+  return meanwhile(client, between, `DELETE FROM auth_oauth_consent WHERE client_id = '${client.clientId}'`, step);
 }
 
 const DURING_EXCHANGE = "AFTER DELETE ON auth_verification WHEN OLD.value ->> '$.query.client_id'";
@@ -676,6 +678,43 @@ describe('revoking an agent', () => {
     expect((await callTool(tokens.access_token, 'list_areas')).status).toBe(401);
     expect((await client.refresh(tokens.refresh_token ?? '')).status).toBe(400);
   });
+
+  it.each([
+    ['the exchange of a sign-in code', DURING_EXCHANGE],
+    ['a renewal', DURING_RENEWAL],
+  ])(
+    'refuses %s from before a removal, even when the person is back and allows the agent meanwhile',
+    async (_, between) => {
+      const project = await createProject('BackMeanwhile');
+      const person = new Browser({ joinTestWorkspace: false });
+      await person.signInWithGitHub(1004);
+      const userId = (await userIdOf(1004))!;
+      await addMember(TEST_WORKSPACE, userId, 'member');
+      const client = new McpClient();
+      await client.register();
+      const { code, verifier } = await allowAgent(person, client, [project]);
+      const tokens = between === DURING_RENEWAL ? await client.exchange(code, verifier) : null;
+      const owner = new Browser();
+      await owner.signInAsOwner();
+      const removed = await owner.fetch(`/api/access/members/${userId}/remove`, {
+        method: 'POST',
+        headers: { 'x-ntasks-workspace': TEST_WORKSPACE.id },
+      });
+      expect(removed.status).toBe(200);
+
+      await addMember(TEST_WORKSPACE, userId, 'member');
+      const allow = `INSERT INTO auth_oauth_consent (id, client_id, user_id, scopes, created_at, updated_at)
+      VALUES ('back-meanwhile', '${client.clientId}', '${userId}', '["tasks:write","offline_access"]', '2026-12-01', '2026-12-01')`;
+      const refused = await meanwhile(client, between, allow, () =>
+        tokens ? client.refresh(tokens.refresh_token ?? '') : client.redeem(code, verifier),
+      );
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ error: 'invalid_grant' });
+      expect(await unrevoked(client.clientId)).toBe(0);
+      const again = await connectAgent(person, [project], undefined, undefined, client);
+      expect(await listedAreas(again.tokens.access_token)).toEqual([project]);
+    },
+  );
 
   it('refuses a token the client revoked itself (RFC 7009)', async () => {
     const project = await createProject('SelfRevoked');
