@@ -1,0 +1,4 @@
+{
+  "added": "Pass `cursor` as `before` to GET /api/access/agents to read the next page of older agents",
+  "routes": { "GET /api/access/agents": { "cursor": "absent|string" } }
+}

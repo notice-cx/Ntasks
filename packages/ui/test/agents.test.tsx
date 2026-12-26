@@ -89,23 +89,26 @@ describe('agents on the Settings page', () => {
     expect(line).toMatch(/Example Labs1 Area$/);
   });
 
-  it('says that more agents exist while the server lists only some, and stops once it lists them all', async () => {
+  it('shows and ends an older agent while newer ones keep their access', async () => {
     const fixture = createFixtureTasksApi();
     renderApp(TAB, {
       ...fixture,
-      // The fixture allowed three, and this server lists two at a time.
-      agents: async () => {
+      agents: async (_signal, before) => {
         const { agents } = await fixture.agents();
-        return { agents: agents.slice(0, 2), more: agents.length > 2 };
+        if (before === 'older') return { agents: agents.slice(2), more: false };
+        return { agents: agents.slice(0, 2), more: agents.length > 2, cursor: 'older' };
       },
     });
-    const more = 'You have more agents than these 2. Older ones appear here as you end access.';
-    expect(await screen.findByText(more)).toBeTruthy();
+    const older = await screen.findByRole('button', { name: 'Show older agents' });
     expect(rowOf('c-example-reporter')).toBeNull();
-
-    press(await askToEnd('Codex'), 'End access');
-    expect(await agentRow('c-example-reporter')).toBeTruthy();
-    expect(screen.queryByText(more)).toBeNull();
+    fireEvent.click(older);
+    await agentRow('c-example-reporter');
+    expect(screen.queryByRole('button', { name: 'Show older agents' })).toBeNull();
+    press(await askToEnd('Example Reporter'), 'End access');
+    await waitFor(() => expect(rowOf('c-example-reporter')).toBeNull());
+    expect(rowOf('c-example-codex')).toBeTruthy();
+    expect(rowOf('c-example-claude')).toBeTruthy();
+    expect((await fixture.agents()).agents).toHaveLength(2);
   });
 
   it('ends one agent after saying what that does, and leaves the others', async () => {

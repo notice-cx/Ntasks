@@ -1787,7 +1787,14 @@ function ChangedSince({ id, lines }: { id: string; lines: readonly ChangedLine[]
               {kind === 'removed' ? '−' : '+'}
             </span>
             <span className="sr-only">{kind === 'removed' ? 'Removed:' : 'Added:'}</span>
-            <span className={cn('min-w-0 [overflow-wrap:anywhere]', kind === 'removed' && 'line-through')}>{text}</span>
+            <span
+              className={cn(
+                'min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]',
+                kind === 'removed' && 'line-through',
+              )}
+            >
+              {text === '' ? 'Blank line' : text.replace(/ +$/u, (spaces) => '·'.repeat(spaces.length))}
+            </span>
           </li>
         ))}
       </ul>

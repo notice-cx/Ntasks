@@ -842,6 +842,8 @@ export interface ConnectedAgent {
 export interface AgentList {
   agents: ConnectedAgent[];
   more: boolean;
+  /** Pass back as before to continue after the last agent. */
+  cursor?: string;
 }
 
 /** The workspace's GitHub connection, as `GET /api/access/github` shows it to an owner: never a secret. */

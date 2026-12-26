@@ -679,7 +679,8 @@ each one. When the text changes while someone types in the field, their words
 stay, `FieldError` under them says Changed since you opened it, and a Surface
 panel lists the lines that changed, at most 192 px high before it scrolls:
 lines taken out in Text 3 after a minus sign, struck through, and new ones in
-Text after a plus sign. Save then reads Replace with mine. A field nobody
+Text after a plus sign. The preview names a blank line and shows a dot for each
+trailing space. Save then reads Replace with mine. A field nobody
 typed in shows the new text. When the task cannot be read again, the page
 stays as it was last read, with every form open on it, and a `ReadBanner`
 under the top bar says Couldn't refresh this task, with Retry, or with Sign in

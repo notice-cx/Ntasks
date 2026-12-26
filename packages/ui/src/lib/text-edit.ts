@@ -25,10 +25,11 @@ export interface ChangedLine {
 /** The most pairs of lines compared to find which ones moved; longer texts show as replaced whole. */
 const MOST_PAIRS = 1_000_000;
 
-/** The lines `after` lost from and gained over `before`, in order, without the blank ones. */
+const normalize = (text: string) => text.replace(/\r\n?/gu, '\n');
+
+/** The lines `after` lost from and gained over `before`, including Markdown paragraph breaks. */
 export function changedLines(before: string, after: string): ChangedLine[] {
-  const linesOf = (text: string) =>
-    text.split(/\r\n?|\n/u).flatMap((line) => (line.trim() === '' ? [] : [line.trimEnd()]));
+  const linesOf = (text: string) => (text === '' ? [] : normalize(text).split('\n'));
   const [a, b] = [linesOf(before), linesOf(after)];
   while (a.length > 0 && a[0] === b[0]) {
     a.shift();
@@ -63,9 +64,9 @@ export function changedLines(before: string, after: string): ChangedLine[] {
   return lines;
 }
 
-/** Whether two texts say the same, blank lines and spaces at a line's end aside. */
+/** Only line ending conventions are interchangeable. Two trailing spaces can insert a Markdown line break. */
 export function sameText(one: string | undefined, other: string | undefined): boolean {
-  return one === other || changedLines(one ?? '', other ?? '').length === 0;
+  return one === other || normalize(one ?? '') === normalize(other ?? '');
 }
 
 /** Whether a text `edit` replaces is no longer as `from` had it, and is not already as the edit leaves it. */
