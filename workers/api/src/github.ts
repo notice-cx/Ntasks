@@ -16,12 +16,14 @@
  *   each task in progress whose work names that pull request, unless it is
  *   an epic or a person's request, is labelled keep-open, waits on an open
  *   request or has open tasks under it (closeMerged in task-writes.ts);
- *   the answer lists the tasks it closed and the ones it kept, with why;
+ *   the answer lists the tasks it closed and the ones it kept, with why.
+ *   The event names no other commit, so the receiver first reads the merged
+ *   pull request's commits through the app and sends them as `built` with
+ *   it: a task closed with one of them alone records the pull request, and
+ *   the merge then moves it;
  * - `push` to any other branch, and `pull_request` opened, reopened or pushed
  *   to from a branch of the same repository: `built`, naming the commits, so
- *   a task closed with a commit that was not pushed yet moves on. A pull
- *   request's event names only its newest commit, so the receiver reads the
- *   others through the app;
+ *   a task closed with a commit that was not pushed yet moves on;
  * - `check_run` completed with success on the default branch, when it is a
  *   deploy: `live`, naming its commit, once every other deploy check on that
  *   commit passed too, which the receiver reads through the app (heldBy);
@@ -137,8 +139,8 @@ export type GitHubEvent =
       /** With those tasks: the newest commit that names each, and the branch pushed to. */
       readonly taskCommits?: Readonly<Record<string, string>>;
       readonly branch?: string;
-      /** The number of an opened or updated pull request with more commits than the event names. */
-      readonly openedPull?: number;
+      /** The number of a merged pull request of several commits. */
+      readonly mergedPull?: number;
       readonly newDeploy?: string;
       readonly mergedBy?: string;
       readonly at?: string;
@@ -166,6 +168,9 @@ export function refsOf(message: string): string[] {
   );
 }
 
+/** An event that sends a signal. */
+type Sent = Extract<GitHubEvent, { signal: Args }>;
+
 type Closed = MergeCloses['closed'][number];
 type Kept = MergeCloses['kept'][number];
 
@@ -177,7 +182,7 @@ type Kept = MergeCloses['kept'][number];
  * start at the last share of commits, so a task whose own commit is in the
  * push has moved by it before a commit message names it.
  */
-function signalParts(event: Extract<GitHubEvent, { signal: Args }>): { signal: Args; taskIds: readonly string[] }[] {
+function signalParts(event: Sent): { signal: Args; taskIds: readonly string[] }[] {
   const commits = Array.isArray(event.signal.commits) ? (event.signal.commits as unknown[]) : [];
   const again = event.mergeCommit ?? commits[0];
   const taskIds = event.taskIds ?? [];
@@ -222,12 +227,8 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
         const shown = textAt(payload, 'pull_request', 'html_url');
         if (from !== repository || base !== defaultBranch || head === undefined || shown === undefined)
           return { ignored: 'a pull request from another repository or into another branch moves no task' };
-        const number = numberAt(payload, 'pull_request', 'number');
-        const several = (numberAt(payload, 'pull_request', 'commits') ?? 1) > 1;
-        return {
-          signal: { repository, stage: 'built', pullRequests: [shown], commits: [head] },
-          ...(several && number !== undefined ? { openedPull: number } : {}),
-        };
+        // Its other commits are left for its merge: until then, a push can still take them out of it.
+        return { signal: { repository, stage: 'built', pullRequests: [shown], commits: [head] } };
       }
       if (action !== 'closed' || at(payload, 'pull_request', 'merged') !== true)
         return { ignored: 'only an opened, updated or merged pull request moves a task' };
@@ -237,9 +238,12 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
       // GitHub's merge time, not this delivery's arrival: a deploy is told from a preview by it.
       const mergedAt = textAt(payload, 'pull_request', 'merged_at');
       const pullRequestHead = textAt(payload, 'pull_request', 'head', 'sha');
+      const number = numberAt(payload, 'pull_request', 'number');
+      const several = (numberAt(payload, 'pull_request', 'commits') ?? 1) > 1;
       return {
         ...(mergedAt === undefined ? {} : { at: mergedAt }),
         ...(pullRequestHead === undefined ? {} : { pullRequestHead }),
+        ...(several && number !== undefined && url !== undefined ? { mergedPull: number } : {}),
         signal: {
           repository,
           stage: 'merged',
@@ -265,13 +269,18 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
       });
       const head = textAt(payload, 'after')?.toLowerCase();
       const branch = ref.slice('refs/heads/'.length);
-      // GitHub lists the oldest commit first, so the newest one that names a task is the one kept.
+      // GitHub lists the oldest commit first, so the newest one that names a task is the one kept, and the tasks are in
+      // the order of those commits.
       const naming = (commits: typeof pushed) => {
-        const taskCommits = Object.fromEntries(
-          commits.flatMap(({ id, message }) => refsOf(message).map((task) => [task, id])),
-        ) as Record<string, string>;
-        const taskIds = Object.keys(taskCommits);
-        return taskIds.length === 0 ? {} : { taskIds, taskCommits, branch };
+        const newest = new Map<string, string>();
+        for (const { id, message } of commits)
+          for (const task of refsOf(message)) {
+            newest.delete(task);
+            newest.set(task, id);
+          }
+        return newest.size === 0
+          ? {}
+          : { taskIds: [...newest.keys()], taskCommits: Object.fromEntries(newest) as Record<string, string>, branch };
       };
       if (ref !== `refs/heads/${defaultBranch}`) {
         // Its commits are now on GitHub. A branch made at a commit lists none, and is at that commit all the same. A
@@ -368,10 +377,15 @@ async function heldDeploys(
   return heldBy(checks.runs, names, checks.defaultBranch, check);
 }
 
+/** How long the receiver waits for a merged pull request's commits: GitHub gives up on a delivery after 10 seconds. */
+const PULL_COMMITS_MS = 5_000;
+
 /**
- * The commits of an opened pull request, read through the workspace's GitHub
- * App. None without the app or an answer from GitHub: the event's own commit
- * still finds its task, and the pull request's next event reads them again.
+ * The commits of a merged pull request, read through the workspace's GitHub
+ * App. GitHub changes the list no more once the pull request merged, so each
+ * of them merged with it. None without the app or an answer from GitHub: the
+ * merge still moves the tasks that name the pull request, and the same
+ * delivery sent again reads the commits again.
  */
 async function commitsOfPull(
   app: GitHubApp | null,
@@ -380,9 +394,10 @@ async function commitsOfPull(
   number: number,
 ): Promise<readonly string[]> {
   if (app === null || installationId === undefined) return [];
+  const deadline = AbortSignal.timeout(PULL_COMMITS_MS);
   const jwt = await appToken(app.appId, app.privateKey);
-  const token = jwt === null ? null : await installationToken(jwt, installationId);
-  return token === null ? [] : pullRequestCommits(token, repository, number);
+  const token = jwt === null ? null : await installationToken(jwt, installationId, deadline);
+  return token === null ? [] : pullRequestCommits(token, repository, number, deadline);
 }
 
 /**
@@ -494,25 +509,30 @@ export async function githubReceiver(request: Request, env: Env, workspaceId: st
     fromApp
       ? numberAt(payload, 'installation', 'id')
       : (await installationsByAccount(env.DB, workspaceId)).get(repository.split('/')[0]!.toLowerCase());
-  // The event names the pull request's newest commit, and a task on its branch may have closed with an earlier one.
-  const earlier =
-    event.openedPull === undefined
+  // A failed read never holds back the merge the event reports.
+  const inPull =
+    event.mergedPull === undefined
       ? []
-      : await commitsOfPull(app, await installationId(), repository, event.openedPull);
-  const signal = { ...event.signal, commits: [...(event.signal.commits as readonly string[]), ...earlier] };
+      : await installationId()
+          .then((id) => commitsOfPull(app, id, repository, event.mergedPull!))
+          .catch(() => []);
+  // Sent before the merge, at its time, so the merge moves each task that records the pull request by it.
+  const shown = { signal: { ...event.signal, stage: 'built', commits: inPull }, at: event.at };
   let signals;
   try {
-    signals = signalParts({ ...event, signal }).map((part) => ({
-      ...signalArgs(part.signal, { pullRequests: 'pullRequests', commits: 'commits' }),
-      ...(event.mergedBy === undefined ? {} : { mergedBy: event.mergedBy }),
-      ...(event.at === undefined ? {} : { at: event.at }),
-      ...(event.mergeCommit === undefined ? {} : { mergeCommit: event.mergeCommit }),
-      ...(part.taskIds.length === 0 ? {} : { taskIds: part.taskIds }),
-      ...(event.taskCommits === undefined
-        ? {}
-        : { taskCommits: Object.fromEntries(part.taskIds.map((id) => [id, event.taskCommits![id]!])) }),
-      ...(event.branch === undefined ? {} : { branch: event.branch }),
-    }));
+    signals = [...(inPull.length === 0 ? [] : [shown]), event].flatMap((sent: Sent) =>
+      signalParts(sent).map((part) => ({
+        ...signalArgs(part.signal, { pullRequests: 'pullRequests', commits: 'commits' }),
+        ...(sent.mergedBy === undefined ? {} : { mergedBy: sent.mergedBy }),
+        ...(sent.at === undefined ? {} : { at: sent.at }),
+        ...(sent.mergeCommit === undefined ? {} : { mergeCommit: sent.mergeCommit }),
+        ...(part.taskIds.length === 0 ? {} : { taskIds: part.taskIds }),
+        ...(sent.taskCommits === undefined
+          ? {}
+          : { taskCommits: Object.fromEntries(part.taskIds.map((id) => [id, sent.taskCommits![id]!])) }),
+        ...(sent.branch === undefined ? {} : { branch: sent.branch }),
+      })),
+    );
   } catch (error) {
     if (error instanceof Refused) return json({ error: 'invalid_request', detail: error.detail }, 400);
     throw error;

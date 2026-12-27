@@ -47,7 +47,7 @@ If you rebase before pushing, add a `Refs:` line to the commit message, for exam
 | What you see | What to check |
 |---|---|
 | **Not pushed** after a push | Ntasks matches the task’s commit, or its id on a `Refs:` line in a push to the branch the task’s work named. If a rebase renamed the commit and the task named no branch, send a `built` signal with the task and its new commit. |
-| **Built** after a pull request merged | If the task closed with only a commit after the last push to the pull request, or the webhook was set up without the app, GitHub’s events may not name that commit. Close tasks with the pull request, or add a `Refs:` line to the merge commit. |
+| **Built** after a pull request merged | Ntasks matches the task’s pull request, its commit among those the pull request merged with, or its id on a `Refs:` line of the merge commit. It reads the merged commits through the app, so a webhook set up without the app needs one of the other two. If GitHub did not answer that read, use **Recent Deliveries** in GitHub to redeliver the `pull_request` event. |
 | **Built** after a direct push | Ntasks matches tasks closed within 28 days of the push. For a later close, send a `merged` signal for its commit. |
 | **Built** while many newer tasks are waiting | Each app check reads about 40 pull requests at most, newest waiting tasks first. Check the task’s pull request and send the result if needed. |
 | **Merged** after one of several deploy checks failed | Rerun the failed check in GitHub. A later deployment can also count when GitHub confirms the earlier merge is in the deployed commit’s history. |

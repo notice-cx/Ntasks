@@ -149,7 +149,7 @@ export interface GitHubCalls {
   readonly installationTokens: number[];
   /** The repositories an installation reaches, by its id, which a test sets; without one, every repository of `pulls`. */
   readonly repositories: Map<number, string[]>;
-  /** The commits of a pull request, oldest first, by `owner/name#number`, which a test sets; GitHub does not answer for one not set. */
+  /** The commits of a pull request, oldest first, by `owner/name#number`, which a test sets; for one not set, GitHub's answer is an error whose body breaks off. */
   readonly pullCommits: Map<string, string[]>;
   /** Each pull request the Worker read, as `owner/name#number`. */
   readonly pullReads: string[];
@@ -425,7 +425,10 @@ export function standInForGitHub(): GitHubCalls {
       if (listed) {
         if (reading === undefined) return Response.json({ message: 'Bad credentials' }, { status: 401 });
         const commits = calls.pullCommits.get(`${listed[1]}#${listed[2]}`);
-        if (commits === undefined) return new Response('Bad gateway', { status: 502 });
+        if (commits === undefined) {
+          const broken = new ReadableStream({ start: (body) => body.error(new Error('connection reset')) });
+          return new Response(broken, { status: 502 });
+        }
         const perPage = Number(url.searchParams.get('per_page') ?? '30');
         const page = Number(url.searchParams.get('page') ?? '1');
         return Response.json(commits.slice((page - 1) * perPage, page * perPage).map((sha) => ({ sha })));

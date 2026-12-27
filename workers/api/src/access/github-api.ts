@@ -80,11 +80,15 @@ export async function appToken(appId: number, privateKey: string, now = Date.now
 }
 
 /** An installation's token, which reads what the installation reaches for an hour; null when GitHub gives none. */
-export async function installationToken(appJwt: string, installationId: number): Promise<string | null> {
+export async function installationToken(
+  appJwt: string,
+  installationId: number,
+  deadline = AbortSignal.timeout(ANSWER_DEADLINE_MS),
+): Promise<string | null> {
   const response = await fetch(`${API}/app/installations/${installationId}/access_tokens`, {
     method: 'POST',
     headers: { ...HEADERS, authorization: `Bearer ${appJwt}` },
-    signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
+    signal: deadline,
   }).catch(() => null);
   if (response === null) return null;
   if (response.status !== 201) {
@@ -202,17 +206,23 @@ export async function pullRequestState(
 /** GitHub lists the first 250 commits of a pull request, 100 to a page. */
 const PULL_COMMIT_PAGES = 3;
 
-/** The commits of the pull request `number` of `repository` (owner/name), oldest first: the ones read before GitHub stopped answering, or none. */
-export async function pullRequestCommits(token: string, repository: string, number: number): Promise<string[]> {
+/** The commits of the pull request `number` of `repository` (owner/name), oldest first: the ones read before GitHub stopped answering or `deadline` passed, or none. */
+export async function pullRequestCommits(
+  token: string,
+  repository: string,
+  number: number,
+  deadline: AbortSignal,
+): Promise<string[]> {
   const commits: string[] = [];
   for (let page = 1; page <= PULL_COMMIT_PAGES; page += 1) {
     const response = await fetch(`${API}/repos/${repository}/pulls/${number}/commits?per_page=100&page=${page}`, {
       headers: { ...HEADERS, authorization: `Bearer ${token}` },
-      signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
+      signal: deadline,
     }).catch(() => null);
     if (response === null) break;
     if (response.status !== 200) {
-      await response.body?.cancel();
+      // A body that failed on its way refuses to be cancelled, and the pages before it still count.
+      await response.body?.cancel().catch(() => undefined);
       break;
     }
     const body: unknown = await response.json().catch(() => null);

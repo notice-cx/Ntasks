@@ -680,6 +680,8 @@ export interface DeliverySignal {
    * For a task in `taskIds`, the commit that names it. A task whose commit was
    * not pushed records this one instead, unless the signal names its own too:
    * a rebase before the push renamed it, and the repository has only this one.
+   * A task named by several of its ids records the commit of the last in
+   * `taskIds`.
    */
   readonly taskCommits?: Readonly<Record<string, string>>;
   /**

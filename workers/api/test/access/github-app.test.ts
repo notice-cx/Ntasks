@@ -546,45 +546,60 @@ describe('the app’s deliveries', () => {
     });
   });
 
-  it('records an opened pull request on every task whose commit is in it, and their squash merge moves them all', async () => {
+  it('moves every task whose commit was in a pull request when it merged, and none whose commit had left it', async () => {
     const owner = await connected();
     const mine = newInstallation();
     await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID));
     const projectId = await createProject('Site');
     const commits = Array.from({ length: 130 }, () => newCommit());
-    const [first, last] = [
+    const [first, last, dropped] = [
       await closedUnpushed(owner, projectId, commits[0]!),
       await closedUnpushed(owner, projectId, commits.at(-1)!),
+      await closedUnpushed(owner, projectId, newCommit()),
     ];
-    const pull = (number: number, count = commits.length) => ({
+    const pullRequest = `https://github.com/${REPOSITORY}/pull/45`;
+    const opened = {
       action: 'opened',
       installation: { id: mine },
       pull_request: {
-        number,
-        commits: count,
-        html_url: `https://github.com/${REPOSITORY}/pull/${number}`,
+        number: 45,
+        commits: commits.length + 1,
+        html_url: pullRequest,
         head: { sha: commits.at(-1), repo: { full_name: REPOSITORY } },
         base: { ref: 'main' },
       },
       repository,
-    });
+    };
+    const merge = (number: number, count: number) => {
+      const event = merged(mine, number, newCommit());
+      return { ...event, pull_request: { ...event.pull_request, number, commits: count } };
+    };
 
-    // GitHub does not answer for the first event: the newest commit still finds its task, and the next event the other.
-    expect((await deliver('pull_request', pull(45))).body.moved).toEqual([{ id: last, stage: 'built' }]);
-    github.pullCommits.set(`${REPOSITORY}#45`, commits);
-    const updated = { ...pull(45), action: 'synchronize' };
-    expect((await deliver('pull_request', updated)).body.moved).toEqual([{ id: first, stage: 'built' }]);
-    const pullRequest = `https://github.com/${REPOSITORY}/pull/45`;
-    for (const id of [first, last]) expect((await taskOf(projectId, id)).delivery).toMatchObject({ pullRequest });
-
-    const answer = await deliver('pull_request', merged(mine, 45, newCommit()));
-    expect(answer.body.moved).toHaveLength(2);
-    for (const id of [first, last]) expect((await taskOf(projectId, id)).delivery?.stage).toBe('merged');
-
-    // One commit is the one the event names, so nothing is read.
+    // Until it merges, a push can still take a commit out of it, so only its newest commit counts and nothing is read.
     const reads = github.installationTokens.length;
-    await deliver('pull_request', pull(46, 1));
+    expect((await deliver('pull_request', opened)).body.moved).toEqual([{ id: last, stage: 'built' }]);
     expect(github.installationTokens).toHaveLength(reads);
+
+    // GitHub does not answer the read at the merge: the merge still moves the task that names the pull request.
+    const event = merge(45, commits.length);
+    expect((await deliver('pull_request', event)).body.moved).toEqual([{ id: last, stage: 'merged' }]);
+    expect((await taskOf(projectId, first)).delivery?.stage).toBe('committed');
+
+    // The same delivery, sent again, reads the commits it merged with.
+    github.pullCommits.set(`${REPOSITORY}#45`, commits);
+    expect((await deliver('pull_request', event)).body.moved).toEqual([
+      { id: first, stage: 'built' },
+      { id: first, stage: 'merged' },
+    ]);
+    const mergeCommit = event.pull_request.merge_commit_sha;
+    for (const id of [first, last])
+      expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'merged', pullRequest, mergeCommit });
+    expect((await taskOf(projectId, dropped)).delivery).toMatchObject({ stage: 'committed', pullRequest: null });
+
+    // One commit is the one its earlier events named, so nothing is read.
+    const after = github.installationTokens.length;
+    await deliver('pull_request', merge(46, 1));
+    expect(github.installationTokens).toHaveLength(after);
   });
 
   it('never moves a merge to live once a deploy check on its commit failed, whatever the others do', async () => {

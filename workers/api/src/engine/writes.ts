@@ -378,7 +378,7 @@ const DELIVERY_COLUMNS = Object.keys(deliveryColumns(null));
  * index ('g' sorts after every hexadecimal digit). A live task of a pull
  * request in ?2 comes too while its merge commit is ?5, the newest commit of
  * the push that brought the merge, which the merge's own commit replaces.
- * Each comes with the former id in ?4 that named it, and a committed one with
+ * Each comes with its former ids in ?4, as a JSON array, and a committed one with
  * the branch its work last named, which its close cleared from the task.
  */
 const DELIVERY_CANDIDATES = `WITH by_commit(id) AS (
@@ -404,8 +404,8 @@ matched(id) AS (
   SELECT a.task_id FROM json_each(?4) w CROSS JOIN task_aliases a ON a.alias = w.value
 )
 SELECT t.*, p.deploys AS deploys,
-  (SELECT a.alias FROM task_aliases a INDEXED BY task_aliases_by_task
-    WHERE a.task_id = t.id AND a.alias IN (SELECT value FROM json_each(?4)) LIMIT 1) AS former_id,
+  (SELECT json_group_array(a.alias) FROM task_aliases a INDEXED BY task_aliases_by_task
+    WHERE a.task_id = t.id AND a.alias IN (SELECT value FROM json_each(?4))) AS former_ids,
   CASE WHEN t.unpushed_commit IS NOT NULL THEN (
     SELECT json_extract(e.changes, '$.work.branch') FROM task_events e INDEXED BY task_events_by_task
     WHERE e.task_id = t.id AND e.kind <> 'closed' AND json_type(e.changes, '$.work') IS NOT NULL
@@ -1619,7 +1619,7 @@ export class Writes {
         .all<
           StoredTaskRow & {
             readonly deploys: number;
-            readonly former_id: string | null;
+            readonly former_ids: string;
             readonly work_branch: string | null;
           }
         >();
@@ -1672,9 +1672,9 @@ export class Writes {
           (signal.stage === 'built' && signal.pullRequests.length === 1 ? signal.pullRequests[0]! : null);
         // The commit that names the task is its own under a new name, which is the only one the repository and its pull
         // request know. The close's history event keeps the old one.
-        const renamed = byIdAlone
-          ? (signal.taskCommits?.[row.id] ?? signal.taskCommits?.[row.former_id ?? ''])
-          : undefined;
+        const ids = [row.id, ...(JSON.parse(row.former_ids) as string[])];
+        const named = byIdAlone ? signal.taskIds?.findLast((id) => ids.includes(id)) : undefined;
+        const renamed = named === undefined ? undefined : signal.taskCommits?.[named];
         const opens = stage === 'built' && current.stage === 'built' && pullRequest !== current.pullRequest;
         // A merge reported before GitHub's own word, such as by an agent naming only its pull request, records no
         // merge commit for a deploy to name: a later merge that names one completes it, with the earlier time.

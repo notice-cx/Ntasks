@@ -165,7 +165,9 @@ export function signalArgs(
       pullRequestUrl(entry) ?? refuse(`invalid arguments: ${at} (a pull request's URL, or its number in repository)`)
     );
   });
-  const commits = list(names.commits).map((entry, index) => commitOf(entry, `${names.commits}[${index}]`));
+  const commits = [
+    ...new Set(list(names.commits).map((entry, index) => commitOf(entry, `${names.commits}[${index}]`))),
+  ];
   const tasks =
     names.tasks === undefined
       ? []
@@ -181,7 +183,7 @@ export function signalArgs(
   return {
     stage,
     pullRequests: [...new Set(pullRequests)],
-    commits: [...new Set(commits)],
+    commits,
     ...(typeof repository === 'string' ? { repository: repository.toLowerCase() } : {}),
     ...(tasks.length === 0 ? {} : { taskIds: [...new Set(tasks)] }),
     // The one commit a sender names with the tasks it was pushed for is theirs, whatever name they closed with.

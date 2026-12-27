@@ -549,6 +549,25 @@ describe('the GitHub receiver', () => {
     const pushed = push([{ id: renamed, message: `Add a page\n\nRefs: ${former}` }], { branch: 'feature' });
     expect((await deliver('push', pushed)).body.moved).toEqual([{ id, stage: 'built' }]);
     expect((await taskOf(to, id)).delivery).toMatchObject({ stage: 'built', commit: renamed });
+
+    // Two of its former ids, each named by another commit of the push: the newest of those commits is recorded.
+    const move = async (task: string, projectId: string) =>
+      ((await asOwner(owner, 'POST', '/api/tasks/move', { tasks: [task], projectId })).body.moved as Body)[
+        task
+      ] as string;
+    const once = await closedWith(owner, from, { commit: newCommit(), pushed: false }, 'feature');
+    const twice = await move(once, to);
+    const last = await move(twice, from);
+    const newest = newCommit();
+    const [early, late] = [once, twice].sort();
+    const both = [
+      { id: newCommit(), message: `Add a page\n\nRefs: ${late}, ${early}` },
+      { id: newest, message: `Fix the page\n\nRefs: ${late}` },
+    ];
+    expect((await deliver('push', push(both, { branch: 'feature' }))).body.moved).toEqual([
+      { id: last, stage: 'built' },
+    ]);
+    expect((await taskOf(from, last)).delivery).toMatchObject({ stage: 'built', commit: newest });
   });
 
   it('keeps the commit a task closed with when the push brings it, whichever commit names the task', async () => {
