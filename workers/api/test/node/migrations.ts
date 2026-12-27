@@ -683,3 +683,38 @@ test('a store that holds tasks keeps every row, index and trigger when a close c
   );
   db.close();
 });
+
+test('a store that holds tasks gets each one in the search index, and no row of its own changed', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  const index = ALL_FILES.indexOf('0026_task_search.sql');
+  assert.ok(index > 0, 'the search migration is among the files');
+  migrated(db, FILES.slice(0, 1));
+  heldRows(db);
+  migrated(db, ALL_FILES.slice(1, index));
+  const held = () =>
+    ['tasks', 'task_labels', 'task_comments', 'task_events'].map((table) =>
+      db
+        .prepare(`SELECT * FROM ${table}`)
+        .all()
+        .map((row) => ({ ...row })),
+    );
+  const before = held();
+
+  migrated(db, ALL_FILES.slice(index));
+
+  assert.deepEqual(held(), before, 'every task, label, comment and change it held');
+  const finds = (query: string) =>
+    db
+      .prepare(
+        `SELECT t.id FROM task_search s JOIN tasks t ON t.rowid = s.rowid WHERE task_search MATCH ? ORDER BY t.id`,
+      )
+      .all(query)
+      .map((row) => row.id);
+  assert.deepEqual(finds('title : task'), ['web-a1', 'web-a1.1', 'web-b2']);
+  assert.deepEqual(finds('labels : backend'), ['web-a1.1']);
+  assert.deepEqual(finds('comments : started'), ['web-a1.1']);
+  assert.deepEqual(finds('scope : (areaweb AND open)'), ['web-a1', 'web-a1.1']);
+  assert.deepEqual(finds('scope : (areaweb AND closed20261106)'), ['web-b2']);
+  db.close();
+});

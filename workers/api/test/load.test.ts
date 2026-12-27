@@ -124,6 +124,21 @@ describe('a load into an empty store', () => {
     expect(await tablesOf(target)).toEqual(held);
     expect(await stagedPages(target)).toBe(0);
 
+    // Every task it loaded is in the search index, and a search answers as it did where the backup was made.
+    const indexed = (stub: DurableObjectStub<TaskStore>) =>
+      runInDurableObject(stub, async (instance: TaskStore, state) => {
+        const word = { words: ['a'], statuses: ['open'] as const, closedSince: null, limit: null, offset: 0 };
+        const { tasks } = await instance.tasks.searchTasks(null, word);
+        const { entries } = state.storage.sql
+          .exec<{ entries: number }>('SELECT count(*) AS entries FROM task_search')
+          .one();
+        return { entries, found: tasks.map((task) => task.id) };
+      });
+    const search = await indexed(target);
+    expect(search.entries).toBe(held.tasks.length);
+    expect(search.found.length).toBeGreaterThan(0);
+    expect(search).toEqual(await indexed(source));
+
     // The engine reads the loaded tasks, and numbers new history after the last change loaded.
     const lastSeq = Math.max(...held.task_events.map((event) => Number(event.seq)));
     const written = await runInDurableObject(target, (instance: TaskStore) =>

@@ -2,7 +2,7 @@
 // what each one changes and answers, the sentences each refusal returns, and
 // retries. Names and arguments are NoticeOS's task tools'.
 import { TaskRefused, type Area, type Task, type TaskEngine } from '@ntasks/domain';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WORK_ARGS } from '../../src/args.ts';
 import { canonical, sha256 } from '../../src/task-writes.ts';
 import {
@@ -18,6 +18,7 @@ import {
 import { CHOICES_ADVICE } from '../../src/noticeos-fields.ts';
 import { proposalVersionOf } from '../../src/views.ts';
 import { AGENT, clock, everyTask, newProject, OWNER } from '../engine/helpers.ts';
+import { indexDrift } from '../search-index.ts';
 import {
   api,
   callTool,
@@ -142,6 +143,9 @@ function withoutAdded(
   }
   return kept;
 }
+
+// Whatever the writes below did, a search finds each task by the words it holds now.
+afterAll(async () => expect(await indexDrift()).toEqual([]));
 
 describe('tools/list', () => {
   it("offers NoticeOS's task tools with every argument they took, requiring none they did not", async () => {

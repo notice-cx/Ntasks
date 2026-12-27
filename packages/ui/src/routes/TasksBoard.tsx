@@ -591,10 +591,9 @@ function Groups({
     const inbox = board.inbox.filter((task) => !hides(task.id, fetchedAt(task)));
     const visible = board.rows.filter((task) => !hides(task.id, fetchedAt(task)));
     const canStart = (task: BoardTask) => task.ready && task.assignee === null;
-    const next =
-      view === 'all'
-        ? visible.filter(isInNext).sort((a, b) => Number(canStart(b)) - Number(canStart(a)) || byDefaultOrder(a, b))
-        : [];
+    const next = view === 'all' ? visible.filter(isInNext) : [];
+    // A search keeps its own order, best match first.
+    if (!searched) next.sort((a, b) => Number(canStart(b)) - Number(canStart(a)) || byDefaultOrder(a, b));
     const rows = groupRows(
       view === 'all' ? visible.filter((task) => !isInNext(task)) : visible,
       board.statuses,
@@ -602,7 +601,7 @@ function Groups({
     );
     rows.waiting = [...inbox, ...rows.waiting];
     return { rows, next };
-  }, [board.inbox, board.rows, board.statuses, board.held, projects, hides, view]);
+  }, [board.inbox, board.rows, board.statuses, board.held, projects, hides, view, searched]);
   // Only the groups drawn open are sorted, so a folded Done group of a thousand tasks costs a change of order nothing.
   const isOpen = (mark: StatusMarkKey) => mark === 'waiting' || view === 'done' || !folded.has(mark);
   const sortedMarks = VIEW_GROUPS[view].filter(isOpen).join(' ');

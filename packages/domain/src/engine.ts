@@ -410,8 +410,10 @@ export interface TaskFilters {
   readonly assignee?: string;
   /** Only tasks carrying every one of these labels. */
   readonly labels?: readonly string[];
-  /** Only tasks whose id, title, description, acceptance or labels hold every
-   * one of these words, ignoring case. */
+  /** Only tasks that hold every one of these words, in their id, title,
+   * labels, description, acceptance, notes, design or comments, ignoring
+   * case. A word also finds the longer words that start with it. The answer
+   * is then the best match first. */
   readonly words?: readonly string[];
   /** Only tasks of these types. */
   readonly types?: readonly TaskType[];
@@ -451,6 +453,16 @@ export interface BoardQuery extends TaskFilters {
 /** A page of ready tasks, with unassigned Next work first and urgency within each group. */
 export interface ReadyTaskPageQuery extends Omit<TaskFilters, 'ready'> {
   readonly limit: number;
+  readonly offset: number;
+}
+
+/** A page of the tasks that hold every one of `words`, best match first. */
+export interface SearchQuery extends BoardQuery {
+  readonly words: readonly string[];
+  /** Leaves out a gate that is part of a task (`Task.partOf`), which that task lists as its request. */
+  readonly standalone?: true;
+  /** At most this many, or null for every match. */
+  readonly limit: number | null;
   readonly offset: number;
 }
 
@@ -841,6 +853,11 @@ export interface TaskEngine extends RuleEngine, ReviewTimeEngine {
   readyTaskPage(
     scope: AreaId | readonly AreaId[] | null,
     query: ReadyTaskPageQuery,
+  ): Promise<{ readonly tasks: readonly Task[]; readonly total: number }>;
+  /** The tasks that hold a search's words, in the Areas `scope` names as readyTaskPage reads it. */
+  searchTasks(
+    scope: AreaId | readonly AreaId[] | null,
+    query: SearchQuery,
   ): Promise<{ readonly tasks: readonly Task[]; readonly total: number }>;
   listEpics(areaId: AreaId): Promise<readonly EpicProgress[]>;
   /** Work in this Area directly waiting on its decision, using the same readiness rule as the board. */

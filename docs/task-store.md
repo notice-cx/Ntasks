@@ -57,6 +57,7 @@ or prefix, since no query reads across stores.
 | `write_receipts` | Retry records: a write's idempotency key, its request and its answer |
 | `pushed_commits` | Each commit a push brought onto a repository's default branch in the last 28 days, with the repository, the push's newest commit and its time, so a task closed with that commit after the push moves to merged at its close, and a deploy of the newest commit moves the tasks of the others to live. Older rows are removed as each push is recorded, and a backup leaves them out |
 | `review_times` | Each person's time to review a request again ([Review later](concepts.md#review-later)): the person's id, the task, the time, and the request's proposal version and priority when they set it aside. The triggers `review_times_return` and `review_times_return_on_handback` delete a time once a change to the request's proposal, status or due date, a higher priority, or its `human` label taken off brings it back. A backup leaves them out |
+| `task_search` | The index [word search](#word-search) reads: one entry for each task. It is made from the tables above, so a backup leaves it out |
 | `store_loads`, `store_load_pages` | A load into the empty store that waits to be committed, and its pages of rows. They hold nothing once a load ends, and a backup leaves them out. |
 
 The `parent_id` column holds a task's parent. Sign-in, workspaces
@@ -183,7 +184,7 @@ and review history. A workspace owner must send the rule for review again.
 Restrictions and approval requirements survive the restore, including the
 last approved restriction while a replacement permission is paused.
 
-A backup holds every row of one workspace's store, in the tables above but the two a load waits in, in
+A backup holds every row of one workspace's store, in the tables above but the search index and the two a load waits in, in
 their order, as stored ([API](api.md#backing-up-the-whole-store)). An import
 or a backup loads into an empty store in one transaction: through
 `importRows`, with the statements an import uses, or through
@@ -195,6 +196,41 @@ child's. While a row waits for a task loaded after it, SQLite looks up each
 new task's id in every column that names a task. Each of those columns has an
 index, `tasks_by_duplicate_of` among them, so a commit reads a few rows for
 each row it writes rather than the whole table for each task.
+
+### Word search
+
+`task_search` is an [FTS5](https://www.sqlite.org/fts5.html) table with one
+entry for each task, holding the words of its id, title, labels, description,
+acceptance, notes, design and comments, and no copy of the text. The
+`task_search_text` view says what an entry holds. The `task_search_follows`
+trigger writes a task's entry when a history event records a new task, a change
+to that text, a comment, a close or a reopen, in the transaction that makes the
+change.
+
+Cloudflare counts an entry as one row written, whatever the length of its
+text. Each of those writes that one row more, and a claim, a hand-over or a
+new priority writes none.
+
+An entry's `scope` column holds its task's Area and whether the task is open
+or the day it closed, so a search reads no entry of an Area or a day it leaves
+out. That only narrows what is read: the query checks each match's Area,
+status and other filters on the task's own row.
+
+The order of the matches never uses FTS5's scores, `bm25()` and `rank`. They
+weigh a word by how many entries of the whole index hold it, so their order
+would tell a sender which words stand in tasks of Areas they cannot read. A
+search asks instead which of a task's own texts hold every word
+([Searching tasks](api.md#searching-tasks)).
+
+An entry takes a limited part of a task: the first 20,000 characters of each
+text, 100 labels and the newest 200 comments, the first 4,096 characters of
+each. Every write to the task builds the entry, so without a limit a very long
+discussion would pass the 8 MB Cloudflare allows one value, and the task would
+take no more comments and could not be closed.
+
+An import or a load writes each task's entry once, after its rows. A
+migration that rebuilds `tasks` gives its rows new row ids, which name the
+entries, so it must also empty and fill the index.
 
 ## Rules the database enforces
 
@@ -255,7 +291,7 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
 `TaskEngine` in `engine.ts` has three kinds of methods:
 
 - **Reads:** `getTask`, `getTasks`, `findTasks`, `formerIds`, `listUnder`,
-  `listBoard`,
+  `listBoard`, `readyTaskPage`, `searchTasks`,
   `listEpics`, `listLabelled`, `listExternalLinks`, `listFields`, `listWork`,
   `listComments`, `parentContext`, `listHistory`, `listChanges`, `lint` and
   `recordedWrite`. `listBoard` takes filters by custom field values. `parentContext` reads, in one statement, a task's parent, the
@@ -270,6 +306,10 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   one round trip. A caller that returns a page of it, as `list_tasks` does,
   reads the board with `withoutExternalLinks: true`, then the page's external
   links with `listExternalLinks`.
+  `searchTasks` finds the tasks that hold every word of a search, best match
+  first, through the [search index](#word-search), and reads in full only the
+  page asked for. `listBoard` and `readyTaskPage` answer a query with `words`
+  through it.
   `formerIds` reads which of some ids are moved tasks' former ids, through
   the table's key, and `listUnder` every task under some tasks, at any depth,
   through `tasks_by_parent`.

@@ -162,6 +162,7 @@ export type {
   ApprovalRequest,
   BoardQuery,
   ReadyTaskPageQuery,
+  SearchQuery,
   ChangePage,
   CommentPins,
   CommentResult,

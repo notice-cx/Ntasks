@@ -9,9 +9,10 @@ import {
   type TaskEngine,
   type TaskPlacement,
 } from '@ntasks/domain';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/engine/database.ts';
 import { createEngine } from '../../src/engine/index.ts';
+import { indexDrift } from '../search-index.ts';
 import { storeDatabase } from '../store.ts';
 import { AGENT, engine, expectRefusal, newProject, OWNER, retryFor } from './helpers.ts';
 
@@ -65,6 +66,9 @@ async function standing(tasks: TaskEngine, areaId: AreaId, ids: readonly string[
     formerIds: await tasks.formerIds(ids),
   };
 }
+
+// Whatever the writes below did, a search finds each task by the words it holds now.
+afterAll(async () => expect(await indexDrift()).toEqual([]));
 
 describe('a move to another project', () => {
   it('gives the task an id with its prefix and takes its comments, history, labels, links and field values along', async () => {

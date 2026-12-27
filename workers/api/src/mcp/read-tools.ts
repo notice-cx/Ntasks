@@ -6,7 +6,6 @@
  * runs (server.ts).
  */
 import {
-  addDays,
   ACTIVITIES,
   canQueueNext,
   DELIVERY_STAGES,
@@ -37,6 +36,7 @@ import {
   byActivity,
   CLOSED_DAYS,
   CLOSED_HISTORY_DAYS,
+  closedSinceOf,
   DECISION_IMPACT_PAGE_SIZE,
   isActivityList,
   readDecisionImpact,
@@ -169,7 +169,8 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         type: 'string',
         maxLength: 512,
         description:
-          'Only tasks whose id, title, description, acceptance or labels hold every word of this, ignoring case.',
+          'Only tasks that hold every word of this, best match first unless sort names an order. Looks in the id, title, ' +
+          'labels, description, acceptance, notes, design and comments, ignoring case. A word also finds longer words that start with it.',
       },
       status: { type: 'array', items: { type: 'string', enum: TASK_STATUSES }, description: 'Only these statuses.' },
       stage: {
@@ -283,13 +284,15 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       const sort = choiceArg(args, 'sort', TASK_SORTS);
       const direction = choiceArg(args, 'direction', SORT_DIRECTIONS);
       const ready = booleanArg(args, 'ready');
+      const words = textArg(args, 'query', 512, false, true)?.split(/\s+/u).filter(Boolean) ?? [];
       // Custom ordering needs the whole result. The store pages the default ready list before loading details.
       const compare =
         sort === undefined && direction === undefined ? null : taskComparator(sort ?? 'priority', direction);
       const inNext = (task: Task) => task.assignee === null && task.labels.includes(NEXT_LABEL) && canQueueNext(task);
       const ordered = (tasks: readonly Task[]) => {
         if (compare !== null) return [...tasks].sort((a, b) => compare(sortFacts(a), sortFacts(b)));
-        if (ready !== true) return tasks;
+        // A search reads best match first, ready work too.
+        if (ready !== true || words.length > 0) return tasks;
         const next: Task[] = [];
         const other: Task[] = [];
         for (const task of tasks) (inNext(task) ? next : other).push(task);
@@ -348,9 +351,8 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       // Tasks in progress are counted by activity when the call asks for them by status or by activity.
       const activityCounted = activity !== undefined || (args.status !== undefined && asked.includes('in_progress'));
       const stalledOnly = booleanArg(args, 'stalled') === true;
-      const query = textArg(args, 'query', 512, false, true);
       const filters = {
-        ...(query === undefined ? {} : { words: query.toLowerCase().split(/\s+/u).filter(Boolean) }),
+        ...(words.length === 0 ? {} : { words }),
         ...(ready === true ? { ready: true } : {}),
         ...optional('parentId', parentId),
         ...(assignee === undefined ? {} : { assignee: assignee === 'me' ? principal.name : assignee }),
@@ -364,9 +366,9 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         ...optional('updatedAfter', instantArg(args, 'updated_after')),
         ...optional('updatedBefore', instantArg(args, 'updated_before')),
         ...(stage === undefined ? {} : { stages: [stage] }),
-        // A page reads its own tasks' links after the board, not every matching task's.
-        withoutExternalLinks: true as const,
       };
+      // A page reads its own tasks' links after the board, not every matching task's.
+      const boardFilters = { ...filters, withoutExternalLinks: true as const };
       if (filters.types?.some((type) => !isTaskType(type))) refuse('invalid arguments: type');
       const nextOf = (shown: number, total: number) => (offset + shown < total ? offset + shown : null);
       const links = await linksSeenBy(context);
@@ -390,8 +392,11 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         );
         return { tasks: grouped.tasks, ...(activityCounted ? { activities: grouped.activities } : {}) };
       };
+      // The store pages ready work and searches before it reads any task in full, unless the answer needs them all:
+      // to order them, or to count them by activity or stage.
+      const searched = words.length > 0 && !counted && !activityCounted;
       if (
-        ready === true &&
+        (ready === true || searched) &&
         compare === null &&
         activity === undefined &&
         !stalledOnly &&
@@ -406,19 +411,26 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
             ? undefined
             : await fieldFiltersOf(context, area, args.fields, 'fields.');
         const areas = area === null ? reachable(principal, await engine.listAreas()) : [area];
-        const page = statuses.includes('open')
-          ? await engine.readyTaskPage(area?.id ?? (principal.areas === 'all' ? null : areas.map(({ id }) => id)), {
-              ...filters,
-              ...(fields === undefined ? {} : { fields }),
-              limit,
-              offset,
-            })
-          : { tasks: [], total: 0 };
+        const closedSince = closedSinceOf(readAt, closedDays);
+        const scope = area?.id ?? (principal.areas === 'all' ? null : areas.map(({ id }) => id));
+        const paged = { ...filters, ...(fields === undefined ? {} : { fields }), limit, offset };
+        const page =
+          ready !== true
+            ? await engine.searchTasks(scope, {
+                ...paged,
+                words,
+                statuses: statuses.filter((status) => status !== 'closed') as Exclude<TaskStatus, 'closed'>[],
+                ...(statuses.includes('closed') ? { closedSince: `${closedSince}T00:00:00.000Z` } : {}),
+                ...(gatesAsked ? {} : { standalone: true }),
+              })
+            : statuses.includes('open')
+              ? await engine.readyTaskPage(scope, paged)
+              : { tasks: [], total: 0 };
         const { tasks, activities } = kept(page.tasks);
         return {
           ...(area === null ? {} : { project: area.key }),
           readAt,
-          closedSince: addDays(new Date(readAt).toISOString().slice(0, 10), -closedDays),
+          closedSince,
           total: page.total,
           ...stageCounts(tasks),
           ...(activities === undefined ? {} : { activities }),
@@ -435,7 +447,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
           project.id,
           statuses as TaskStatus[],
           closedDays,
-          fields === undefined ? filters : { ...filters, fields },
+          fields === undefined ? boardFilters : { ...boardFilters, fields },
           () => readAt,
         ).then((read) => ({ ...read, ...kept(read.tasks) }));
         const page = await withExternalLinks(engine, ordered(found.tasks).slice(offset, offset + limit));
@@ -454,7 +466,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
       // Every project in one read, each task then naming its project.
       const [projects, everything] = await Promise.all([
         engine.listAreas(),
-        board(engine, null, statuses as TaskStatus[], closedDays, filters, () => readAt),
+        board(engine, null, statuses as TaskStatus[], closedDays, boardFilters, () => readAt),
       ]);
       const reached = new Set<string>(reachable(principal, projects).map((project) => project.id));
       const found = { ...everything, ...kept(everything.tasks.filter((task) => reached.has(task.areaId))) };

@@ -4,15 +4,19 @@
 // suite (MIT License, Copyright (c) 2025 Beads Contributors;
 // THIRD_PARTY_NOTICES.md), backend/conformance/conformance.go in v1.3.1.
 import { TaskRefused, type AreaId, type Json, type Task, type TaskEngine } from '@ntasks/domain';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import type { Database } from '../../src/engine/database.ts';
 import { createEngine } from '../../src/engine/index.ts';
+import { indexDrift } from '../search-index.ts';
 import { storeDatabase } from '../store.ts';
 import { AGENT, clock, engine, everyTask, expectRefusal, newProject, OTHER, OWNER, retryFor } from './helpers.ts';
 
 async function historyOf(tasks: TaskEngine, areaId: AreaId, taskId: string) {
   return [...(await tasks.listHistory(areaId, taskId, { limit: 200 }))].reverse();
 }
+
+// Whatever the writes below did, a search finds each task by the words it holds now.
+afterAll(async () => expect(await indexDrift()).toEqual([]));
 
 describe('claiming a task (rule 1)', () => {
   it('records the holder, their model and when they started', async () => {

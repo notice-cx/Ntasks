@@ -4,6 +4,7 @@
  */
 import {
   activityOf,
+  addDays,
   isActivity,
   TASK_LIMITS,
   type Activity,
@@ -41,7 +42,11 @@ export async function readDecisionImpact(
 /** How many days of closed tasks a board shows, and the most a reader may ask for. */
 export const CLOSED_DAYS = 7;
 export const CLOSED_HISTORY_DAYS = 56;
-const DAY_MS = 86_400_000;
+
+/** The first day of the closed tasks a read at `readAt` holds, as YYYY-MM-DD, in UTC. */
+export function closedSinceOf(readAt: string, closedDays: number): string {
+  return addDays(new Date(readAt).toISOString().slice(0, 10), -closedDays);
+}
 
 export interface Board {
   readonly readAt: string;
@@ -54,8 +59,8 @@ export interface Board {
 /**
  * A board, in one Area or, with `areaId` null, in every Area: the
  * tasks in the given statuses that are not closed, and those closed from
- * `closedDays` days before now, most urgent first. `filters` narrows both, in
- * the database. With `filters.stages`, it holds the closed tasks at those
+ * `closedDays` days before now, most urgent first, or for a search the best
+ * match first. `filters` narrows both, in the database. With `filters.stages`, it holds the closed tasks at those
  * stages alone. A null `closedDays` leaves the date unrestricted.
  */
 export async function board(
@@ -67,8 +72,7 @@ export async function board(
   now: () => string,
 ): Promise<Board> {
   const readAt = now();
-  const closedSince =
-    closedDays === null ? null : new Date(Date.parse(readAt) - closedDays * DAY_MS).toISOString().slice(0, 10);
+  const closedSince = closedDays === null ? null : closedSinceOf(readAt, closedDays);
   const open = statuses.filter((status): status is Exclude<TaskStatus, 'closed'> => status !== 'closed');
   const tasks = await engine.listBoard(areaId, {
     ...filters,

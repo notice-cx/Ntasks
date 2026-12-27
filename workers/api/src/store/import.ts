@@ -13,6 +13,7 @@ import {
   type BackupRows,
   type BackupTable,
 } from '@ntasks/domain';
+import { indexOnce } from './search-index.ts';
 import type { Meter } from './sqlite.ts';
 
 export class ImportRefused extends Error {
@@ -57,12 +58,15 @@ export function loadRows(storage: DurableObjectStorage, rows: BackupRows, meter?
     }
     let inserted = 0;
     let written = 0;
-    for (const statement of loadStatements(rows)) {
-      const cursor = storage.sql.exec(statement.sql, ...statement.values);
-      cursor.toArray();
-      inserted += 1;
-      written += cursor.rowsWritten;
-    }
+    const indexed = indexOnce(storage, () => {
+      for (const statement of loadStatements(rows)) {
+        const cursor = storage.sql.exec(statement.sql, ...statement.values);
+        cursor.toArray();
+        inserted += 1;
+        written += cursor.rowsWritten;
+      }
+    });
+    written += indexed.rowsWritten;
     if (rows.rules?.length) {
       const safe = pauseRestoredRules(storage);
       written += safe.rowsWritten;
@@ -72,7 +76,8 @@ export function loadRows(storage: DurableObjectStorage, rows: BackupRows, meter?
       }
     }
     if (meter) {
-      meter.statements += inserted;
+      meter.statements += inserted + 1;
+      meter.rowsRead += indexed.rowsRead;
       meter.rowsWritten += written;
     }
     return { rows: inserted, rowsWritten: written };

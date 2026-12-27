@@ -2,7 +2,8 @@
  * The order a task page is read in, chosen in its Sort menu and kept in the
  * address (`?sort=created&dir=asc`), so a sorted page is a link. Without one,
  * each list keeps its own order: the board's most urgent first, Waiting for
- * you's by what an answer releases, the Epics tab's by priority and change.
+ * you's by what an answer releases, both best match first during a search, and
+ * the Epics tab's by priority and change.
  * A board holds every task it shows, so the page sorts what it read and
  * reads nothing again.
  */

@@ -36,6 +36,7 @@ import {
   type ChangePage,
   type ClosedChildrenPage,
   type ReadyTaskPageQuery,
+  type SearchQuery,
   type CustomField,
   type DecisionImpactPage,
   type DecisionImpactQuery,
@@ -106,6 +107,7 @@ import type { Goals } from './goals.ts';
 import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
 import { hasOpenRequest, ownerOf, requestKind, standsAlone } from './part-of.ts';
+import { closedScopes, foundBy, OPEN_SCOPE, searchQueries } from './search.ts';
 
 /** An Area's row with the times its light and dark icons were read, as `AreaRow` holds it. */
 const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at FROM areas p
@@ -372,12 +374,16 @@ const TASK_PLANNING = `(
 type ClosedIndex =
   'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_by_unpushed_commit' | 'tasks_closed_by_parent';
 
+/** A list's columns. Without links, each task's external links are an empty list, unread. */
+function listColumns(links: boolean): string {
+  return links ? TASK_COLUMNS : `${COLUMNS_WITHOUT_LINKS}, '[]' AS external_links_json`;
+}
+
 /** Tasks in scope, for lists. A read of closed tasks reaches them through
- * the index for its close date, stage or parent.
- * Without links, each task's external links are an empty list, unread. */
+ * the index for its close date, stage or parent. */
 function tasksIn(scope: Scope, index: ClosedIndex | null, links = true): string {
   return `WITH RECURSIVE ${blockedIn(scope)}
-SELECT ${links ? TASK_COLUMNS : `${COLUMNS_WITHOUT_LINKS}, '[]' AS external_links_json`}
+SELECT ${listColumns(links)}
 FROM tasks t${index === null ? '' : ` INDEXED BY ${index}`} LEFT JOIN tasks p ON p.id = t.parent_id
 WHERE ${inScope('t.area_id', scope)}`;
 }
@@ -499,11 +505,6 @@ export function byUrgency(a: Task, b: Task): number {
   );
 }
 
-/** The text a word search looks in: id, title, description, acceptance and
- * labels, in lower case. SQLite's lower() folds ASCII letters only. */
-const SEARCHED_TEXT = `lower(t.id || char(10) || t.title || char(10) || t.description || char(10) || t.acceptance || char(10)
-  || coalesce((SELECT group_concat(l.label, char(10)) FROM task_labels l WHERE l.task_id = t.id), ''))`;
-
 /** Orders text newest or largest first. */
 function compareDesc(a: string, b: string): number {
   return a < b ? 1 : a > b ? -1 : 0;
@@ -572,7 +573,19 @@ class Query {
   }
 }
 
-/** The clauses for the filters lists share. */
+/** Whether a list is a search, which finds the tasks holding its words first and then filters them (searchTasks). */
+function isSearch<Q extends TaskFilters>(query: Q): query is Q & { readonly words: readonly string[] } {
+  return query.words !== undefined && query.words.length > 0;
+}
+
+/** Refuses a page no list answers. */
+function checkPage(limit: number, offset: number): void {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
+    invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
+  if (!Number.isSafeInteger(offset) || offset < 0) invalid('offset must be a non-negative whole number');
+}
+
+/** The clauses for the filters lists share, all but the words of a search. */
 function filter(statement: Query, query: TaskFilters): void {
   const { where } = statement;
   if (query.ready === true) where.push(READY);
@@ -590,20 +603,12 @@ function filter(statement: Query, query: TaskFilters): void {
   if (query.changedIn !== undefined)
     where.push(`EXISTS (SELECT 1 FROM task_events e INDEXED BY task_events_by_session
       WHERE e.task_id = t.id AND e.session = ${statement.param(query.changedIn)})`);
-  // Labels and words each travel as one JSON array, because a statement binds
-  // at most 100 values; a task must carry every label and hold every word.
+  // Labels travel as one JSON array, because a statement binds at most 100
+  // values; a task must carry every label.
   if (query.labels !== undefined && query.labels.length > 0) {
     if (!query.labels.every((label) => typeof label === 'string')) invalid('labels must be text');
     where.push(`NOT EXISTS (SELECT 1 FROM json_each(${statement.param(JSON.stringify(query.labels))}) wanted
       WHERE NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = wanted.value))`);
-  }
-  if (query.words !== undefined && query.words.length > 0) {
-    if (!query.words.every((word) => typeof word === 'string' && word.trim() !== ''))
-      invalid('words must be non-empty text');
-    const words = JSON.stringify(query.words.map((word) => word.toLowerCase()));
-    where.push(
-      `NOT EXISTS (SELECT 1 FROM json_each(${statement.param(words)}) word WHERE instr(${SEARCHED_TEXT}, word.value) = 0)`,
-    );
   }
   if (query.types !== undefined) {
     if (!query.types.every(isTaskType)) invalid('types must be task types');
@@ -1060,8 +1065,10 @@ export class Reads {
   }
 
   /** A board's tasks: the open ones in full and the closed ones from a date,
-   * as two statements in one round trip. */
-  async listBoard(areaId: AreaId | null, query: BoardQuery): Promise<Task[]> {
+   * as two statements in one round trip, most urgent first. A search answers
+   * every match, best first. */
+  async listBoard(areaId: AreaId | null, query: BoardQuery): Promise<readonly Task[]> {
+    if (isSearch(query)) return (await this.searchTasks(areaId, { ...query, limit: null, offset: 0 })).tasks;
     const scope: Scope = areaId === null ? 'every' : 'area';
     const now = this.#now();
     const statements: Statement[] = [];
@@ -1110,9 +1117,8 @@ export class Reads {
     areaScope: AreaId | readonly AreaId[] | null,
     query: ReadyTaskPageQuery,
   ): Promise<{ tasks: Task[]; total: number }> {
-    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page)
-      invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
-    if (!Number.isSafeInteger(query.offset) || query.offset < 0) invalid('offset must be a non-negative whole number');
+    if (isSearch(query)) return this.searchTasks(areaScope, { ...query, ready: true, statuses: ['open'] });
+    checkPage(query.limit, query.offset);
     if (Array.isArray(areaScope) && areaScope.length === 0) return { tasks: [], total: 0 };
     const scope: Scope = areaScope === null ? 'every' : typeof areaScope === 'string' ? 'area' : 'selected';
     const statement = new Query(
@@ -1145,6 +1151,83 @@ export class Reads {
          SELECT counts.total, t.*, 1 AS ready, ${TASK_FACTS}, ${EXTERNAL_LINKS} AS external_links_json
          FROM counts LEFT JOIN page ON 1 LEFT JOIN tasks t ON t.id = page.id
          ORDER BY page.next_work DESC, page.priority, page.created_at, page.id`,
+      )
+      .bind(...statement.args)
+      .all<(TaskRow & { total: number }) | { id: null; total: number }>();
+    return { tasks: results.flatMap((row) => (row.id === null ? [] : [toTask(row)])), total: results[0]?.total ?? 0 };
+  }
+
+  /**
+   * The tasks that hold every word of a search, best match first, then most
+   * urgent, then oldest. The index finds the matches (search.ts); each is
+   * then filtered on its own row, and only the page's tasks are read in full.
+   */
+  async searchTasks(
+    areaScope: AreaId | readonly AreaId[] | null,
+    query: SearchQuery,
+  ): Promise<{ tasks: Task[]; total: number }> {
+    const nothing = { tasks: [], total: 0 };
+    if (query.limit !== null) checkPage(query.limit, query.offset);
+    if (!query.words.every((word) => typeof word === 'string' && word.trim() !== ''))
+      invalid('words must be non-empty text');
+    if ((query.statuses as readonly string[]).includes('closed'))
+      invalid('a search reads closed tasks through closedSince');
+    if (Array.isArray(areaScope) && areaScope.length === 0) return nothing;
+    const scope: Scope = areaScope === null ? 'every' : typeof areaScope === 'string' ? 'area' : 'selected';
+    const now = this.#now();
+    const statement = new Query(
+      areaScope === null || typeof areaScope === 'string' ? areaScope : JSON.stringify(areaScope),
+      now,
+    );
+    // The scope words narrow what the index answers; these clauses decide it, on each task's own row.
+    const scopes: string[] = [];
+    const states: string[] = [];
+    if (query.stages === undefined && query.statuses.length > 0) {
+      scopes.push(OPEN_SCOPE);
+      states.push(`t.status IN ${statusList(query.statuses)}`);
+    }
+    // No closed task is ready.
+    if ((query.closedSince !== undefined || query.stages !== undefined) && query.ready !== true) {
+      const since = typeof query.closedSince === 'string' ? instant(query.closedSince, 'closedSince') : null;
+      const closed = [since === null ? 't.closed_at IS NOT NULL' : `t.closed_at >= ${statement.param(since)}`];
+      if (query.stages !== undefined)
+        closed.push(
+          `(${stageReads(query.stages)
+            .map(({ where }) => where)
+            .join(' OR ')})`,
+        );
+      scopes.push(...closedScopes(since, now));
+      states.push(`(${closed.join(' AND ')})`);
+    }
+    const searches = searchQueries(query.words, scopes);
+    if (states.length === 0 || searches === null) return nothing;
+    const params = searches.map((search) => statement.param(search));
+    const found = foundBy(params, scope === 'every' ? null : inScope('id', scope));
+    statement.where.push(`(${states.join(' OR ')})`);
+    if (query.standalone === true) statement.where.push(standsAlone('t'));
+    filter(statement, query);
+    const limit = statement.param(query.limit ?? -1);
+    const offset = statement.param(query.offset);
+    // A filter by readiness needs to know which matches are blocked; otherwise only the page's tasks show it.
+    const wanted =
+      query.ready === undefined
+        ? 'SELECT id FROM page'
+        : 'SELECT t.id FROM found CROSS JOIN tasks t ON t.rowid = found.doc';
+    const { results } = await this.#db
+      .prepare(
+        `WITH RECURSIVE ${found},
+         wanted(id) AS (${wanted}),
+         ${blockedAmong('wanted', undefined, scope)},
+         matched AS MATERIALIZED (
+           SELECT t.id, t.priority, t.created_at, found.place
+           FROM found CROSS JOIN tasks t ON t.rowid = found.doc LEFT JOIN tasks p ON p.id = t.parent_id
+           WHERE ${inScope('t.area_id', scope)} AND ${statement.where.join(' AND ')}
+         ), page AS MATERIALIZED (
+           SELECT * FROM matched ORDER BY place, priority, created_at, id LIMIT ${limit} OFFSET ${offset}
+         ), counts AS (SELECT count(*) AS total FROM matched)
+         SELECT counts.total, ${listColumns(query.withoutExternalLinks !== true)}
+         FROM counts LEFT JOIN page ON 1 LEFT JOIN tasks t ON t.id = page.id LEFT JOIN tasks p ON p.id = t.parent_id
+         ORDER BY page.place, page.priority, page.created_at, page.id`,
       )
       .bind(...statement.args)
       .all<(TaskRow & { total: number }) | { id: null; total: number }>();

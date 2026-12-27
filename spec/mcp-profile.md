@@ -51,7 +51,7 @@ a task again therefore claims it twice.
 |---|---|---|
 | Choose a workspace | `list_workspaces` | Each workspace the sender reaches, its role and scopes there, and the guide's version |
 | List projects | `list_projects` | `projectId`, `key`, `name`, `prefix`, `deploys`, and optionally `disabled` and `websiteUrl` |
-| List tasks, ready work | `list_tasks` | Most urgent first: open tasks and those closed in the last 7 days. `ready: true` for ready work ([STATE-3](protocol.md#state-3)), `assignee: "me"` for the sender's own, `stalled: true` for stalled tasks ([STATE-16](protocol.md#state-16)), `query` to search |
+| List tasks, ready work | `list_tasks` | Most urgent first: open tasks and those closed in the last 7 days. `ready: true` for ready work ([STATE-3](protocol.md#state-3)), `assignee: "me"` for the sender's own, `stalled: true` for stalled tasks ([STATE-16](protocol.md#state-16)), `query` to search, which a server may answer best match first |
 | Read a task | `get_task` | The task ([schema](schemas/task.schema.json)), its comments, its `proposal` and `proposalVersion`, and for an epic its `openChildren`. `tasks` reads up to 50 |
 | Read history | `get_task_history` | Each change newest first ([schema](schemas/history-event.schema.json)); `snapshots` for whole versions |
 | File | `create_task`, `create_tasks` | `claim: true` files it claimed; `done` files finished work closed as done, with its proof. On a server that checks acceptance, file work with outstanding criteria open. `create_tasks` files up to 25, each refused or filed on its own |

@@ -29,13 +29,14 @@ import {
   byActivity,
   CLOSED_DAYS,
   CLOSED_HISTORY_DAYS,
+  closedSinceOf,
   DECISION_IMPACT_PAGE_SIZE,
   isActivityList,
   readDecisionImpact,
   withApprovalPullRequests,
   withExternalLinks,
 } from '../service.ts';
-import { fieldFiltersOf } from '../task-writes.ts';
+import { fieldFiltersOf, OPEN_STATUSES } from '../task-writes.ts';
 import { templatesFor } from '../task-templates.ts';
 import { WIN_HISTORY_DAYS, wins } from '../wins.ts';
 import {
@@ -323,46 +324,47 @@ const SEARCH_TEXT = 512;
 
 /**
  * GET /api/tasks/search?q=…&limit=…&area=…: tasks in one Area or every Area the sender
- * reaches whose id, title, description, acceptance or labels hold every word
- * of `q`, ignoring case, among the open ones and those closed in the last 7
- * days, most urgent first: the search `list_tasks` makes with `query`. When
- * `q` is a task id whose prefix names an Area the sender reaches, that task
- * comes first, in any status and closed at any time. Each task names its
- * Area's key in `project`.
+ * reaches that hold every word of `q`, among the open ones and those closed
+ * in the last 7 days, best match first: the search `list_tasks` makes with
+ * `query`. When `q` is a task id whose prefix names an Area the sender
+ * reaches, that task comes first, in any status and closed at any time. Each
+ * task names its Area's key in `project`.
  */
 export async function searchRoute(context: ReadContext, url: URL): Promise<Response> {
   const { engine, principal, now } = context;
   const query = queryOf(url, ['q', 'limit', 'area']);
-  const text = (query.q ?? '').trim().toLowerCase();
+  const text = (query.q ?? '').trim();
   if (text === '' || text.length > SEARCH_TEXT)
     invalidRequest(`q must hold 1 to ${SEARCH_TEXT} characters besides spaces`);
   const limit = wholeOf(query, 'limit', 1, TASK_LIMITS.page, SEARCH_PAGE);
   const scope = query.area === undefined ? null : await taskAreaOf(context, query.area);
   const areas = scope === null ? reachable(principal, await engine.listAreas()) : [scope];
   const keys = new Map<string, string>(areas.map((area) => [area.id, area.key]));
-  const named = isTaskId(text) ? areas.find((area) => area.prefix === text.slice(0, text.indexOf('-'))) : undefined;
+  const id = text.toLowerCase();
+  const named = isTaskId(id) ? areas.find((area) => area.prefix === id.slice(0, id.indexOf('-'))) : undefined;
+  const readAt = now();
+  const closedSince = closedSinceOf(readAt, CLOSED_DAYS);
   const [found, task, links] = await Promise.all([
-    board(
-      engine,
-      scope?.id ?? null,
-      TASK_STATUSES,
-      CLOSED_DAYS,
-      { words: text.split(/\s+/u), withoutExternalLinks: true },
-      now,
-    ),
-    named === undefined ? null : engine.getTask(named.id, text),
+    // Only the Areas the sender reaches are searched, so no match or count tells of a task in another.
+    engine.searchTasks(scope?.id ?? (principal.areas === 'all' ? null : areas.map((area) => area.id)), {
+      words: text.split(/\s+/u),
+      statuses: OPEN_STATUSES,
+      closedSince: `${closedSince}T00:00:00.000Z`,
+      limit,
+      offset: 0,
+    }),
+    named === undefined ? null : engine.getTask(named.id, id),
     linksSeenBy(context),
   ]);
-  const matched = found.tasks.filter((match) => keys.has(match.areaId) && match.id !== task?.id);
-  const page = [
-    ...(task ? [task] : []),
-    ...(await withExternalLinks(engine, matched.slice(0, task ? limit - 1 : limit))),
-  ];
-  const views = await webTasks(page.map(links.task), found.readAt);
+  // The task the text names comes first. Its id holds the words, so the search counted it unless it closed earlier.
+  const counted = task === null || task.close === null || task.close.at >= closedSince;
+  const matched = found.tasks.filter((match) => match.id !== task?.id);
+  const page = [...(task === null ? [] : [task]), ...matched].slice(0, limit);
+  const views = await webTasks(page.map(links.task), readAt);
   return json({
-    readAt: found.readAt,
-    closedSince: found.closedSince,
-    total: matched.length + (task ? 1 : 0),
+    readAt,
+    closedSince,
+    total: found.total + (counted ? 0 : 1),
     tasks: views.map((view, index) => ({ ...view, project: keys.get(page[index]!.areaId) })),
   });
 }

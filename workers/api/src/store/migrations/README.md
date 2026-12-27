@@ -18,7 +18,8 @@ yet, each in one transaction, and records it in the `store_migrations` table.
    changes rows a store already holds also gets a case in
    [`test/node/migrations.ts`](../../../test/node/migrations.ts), which
    applies the migrations to a database with rows in it; the Worker's other
-   tests start from an empty store.
+   tests start from an empty store. One that rebuilds `tasks` also empties and
+   fills the [search index](../../../../../docs/task-store.md#word-search).
 
 ## Rules
 

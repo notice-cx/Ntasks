@@ -69,7 +69,7 @@ The Project opens on its brief, with work grouped by phase and open tasks first.
 
 ## All tasks
 
-**All tasks** searches across Areas. The **Tasks** tab in an Area starts with that Area selected. Use **Filter** to narrow the work and **Sort** to order each group. The address keeps the current filters and order, so you can share that view. The Area’s **Epics** tab groups subtasks under their parent tasks.
+**All tasks** searches across Areas. The **Tasks** tab in an Area starts with that Area selected. Search looks in titles, descriptions, notes, comments and the rest of a task’s text, and lists the best match first in each group. Use **Filter** to narrow the work and **Sort** to order each group. The address keeps the current filters and order, so you can share that view. The Area’s **Epics** tab groups subtasks under their parent tasks.
 
 If the page can’t refresh while a box is open under a row, such as an answer you are typing, that row and everything typed in it stay. A note says what could not be read, and the counts leave the row out until a refresh works. Choose **Retry** to try again. When your session has ended, choose **Sign in**, which opens a new tab.
 
