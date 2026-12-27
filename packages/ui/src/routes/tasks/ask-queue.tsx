@@ -1,5 +1,5 @@
 import { ChevronRight, CircleHelp, ClipboardCheck, GitPullRequest, ListChecks, ListTree, Target } from 'lucide-react';
-import { useId, useMemo, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useMedia } from '../../hooks/useMedia';
 import { Button } from '../../components/ui/button';
@@ -77,7 +77,9 @@ export function requestQuestion(task: BoardTask): string {
 /**
  * The first group of the board: the tasks waiting for you, most urgent first,
  * with inline answers on wide task boards. Its heading carries the way into Focus, where
- * they come one at a time. A host that asks for a review-first board gets the
+ * they come one at a time. The first approval this sign-in can answer has the
+ * board's one filled button; while a box is open under a row, the box's own
+ * button is the filled one. A host that asks for a review-first board gets the
  * rows a phone shows at every width, each opening its request before any
  * answer, and the way into Focus reads Review decisions.
  */
@@ -86,6 +88,8 @@ export function WaitingGroup({
   count,
   contextOf,
   writable,
+  boxOpen,
+  onApprovalLeads,
   more,
   reviewOnly = false,
   areaNameOf,
@@ -99,6 +103,10 @@ export function WaitingGroup({
   contextOf: (task: BoardTask) => RowContext;
   /** The project's read answered, so its rows can be answered. */
   writable: (task: BoardTask) => boolean;
+  /** A box is open under a row of the board. */
+  boxOpen: boolean;
+  /** Told whether a row's Approve leads the board, before the frame that shows it. */
+  onApprovalLeads: (leads: boolean) => void;
   /** What ends the group when it has more rows than it shows. */
   more?: ReactNode;
   reviewOnly?: boolean;
@@ -118,6 +126,12 @@ export function WaitingGroup({
     () => (needsLegacyLinks ? indexDependents(tasksById.values()) : null),
     [needsLegacyLinks, tasksById],
   );
+  const lead = reviewRows ? undefined : asks.find((task) => askVerb(task) === 'approve' && writable(task));
+  const leads = lead !== undefined;
+  useLayoutEffect(() => {
+    onApprovalLeads(leads);
+    return () => onApprovalLeads(false);
+  }, [leads, onApprovalLeads]);
   const returnTo = `${location.pathname}${location.search}${location.hash}`;
   const query = new URLSearchParams(location.search);
   query.delete('view');
@@ -218,7 +232,15 @@ export function WaitingGroup({
           })}
         </ul>
       ) : (
-        asks.map((task) => <WaitingRow key={task.id} task={task} context={contextOf(task)} writable={writable(task)} />)
+        asks.map((task) => (
+          <WaitingRow
+            key={task.id}
+            task={task}
+            context={contextOf(task)}
+            writable={writable(task)}
+            lead={task === lead && !boxOpen}
+          />
+        ))
       )}
       {more}
     </section>

@@ -614,6 +614,9 @@ function TaskPage({
     />
   );
 
+  const statuses = useMemo(() => new Map(siblings.map((row) => [row.id, row.status])), [siblings]);
+  const mark = statusMarkFor(task, statuses);
+  const blocked = mark === 'blocked';
   let actions: ReactNode = null;
   if (ask === 'do') {
     actions = (
@@ -692,7 +695,11 @@ function TaskPage({
       </>
     );
   } else if (ask === null && !closed && !answered) {
-    actions = closeMenu(projectRoot ? 'Close as' : 'Close', doneOffered, canManageNext ? 'secondary' : 'primary');
+    actions = closeMenu(
+      projectRoot ? 'Close as' : 'Close',
+      doneOffered,
+      canManageNext || mark === 'waiting' ? 'secondary' : 'primary',
+    );
   }
 
   const panelBody =
@@ -745,9 +752,6 @@ function TaskPage({
     ? task.closeReason?.trim() === `Chose ${choiceName(task.choice.option, task.choice.label)}`
     : false;
   const resolution: TaskResolution = task.resolution ?? 'done';
-  const statuses = useMemo(() => new Map(siblings.map((row) => [row.id, row.status])), [siblings]);
-  const mark = statusMarkFor(task, statuses);
-  const blocked = mark === 'blocked';
   const stalled = !closed && !!task.assignee && activityOf(task, nowMs) === 'stalled';
   const actionsInDetails = blocked && phone && ask === null;
   const tint = statusTint(mark, task.resolution);
@@ -772,7 +776,9 @@ function TaskPage({
       : null;
   const writable = (field: string) =>
     !closed && !(projectRoot && field === 'acceptance') && fieldAvailable(capabilities, field);
-  const nextAction = canManageNext ? <NextTaskAction task={task} project={key} blocked={blocked} /> : null;
+  const nextAction = canManageNext ? (
+    <NextTaskAction task={task} project={key} outlined={blocked || mark === 'waiting'} />
+  ) : null;
 
   return (
     <div className="@container flex min-h-screen flex-col">

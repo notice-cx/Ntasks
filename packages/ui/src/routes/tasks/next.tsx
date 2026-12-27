@@ -62,7 +62,16 @@ export function NextRowAction({ task, project }: { task: LiveTask; project: stri
   );
 }
 
-export function NextTaskAction({ task, project, blocked }: { task: LiveTask; project: string; blocked: boolean }) {
+export function NextTaskAction({
+  task,
+  project,
+  outlined,
+}: {
+  task: LiveTask;
+  project: string;
+  /** Another action on the page is the main one. */
+  outlined: boolean;
+}) {
   const removeButton = useRef<HTMLButtonElement>(null);
   const [showNote, setShowNote] = useState(false);
   const [note, setNote] = useState('');
@@ -97,7 +106,7 @@ export function NextTaskAction({ task, project, blocked }: { task: LiveTask; pro
   ) : (
     <Popover open={showNote} onOpenChange={(open) => (open ? setShowNote(true) : cancel())}>
       <PopoverTrigger asChild>
-        <Button type="button" variant={blocked ? 'secondary' : 'primary'} aria-label={addLabel} disabled={pending}>
+        <Button type="button" variant={outlined ? 'secondary' : 'primary'} aria-label={addLabel} disabled={pending}>
           <ListPlus aria-hidden />
           <span>
             {reopen ? <span className="max-sm:sr-only">Reopen and </span> : null}

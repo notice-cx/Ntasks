@@ -71,8 +71,9 @@ export function Fact({
   children: ReactNode;
   /** The value is an absence, such as None or Nobody, drawn in Text 3. */
   muted?: boolean;
-  /** The value is several parts, such as labels, that take more lines when they need them; any other is cut to one. */
-  wrap?: boolean;
+  /** What a value longer than its line does. `true`: its parts, such as labels, take more lines. `'words'`: its words
+   * do, beside its mark. Left out, it is cut to one line. */
+  wrap?: boolean | 'words';
   editor?: FactEditor | null;
   /** Saves a picked value; for a `toggle` editor, the value turned on or, with `false`, off. */
   onSave?: (next: string, on?: boolean) => Promise<boolean>;
@@ -89,9 +90,8 @@ export function Fact({
     <dd
       className={cn(
         'm-0 flex min-w-0 flex-1 items-center gap-x-2 gap-y-1 text-[13.5px] leading-5',
-        wrap
-          ? 'flex-wrap'
-          : 'whitespace-nowrap [&>span:not([data-avatar])]:min-w-0 [&>span:not([data-avatar])]:truncate',
+        wrap === true && 'flex-wrap',
+        !wrap && 'whitespace-nowrap [&>span:not([data-avatar])]:min-w-0 [&>span:not([data-avatar])]:truncate',
         muted ? 'text-ink-3' : 'font-medium text-ink',
       )}
     >

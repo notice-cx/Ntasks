@@ -796,6 +796,37 @@ describe('a row waiting for you', () => {
     expect(await screen.findByText('Only a person signed in to the web app can approve web-g7p2.')).toBeTruthy();
   });
 
+  it('fills one button at a time: the box open under a row, else the first approval, else New task', async () => {
+    const api = createFixtureTasksApi();
+    const gate = api.state.tasks.find((task) => task.id === 'web-g7p2')!;
+    api.state.tasks.push({ ...gate, id: 'web-v5n8', title: 'Approve sending the welcome email again' });
+    renderApp('/tasks', api);
+    const waiting = await group('Waiting for you');
+    const row = (id: string) => waiting.querySelector(`[data-task-row="${id}"]`) as HTMLElement;
+    const filled = () =>
+      [...document.querySelectorAll('main .bg-accent:is(a, button)')].map(
+        (button) => button.closest('[data-task-row]')?.getAttribute('data-task-row') ?? button.textContent,
+      );
+    const first = await enabledButton('Approve', row('web-g7p2'));
+    expect(await enabledButton('Approve', row('web-v5n8'))).toBeTruthy();
+    expect(await enabledButton('New task')).toBeTruthy();
+    expect(filled()).toEqual(['web-g7p2']);
+
+    // The note sends from its own button, whichever row it is under.
+    fireEvent.click(within(row('web-v5n8')).getByRole('button', { name: 'Did it myself' }));
+    expect(filled()).toEqual(['Send']);
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(filled()).toEqual(['web-g7p2']);
+
+    // The answered approval leaves the group, and the next one takes its place.
+    fireEvent.click(first);
+    await waitFor(() => expect(row('web-g7p2')).toBeNull());
+    expect(filled()).toEqual(['web-v5n8']);
+    fireEvent.click(await enabledButton('Approve', row('web-v5n8')));
+    await waitFor(() => expect(row('web-v5n8')).toBeNull());
+    expect(filled()).toEqual([screen.getByRole('button', { name: 'New task' }).textContent]);
+  });
+
   it('lets a person decline an approval after the Undo window', async () => {
     const api = createFixtureTasksApi();
     renderApp('/tasks', api);

@@ -173,6 +173,7 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
       }),
     [],
   );
+  const [approvalLeads, setApprovalLeads] = useState(false);
   // A filter by custom field narrows the server's read to the tasks holding the value, which would shrink every
   // epic's counts; the Epics view reads the whole project and keeps those filters in the address for the task views.
   const board = useBoard(asked === 'epics' ? { ...filters, fields: {} } : filters, { keepRows: openRows });
@@ -380,7 +381,8 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
         ) : null
       ) : (
         <Button
-          variant="primary"
+          // The board has one filled button: an approval to answer or an open box takes it from New task.
+          variant={approvalLeads || openRows.size > 0 ? 'secondary' : 'primary'}
           disabled={!canCreate}
           onClick={openComposer}
           aria-label="New task"
@@ -433,7 +435,9 @@ export function TasksBoard({ scoped = false }: { scoped?: boolean }) {
         hides={hides}
         now={now}
         sort={sort}
+        boxOpen={openRows.size > 0}
         onBox={onBox}
+        onApprovalLeads={setApprovalLeads}
       />
     );
   }
@@ -525,7 +529,9 @@ function Groups({
   hides,
   now,
   sort,
+  boxOpen,
   onBox,
+  onApprovalLeads,
 }: {
   board: Board;
   view: TaskView;
@@ -536,7 +542,11 @@ function Groups({
   now: number;
   /** The order chosen in the Sort menu; null keeps each group's own. */
   sort: PageSort | null;
+  /** A box is open under a row. */
+  boxOpen: boolean;
   onBox: RowContext['onBox'];
+  /** Told whether the waiting group has an approval to answer in place. */
+  onApprovalLeads: (leads: boolean) => void;
 }) {
   // A search opens Done too, since a pasted id is often a closed task's; each keeps its own folds.
   const searched = filters.q.trim() !== '';
@@ -709,6 +719,8 @@ function Groups({
         deploysOf={(task) => board.catalog.data?.find(({ key }) => key === task.project)?.deploys === true}
         contextOf={waitingContextOf}
         writable={actionable}
+        boxOpen={boxOpen}
+        onApprovalLeads={onApprovalLeads}
         more={more('waiting', rows.length, waitingLimit, drawnRows)}
       />
     );

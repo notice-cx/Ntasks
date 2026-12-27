@@ -405,6 +405,7 @@ export function TaskFacts({
           <Fact
             label="Status"
             valueText={status.label}
+            wrap="words"
             editor={can('status') ? { kind: 'choice', value: task.status, choices: STATUS_CHOICES } : null}
             onSave={(next) => save({ label: 'the status', edit: { status: next }, undo: { status: task.status } })}
           >

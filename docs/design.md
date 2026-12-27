@@ -552,10 +552,13 @@ row puts its answer in `RowAnswer`: Approve after Did it myself, which opens
 a Note under the row, a `Segmented` choice, or Answer. An approval that
 gates a pull request puts the compact `AutoMergeNote` before Did it myself:
 a pull request icon, Auto-merge and the pull request as a link, in Text 3,
-which Approve takes as its description. A row whose answer is a choice, or
-an approval's note and buttons, is `answer="wide"`: below 1240 px wide
-its answer takes a line of its own under the title, and wraps there, so the
-title is never cut to make room for it. When this sign-in cannot answer, the controls are
+which Approve takes as its description. The first approval the person can
+answer has the board's one `primary` button, and New task and every other
+Approve are `secondary`. While a box is open under a row, the box's own button
+is the `primary` one. With neither, as on a phone, it is New task. A row whose
+answer is a choice, or an approval's note and buttons, is `answer="wide"`:
+below 1240 px wide its answer takes a line of its own under the title, and
+wraps there, so the title is never cut to make room for it. When this sign-in cannot answer, the controls are
 disabled and each carries the reason as its description (`aria-describedby`;
 `Segmented` takes `describedBy`), shown to a pointer as a tip.
 
@@ -655,9 +658,11 @@ description, Done when, design and notes, set independent checks when available,
 add a link, move the task to
 another Area or parent task, copy the id or the link) and the task's verbs. When the task
 can be added to Next and the server supports it, Add to Next follows
-Close. It is secondary on blocked tasks and primary otherwise. It opens a popover with Note for the agent and Add to Next. A task
+Close. It is secondary on a blocked task and on one waiting for you, and
+primary otherwise. It opens a popover with Note for the agent and Add to Next. A task
 already in Next shows Remove from Next as a secondary button. A closed task
-shows Reopen and add to Next. Otherwise, Close is primary; on a task waiting for you, Approve after Did it myself,
+shows Reopen and add to Next. Without Add to Next, Close is primary, and
+secondary while a request that is part of the task waits for you; on a task waiting for you, Approve after Did it myself,
 which opens a Note in the reading column, or Answer beside Close as. On an
 approval that gates a pull request, a line in `text-label` Text 3 under the
 title says that Approve turns on that pull request's auto-merge, with the
@@ -718,8 +723,8 @@ path. Add field offers unset fields the person can change. A fact this
 sign-in may change is pressable along
 its whole line, which turns Hover and shows a chevron while pointed at or
 focused, and opens a menu of values; a fact it may not change is only its
-words. Below 1024 px wide, status and the current holder appear above the
-title. Details opens the fields after the task text, before Activity.
+words. Status takes a second line when its words do not fit on one. Below
+1024 px wide, status and the current holder appear above the title. Details opens the fields after the task text, before Activity.
 
 A fact's menu is one of four kinds: a value to pick (Status, Priority,
 Assignee, Parent task), values to turn on and off (Labels), a date with Tomorrow,
