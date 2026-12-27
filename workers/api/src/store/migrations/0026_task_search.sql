@@ -9,22 +9,35 @@
 -- so a search reads no entry of another Area or of the closed history it
 -- leaves out: the Area as `area` and its prefix, then `open` for a task that
 -- is not closed, or `closed` and the day it closed, as in `closed20261106`.
+--
+-- The index takes a limited part of a task, because every write to the task
+-- builds the entry, and one text past Cloudflare's limit would fail that
+-- write: the first 20,000 characters of a text, 100 labels, and the first
+-- 4,096 characters of each of the newest 200 comments. A write accepts no
+-- longer text or comment, but an import may hold one.
 CREATE VIEW task_search_text (doc, scope, id, title, labels, description, acceptance, notes, design, comments) AS
 SELECT t.rowid,
   'area' || (SELECT a.prefix FROM areas a WHERE a.id = t.area_id) ||
     CASE WHEN t.closed_at IS NULL THEN ' open' ELSE ' closed closed' || replace(substr(t.closed_at, 1, 10), '-', '') END,
   t.id, t.title,
-  (SELECT group_concat(l.label, char(10)) FROM task_labels l WHERE l.task_id = t.id),
-  t.description, t.acceptance, t.notes, t.design,
-  (SELECT group_concat(c.text, char(10)) FROM task_comments c WHERE c.task_id = t.id)
+  (SELECT group_concat(label, char(10)) FROM (
+    SELECT l.label FROM task_labels l WHERE l.task_id = t.id ORDER BY l.label LIMIT 100)),
+  substr(t.description, 1, 20000), substr(t.acceptance, 1, 20000),
+  substr(t.notes, 1, 20000), substr(t.design, 1, 20000),
+  (SELECT group_concat(text, char(10)) FROM (
+    SELECT substr(c.text, 1, 4096) AS text FROM task_comments c
+    WHERE c.task_id = t.id ORDER BY c.created_at DESC, c.rowid DESC LIMIT 200))
 FROM tasks t;
 
 -- The index keeps the words and not a second copy of the text (content=''),
 -- so an entry is replaced whole. Cloudflare counts each entry written as one
--- row, whatever the length of its text.
+-- row, whatever the length of its text. A search finds longer words by how
+-- they start; the index keeps the starts of one and two characters ready
+-- (prefix), because gathering every word that starts with a letter takes long
+-- enough that a search of many single letters would hold up the whole store.
 CREATE VIRTUAL TABLE task_search USING fts5(
   scope, id, title, labels, description, acceptance, notes, design, comments,
-  content='', contentless_delete=1, tokenize='unicode61 remove_diacritics 2'
+  content='', contentless_delete=1, prefix='1 2', tokenize='unicode61 remove_diacritics 2'
 );
 
 INSERT INTO task_search (rowid, scope, id, title, labels, description, acceptance, notes, design, comments)

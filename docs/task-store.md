@@ -213,6 +213,18 @@ or the day it closed, so a search reads no entry of an Area or a day it leaves
 out. That only narrows what is read: the query checks each match's Area,
 status and other filters on the task's own row.
 
+The order of the matches never uses FTS5's scores, `bm25()` and `rank`. They
+weigh a word by how many entries of the whole index hold it, so their order
+would tell a sender which words stand in tasks of Areas they cannot read. A
+search asks instead which of a task's own texts hold every word
+([Searching tasks](api.md#searching-tasks)).
+
+An entry takes a limited part of a task: the first 20,000 characters of each
+text, 100 labels and the newest 200 comments, the first 4,096 characters of
+each. Every write to the task builds the entry, so without a limit a very long
+discussion would pass the 8 MB Cloudflare allows one value, and the task would
+take no more comments and could not be closed.
+
 An import or a load writes each task's entry once, after its rows. A
 migration that rebuilds `tasks` gives its rows new row ids, which name the
 entries, so it must also empty and fill the index.

@@ -530,7 +530,7 @@ test('a store that holds delivered tasks lists their repositories, each with its
 test('a store that holds tasks gets each one in the search index, and no row of its own changed', () => {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  const index = ALL_FILES.indexOf('0025_task_search.sql');
+  const index = ALL_FILES.indexOf('0026_task_search.sql');
   assert.ok(index > 0, 'the search migration is among the files');
   migrated(db, FILES.slice(0, 1));
   heldRows(db);

@@ -2640,13 +2640,17 @@ words that start with it: `export` finds `exporter`, and `port` does not find
 its parts next to each other in that order. Punctuation alone finds nothing,
 and no character is an operator.
 
-The best match comes first. A word counts most in the id and the title, then
-in the labels, then in the description and the acceptance, and least in the
-notes, the design and the comments. The whole word counts more than a longer
-word that starts with it, and a rare word more than a common one. Tasks that
-match equally well are listed most urgent first. `list_tasks` with `sort`
-uses that order instead, and every other filter narrows a search as it
-narrows a list.
+The best match comes first: the tasks that hold every word in their id and
+title, then those that need their labels too, then their description and
+acceptance, and last those that need their notes, design or comments. Tasks
+that match equally well are listed most urgent first, then oldest first. The
+order comes from each task's own text, so it tells nothing about tasks in Areas
+the sender cannot read. `list_tasks` with `sort` uses that order instead, and
+every other filter narrows a search as it narrows a list.
+
+A search looks in the first 20,000 characters of each text, up to 100 labels
+and the newest 200 comments, the first 4,096 characters of each. Only an
+imported task holds a longer text or comment, or more labels.
 
 A write is in the next search. The store keeps its search index in the same
 transaction as the change ([Word search](task-store.md#word-search)).

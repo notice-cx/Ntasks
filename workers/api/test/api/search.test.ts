@@ -1,7 +1,8 @@
 // Word search as a person and an agent use it: list_tasks with `query` and
 // GET /api/tasks/search. Both read the task_search index, so these tests
 // cover what the index holds, that it follows every write, the order it
-// answers in, and that it tells a sender nothing of a task they may not read.
+// answers in, and that neither what it finds nor its order tells a sender
+// anything of a task they may not read.
 import type { Area, CreateTaskInput, Task, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { newMeter } from '../../src/store/sqlite.ts';
@@ -64,13 +65,15 @@ describe('the order of a search', () => {
     expect(await found(area, 'heron', { sort: 'priority' })).toEqual([...best].reverse());
   });
 
-  it('puts the word itself above a longer word that starts with it, and equal matches most urgent first', async () => {
+  it('ranks a task by the text that holds the last of the words, and equal matches most urgent first, then oldest', async () => {
     const area = await newProject(engine);
-    const longer = await file(area, { title: 'Review the exporter', priority: 0 });
-    const later = await file(area, { title: 'Review the export', priority: 3 });
-    const urgent = await file(area, { title: 'Repair the export', priority: 1 });
-    expect(await found(area, 'export')).toEqual([urgent.id, later.id, longer.id]);
-    expect(await found(area, 'exporter')).toEqual([longer.id]);
+    // The better places go to longer texts that say each word once, which a score by frequency would put last.
+    const spread = await file(area, { title: 'Tern, tern, tern', notes: 'Jetty jetty jetty.', priority: 0 });
+    const third = await file(area, { title: 'Jetty tern', priority: 3 });
+    const first = await file(area, { title: 'Count each tern that lands on the north side of the jetty', priority: 1 });
+    const fourth = await file(area, { title: 'Tern jetty tern jetty', priority: 3 });
+    const second = await file(area, { title: 'Tern jetty', priority: 2 });
+    expect(await found(area, 'tern jetty')).toEqual([first.id, second.id, third.id, fourth.id, spread.id]);
   });
 
   it('pages in that order, with the total of every match', async () => {
@@ -228,6 +231,39 @@ describe('a search after a write', () => {
     expect(await searched(left, 'culvert')).toEqual({ ids: [], total: 0 });
   });
 
+  it('indexes a limited part of a task, so one with a very long discussion still takes every write', async () => {
+    const area = await newProject(engine);
+    const { id } = await file(area, { title: 'Untangle the longest thread' });
+    // An import may hold more than a write accepts: 700 comments and a description, over 8 MB of three-byte text.
+    const text = "replace(hex(zeroblob(2048)), '0', '語')";
+    await storeDatabase()
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 700)
+         INSERT INTO task_comments (id, task_id, author, text, created_at)
+         SELECT ?1 || '-c' || i, ?1, 'importer', 'comment' || i || ' ' || ${text} || ' beyond', '2026-01-01T00:00:00.000Z' FROM n`,
+      )
+      .bind(id)
+      .run();
+    await storeDatabase()
+      .prepare(
+        `UPDATE tasks SET description = 'opening ' || ${text} || ${text} || ${text} || ${text} || ${text} || ' ending',
+        version = version + 1 WHERE id = ?`,
+      )
+      .bind(id)
+      .run();
+
+    await write(target, 'comment_on_task', { task: id, text: 'The bosun has the other end.' });
+    expect(await found(area, 'bosun')).toEqual([id]);
+    // The newest 200 comments, the one above among them, and the start of each text.
+    expect(await found(area, 'comment700 opening')).toEqual([id]);
+    expect(await found(area, 'comment502')).toEqual([id]);
+    for (const word of ['comment501', 'beyond', 'ending']) expect(await found(area, word), word).toEqual([]);
+    await write(target, 'close_task', { task: id, reason: 'Untangled.', link: 'https://example.com/thread' });
+    expect(await found(area, 'bosun', { status: ['closed'] })).toEqual([id]);
+    // Filling the index afresh, as the migration does on a store that holds such a task, works too.
+    expect(await indexDrift()).toEqual([]);
+  });
+
   // The free plan writes 100,000 rows a day. The index adds one to a write
   // that changes a task's words or closes it, and none to the others: a claim
   // or a priority at its limit here would pass it if it wrote an entry.
@@ -270,7 +306,7 @@ describe('a search by a sender granted some Areas', () => {
   it('never finds, counts or names a task in another, however the words reach it', async () => {
     const [own, hidden] = [await newProject(engine), await newProject(engine)];
     const mine = await file(own, { title: 'Order the marlin sails' });
-    // Better matches than the sender's own task, in every text a search looks in.
+    // It holds the words more often than the sender's own task, in every text a search looks in.
     const secret = await file(hidden, {
       title: 'Marlin marlin',
       labels: ['marlin'],
@@ -309,9 +345,43 @@ describe('a search by a sender granted some Areas', () => {
       expect((await get(limited, `/api/tasks/search?q=marlin&area=${hidden.id}`)).status).toBe(404);
     }
     // A sender who reaches both finds both, so the tasks above were there to find.
-    expect((await searched(target, 'marlin')).ids).toEqual([secret.id, mine.id]);
+    expect((await searched(target, 'marlin')).ids).toEqual([mine.id, secret.id]);
     // One granted no Area finds nothing.
     expect(await searched(api({ principal: grantedOnly(), now: time.now }), 'marlin')).toEqual({ ids: [], total: 0 });
+  });
+
+  it('orders the tasks they read by those tasks alone, whatever words the others hold', async () => {
+    const [own, hidden] = [await newProject(engine), await newProject(engine)];
+    for (let index = 0; index < 12; index += 1) await file(own, { title: `Ordinary work ${index}` });
+    // Each holds one half of the search in its title and the other in its notes. A score that weighs a word by how
+    // rare it is puts one or the other first by what the hidden tasks say, and so spells their words out.
+    const description = 'The same long description. '.repeat(20);
+    const guess = await file(own, { title: 'buyer is g', notes: 'calib1', description, priority: 0 });
+    const calibration = await file(own, { title: 'calib1', notes: 'buyer is g pad', description, priority: 4 });
+    const senders = [grantedOnly(own.id), granted({ [own.id]: 'write' }), WRITER].map((principal) =>
+      api({ principal, now: time.now }),
+    );
+    const orders = async () => {
+      const seen: string[][] = [];
+      for (const sender of senders) {
+        for (const args of [{}, { ready: true }, { area: own.id }, { limit: 1 }, { labels: [] }])
+          seen.push(
+            idsOf(await read<Listed>(sender, 'list_tasks', { query: 'buyer-is-g calib1', ...args })).slice(0, 1),
+          );
+        for (const more of ['', `&area=${own.id}`, '&limit=1'])
+          seen.push((await searched(sender, 'buyer-is-g calib1', more)).ids.slice(0, 1));
+      }
+      return seen;
+    };
+    const before = await orders();
+    expect(before).toEqual(before.map(() => [guess.id]));
+
+    // Hidden tasks that make one half of the search common, then the other half. None holds both.
+    for (const title of ['Buyer is Globex. Price 4200000 euros.', 'calib1']) {
+      for (let copy = 0; copy < 40; copy += 1) await file(hidden, { title });
+      expect(await orders(), title).toEqual(before);
+    }
+    expect(await found(own, 'buyer-is-g calib1')).toEqual([guess.id, calibration.id]);
   });
 });
 

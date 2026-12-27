@@ -105,7 +105,7 @@ import type { Goals } from './goals.ts';
 import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
 import { hasOpenRequest, ownerOf, requestKind, standsAlone } from './part-of.ts';
-import { closedScopes, foundBy, OPEN_SCOPE, searchQuery } from './search.ts';
+import { closedScopes, foundBy, OPEN_SCOPE, searchQueries } from './search.ts';
 
 /** An Area's row with the times its light and dark icons were read, as `AreaRow` holds it. */
 const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at FROM areas p
@@ -1135,9 +1135,9 @@ export class Reads {
   }
 
   /**
-   * The tasks that hold every word of a search, best match first and then
-   * most urgent. The index finds the matches (search.ts); each is then
-   * filtered on its own row, and only the page's tasks are read in full.
+   * The tasks that hold every word of a search, best match first, then most
+   * urgent, then oldest. The index finds the matches (search.ts); each is
+   * then filtered on its own row, and only the page's tasks are read in full.
    */
   async searchTasks(
     areaScope: AreaId | readonly AreaId[] | null,
@@ -1171,9 +1171,10 @@ export class Reads {
       scopes.push(...closedScopes(since, now));
       states.push(`(${closed.join(' AND ')})`);
     }
-    const search = searchQuery(query.words, scopes);
-    if (states.length === 0 || search === null) return nothing;
-    const found = foundBy(statement.param(search), scope === 'every' ? null : inScope('id', scope));
+    const searches = searchQueries(query.words, scopes);
+    if (states.length === 0 || searches === null) return nothing;
+    const params = searches.map((search) => statement.param(search));
+    const found = foundBy(params, scope === 'every' ? null : inScope('id', scope));
     statement.where.push(`(${states.join(' OR ')})`);
     if (query.standalone === true) statement.where.push(standsAlone('t'));
     filter(statement, query);
@@ -1190,15 +1191,15 @@ export class Reads {
          wanted(id) AS (${wanted}),
          ${blockedAmong('wanted', undefined, scope)},
          matched AS MATERIALIZED (
-           SELECT t.id, t.priority, t.created_at, found.rank
+           SELECT t.id, t.priority, t.created_at, found.place
            FROM found CROSS JOIN tasks t ON t.rowid = found.doc LEFT JOIN tasks p ON p.id = t.parent_id
            WHERE ${inScope('t.area_id', scope)} AND ${statement.where.join(' AND ')}
          ), page AS MATERIALIZED (
-           SELECT * FROM matched ORDER BY rank, priority, created_at, id LIMIT ${limit} OFFSET ${offset}
+           SELECT * FROM matched ORDER BY place, priority, created_at, id LIMIT ${limit} OFFSET ${offset}
          ), counts AS (SELECT count(*) AS total FROM matched)
          SELECT counts.total, ${listColumns(query.withoutExternalLinks !== true)}
          FROM counts LEFT JOIN page ON 1 LEFT JOIN tasks t ON t.id = page.id LEFT JOIN tasks p ON p.id = t.parent_id
-         ORDER BY page.rank, page.priority, page.created_at, page.id`,
+         ORDER BY page.place, page.priority, page.created_at, page.id`,
       )
       .bind(...statement.args)
       .all<(TaskRow & { total: number }) | { id: null; total: number }>();

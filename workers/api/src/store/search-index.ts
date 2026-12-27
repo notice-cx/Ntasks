@@ -1,5 +1,5 @@
 /**
- * Filling the word search index (migrations/0025_task_search.sql) after a
+ * Filling the word search index (migrations/0026_task_search.sql) after a
  * load. The index follows each task by its history events, so rows loaded
  * with their whole history would write a task's entry once for every event.
  */
