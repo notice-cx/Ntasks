@@ -70,15 +70,16 @@ describe('removing expired tokens', () => {
     await daysPass(20);
     agentHolds = await renew(agent.client, agentHolds);
     appHolds = await renewApp(appHolds);
-    // The first refresh token of each expired 2 days ago, and the one it holds lasts 18 more.
-    await daysPass(12);
-    expect(await tokens('expired')).not.toEqual([]);
-    const others = await tokens('others');
-    expect(others).toHaveLength(2);
-
-    agentHolds = await renew(agent.client, agentHolds);
-    await vi.waitFor(async () => expect(await tokens('expired')).toEqual([]));
-    expect(await tokens('others')).toEqual(expect.arrayContaining(others));
+    // The first refresh tokens expired half a day ago, then a day and a half ago. The ones held last weeks more.
+    for (const days of [10.5, 1]) {
+      await daysPass(days);
+      expect(await tokens('expired')).not.toEqual([]);
+      const others = await tokens('others');
+      expect(others).toHaveLength(4);
+      agentHolds = await renew(agent.client, agentHolds);
+      await vi.waitFor(async () => expect(await tokens('expired')).toEqual([]));
+      expect(await tokens('others')).toEqual(expect.arrayContaining(others));
+    }
     appHolds = await renewApp(appHolds);
     for (const held of [agentHolds, appHolds]) expect((await meWithToken(held.access_token)).status).toBe(200);
   });

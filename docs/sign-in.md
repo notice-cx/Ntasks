@@ -259,13 +259,13 @@ The Worker is both the authorization server and the only resource server,
 and every call reads the database to see revocations and grants, so a
 signed token would save no database read.
 
-The database keeps the row of a token until a day after the token expires,
-also when the token was used or ended before that. A refresh token that was
-already used is refused when it is sent again before it expires, and the
-sign-in ends, since someone else may hold a copy. Once expired, it is only
-refused. Each time the Worker issues tokens, it removes the rows of at most 5
-access tokens and 5 refresh tokens that expired more than a day ago, oldest
-first, whichever client they belong to.
+Each time the Worker issues tokens, it removes the rows of at most 5 access
+tokens and 5 refresh tokens that expired more than a day ago, oldest first,
+whichever client they belong to. A refresh token that was already used keeps
+its row as long: when it is sent again before it expires, it is refused and
+the sign-in ends, since someone else may hold a copy. After it expires, the
+token endpoint only refuses it, and the revocation endpoint still ends the
+sign-in until the row is removed.
 
 A token works only while the person's approval stands. When the consent is
 gone by the time the Worker has stored the new tokens, it revokes them and
@@ -840,7 +840,7 @@ A refusal of a service credential route or of `POST /api/access/agents/<client i
 | Table                                                                                            | Holds                                                                                                                                                                                                                                                                                                                                            |
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `auth_user`, `auth_session`, `auth_account`, `auth_verification`                                 | Better Auth's people, browser sessions, GitHub accounts and sign-in state. The GitHub token from sign-in is stored encrypted.                                                                                                                                                                                                                    |
-| `auth_oauth_client`, `auth_oauth_consent`, `auth_oauth_access_token`, `auth_oauth_refresh_token` | The OAuth provider's registered agents and connected apps, people's consents, and tokens stored as hashes until a day after they expire. A connected app's client holds `ntasks-app:<workspace id>` in `reference_id`, and a removed one `disabled = 1`.                                                                                         |
+| `auth_oauth_client`, `auth_oauth_consent`, `auth_oauth_access_token`, `auth_oauth_refresh_token` | The OAuth provider's registered agents and connected apps, people's consents, and tokens stored as hashes. A connected app's client holds `ntasks-app:<workspace id>` in `reference_id`, and a removed one `disabled = 1`.                                                                                                                       |
 | `auth_oauth_resource`, `auth_oauth_client_resource`, `auth_oauth_client_assertion`               | The MCP endpoint as a protected resource, and other OAuth provider records                                                                                                                                                                                                                                                                       |
 | `workspaces`                                                                                     | Each workspace: `id`, a lowercase UUID, `name`, `created_by` and `created_at`                                                                                                                                                                                                                                                                    |
 | `workspace_members`                                                                              | Who belongs to each workspace: `workspace_id`, `user_id`, `role` (`owner` or `member`) and `created_at`, one row for each person in each workspace                                                                                                                                                                                               |

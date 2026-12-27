@@ -464,8 +464,6 @@ function libraryTokenBody(text: string, headers: Headers, origin: string): strin
  */
 async function tokenAnswer(db: D1Database, form: URLSearchParams, answer: Response): Promise<Response> {
   if (answer.status !== 200) return answer;
-  // Outside the answer, which must reach the client: its old refresh token is used up.
-  waitUntil(removeExpiredTokens(db).catch((error: unknown) => console.error('expired tokens were not removed', error)));
   try {
     const tokens: unknown = await answer.clone().json();
     if (isRecord(tokens) && typeof tokens.access_token === 'string' && !(await stillApproved(db, tokens.access_token)))
@@ -474,6 +472,8 @@ async function tokenAnswer(db: D1Database, form: URLSearchParams, answer: Respon
     console.error('a token request was answered without checking that its approval still stands', error);
   }
   await keepRenewalScopes(db, form, answer);
+  // After the writes this sign-in needs, and outside its answer: the client's old refresh token is used up.
+  waitUntil(removeExpiredTokens(db).catch((error: unknown) => console.error('expired tokens were not removed', error)));
   return answer;
 }
 

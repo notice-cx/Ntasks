@@ -199,9 +199,9 @@ store. When a daily limit is reached, operations of that kind fail until
   one task store call each, and none to deny, so a person in many
   workspaces chooses which to list instead of one request reaching every
   store ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects));
-- removes expired tokens from D1 a few at a time, each time it issues new
-  ones: at most 10 rows written and 40 read, so an agent that renews every
-  hour spends at most 240 of the day's written rows on it
+- removes expired tokens from D1 each time it issues new ones, reading at
+  most 40 rows and removing at most 10, so an agent that renews every hour
+  removes at most 240 rows a day
   ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects));
 - answers a GitHub delivery that moves nothing, such as a check that is not a
   deploy, from D1 alone, in at most four queries of a few rows each, without

@@ -349,8 +349,10 @@ const EXPIRED_TOKENS_PER_RUN = 5;
  *
  * Ended and used tokens keep their rows until they expire, too: until then
  * Better Auth takes a used refresh token that is sent again for a stolen one,
- * and ends the sign-in. An expired token it refuses, with or without its row.
- * The day after that leaves the row to a renewal that began just before.
+ * and ends the sign-in. A renewal with an expired token it refuses, with or
+ * without its row; only its revocation endpoint still ends the sign-in for a
+ * used one that expired, until the row goes. The day after the expiry leaves
+ * the row to a renewal that began just before.
  *
  * It looks only at the rows issued first. Tokens of one kind all last equally
  * long, so those expire first, and no index holds expires_at: a search for
