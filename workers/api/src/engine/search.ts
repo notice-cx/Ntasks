@@ -48,14 +48,24 @@ export function closedScopes(since: string | null, now: string): readonly string
  * which are all the index holds. A word finds itself and the longer words
  * that start with it. Each word is quoted, so nothing in it is read as query
  * syntax; one with punctuation, such as `web-a1b2` or `src/app.ts`, finds its
- * parts next to each other.
+ * parts next to each other. A word the search repeats, in other capitals or
+ * with other punctuation too, is looked for once: each phrase takes time, and
+ * 128 of the same one would hold up the whole store.
  */
 export function searchQueries(words: readonly string[], scopes: readonly string[]): readonly string[] | null {
-  const wanted = words
-    .filter((word) => /[\p{L}\p{N}]/u.test(word))
-    .map((word) => `"${word.replaceAll(/[\0"]/gu, ' ')}" *`);
-  if (wanted.length === 0) return null;
-  const held = STEPS.map((columns) => `{${columns}} : (${wanted.join(' AND ')})`);
+  const wanted = new Map<string, string>();
+  for (const word of words) {
+    // What tells one word from another: its letters and digits, in any capitals, and where punctuation parts them.
+    const read = word
+      .toLowerCase()
+      .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+      .trim();
+    if (!/[\p{L}\p{N}]/u.test(read) || wanted.has(read)) continue;
+    wanted.set(read, `"${word.replaceAll(/[\0"]/gu, ' ')}" *`);
+  }
+  if (wanted.size === 0) return null;
+  const every = [...wanted.values()].join(' AND ');
+  const held = STEPS.map((columns) => `{${columns}} : (${every})`);
   return held.map((here, place) => {
     const found = place === 0 ? here : `(${here} NOT ${held[place - 1]!})`;
     return `scope : (${scopes.join(' OR ')}) AND ${found}`;
