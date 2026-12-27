@@ -1008,6 +1008,8 @@ export function deliverySignal(value: DeliverySignal): DeliverySignal {
   });
   if (pullRequests.length === 0 && commits.length === 0 && taskIds.length === 0)
     invalid('a signal names a pull request, a commit or a task');
+  if (value.branch !== undefined && (typeof value.branch !== 'string' || value.branch === ''))
+    invalid('branch must be the name of the pushed branch');
   if (value.mergedBy !== undefined && value.stage !== 'live') invalid('mergedBy goes with stage live');
   if (value.mergeCommit !== undefined && value.stage !== 'merged') invalid('mergeCommit goes with stage merged');
   return {
@@ -1018,6 +1020,7 @@ export function deliverySignal(value: DeliverySignal): DeliverySignal {
     ...(value.repository === undefined ? {} : { repository: repositoryName(value.repository) }),
     ...(taskIds.length === 0 ? {} : { taskIds }),
     ...(taskCommits.length === 0 ? {} : { taskCommits: Object.fromEntries(taskCommits) as Record<string, string> }),
+    ...(value.branch === undefined ? {} : { branch: value.branch }),
     ...(value.mergedBy === undefined ? {} : { mergedBy: instant(value.mergedBy, 'mergedBy') }),
     ...(value.at === undefined ? {} : { at: instant(value.at, 'at') }),
   };
