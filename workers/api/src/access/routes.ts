@@ -9,6 +9,7 @@
  */
 import { oauthProviderAuthServerMetadata, verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { isTimeZone } from '@ntasks/domain';
+import { waitUntil } from 'cloudflare:workers';
 import { lacking } from '../api.ts';
 import { SCOPES } from '../auth.ts';
 import { json } from '../http/respond.ts';
@@ -24,6 +25,7 @@ import {
   createWorkspace,
   endUnapproved,
   registrationDay,
+  removeExpiredTokens,
   takeRegistration,
   listAgents,
   listProjects,
@@ -462,6 +464,8 @@ function libraryTokenBody(text: string, headers: Headers, origin: string): strin
  */
 async function tokenAnswer(db: D1Database, form: URLSearchParams, answer: Response): Promise<Response> {
   if (answer.status !== 200) return answer;
+  // Outside the answer, which must reach the client: its old refresh token is used up.
+  waitUntil(removeExpiredTokens(db).catch((error: unknown) => console.error('expired tokens were not removed', error)));
   try {
     const tokens: unknown = await answer.clone().json();
     if (isRecord(tokens) && typeof tokens.access_token === 'string' && !(await stillApproved(db, tokens.access_token)))
