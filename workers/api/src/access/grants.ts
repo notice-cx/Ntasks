@@ -336,6 +336,47 @@ export async function stillApproved(db: D1Database, accessToken: string): Promis
   return false;
 }
 
+/** How long the row of a token stays after the token expired. */
+const EXPIRED_TOKEN_DAYS = 1;
+
+/** At most this many access tokens, and as many refresh tokens, are removed at a time. */
+const EXPIRED_TOKENS_PER_RUN = 5;
+
+/**
+ * Removes the rows of access and refresh tokens that expired more than a day
+ * ago, a few at a time. It runs each time tokens are issued, which adds one
+ * row of each kind, so the tables shrink until only recent rows are left.
+ *
+ * Ended and used tokens keep their rows until they expire, too: until then
+ * Better Auth takes a used refresh token that is sent again for a stolen one,
+ * and ends the sign-in. A renewal with an expired token it refuses, with or
+ * without its row; only its revocation endpoint still ends the sign-in for a
+ * used one that expired, until the row goes. The day after the expiry leaves
+ * the row to a renewal that began just before.
+ *
+ * It looks only at the rows issued first. Tokens of one kind all last equally
+ * long, so those expire first, and no index holds expires_at: a search for
+ * every expired row would read the whole table. A refresh token goes after
+ * its access tokens, which the foreign key would otherwise remove beyond the
+ * limit.
+ */
+export async function removeExpiredTokens(db: D1Database): Promise<void> {
+  const before = new Date(Date.now() - EXPIRED_TOKEN_DAYS * 86_400_000).toISOString();
+  const first = (table: string) =>
+    `rowid IN (SELECT rowid FROM ${table} ORDER BY rowid LIMIT ${EXPIRED_TOKENS_PER_RUN})`;
+  await db.batch([
+    db
+      .prepare(`DELETE FROM auth_oauth_access_token WHERE ${first('auth_oauth_access_token')} AND expires_at < ?`)
+      .bind(before),
+    db
+      .prepare(
+        `DELETE FROM auth_oauth_refresh_token WHERE ${first('auth_oauth_refresh_token')} AND expires_at < ?
+           AND NOT EXISTS (SELECT 1 FROM auth_oauth_access_token t WHERE t.refresh_id = auth_oauth_refresh_token.id)`,
+      )
+      .bind(before),
+  ]);
+}
+
 export interface ServiceCredential {
   readonly id: string;
   readonly name: string;

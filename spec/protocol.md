@@ -52,7 +52,7 @@ list, and four failures recur:
 
 | Failure | What this protocol does about it |
 |---|---|
-| An agent says work is done and nothing shows it. | A close as done carries its proof: a commit, a pull request or a link. A task closed as done without one is shown as having no proof ([INV-7](#inv-7)). A commit or pull request then moves through built, merged and live as the repository reports it ([STATE-12](#state-12)). |
+| An agent says work is done and nothing shows it. | A close as done carries its proof: a commit, a pull request or a link. A task closed as done without one is shown as having no proof ([INV-7](#inv-7)). A commit or pull request then moves through built, merged and live as the repository reports it, and a commit nobody pushed is shown as such ([STATE-12](#state-12)). |
 | An agent approves its own action, or stretches a person's earlier yes. | Only a person answers a decision, grants an approval, ticks a step or accepts a task as done over criteria it does not meet ([AUTH-1](#auth-1), [AUTH-11](#auth-11)). An answer an agent passes on is recorded as relayed, pinned to the exact text the person saw, and can be disputed ([AUTH-3](#auth-3), [AUTH-5](#auth-5)). An approval covers its own request and nothing else, and retiring one grants nothing ([AUTH-6](#auth-6), [AUTH-7](#auth-7)). |
 | A new session loses what the last one was doing. | A claim records the holder's branch, pull request, session and next step, and a connecting agent is told the tasks it holds ([INV-10](#inv-10)). When the repository's host reports that the recorded pull request merged, a task eligible for automatic closure can close even if its holder's session has stopped ([STATE-18](#state-18)). Each task in progress shows whether its holder is active, quiet or stalled, so work that stopped, or finished without a close, can be found ([STATE-20](#state-20)). |
 | Two agents do the same work. | One claim wins ([INV-1](#inv-1)), a claim never expires by time ([INV-2](#inv-2)), and the server works out which tasks are ready, so every agent asking gets the same answer ([INV-8](#inv-8)). |
@@ -167,8 +167,8 @@ cite.
 | Criterion | One line or list item of a task's `acceptance`, which says what shows the task done ([3.10](#310-acceptance-as-done)). |
 | Acceptance as done | A person closing a task as done on their own call, recording each criterion as met or **waived** ([3.10](#310-acceptance-as-done)). |
 | Proof | What shows work closed as done: a commit, a pull request, a link or a person's acceptance as done. |
-| Delivery | Where a done task's change is: built, merged or live ([3.8](#38-delivery)). |
-| Signal | A message from a repository's automation, an agent or a person, that named pull requests, commits or tasks merged or went live. |
+| Delivery | Where a done task's change is: committed, built, merged or live ([3.8](#38-delivery)). |
+| Signal | A message from a repository's automation, an agent or a person, that named pull requests, commits or tasks were pushed, merged or went live. |
 | Human request | A task only a person can answer: an approval, a request to do steps, or a task labelled `human`. |
 | Decision | A task that asks a person to choose between options. |
 | Approval | A task of type `gate` that holds the tasks waiting on it until a person approves the action it names ([3.7](#37-approval)). |
@@ -534,14 +534,16 @@ it is a decision or an approval:
 
 | Stage | Means |
 |---|---|
-| `built` | The task closed as done with a commit or a pull request. |
+| `committed` | The task closed as done with a commit that is only on the machine that made it. |
+| `built` | The task closed as done with a commit or a pull request, or a signal said its commit was pushed. |
 | `merged` | A signal said the change merged. |
 | `live` | A signal said a deploy shipped it. |
 
 A delivery records its `commit` (7 to 64 lowercase hexadecimal characters),
 `pullRequest`, `mergeCommit`, the `repository` the change reached when a
 signal that moved it named one, and the times `builtAt`, `mergedAt` and
-`liveAt`. A project says whether its changes go live by a deploy
+`liveAt`. `builtAt` is when the task closed, or when a signal moved it from
+`committed` to `built`. A project says whether its changes go live by a deploy
 (`deploys`); for one that does not, such as a library, merged is the last
 stage.
 
@@ -908,6 +910,10 @@ proof. A task takes one pick: a second pick MUST be refused.
 stateDiagram-v2
   direction LR
   [*] --> built: close as done with a commit or pull request
+  [*] --> committed: close as done with a commit not pushed
+  committed --> built: built signal
+  committed --> merged: merged signal
+  committed --> live: live signal, project deploys
   built --> merged: merged signal
   built --> live: live signal, project deploys
   merged --> live: live signal, project deploys
@@ -918,13 +924,20 @@ stateDiagram-v2
 a pull request MUST start the task's delivery at `built`, unless the task is a
 decision or an approval, which ships no code and MUST start none. A commit or
 pull request the close leaves out MAY come from the holder's work details,
-unless the close names only a link. A
-signal names a repository, a stage (`merged` or `live`), and pull requests
+unless the close names only a link. A server MAY let a close say that its
+commit is not pushed, which starts the delivery at `committed`; such a close
+MUST name a commit and no pull request, unless the server already knows
+where a push brought that commit. A
+signal names a repository, a stage (`merged` or `live`, and `built` where a
+server offers `committed`), and pull requests
 and commits; it moves each closed task whose pull request, commit or merge
 commit matches one it names, in the projects the sender may change:
 
 - two commits match when one starts with the other;
 - a task MUST only move forward, so a repeated signal moves nothing;
+- a `built` signal moves only a task at `committed`, and one that names
+  exactly one pull request SHOULD record it on each task it matches that has
+  none, so that the pull request's merge then matches the task;
 - a `merged` signal that names exactly one commit records it as the merge
   commit, which a later `live` signal matches;
 - a `merged` signal that names a merge commit for a task already at

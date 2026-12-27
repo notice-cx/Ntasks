@@ -76,8 +76,9 @@ export function waivedCount(count: number): string {
   return count === 1 ? '1 criterion' : `${count} criteria`;
 }
 
-/** Each stage of a closed task's delivery as the pages word it: built, merged, live. */
+/** Each stage of a closed task's delivery as the pages word it. */
 const STAGE_LABELS: Readonly<Record<string, string>> = Object.freeze({
+  committed: 'Not pushed',
   built: 'Built',
   merged: 'Merged',
   live: 'Live',
@@ -89,12 +90,13 @@ export function stageLabel(stage: string): string {
 }
 
 /** What a closed task's change can wait for. */
-export type DeliveryWait = 'merge' | 'deploy';
+export type DeliveryWait = 'push' | 'merge' | 'deploy';
 
 /**
- * What a closed task's change waits for: a merge while it is built, and a
- * deploy while it is merged in a project whose changes go live by one; null
- * when it waits for nothing.
+ * What a closed task's change waits for: a push while its commit is only on
+ * its author's machine, a merge while it is built, and a deploy while it is
+ * merged in a project whose changes go live by one; null when it waits for
+ * nothing.
  */
 export function deliveryWait(
   task: Pick<LiveTask, 'status' | 'delivery' | 'issueType'>,
@@ -103,6 +105,7 @@ export function deliveryWait(
   // A decision and an approval ship no code, whatever an older close recorded.
   if (task.status !== 'closed' || task.issueType === 'decision' || task.issueType === 'gate') return null;
   const stage = task.delivery?.stage;
+  if (stage === 'committed') return 'push';
   if (stage === 'built') return 'merge';
   return stage === 'merged' && deploys ? 'deploy' : null;
 }

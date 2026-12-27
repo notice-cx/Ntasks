@@ -54,6 +54,18 @@ describe('a closed task with a delivery', () => {
     expect(screen.getAllByRole('link', { name: 'example/web#42' })).toHaveLength(1);
   });
 
+  it('says a commit is not pushed, with nothing to mark as live', async () => {
+    const api = createFixtureTasksApi();
+    const task = api.state.tasks.find((row) => row.id === BUILT)!;
+    task.delivery = { ...task.delivery!, stage: 'committed', pullRequest: null };
+    renderApp(`/tasks/${BUILT}`, api);
+    const bar = await taskBar();
+    const delivery = bar.querySelector('[data-task-delivery="committed"]') as HTMLElement;
+    expect(within(delivery).getByText('Not pushed')).toBeTruthy();
+    expect(within(delivery).getByText('1a2b3c4')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Mark as/u })).toBeNull();
+  });
+
   it('shows the delivery stage on the task row', async () => {
     renderApp('/tasks?view=done');
     const row = await waitFor(() => {

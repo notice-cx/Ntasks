@@ -14,7 +14,7 @@ Use [The parts](#the-parts) to find the code, [How a request is routed](#how-a-r
 | Workspaces | One deployment holds several workspaces, each with its own task store, people, agents and service credentials; a request reaches only its sender's workspaces |
 | Task store | One Durable Object for each workspace, which holds its tasks, applies its schema, enforces the database rules and answers repeated reads from memory |
 | Task engine | Reads and writes tasks, works out ready work, and makes writes safe to retry |
-| API | The MCP endpoint's tools and the HTTP routes that read tasks and change them: filing, claiming, changing, commenting, closing, links, approval requests and each Area's custom fields; where a closed task's change is (built, merged or live), which a repository's signals and GitHub's webhook move on; a person's answers, picks, dismissals, approvals and disputes; owner answers an agent records; and agent statistics ([the API](api.md)) |
+| API | The MCP endpoint's tools and the HTTP routes that read tasks and change them: filing, claiming, changing, commenting, closing, links, approval requests and each Area's custom fields; where a closed task's change is (not pushed, built, merged or live), which a repository's signals and GitHub's webhook move on; a person's answers, picks, dismissals, approvals and disputes; owner answers an agent records; and agent statistics ([the API](api.md)) |
 | [Workspace Rules](api.md#workspace-rules) | An owner scopes a standing instruction to Areas. An agent reviews the draft through a linked task. The task store enforces rules for duplicate closures. Tools that act outside Ntasks check the relevant policy, enforce its conditions using their own access, and can report a specific result. |
 | Sign-in | A new deployment registers its GitHub App on its setup page; people sign in with GitHub, AI agents connect over OAuth 2.1, and services use revocable credentials of one workspace, each reaching only the Areas granted to it; a person signs in through a workspace's connected app, such as another product's page, which then acts as them in that workspace |
 | Deploys and updates | The npm package [`ntasks`](../tools/cli/README.md) holds a release: the bundled Worker, the web app's build and the D1 migrations. `npx ntasks deploy` deploys it to a Cloudflare account with wrangler and updates the deployment there, finding the Worker by name and keeping the D1 database it is bound to. The release workflow publishes the package after maintainer approval |
@@ -152,7 +152,7 @@ it is signed with the workspace's webhook secret.
 - **GitHub** sends the deliveries of a workspace's GitHub App, which its
   owner makes with Connect GitHub, each signed with the app's secret and
   read only from installations an owner made, and moves closed tasks to
-  merged and live ([API](api.md#from-github)). The same app turns on the
+  built, merged and live ([API](api.md#from-github)). The same app turns on the
   auto-merge of a pull request a person approved in Ntasks, and posts each
   answer to that approval on the pull request
   ([API](api.md#an-approval-that-gates-a-pull-request)).
@@ -176,6 +176,7 @@ limits that shape the design, from Cloudflare's documentation in November
 | Rows read, by the task store | 5,000,000 a day |
 | Rows written, by the task store | 100,000 a day |
 | Rows read, by D1 (sign-in) | 5,000,000 a day |
+| Rows written, by D1 (sign-in) | 100,000 a day |
 | Data stored, by Durable Objects | 5 GB in all |
 
 Each API request is one Worker request and one request to a task store. The
@@ -198,11 +199,17 @@ store. When a daily limit is reached, operations of that kind fail until
   one task store call each, and none to deny, so a person in many
   workspaces chooses which to list instead of one request reaching every
   store ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects));
+- removes expired tokens from D1 each time it issues new ones, reading at
+  most 40 rows and removing at most 10, so an agent that renews every hour
+  removes at most 240 rows a day
+  ([How an AI agent connects](sign-in.md#how-an-ai-agent-connects));
 - answers a GitHub delivery that moves nothing, such as a check that is not a
   deploy, from D1 alone, in at most four queries of a few rows each, without
   reaching the task store. A GitHub App installed on an organization sends
   two deliveries for each check run of each repository, so it subscribes only
-  to the three events that can move a task ([API](api.md#from-github)).
+  to the three events that can move a task ([API](api.md#from-github)). A push
+  to any branch and an opened pull request reach the task store once, which
+  alone knows whether a task waits for them.
 
 ## Rules every change keeps
 

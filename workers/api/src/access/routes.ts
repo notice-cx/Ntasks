@@ -9,6 +9,7 @@
  */
 import { oauthProviderAuthServerMetadata, verifyOAuthQueryParams } from '@better-auth/oauth-provider';
 import { isTimeZone } from '@ntasks/domain';
+import { waitUntil } from 'cloudflare:workers';
 import { lacking } from '../api.ts';
 import { SCOPES } from '../auth.ts';
 import { json } from '../http/respond.ts';
@@ -24,6 +25,7 @@ import {
   createWorkspace,
   endUnapproved,
   registrationDay,
+  removeExpiredTokens,
   takeRegistration,
   listAgents,
   listProjects,
@@ -470,6 +472,8 @@ async function tokenAnswer(db: D1Database, form: URLSearchParams, answer: Respon
     console.error('a token request was answered without checking that its approval still stands', error);
   }
   await keepRenewalScopes(db, form, answer);
+  // After the writes this sign-in needs, and outside its answer: the client's old refresh token is used up.
+  waitUntil(removeExpiredTokens(db).catch((error: unknown) => console.error('expired tokens were not removed', error)));
   return answer;
 }
 

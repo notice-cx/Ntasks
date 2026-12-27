@@ -177,7 +177,7 @@ export const READ_TOOLS: readonly TaskTool[] = Object.freeze([
         type: 'string',
         enum: DELIVERY_STAGES,
         description:
-          "Only closed tasks whose change is at this stage: built (not merged yet), merged or live. Reads every one, whenever it closed, unless closed_days is given. The answer's stages counts the tasks at each stage.",
+          "Only closed tasks whose change is at this stage: committed (not pushed yet), built (not merged yet), merged or live. Reads every one, whenever it closed, unless closed_days is given. The answer's stages counts the tasks at each stage.",
       },
       ready: {
         type: 'boolean',

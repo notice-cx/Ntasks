@@ -186,6 +186,21 @@ describe('what a search finds', () => {
     expect(await sorted({ assignee: 'me' })).toEqual([bug.id]);
     expect(await sorted({ ready: true, type: ['task'] })).toEqual([child.id]);
   });
+
+  it('finds closed tasks by the stage their change is at, one that is not pushed among them', async () => {
+    const area = await newProject(engine);
+    const closed = async (title: string, proof: Record<string, unknown>) => {
+      const { id } = await file(area, { title });
+      await write(target, 'close_task', { task: id, reason: 'Finished.', ...proof });
+      return id;
+    };
+    const local = await closed('Petrel on this machine', { commit: 'abcdef1234567', pushed: false });
+    const built = await closed('Petrel on the branch', { commit: 'abcdef2234567' });
+    await file(area, { title: 'Petrel still open' });
+    expect(await found(area, 'petrel', { stage: 'committed' })).toEqual([local]);
+    expect(await found(area, 'petrel', { stage: 'built' })).toEqual([built]);
+    expect(await found(area, 'petrel', { stage: 'live' })).toEqual([]);
+  });
 });
 
 describe('a search after a write', () => {

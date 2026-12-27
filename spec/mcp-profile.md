@@ -85,8 +85,8 @@ through the MCP endpoint is relayed, whoever sends it
 
 | Contract operation | Tool | Notes |
 |---|---|---|
-| Close with a commit or pull request | `close_task` with `commit` or `pr` | Starts the delivery at `built` ([STATE-12](protocol.md#state-12)) |
-| Send a signal | `report_delivery` | `repository`, `stage` (`merged` or `live`), and up to 100 `pull_requests` and 100 `commits`. Answers each task it moved |
+| Close with a commit or pull request | `close_task` with `commit` or `pr` | Starts the delivery at `built`, or at `committed` with `pushed: false` ([STATE-12](protocol.md#state-12)) |
+| Send a signal | `report_delivery` | `repository`, `stage` (`built`, `merged` or `live`), and up to 100 `pull_requests` and 100 `commits`. Answers each task it moved |
 | List by stage | `list_tasks` with `stage` | Closed tasks at that stage, with a count of each stage |
 
 ### Live work

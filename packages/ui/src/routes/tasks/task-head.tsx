@@ -1,5 +1,5 @@
 import { Children, useRef, type ReactNode } from 'react';
-import { ArrowLeft, ChevronRight, GitPullRequest, Minus } from 'lucide-react';
+import { ArrowLeft, ChevronRight, GitPullRequest, Laptop, Minus } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { TaskResolution } from '@ntasks/domain';
 import type { TaskAcceptance, TaskAnswer, TaskChoice, TaskChoiceKey, TaskChoices, TaskDelivery } from '../../api/types';
@@ -124,7 +124,10 @@ export function DeliveryLine({ delivery }: { delivery: TaskDelivery }) {
       className="order-last m-0 flex min-w-0 basis-full flex-wrap items-center gap-x-2.5 gap-y-1 pt-1.5 text-label text-ink-2 @[48rem]:order-none @[48rem]:max-w-1/2 @[48rem]:basis-auto @[48rem]:border-e @[48rem]:border-ink/15 @[48rem]:pt-0 @[48rem]:pe-3.5"
       data-task-delivery={stage}
     >
-      <span className="font-semibold text-ink [overflow-wrap:anywhere]">{stageLabel(stage)}</span>
+      <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-ink">
+        {stage === 'committed' ? <Laptop aria-hidden size={14} className="shrink-0" /> : null}
+        <span className="[overflow-wrap:anywhere]">{stageLabel(stage)}</span>
+      </span>
       {pullRequest ? (
         <a
           href={pullRequest}

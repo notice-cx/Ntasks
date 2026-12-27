@@ -12,7 +12,6 @@ import {
   BACKUP_TABLES,
   BackupRefused,
   LEGACY_BACKUP_FORMAT,
-  backupColumns,
   backupSelectSql,
   collectBackupPages,
   fromLegacyBackupRow,
@@ -201,7 +200,10 @@ export async function readBackupFile(value: unknown): Promise<BackupFile> {
         .map((row) => String(row.name));
       if (columns.length === 0) continue;
       expected.add(wireTable);
-      const wireColumns = legacyProjection ? backupColumns(table, LEGACY_BACKUP_FORMAT) : columns;
+      // The columns of the store the backup came from, which may hold fewer than this version's.
+      const wireColumns = legacyProjection
+        ? columns.map((column) => (column === 'area_id' ? 'project_id' : column))
+        : columns;
       const rows = tables[wireTable];
       if (!Array.isArray(rows)) throw new BackupRefused(`tables.${wireTable} must be a list of rows.`);
       const insert = db.prepare(

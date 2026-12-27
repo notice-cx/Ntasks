@@ -85,6 +85,8 @@ import {
   toTask,
   toWin,
   toWork,
+  DELIVERY_COMMIT,
+  DELIVERY_STAGE,
   type ClosedSiblingRow,
   type CommentRow,
   type EpicRow,
@@ -369,7 +371,8 @@ const TASK_PLANNING = `(
 )`;
 
 /** The index a read of closed tasks reaches them through. */
-type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_closed_by_parent';
+type ClosedIndex =
+  'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_by_unpushed_commit' | 'tasks_closed_by_parent';
 
 /** A list's columns. Without links, each task's external links are an empty list, unread. */
 function listColumns(links: boolean): string {
@@ -530,11 +533,31 @@ function statusList(statuses: readonly string[]): string {
   return `(${statuses.map((status) => `'${status}'`).join(', ')})`;
 }
 
-/** Stages of delivery, written into the statement as statusList writes statuses. */
-function stageList(stages: unknown): string {
+/** What a read of closed tasks by stage selects on, and the index that reaches them in an Area. */
+interface StageRead {
+  readonly where: string;
+  readonly index: ClosedIndex;
+}
+
+/** The reads that find the tasks at these stages: a commit that is not pushed has its own column and index. The
+ * stages are written into the statement as statusList writes statuses. */
+function stageReads(stages: unknown): StageRead[] {
   if (!Array.isArray(stages) || stages.length === 0 || !stages.every(isDeliveryStage))
-    invalid('stages must be stages of delivery: built, merged or live');
-  return `(${stages.map((stage) => `'${stage}'`).join(', ')})`;
+    invalid('stages must be stages of delivery: committed, built, merged or live');
+  const pushed = stages.filter((stage) => stage !== 'committed');
+  return [
+    ...(pushed.length === stages.length
+      ? []
+      : [{ where: 't.unpushed_commit IS NOT NULL', index: 'tasks_by_unpushed_commit' } as const]),
+    ...(pushed.length === 0
+      ? []
+      : [
+          {
+            where: `t.delivery_stage IN (${pushed.map((stage) => `'${stage}'`).join(', ')})`,
+            index: 'tasks_by_area_stage',
+          } as const,
+        ]),
+  ];
 }
 
 /** A query under construction: its WHERE clauses and its values, numbered after ?1 and ?2. */
@@ -817,7 +840,8 @@ export class Reads {
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.await_type, t.status, t.priority, t.assignee, t.assignee_model,
       t.created_at, t.started_at, t.updated_at, t.closed_at, t.closed_by, t.closed_model, t.delivery_pull_request,
-      t.delivery_commit, t.delivery_merge_commit, t.delivery_stage, t.merged_at, t.live_at`;
+      ${DELIVERY_COMMIT} AS delivery_commit, t.delivery_merge_commit, ${DELIVERY_STAGE} AS delivery_stage,
+      t.merged_at, t.live_at`;
     const { results } = await this.#db
       .prepare(
         `SELECT ${columns} FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_status
@@ -850,8 +874,8 @@ export class Reads {
     if (areaIds.length === 0) return { items: [], shippedBefore: false };
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.title, t.status, t.resolution, t.closed_at, t.closed_by,
-      t.closed_model, t.choice, t.delivery_pull_request, t.delivery_commit, t.delivery_merge_commit,
-      t.delivery_stage, t.merged_at, t.live_at`;
+      t.closed_model, t.choice, t.delivery_pull_request, ${DELIVERY_COMMIT} AS delivery_commit,
+      t.delivery_merge_commit, ${DELIVERY_STAGE} AS delivery_stage, t.merged_at, t.live_at`;
     const winColumns = `${columns}, NULL AS close_reason, NULL AS close_link, NULL AS close_test`;
     const answered = `(t.choice IS NOT NULL AND json_extract(t.choice, '$.at') >= ?2 AND json_extract(t.choice, '$.at') < ?3)`;
     const shipped = 'coalesce(t.merged_at, t.live_at)';
@@ -1048,22 +1072,21 @@ export class Reads {
     const scope: Scope = areaId === null ? 'every' : 'area';
     const now = this.#now();
     const statements: Statement[] = [];
-    const add = (statuses: readonly string[], closedSince: string | null | undefined, stages?: string) => {
+    const add = (statuses: readonly string[], closedSince: string | null | undefined, stage?: StageRead) => {
       const statement = new Query(areaId, now);
       let index: ClosedIndex | null = null;
-      if (closedSince === undefined && stages === undefined)
-        statement.where.push(`t.status IN ${statusList(statuses)}`);
+      if (closedSince === undefined && stage === undefined) statement.where.push(`t.status IN ${statusList(statuses)}`);
       // Only a closed task has a closed_at or a stage (the schema checks it), so either reads closed tasks alone.
       if (typeof closedSince === 'string') {
         index = 'tasks_by_area_closed';
         statement.where.push(`t.closed_at >= ${statement.param(instant(closedSince, 'closedSince'))}`);
       } else if (closedSince === null) {
-        if (stages === undefined) index = 'tasks_by_area_closed';
+        if (stage === undefined) index = 'tasks_by_area_closed';
         statement.where.push('t.closed_at IS NOT NULL');
       }
-      if (stages !== undefined) {
-        index ??= 'tasks_by_area_stage';
-        statement.where.push(`t.delivery_stage IN ${stages}`);
+      if (stage !== undefined) {
+        index ??= stage.index;
+        statement.where.push(stage.where);
       }
       if (query.parentId !== undefined && index !== null) {
         index = 'tasks_closed_by_parent';
@@ -1078,8 +1101,8 @@ export class Reads {
       invalid('a board reads closed tasks through closedSince');
     if (query.stages !== undefined) {
       // No open task has a stage, and no closed task is ready.
-      const stages = stageList(query.stages);
-      if (query.ready !== true) add([], query.closedSince, stages);
+      const reads = stageReads(query.stages);
+      if (query.ready !== true) for (const stage of reads) add([], query.closedSince, stage);
     } else {
       if (query.statuses.length > 0) add(query.statuses, undefined);
       if (query.closedSince !== undefined && query.ready !== true) add([], query.closedSince);
@@ -1167,7 +1190,12 @@ export class Reads {
     if ((query.closedSince !== undefined || query.stages !== undefined) && query.ready !== true) {
       const since = typeof query.closedSince === 'string' ? instant(query.closedSince, 'closedSince') : null;
       const closed = [since === null ? 't.closed_at IS NOT NULL' : `t.closed_at >= ${statement.param(since)}`];
-      if (query.stages !== undefined) closed.push(`t.delivery_stage IN ${stageList(query.stages)}`);
+      if (query.stages !== undefined)
+        closed.push(
+          `(${stageReads(query.stages)
+            .map(({ where }) => where)
+            .join(' OR ')})`,
+        );
       scopes.push(...closedScopes(since, now));
       states.push(`(${closed.join(' AND ')})`);
     }
@@ -1755,7 +1783,8 @@ export class Reads {
            (SELECT count(*) ${closedFrom}) AS closed_total,
            (SELECT json_group_array(json_object('id', id, 'title', title, 'resolution', resolution,
                'closed_at', closed_at, 'closed_by', closed_by, 'close_reason', close_reason,
-               'delivery_commit', delivery_commit, 'delivery_pull_request', delivery_pull_request,
+               'delivery_commit', delivery_commit, 'unpushed_commit', unpushed_commit,
+               'delivery_pull_request', delivery_pull_request,
                'close_link', close_link))
               FROM (SELECT s.* ${closedFrom} ORDER BY s.closed_at DESC, s.id LIMIT ?4)) AS closed_json
          FROM tasks t CROSS JOIN tasks p ON p.id = t.parent_id

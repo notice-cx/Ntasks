@@ -234,6 +234,7 @@ describe('tools/list', () => {
       'request_human_approval.model',
       'close_task.tasks',
       'close_task.commit',
+      'close_task.pushed',
       'close_task.pr',
       'close_task.link',
       'close_task.checks',
@@ -3869,7 +3870,7 @@ describe('proof of work closed as done', () => {
         resolution: 'wont-do',
         link,
       }),
-    ).toMatch(/^invalid arguments: commit, pr and link /u);
+    ).toMatch(/^invalid arguments: commit, pushed, pr and link /u);
   });
 });
 

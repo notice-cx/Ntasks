@@ -115,6 +115,8 @@ protocol appears in neither table.
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "matches a commit the task closed with when the signal names a longer one" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "completes a merge reported without its merge commit once a later merge names one" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "stops a task of a project that does not deploy at merged" |
+| STATE-12 | `workers/api/test/api/delivery.test.ts` › "starts at committed, moves on by each later signal, and never back" |
+| STATE-12 | `workers/api/test/access/github-webhook.test.ts` › "records the pull request that shows a pushed commit, whose squash merge then moves the task" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "moves a merged pull request there to live in a project that deploys, and one in another repository still waits for its deploy" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "starts no delivery for a decision, and keeps a pull request it names as its link" |
 | STATE-12 | `workers/api/test/api/delivery.test.ts` › "starts no delivery when it names only a link, whatever its work details name" |

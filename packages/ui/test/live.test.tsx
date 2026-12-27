@@ -105,7 +105,7 @@ describe('the Live board’s columns', () => {
         pullRequest: null,
         mergeCommit: null,
         builtAt: ago(at),
-        mergedAt: stage === 'built' ? null : ago(at),
+        mergedAt: stage === 'merged' || stage === 'live' ? ago(at) : null,
         liveAt: stage === 'live' ? ago(at) : null,
       },
       ...fields,
@@ -128,15 +128,15 @@ describe('the Live board’s columns', () => {
         closed('web-x1', 'shipped somewhere', HOUR),
         task('web-c1', { status: 'closed', closedAt: ago(HOUR) }),
       ],
-      // Waiting for a merge or a deploy, whenever they closed.
-      { merge: [waitingMerge], deploy: [waitingDeploy] },
+      // Waiting for a push, a merge or a deploy, whenever they closed.
+      { push: [closed('web-u1', 'committed', 10 * DAY)], merge: [waitingMerge], deploy: [waitingDeploy] },
       // The web project goes live by a deploy; the docs project stops at merged.
       (project) => project === 'web',
       NOW,
     );
     expect(ids(board.progress)).toEqual(['web-3', 'web-1', 'web-2']);
-    // Built work waits for its merge, and merged work of a project that deploys for its deploy.
-    expect(ids(board.shipping)).toEqual(['web-m1', 'web-b1']);
+    // A commit waits for its push, built work for its merge, and merged work of a project that deploys for its deploy.
+    expect(ids(board.shipping)).toEqual(['web-m1', 'web-u1', 'web-b1']);
     // Merged is the last stage of a project that does not deploy.
     expect(ids(board.live)).toEqual(['docs-m2', 'web-l2', 'web-l1']);
   });
@@ -145,7 +145,7 @@ describe('the Live board’s columns', () => {
     const board = liveBoard(
       [closed('web-m1', 'merged', HOUR), task('web-r1', { lastActivityAt: ago(5 * 60_000) })],
       // A delivery read that lags behind: web-m1 merged since, and web-r1 was reopened.
-      { merge: [closed('web-m1', 'built', HOUR), closed('web-r1', 'built', DAY)], deploy: [] },
+      { push: [], merge: [closed('web-m1', 'built', HOUR), closed('web-r1', 'built', DAY)], deploy: [] },
       () => true,
       NOW,
     );
@@ -163,7 +163,7 @@ describe('the Live board’s columns', () => {
         task('web-open', { status: 'open', work }),
         task('web-gate', { issueType: 'gate', work }),
       ],
-      { merge: [closed('web-pr', 'built', DAY), closed('web-built', 'built', HOUR)], deploy: [] },
+      { push: [], merge: [closed('web-pr', 'built', DAY), closed('web-built', 'built', HOUR)], deploy: [] },
       () => true,
       NOW,
     );
@@ -174,7 +174,7 @@ describe('the Live board’s columns', () => {
 });
 
 /** The ids of the cards in a column of the Live board, in order. */
-async function boardCards(name: 'In progress' | 'Waiting to ship' | 'Delivered'): Promise<string[]> {
+async function boardCards(name: 'In progress' | 'Waiting to ship' | 'Not pushed' | 'Delivered'): Promise<string[]> {
   const column = await screen.findByRole('region', { name });
   return [...column.querySelectorAll('[data-board-card]')].map((card) => card.getAttribute('data-board-card') ?? '');
 }
@@ -255,15 +255,50 @@ describe('the Live board', () => {
     expect(await liveRows('Stalled')).toEqual(['web-w6n2']);
   });
 
-  it('distinguishes a missing push from a missing deploy', async () => {
+  it('shows work that is not pushed apart from the rest, and moves it there once it is', async () => {
     const seed = fixtureSeed(Date.now());
+    const model = seed.tasks.find((entry) => entry.id === 'web-k3m9.1') as FixtureTask;
+    const closedAt = new Date(Date.now() - 21 * DAY).toISOString();
+    const delivery = {
+      ...model.delivery!,
+      stage: 'committed',
+      commit: '5e6f7a8b9c',
+      pullRequest: null,
+      builtAt: closedAt,
+    };
+    // More than the column shows at once, all of them older than the rest of its cards.
+    for (let index = 1; index <= 6; index += 1)
+      seed.tasks.push({ ...model, id: `web-u${index}`, title: `Work ${index}`, closedAt, delivery });
+    const api = createFixtureTasksApi({ seed });
+    const { queryClient } = renderApp('/tasks/live', api);
+    const shown = ['web-u1', 'web-u2', 'web-u3', 'web-u4', 'web-u5'];
+    expect(await boardCards('Waiting to ship')).toEqual([...shown, 'web-k3m9.2', 'web-k3m9.1']);
+    expect(await boardCards('Not pushed')).toEqual(shown);
+    const group = screen.getByRole('region', { name: 'Not pushed' });
+    expect(within(group).getByRole('heading').textContent).toBe('Not pushed6');
+    expect(within(group).getAllByText('5e6f7a8')).toHaveLength(5);
+    fireEvent.click(within(group).getByRole('button', { name: 'Show 1 more' }));
+    expect(await boardCards('Not pushed')).toHaveLength(6);
+
+    for (const task of api.state.tasks.filter((entry) => entry.id.startsWith('web-u')))
+      task.delivery = { ...delivery, stage: 'built', builtAt: new Date().toISOString() };
+    await act(async () => {
+      await queryClient.invalidateQueries();
+    });
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Not pushed' })).toBeNull());
+    expect(await boardCards('Waiting to ship')).toContain('web-u1');
+  });
+
+  it('distinguishes a missing merge from a missing deploy', async () => {
+    const seed = fixtureSeed(Date.now());
+    // A commit that a push brought, with no pull request to show.
     const built = seed.tasks.find((entry) => entry.id === 'web-k3m9.1')!;
     built.delivery = { ...built.delivery!, pullRequest: null };
     const shipping = seed.tasks.find((entry) => entry.id === 'web-j6y4')!;
     shipping.delivery = { ...shipping.delivery!, stage: 'merged', liveAt: null };
     renderApp('/tasks/live', createFixtureTasksApi({ seed }));
     const waiting = await screen.findByRole('region', { name: 'Waiting to ship' });
-    expect(within(waiting).getByText('Push not recorded')).toBeTruthy();
+    expect(within(waiting).getAllByText('Merge not recorded')).toHaveLength(2);
     expect(within(waiting).getByText('Deploy not recorded')).toBeTruthy();
   });
 

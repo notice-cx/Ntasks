@@ -17,6 +17,7 @@ describe('a change in words', () => {
   });
 
   it('names a merge and a deploy with the pull request they shipped', () => {
+    expect(changeWords(change('updated', { delivery: { stage: 'built', pullRequest: null } }))).toBe('pushed it');
     expect(changeWords(change('updated', { delivery: { stage: 'merged', pullRequest: PR } }))).toBe('merged #42');
     expect(changeWords(change('updated', { delivery: { stage: 'live', pullRequest: null } }))).toBe('deployed it');
   });

@@ -11,7 +11,7 @@
 import { activityOf as activityAt, ACTIVITIES, type Activity } from '@ntasks/domain';
 import { httpUrl } from './custom-fields';
 import { ageMs } from './format';
-import type { BoardTask } from './task-model';
+import type { BoardTask, DeliveryWait } from './task-model';
 
 export { ACTIVITIES, type Activity };
 
@@ -82,15 +82,16 @@ export function stageTime(task: BoardTask): string | null {
 
 /**
  * The Live board's columns. In progress uses the List view's activity order.
- * Waiting to ship holds tasks in progress whose work names a pull request,
- * built work waiting for a merge, and merged work waiting for a deploy.
+ * Waiting to ship holds work whose commit is not pushed, tasks in progress
+ * whose work names a pull request, built work waiting for a merge, and merged
+ * work waiting for a deploy.
  * Delivered holds work that reached its last stage within `shipped`. A decision
  * or approval ships nothing. The board read takes precedence over the
  * separate read of closed work still waiting to ship, which can lag behind.
  */
 export function liveBoard(
   tasks: readonly BoardTask[],
-  waits: { readonly merge: readonly BoardTask[]; readonly deploy: readonly BoardTask[] },
+  waits: Readonly<Record<DeliveryWait, readonly BoardTask[]>>,
   deploys: (project: string) => boolean,
   nowMs: number,
   shipped: ShippedWindow = 'week',
@@ -100,7 +101,7 @@ export function liveBoard(
   const columns: Record<Exclude<Stage, 'progress'>, BoardTask[]> = { shipping: [], live: [] };
   const placed = new Set<string>();
   const onBoard = new Set(tasks.map((task) => task.id));
-  const waiting = [...waits.merge, ...waits.deploy].filter((task) => !onBoard.has(task.id));
+  const waiting = [...waits.push, ...waits.merge, ...waits.deploy].filter((task) => !onBoard.has(task.id));
   for (const task of [...tasks, ...waiting]) {
     if (placed.has(task.id) || task.issueType === 'decision' || task.issueType === 'gate') continue;
     if (task.status === 'in_progress' && httpUrl(task.work?.pr ?? '') !== null) {
@@ -111,7 +112,7 @@ export function liveBoard(
     if (task.status !== 'closed') continue;
     const stage = task.delivery?.stage;
     const last = stage === 'live' || (stage === 'merged' && !deploys(task.project));
-    if (!last && stage !== 'built' && stage !== 'merged') continue;
+    if (!last && stage !== 'committed' && stage !== 'built' && stage !== 'merged') continue;
     placed.add(task.id);
     if (last && (Date.parse(stageTime(task) ?? '') || 0) < since) continue;
     columns[last ? 'live' : 'shipping'].push(task);

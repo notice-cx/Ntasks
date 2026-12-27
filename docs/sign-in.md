@@ -259,6 +259,14 @@ The Worker is both the authorization server and the only resource server,
 and every call reads the database to see revocations and grants, so a
 signed token would save no database read.
 
+Each time the Worker issues tokens, it removes the rows of at most 5 access
+tokens and 5 refresh tokens that expired more than a day ago, oldest first,
+whichever client they belong to. A refresh token that was already used keeps
+its row as long: when it is sent again before it expires, it is refused and
+the sign-in ends, since someone else may hold a copy. After it expires, the
+token endpoint only refuses it, and the revocation endpoint still ends the
+sign-in until the row is removed.
+
 A token works only while the person's approval stands. When the consent is
 gone by the time the Worker has stored the new tokens, it revokes them and
 answers `400` with `invalid_grant`. Allowing an agent or a connected app
