@@ -30,7 +30,7 @@ import { NEW_AREA_STATE } from '../lib/page-state';
 import { useHomeName, usePageTitle } from '../lib/page-title';
 import { usePaths } from '../lib/paths';
 import { statusMarkOfStored, STATUS_MARK_LABELS } from '../lib/symbols';
-import { actorLabel, modelLabel, RESOLUTION_LABELS } from '../lib/task-model';
+import { actorLabel, modelLabel, RESOLUTION_LABELS, stageLabel } from '../lib/task-model';
 
 import { GoalAssessment, GoalReading, goalTarget } from './GoalOutcome';
 
@@ -437,7 +437,9 @@ function OutcomeRow({ outcome, actors }: { outcome: HomeOutcome } & NamesActors)
   const Icon = retirement === null ? icon : CircleMinus;
   const artifact = outcome.proof ? httpUrl(outcome.proof.url) : null;
   const model = modelLabel(outcome.model);
-  const shipment = outcome.deliveryStage === 'live' ? 'Live' : outcome.deliveryStage === 'merged' ? 'Merged' : null;
+  // Built says nothing the close does not; work that is not pushed is not finished.
+  const shipment =
+    outcome.deliveryStage === undefined || outcome.deliveryStage === 'built' ? null : stageLabel(outcome.deliveryStage);
   const result = outcome.summary ? markdownFirstParagraph(outcome.summary) || markdownPlainText(outcome.summary) : '';
   const summary = result === outcome.title ? '' : result;
   return (

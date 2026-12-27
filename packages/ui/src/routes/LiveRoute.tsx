@@ -225,11 +225,7 @@ export function LiveRoute() {
         </div>
       ) : null}
       {view === 'board' && board.readFailure === null && waits.unread.length > 0 ? (
-        <ReadBanner
-          title="Couldn't read the work waiting for a merge or a deploy in:"
-          onRetry={waits.retry}
-          data-live-unread=""
-        >
+        <ReadBanner title="Couldn't read the work waiting to ship in:" onRetry={waits.retry} data-live-unread="">
           {waits.unread.join(', ')}
         </ReadBanner>
       ) : null}

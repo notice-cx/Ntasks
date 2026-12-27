@@ -100,7 +100,7 @@ Choose a **Template** to start from words written for that kind of work, such as
 
 ## Work in progress and delivery
 
-Open **Activity → Live**. **Delivery** shows work in progress, changes waiting to ship and delivered changes. Choose **24 hours** or **7 days** for the Delivered column. Open a task’s pull request or evidence to check what happened. **Merged** confirms the merge. **Live** reflects a recorded deployment or a repository configured to go live on merge. [Delivery stages](concepts.md#where-a-change-is)
+Open **Activity → Live**. **Delivery** shows work in progress, changes waiting to ship and delivered changes. Choose **24 hours** or **7 days** for the Delivered column. Open a task’s pull request or evidence to check what happened. **Not pushed**, at the top of Waiting to ship, lists finished work whose commit is still only on the machine that made it. **Merged** confirms the merge. **Live** reflects a recorded deployment or a repository configured to go live on merge. [Delivery stages](concepts.md#where-a-change-is)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/live-dark.webp">

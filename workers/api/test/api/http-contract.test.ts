@@ -516,7 +516,7 @@ async function drive(): Promise<readonly Sample[]> {
   await as('GET /api/tasks', `/api/tasks?project=${projectId}`);
   await as('GET /api/tasks', `/api/tasks?project=${projectId}&status=closed&closedDays=56`);
   await as('GET /api/tasks', `/api/tasks?project=${projectId}&field.severity=high`);
-  await as('GET /api/tasks', `/api/tasks?project=${projectId}&stage=built,merged,live`);
+  await as('GET /api/tasks', `/api/tasks?project=${projectId}&stage=committed,built,merged,live`);
   await as('GET /api/tasks', `/api/tasks?project=${projectId}&activity=active,quiet,stalled`);
   await as('GET /api/tasks', `/api/tasks?project=${projectId}&externalLinks=none`);
   const page = await as('GET /api/tasks?label', `/api/tasks?area=${projectId}&label=copy&limit=1`);

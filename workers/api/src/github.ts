@@ -17,6 +17,9 @@
  *   an epic or a person's request, is labelled keep-open, waits on an open
  *   request or has open tasks under it (closeMerged in task-writes.ts);
  *   the answer lists the tasks it closed and the ones it kept, with why;
+ * - `push` to any other branch, and `pull_request` opened, reopened or pushed
+ *   to from a branch of the same repository: `built`, naming the commits, so
+ *   a task closed with a commit that was not pushed yet moves on;
  * - `check_run` completed with success on the default branch, when it is a
  *   deploy: `live`, naming its commit, once every other deploy check on that
  *   commit passed too, which the receiver reads through the app (heldBy);
@@ -162,16 +165,17 @@ type Kept = MergeCloses['kept'][number];
 /**
  * An event's signal in parts that each name at most SIGNAL_ITEMS commits and
  * tasks, as one signal takes: a push lists up to 2,048 commits. Each part
- * names at least one commit, the push's newest when its share of commits ran
- * out, and every part records the same merge commit.
+ * names at least one commit, the push's newest or its first when its share of
+ * commits ran out, and every part records the same merge commit.
  */
 function signalParts(event: Extract<GitHubEvent, { signal: Args }>): { signal: Args; taskIds: readonly string[] }[] {
   const commits = Array.isArray(event.signal.commits) ? (event.signal.commits as unknown[]) : [];
+  const again = event.mergeCommit ?? commits[0];
   const taskIds = event.taskIds ?? [];
   const count = Math.max(1, Math.ceil(commits.length / SIGNAL_ITEMS), Math.ceil(taskIds.length / SIGNAL_ITEMS));
   return Array.from({ length: count }, (_, index) => {
     const share = commits.slice(index * SIGNAL_ITEMS, (index + 1) * SIGNAL_ITEMS);
-    const named = share.length > 0 || index === 0 || event.mergeCommit === undefined ? share : [event.mergeCommit];
+    const named = share.length > 0 || index === 0 || again === undefined ? share : [again];
     return {
       signal: index === 0 ? { ...event.signal, commits: named } : { ...event.signal, pullRequests: [], commits: named },
       taskIds: taskIds.slice(index * SIGNAL_ITEMS, (index + 1) * SIGNAL_ITEMS),
@@ -183,7 +187,7 @@ function signalParts(event: Extract<GitHubEvent, { signal: Args }>): { signal: A
 export function readEvent(event: string | null, payload: unknown, names: DeployNames): GitHubEvent {
   if (event === 'ping')
     return {
-      ignored: 'GitHub reaches Ntasks. A merged pull request, a push to the default branch or a deploy moves tasks.',
+      ignored: 'GitHub reaches Ntasks. A push, a pull request or a deploy moves tasks.',
     };
   const repository = textAt(payload, 'repository', 'full_name');
   const defaultBranch = textAt(payload, 'repository', 'default_branch');
@@ -197,9 +201,20 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
   });
   switch (event) {
     case 'pull_request': {
-      if (at(payload, 'action') !== 'closed' || at(payload, 'pull_request', 'merged') !== true)
-        return { ignored: 'only a merged pull request moves a task' };
+      const action = textAt(payload, 'action');
       const base = textAt(payload, 'pull_request', 'base', 'ref');
+      if (action === 'opened' || action === 'reopened' || action === 'synchronize') {
+        // Anyone can open a pull request from a fork with a commit of this repository, and the first one recorded on
+        // a task is the one whose merge moves it, so only the repository's own branches count.
+        const from = textAt(payload, 'pull_request', 'head', 'repo', 'full_name');
+        const head = textAt(payload, 'pull_request', 'head', 'sha');
+        const shown = textAt(payload, 'pull_request', 'html_url');
+        if (from !== repository || base !== defaultBranch || head === undefined || shown === undefined)
+          return { ignored: 'a pull request from another repository or into another branch moves no task' };
+        return { signal: { repository, stage: 'built', pullRequests: [shown], commits: [head] } };
+      }
+      if (action !== 'closed' || at(payload, 'pull_request', 'merged') !== true)
+        return { ignored: 'only an opened, updated or merged pull request moves a task' };
       if (base !== defaultBranch)
         return { ignored: `merged into ${base ?? 'another branch'}, not the default branch, so no task moves` };
       const url = textAt(payload, 'pull_request', 'html_url');
@@ -224,16 +239,27 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
       // one as its merge commit, and the check moves them all to live.
       if (at(payload, 'deleted') === true) return { ignored: 'a deleted branch moves no task' };
       const ref = textAt(payload, 'ref');
-      if (ref !== `refs/heads/${defaultBranch}`)
-        return {
-          ignored: `pushed to ${ref?.replace(/^refs\/heads\//u, '') ?? 'another branch'}, not the default branch, so no task moves`,
-        };
+      if (ref?.startsWith('refs/heads/') !== true) return { ignored: 'only a push to a branch moves a task' };
       const listed = at(payload, 'commits');
       const pushed = (Array.isArray(listed) ? listed : []).flatMap((commit) => {
         const id = textAt(commit, 'id');
-        return id === undefined ? [] : [{ id: id.toLowerCase(), message: textAt(commit, 'message') ?? '' }];
+        if (id === undefined) return [];
+        const distinct = at(commit, 'distinct') !== false;
+        return [{ id: id.toLowerCase(), message: textAt(commit, 'message') ?? '', distinct }];
       });
       const head = textAt(payload, 'after')?.toLowerCase();
+      if (ref !== `refs/heads/${defaultBranch}`) {
+        // Its commits are now on GitHub. A branch made at a commit lists none, and is at that commit all the same. A
+        // rebase before the push gives a task's commit another name, which its Refs: line still ties to the task; a
+        // commit GitHub had already says nothing new, such as one a merge from the default branch brings along.
+        const taskIds = [...new Set(pushed.flatMap((commit) => (commit.distinct ? refsOf(commit.message) : [])))];
+        const commits = [...new Set([...(head === undefined ? [] : [head]), ...pushed.map((commit) => commit.id)])];
+        if (commits.length === 0) return { ignored: 'a push with no commits moves no task' };
+        return {
+          signal: { repository, stage: 'built', commits },
+          ...(taskIds.length === 0 ? {} : { taskIds }),
+        };
+      }
       if (pushed.length === 0 || head === undefined) return { ignored: 'a push with no commits moves no task' };
       const taskIds = [...new Set(pushed.flatMap((commit) => refsOf(commit.message)))];
       return {

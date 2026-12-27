@@ -58,12 +58,14 @@ export const TASK_RESOLUTIONS = [
 export type TaskResolution = (typeof TASK_RESOLUTIONS)[number];
 
 /**
- * Where a closed task's change is. A task closed as done with a commit or a
- * pull request is built; a signal from the repository moves it to merged, and
- * to live once a deploy ships it. An Area whose changes do not go live by a
- * deploy stops at merged. A task only moves forward.
+ * Where a closed task's change is. A task closed as done with a commit that
+ * is only on the machine that made it is committed, until a push shows the
+ * commit in its repository. One closed with a pushed commit or a pull request
+ * is built; a signal from the repository moves it to merged, and to live once
+ * a deploy ships it. An Area whose changes do not go live by a deploy stops
+ * at merged. A task only moves forward.
  */
-export const DELIVERY_STAGES = ['built', 'merged', 'live'] as const;
+export const DELIVERY_STAGES = ['committed', 'built', 'merged', 'live'] as const;
 export type DeliveryStage = (typeof DELIVERY_STAGES)[number];
 
 /** A commit as a delivery records it: 7 to 64 lowercase hexadecimal characters. */
@@ -387,6 +389,7 @@ export interface TaskDelivery {
   readonly mergeCommit: string | null;
   /** The repository the change reached, as owner/name in lowercase, when a signal that moved it named one. */
   readonly repository: string | null;
+  /** When the task closed, or when a commit that was not pushed then was. */
   readonly builtAt: string;
   /** Null until a signal said it merged; a task can go live without one. */
   readonly mergedAt: string | null;
@@ -536,6 +539,8 @@ export interface ClosedSibling {
   readonly reason: string | null;
   /** The commit and pull request it closed with, and the link a close as done named. */
   readonly commit: string | null;
+  /** False while its commit is only on the machine that made it. */
+  readonly pushed: boolean;
   readonly pullRequest: string | null;
   readonly link: string | null;
 }

@@ -100,6 +100,8 @@ export interface TaskRow {
   readonly close_test?: string | null;
   /** The repository its merged change reached, as owner/name. Left out, null. */
   readonly delivery_repository?: string | null;
+  /** The commit it closed with that is not in its repository yet. Left out, null. */
+  readonly unpushed_commit?: string | null;
 }
 
 export interface LabelRow {
@@ -346,6 +348,7 @@ export const STORE_COLUMNS: { readonly [T in StoreTable]: readonly (keyof RowOf<
     'close_acceptance',
     'close_test',
     'delivery_repository',
+    'unpushed_commit',
   ],
   task_labels: ['task_id', 'label'],
   task_edges: ['task_id', 'depends_on_id', 'type', 'created_at', 'created_by'],

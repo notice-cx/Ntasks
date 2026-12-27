@@ -1465,6 +1465,7 @@ export function createFixtureTasksApi({
         projectSelection: true,
         decisionImpact: true,
         taskTemplates: true,
+        unpushedWork: true,
         ...(offersPlanning ? { boundedProjects: true, projectTaskVisibility: true } : {}),
         operations: FIXTURE_OPERATIONS,
         reason: null,
@@ -1502,7 +1503,7 @@ export function createFixtureTasksApi({
     async delivery(key) {
       reach();
       const { prefix, logicalKey } = project(key);
-      const stages: readonly (string | undefined)[] = ['built', 'merged'];
+      const stages: readonly (string | undefined)[] = ['committed', 'built', 'merged'];
       const tasks = state.tasks
         .filter((task) => task.project === key && task.status === 'closed' && stages.includes(task.delivery?.stage))
         .map(withLinks);

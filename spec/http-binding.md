@@ -85,7 +85,7 @@ time on the step.
 
 | Contract operation | Route | Body |
 |---|---|---|
-| Close with a commit or pull request | `POST /api/tasks/:id/close` | `commit` or `pullRequest` with `resolution` `done` |
+| Close with a commit or pull request | `POST /api/tasks/:id/close` | `commit` or `pullRequest` with `resolution` `done`, and `pushed: false` for a commit that is not pushed |
 | Send a signal | `POST /api/delivery` | `repository`, `stage`, and at least one of `pullRequests` and `commits` |
 | List by stage | `GET /api/tasks` with `stage` | `project`, `stage`, optionally `status=closed` and `closedDays` |
 | Say whether a project deploys | `PATCH /api/tasks/projects` | `projectId`, `deploys`. Only the workspace's owner |

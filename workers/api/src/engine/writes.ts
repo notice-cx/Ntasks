@@ -217,10 +217,30 @@ const OPEN_GITHUB_MERGES = `WITH observations AS (
   FROM observations
 )`;
 
-/** Where a task closed with a commit starts: at built, or where the push that brought its commit in left it. */
-function pushedStage(pushed: PushedCommit | null): DeliveryStage {
-  if (pushed === null) return 'built';
-  return pushed.mergesLive || pushed.deployedAt ? 'live' : 'merged';
+/**
+ * Where the change of a task closed with a commit or a pull request starts:
+ * where the push that brought its commit onto a default branch left it, at
+ * committed when its closer says the commit is not pushed, or else at built.
+ */
+function startedDelivery(
+  close: { readonly commit: string | null; readonly pushed: boolean; readonly pullRequest: string | null },
+  brought: PushedCommit | null,
+  at: string,
+): TaskDelivery {
+  const started = { commit: close.commit, pullRequest: close.pullRequest, builtAt: at };
+  if (brought === null) {
+    const stage = close.pushed ? 'built' : 'committed';
+    return { ...started, stage, mergeCommit: null, repository: null, mergedAt: null, liveAt: null };
+  }
+  const liveAt = brought.mergesLive ? brought.pushedAt : (brought.deployedAt ?? null);
+  return {
+    ...started,
+    stage: liveAt === null ? 'merged' : 'live',
+    mergeCommit: brought.head,
+    repository: brought.repository,
+    mergedAt: brought.pushedAt,
+    liveAt,
+  };
 }
 
 /** The most open tasks one drop links to for naming it, which bounds the close's write. */
@@ -316,42 +336,60 @@ function repositoryOf(delivery: TaskDelivery): string | null {
 }
 
 /** The order of the stages: a task moves only to a later one. */
-const STAGE_ORDER: Readonly<Record<DeliveryStage, number>> = Object.freeze({ built: 0, merged: 1, live: 2 });
-
-/** The columns that hold a task's delivery, which a reopen clears. */
-const DELIVERY_COLUMNS = [
-  'delivery_stage',
-  'delivery_commit',
-  'delivery_pull_request',
-  'delivery_merge_commit',
-  'delivery_repository',
-  'built_at',
-  'merged_at',
-  'live_at',
-] as const;
+const STAGE_ORDER: Readonly<Record<DeliveryStage, number>> = Object.freeze({
+  committed: 0,
+  built: 1,
+  merged: 2,
+  live: 3,
+});
 
 /**
- * The built and merged tasks of the Areas in ?1 whose pull request is in
- * ?2, or whose commit or merge commit matches one in ?3, with whether their
- * area deploys. Two commits match when one is a prefix of the other; both
+ * The columns that hold a task's delivery, which `deliveryOf` in rows.ts
+ * reads back; null clears them all, as a reopen does. A commit that is not
+ * pushed has a column of its own (store migration 0026).
+ */
+function deliveryColumns(delivery: TaskDelivery | null) {
+  const pushed = delivery?.stage === 'committed' ? null : delivery;
+  return {
+    delivery_stage: pushed?.stage ?? null,
+    delivery_commit: pushed?.commit ?? null,
+    delivery_pull_request: pushed?.pullRequest ?? null,
+    delivery_merge_commit: pushed?.mergeCommit ?? null,
+    delivery_repository: pushed?.repository ?? null,
+    built_at: pushed?.builtAt ?? null,
+    merged_at: pushed?.mergedAt ?? null,
+    live_at: pushed?.liveAt ?? null,
+    unpushed_commit: delivery?.stage === 'committed' ? delivery.commit : null,
+  } satisfies Partial<StoredTaskRow>;
+}
+
+const DELIVERY_COLUMNS = Object.keys(deliveryColumns(null));
+
+/**
+ * The committed, built and merged tasks of the Areas in ?1 whose pull request
+ * is in ?2, or whose commit or merge commit matches one in ?3, with whether
+ * their area deploys. Two commits match when one is a prefix of the other; both
  * then share their first 7 characters, so each commit reads one range of an
  * index ('g' sorts after every hexadecimal digit). A live task of a pull
  * request in ?2 comes too while its merge commit is ?5, the newest commit of
  * the push that brought the merge, which the merge's own commit replaces.
  */
-const DELIVERY_CANDIDATES = `WITH matched(id) AS (
+const DELIVERY_CANDIDATES = `WITH by_commit(id) AS (
+  ${['delivery_commit', 'unpushed_commit', 'delivery_merge_commit']
+    .map(
+      (column) => `SELECT t.id FROM json_each(?3) w CROSS JOIN tasks t INDEXED BY tasks_by_${column}
+    ON t.${column} >= substr(w.value, 1, 7) AND t.${column} < substr(w.value, 1, 7) || 'g'
+  WHERE substr(w.value, 1, length(t.${column})) = t.${column}
+    OR substr(t.${column}, 1, length(w.value)) = w.value`,
+    )
+    .join('\n  UNION\n  ')}
+),
+-- Two lists, since a Durable Object's SQLite joins at most five SELECTs in one.
+matched(id) AS (
+  SELECT id FROM by_commit
+  UNION
   SELECT t.id FROM json_each(?2) w CROSS JOIN tasks t INDEXED BY tasks_by_delivery_pull_request
     ON t.delivery_pull_request = w.value
-  UNION
-  SELECT t.id FROM json_each(?3) w CROSS JOIN tasks t INDEXED BY tasks_by_delivery_commit
-    ON t.delivery_commit >= substr(w.value, 1, 7) AND t.delivery_commit < substr(w.value, 1, 7) || 'g'
-  WHERE substr(w.value, 1, length(t.delivery_commit)) = t.delivery_commit
-    OR substr(t.delivery_commit, 1, length(w.value)) = w.value
-  UNION
-  SELECT t.id FROM json_each(?3) w CROSS JOIN tasks t INDEXED BY tasks_by_delivery_merge_commit
-    ON t.delivery_merge_commit >= substr(w.value, 1, 7) AND t.delivery_merge_commit < substr(w.value, 1, 7) || 'g'
-  WHERE substr(w.value, 1, length(t.delivery_merge_commit)) = t.delivery_merge_commit
-    OR substr(t.delivery_merge_commit, 1, length(w.value)) = w.value
   UNION
   SELECT t.id FROM json_each(?4) w CROSS JOIN tasks t ON t.id = w.value
   UNION
@@ -360,7 +398,7 @@ const DELIVERY_CANDIDATES = `WITH matched(id) AS (
 )
 SELECT t.*, p.deploys AS deploys FROM matched CROSS JOIN tasks t ON t.id = matched.id JOIN areas p ON p.id = t.area_id
 WHERE t.area_id IN (SELECT value FROM json_each(?1))
-  AND (t.delivery_stage IN ('built', 'merged')
+  AND (t.unpushed_commit IS NOT NULL OR t.delivery_stage IN ('built', 'merged')
     OR (t.delivery_stage = 'live' AND t.delivery_merge_commit = ?5
       AND t.delivery_pull_request IN (SELECT value FROM json_each(?2))))
 ORDER BY t.id`;
@@ -456,12 +494,12 @@ function workIn(details: TaskWork): TaskWork {
 
 /**
  * How a new task starts: open; claimed by the actor, in progress; or closed as
- * done by the actor, held by nobody, with its delivery at built when the close
- * names a commit or a pull request, or at merged when `pushed` names the push
- * that brought its commit onto a default branch. The columns, and the values
- * its created event records.
+ * done by the actor, held by nobody, with its delivery where startedDelivery
+ * puts it when the close names a commit or a pull request; `brought` is the
+ * push that brought its commit onto a default branch. The columns, and the
+ * values its created event records.
  */
-function filedState(fields: check.CreateFields, actor: Actor, at: string, pushed: PushedCommit | null) {
+function filedState(fields: check.CreateFields, actor: Actor, at: string, brought: PushedCommit | null) {
   const close = fields.close;
   const held = fields.claim;
   const columns: Row = held ? { assignee: actor.name, assignee_model: actor.model ?? null } : {};
@@ -477,31 +515,9 @@ function filedState(fields: check.CreateFields, actor: Actor, at: string, pushed
       close_link: close.link,
     });
     if (close.commit !== null || close.pullRequest !== null) {
-      const liveAt = pushed?.mergesLive === true ? pushed.pushedAt : null;
-      Object.assign(columns, {
-        delivery_stage: pushedStage(pushed),
-        delivery_commit: close.commit,
-        delivery_pull_request: close.pullRequest,
-        built_at: at,
-        ...(pushed === null
-          ? {}
-          : {
-              delivery_merge_commit: pushed.head,
-              delivery_repository: pushed.repository,
-              merged_at: pushed.pushedAt,
-              live_at: liveAt,
-            }),
-      });
-      delivery = deliveryJson({
-        stage: pushedStage(pushed),
-        commit: close.commit,
-        pullRequest: close.pullRequest,
-        mergeCommit: pushed?.head ?? null,
-        repository: pushed?.repository ?? null,
-        builtAt: at,
-        mergedAt: pushed?.pushedAt ?? null,
-        liveAt,
-      });
+      const started = startedDelivery(close, brought, at);
+      Object.assign(columns, deliveryColumns(started));
+      delivery = deliveryJson(started);
     }
   }
   return {
@@ -1244,7 +1260,7 @@ export class Writes {
       readonly work: string;
       readonly kept: number;
       readonly bounded: number;
-      readonly delivery_stage: string | null;
+      readonly delivered: number;
     };
     const read = new Map<string, EpicRow | null>();
     const decided = new Map<string, Placed & { readonly reason: string | null }>();
@@ -1266,7 +1282,8 @@ export class Writes {
           await this.#db
             .prepare(
               // A move leaves an epic of another area; any other write's epics are in its area.
-              `SELECT area_id, type, status, parent_id, acceptance, closed_by, assignee_for, work, delivery_stage,
+              `SELECT area_id, type, status, parent_id, acceptance, closed_by, assignee_for, work,
+                 delivery_stage IS NOT NULL OR unpushed_commit IS NOT NULL AS delivered,
                  EXISTS (SELECT 1 FROM task_labels WHERE task_id = ?1 AND label = ?2) AS kept,
                  EXISTS (SELECT 1 FROM projects WHERE root_task_id = ?1) AS bounded
                FROM tasks WHERE id = ?1`,
@@ -1460,7 +1477,7 @@ export class Writes {
           this.#eventAtVersion(epicId, 'reopened', actor, at, {
             status: 'open',
             close: null,
-            ...(epic.delivery_stage === null ? {} : { delivery: null }),
+            ...(epic.delivered === 0 ? {} : { delivery: null }),
           }),
         );
       }
@@ -1613,12 +1630,21 @@ export class Writes {
             this.#db.prepare('UPDATE areas SET deploys = 1 WHERE id = ?1 AND deploys = 0').bind(row.area_id),
           );
         }
-        // A area that does not deploy has nothing after merged.
-        const stage: DeliveryStage = mergesLive
-          ? 'live'
-          : signal.stage === 'live' && row.deploys !== 1 && !turnsOn
-            ? 'merged'
-            : signal.stage;
+        // An Area that does not deploy has nothing after merged. A pushed commit has not merged anywhere.
+        const stage: DeliveryStage =
+          signal.stage === 'built'
+            ? 'built'
+            : mergesLive
+              ? 'live'
+              : signal.stage === 'live' && row.deploys !== 1 && !turnsOn
+                ? 'merged'
+                : signal.stage;
+        // The pull request that shows the commit is the one whose merge moves the task on. It opens after its branch
+        // is pushed, so it also completes a task that push already moved to built.
+        const pullRequest =
+          current.pullRequest ??
+          (signal.stage === 'built' && signal.pullRequests.length === 1 ? signal.pullRequests[0]! : null);
+        const opens = stage === 'built' && current.stage === 'built' && pullRequest !== current.pullRequest;
         // A merge reported before GitHub's own word, such as by an agent naming only its pull request, records no
         // merge commit for a deploy to name: a later merge that names one completes it, with the earlier time.
         const completes =
@@ -1632,9 +1658,10 @@ export class Writes {
           current.mergeCommit === pushHead.head &&
           current.pullRequest !== null &&
           signal.pullRequests.includes(current.pullRequest);
-        if (!advances && !completes && !corrects) continue;
-        const next: TaskDelivery =
-          completes || corrects
+        if (!advances && !completes && !corrects && !opens) continue;
+        const next: TaskDelivery = opens
+          ? { ...current, pullRequest }
+          : completes || corrects
             ? {
                 ...current,
                 mergeCommit,
@@ -1644,8 +1671,11 @@ export class Writes {
             : {
                 ...current,
                 stage,
+                pullRequest,
                 mergeCommit: current.mergeCommit ?? mergeCommit,
-                repository: recorded,
+                // The repository is where a merge or a deploy reached, so a built task names none.
+                repository: stage === 'built' ? null : recorded,
+                builtAt: stage === 'built' ? reached : current.builtAt,
                 mergedAt: stage === 'merged' || signal.stage === 'merged' ? reached : current.mergedAt,
                 liveAt: stage === 'live' ? reached : null,
               };
@@ -1674,16 +1704,24 @@ export class Writes {
     return new Map(results.map((row) => [row.name, row.merges_live === 1]));
   }
 
-  /** The statements that move `row`'s delivery to `next`: the versioned update, its guard and its history event. */
+  /**
+   * The statements that move `row`'s delivery to `next`: the versioned update,
+   * its guard and its history event. It sets the stage, whose trigger lists
+   * the task's repository, and only the other columns that change, since each
+   * indexed column it sets writes its index entry again.
+   */
   #delivered(row: StoredTaskRow, next: TaskDelivery, actor: Actor, at: string): Statement[] {
+    const changed = Object.entries(deliveryColumns(next)).filter(
+      ([column, value]) => column === 'delivery_stage' || row[column as keyof StoredTaskRow] !== value,
+    );
     return [
       this.#db
         .prepare(
-          `UPDATE tasks SET delivery_stage = ?1, delivery_merge_commit = ?2, merged_at = ?3, live_at = ?4,
-             delivery_repository = ?8, version = version + 1, updated_at = ?5
-           WHERE id = ?6 AND version = ?7`,
+          `UPDATE tasks SET ${changed.map(([column], index) => `${column} = ?${index + 4}`).join(', ')},
+             version = version + 1, updated_at = ?1
+           WHERE id = ?2 AND version = ?3`,
         )
-        .bind(next.stage, next.mergeCommit, next.mergedAt, next.liveAt, at, row.id, row.version, next.repository),
+        .bind(at, row.id, row.version, ...changed.map(([, value]) => value)),
       this.#db.prepare("INSERT INTO write_guard (ok, refusal) VALUES (changes() = 1, 'version_conflict')"),
       this.#event({ id: row.id, areaId: row.area_id }, row.version + 1, 'updated', actor, at, {
         delivery: deliveryJson(next),
@@ -3039,28 +3077,10 @@ export class Writes {
             'The commit does not match this pull request’s recorded merge or work. Use the matching pull request for that commit, or clear the old pull request from the task’s work.',
           );
         }
-        const pushed = pullRequest !== null || commit === null ? reported : await this.#pushOf(commit, at);
-        const liveAt = pushed?.mergesLive === true ? pushed.pushedAt : (pushed?.deployedAt ?? null);
-        columns.delivery_stage = pushedStage(pushed);
-        columns.delivery_commit = commit;
-        columns.delivery_pull_request = pullRequest;
-        columns.built_at = at;
-        if (pushed !== null) {
-          columns.delivery_merge_commit = pushed.head;
-          columns.delivery_repository = pushed.repository;
-          columns.merged_at = pushed.pushedAt;
-          columns.live_at = liveAt;
-        }
-        changes.delivery = deliveryJson({
-          stage: pushedStage(pushed),
-          commit,
-          pullRequest,
-          mergeCommit: pushed?.head ?? null,
-          repository: pushed?.repository ?? null,
-          builtAt: at,
-          mergedAt: pushed?.pushedAt ?? null,
-          liveAt,
-        });
+        const brought = pullRequest !== null || commit === null ? reported : await this.#pushOf(commit, at);
+        const started = startedDelivery(write.close, brought, at);
+        Object.assign(columns, deliveryColumns(started));
+        changes.delivery = deliveryJson(started);
       }
     } else if (write.reopen) {
       kind = 'reopened';

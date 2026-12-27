@@ -121,7 +121,8 @@ export type FieldFilters = Readonly<Record<string, string>>;
 
 /** Where a closed task's change is, as the server records it. */
 export interface TaskDelivery {
-  /** `built`, `merged`, `live`, or a stage this build does not know. */
+  /** `committed` while the commit is only on its author's machine, `built`, `merged`, `live`, or a stage this build
+   * does not know. */
   stage: string;
   commit: string | null;
   /** The pull request's URL. */
@@ -593,6 +594,8 @@ export interface TasksCapabilities {
   areaSearch?: boolean;
   /** The server lists the templates a new task can start from. */
   taskTemplates?: boolean;
+  /** The server lists closed tasks whose commit is not pushed, at the stage `committed`. */
+  unpushedWork?: boolean;
   /** Area keys where this scoped credential can write. */
   writableAreas?: readonly string[];
   /** The write operations offered; absent means all of them. */

@@ -87,7 +87,13 @@ export interface StoredTaskRow {
   readonly close_acceptance: string | null;
   /** The test run its close reported, as a JSON object. */
   readonly close_test: string | null;
+  /** The commit it closed with that is only on the machine that made it. */
+  readonly unpushed_commit: string | null;
 }
+
+/** A closed task's stage and commit, whether or not the commit is pushed (deliveryOf), for a read that selects a few columns of `t`. */
+export const DELIVERY_STAGE = `CASE WHEN t.unpushed_commit IS NULL THEN t.delivery_stage ELSE 'committed' END`;
+export const DELIVERY_COMMIT = 'coalesce(t.delivery_commit, t.unpushed_commit)';
 
 /** A `tasks` row as the engine's reads select it, with the columns they compute. */
 export interface TaskRow extends StoredTaskRow {
@@ -174,6 +180,7 @@ export interface ClosedSiblingRow {
   readonly closed_by: string | null;
   readonly close_reason: string | null;
   readonly delivery_commit: string | null;
+  readonly unpushed_commit: string | null;
   readonly delivery_pull_request: string | null;
   readonly close_link: string | null;
 }
@@ -249,8 +256,19 @@ export function externalLinks(text: string): ExternalLink[] {
   return (JSON.parse(text) as ExternalLink[]).sort((a, b) => (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
 }
 
-/** A row's delivery; the schema keeps every delivery column null when its stage is. */
+/** A row's delivery; the schema keeps every delivery column null when its stage is, and while its commit is not pushed. */
 export function deliveryOf(row: StoredTaskRow): TaskDelivery | null {
+  if (row.unpushed_commit !== null && row.closed_at !== null)
+    return {
+      stage: 'committed',
+      commit: row.unpushed_commit,
+      pullRequest: null,
+      mergeCommit: null,
+      repository: null,
+      builtAt: row.closed_at,
+      mergedAt: null,
+      liveAt: null,
+    };
   if (row.delivery_stage === null || row.built_at === null) return null;
   return {
     stage: row.delivery_stage,
@@ -387,7 +405,8 @@ export function toClosedSibling(row: ClosedSiblingRow): ClosedSibling {
     closedAt: row.closed_at,
     closedBy: row.closed_by,
     reason: row.close_reason,
-    commit: row.delivery_commit,
+    commit: row.delivery_commit ?? row.unpushed_commit,
+    pushed: row.unpushed_commit === null,
     pullRequest: row.delivery_pull_request,
     link: row.close_link,
   };

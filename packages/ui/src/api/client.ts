@@ -554,6 +554,7 @@ function readCapabilities(payload: unknown): TasksCapabilities {
     ...(writableAreas ? { writableAreas } : {}),
     ...(record.areaSearch === true ? { areaSearch: true } : {}),
     ...(record.taskTemplates === true ? { taskTemplates: true } : {}),
+    ...(record.unpushedWork === true ? { unpushedWork: true } : {}),
     ...(editableFields ? { editableFields } : {}),
     reason: typeof record.reason === 'string' ? record.reason : null,
   };
@@ -984,6 +985,8 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
   let capabilityRead: Promise<TasksCapabilities> | undefined;
   // Keep the answer's wire format for scoped calls, even between explicit capability reads.
   let areaSupport: boolean | undefined;
+  // Whether the server knows the stage committed; one that does not refuses a read that names it.
+  let listsUnpushed = false;
   let catalog: Promise<readonly TaskArea[]> | undefined;
 
   function rememberAreaSupport(canonical: boolean): void {
@@ -999,6 +1002,7 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       const answer = await readJson<unknown>(fetch, '/api/tasks/capabilities', 'What this sign-in may do');
       const result = readCapabilities(answer);
       rememberAreaSupport(result.areas === true);
+      listsUnpushed = result.unpushedWork === true;
       return result;
     } catch (error) {
       if (noCapabilities(error)) rememberAreaSupport(false);
@@ -1225,9 +1229,11 @@ function workspaceCalls(fetch: Fetch): WorkspaceCalls {
       return read<LiveTasksPayload>(`/api/tasks?${params}`, 'The task list', signal);
     },
     async delivery(project, signal) {
+      // Naming the Area has read what the server supports, when nothing had yet.
+      const scope = await queryScope(project, signal);
       const params = new URLSearchParams({
-        ...(await queryScope(project, signal)),
-        stage: 'built,merged',
+        ...scope,
+        stage: listsUnpushed ? 'committed,built,merged' : 'built,merged',
         externalLinks: 'none',
       });
       return read<LiveTasksPayload>(`/api/tasks?${params}`, 'The task list', signal);

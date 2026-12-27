@@ -232,14 +232,18 @@ interface Position {
  */
 const FORMAT_DECLINED = 'unknown parameter format; this route takes page';
 
-// Several store schemas can share a wire format. Use the tables from the
-// migration ledger each older Worker advertised, including empty ones.
-function earlierSchema(format: BackupFormat) {
+const BEFORE_RULES = '0022_rules';
+
+// Several store schemas can share a wire format. Use the tables and columns
+// from the migration ledger each older Worker advertised, including empty tables.
+function earlierSchema(format: BackupFormat, before?: string) {
   const all = storeMigrations();
   const migrations =
-    format === BACKUP_FORMAT
-      ? all.slice(0, all.indexOf('0022_rules'))
+    before !== undefined || format === BACKUP_FORMAT
+      ? all.slice(0, all.indexOf(before ?? BEFORE_RULES))
       : all.slice(0, all.indexOf(AREA_STORAGE_MIGRATION) + Number(format === AREA_BACKUP_FORMAT));
+  const hasAreas = migrations.includes(AREA_STORAGE_MIGRATION);
+  const stored = (table: BackupTable) => (hasAreas ? table : legacyBackupTable(table));
   const db = new DatabaseSync(':memory:');
   try {
     migrateLocalStore(db, migrations);
@@ -249,10 +253,22 @@ function earlierSchema(format: BackupFormat) {
         .all()
         .map((row) => row.name),
     );
-    const tables = BACKUP_TABLES.filter((table) =>
-      names.has(format === LEGACY_BACKUP_FORMAT ? legacyBackupTable(table) : table),
+    const tables = BACKUP_TABLES.filter((table) => names.has(stored(table)));
+    const columns = new Map(
+      tables.map((table) => [
+        table,
+        new Set(
+          db
+            .prepare('SELECT name FROM pragma_table_info(?)')
+            .all(stored(table))
+            .map(({ name }) => (name === 'project_id' && !hasAreas ? 'area_id' : String(name))),
+        ),
+      ]),
     );
-    return { migrations, tables };
+    /** A row as that store held it, without the columns later migrations add. */
+    const row = (table: BackupTable, now: BackupRow): BackupRow =>
+      Object.fromEntries(Object.entries(now).filter(([column]) => columns.get(table)?.has(column)));
+    return { migrations, tables, row };
   } finally {
     db.close();
   }
@@ -271,7 +287,11 @@ function backupRoute(
   let changes = options.changes ?? 0;
   const requests: string[] = [];
   let { olderFormat } = options;
-  const current = { migrations: storeMigrations(), tables: BACKUP_TABLES };
+  const current = {
+    migrations: storeMigrations(),
+    tables: BACKUP_TABLES,
+    row: (_table: BackupTable, now: BackupRow) => now,
+  };
   let schema = olderFormat ? earlierSchema(olderFormat) : current;
   const fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(input instanceof Request ? input.url : input);
@@ -297,7 +317,7 @@ function backupRoute(
       changes -= 1;
       return Response.json({ error: 'store_changed', detail: 'start again' }, { status: 409 });
     }
-    const { tables, migrations } = schema;
+    const { tables, migrations, row } = schema;
     const { table, after }: Position =
       token === null
         ? { table: tables[0]!, after: null }
@@ -318,7 +338,7 @@ function backupRoute(
       takenAt: AT,
       migrations,
       table,
-      rows,
+      rows: rows.map((now) => row(table, now)),
       next: next === null ? null : Buffer.from(JSON.stringify(next)).toString('base64url'),
     };
     return Response.json(
@@ -384,21 +404,26 @@ describe('a backup through the command line', () => {
     expect(verified.out).toContain('0 differences.');
   });
 
-  it.each([LEGACY_BACKUP_FORMAT, AREA_BACKUP_FORMAT] as const)(
-    'upgrades an earlier %s backup with task aliases and receipts',
-    async (format) => {
+  it.each([
+    { format: LEGACY_BACKUP_FORMAT, from: 'a store without Areas', before: AREA_STORAGE_MIGRATION },
+    { format: LEGACY_BACKUP_FORMAT, from: 'a store with Areas', before: BEFORE_RULES },
+    { format: AREA_BACKUP_FORMAT, from: 'the first store with Areas', before: undefined },
+  ] as const)(
+    'upgrades an earlier $format backup of $from, with task aliases and receipts',
+    async ({ format, before }) => {
       const legacy = format === LEGACY_BACKUP_FORMAT;
       source.raw.exec("INSERT INTO task_aliases (alias, task_id) VALUES ('old-a1', 'acme-a1')");
-      const schema = earlierSchema(format);
+      const schema = earlierSchema(format, before);
       const tables = Object.fromEntries(
-        schema.tables.map((table) => [
-          legacy && table === 'areas' ? 'projects' : table,
-          legacy
-            ? source
-                .read(table)
-                .map(({ area_id, ...row }) => (area_id === undefined ? row : { ...row, project_id: area_id }))
-            : source.read(table),
-        ]),
+        schema.tables.map((table) => {
+          const rows = (source.read(table) as readonly BackupRow[]).map((now) => schema.row(table, now));
+          return legacy
+            ? [
+                legacyBackupTable(table),
+                rows.map(({ area_id, ...row }) => (area_id === undefined ? row : { ...row, project_id: area_id })),
+              ]
+            : [table, rows];
+        }),
       );
       const migrations = storeMigrations();
       const old = path.join(folder, 'legacy.json');
