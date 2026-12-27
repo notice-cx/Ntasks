@@ -5,6 +5,7 @@
  */
 import {
   ACTIVITIES,
+  DELIVERY_STAGES,
   isDeliveryStage,
   isTaskId,
   isTimeZone,
@@ -147,6 +148,7 @@ export async function capabilities({ principal, engine }: ReadContext, url: URL)
     acceptanceChecks: true,
     areaOverview: true,
     taskTemplates: true,
+    unpushedWork: true,
     goals: true,
     home: true,
     rules: principal.kind !== 'visitor',
@@ -240,7 +242,7 @@ export async function boardRoute(context: ReadContext, url: URL): Promise<Respon
   const stages = query.stage?.split(',');
   if (stages !== undefined) {
     if (new Set(stages).size !== stages.length || !stages.every(isDeliveryStage))
-      invalidRequest('stage must be a comma-separated list of built, merged, live');
+      invalidRequest(`stage must be a comma-separated list of ${DELIVERY_STAGES.join(', ')}`);
     if (query.status !== undefined && query.status !== 'closed')
       invalidRequest('a stage is a closed task’s: leave out status, or send status=closed');
   }

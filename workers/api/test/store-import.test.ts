@@ -220,6 +220,7 @@ describe('an import into the task store', () => {
         close_acceptance: null,
         close_test: null,
         delivery_repository: null,
+        unpushed_commit: null,
         ...row,
       })),
       task_comments: ROWS.task_comments.map((row) => ({ pinned: 0, test: null, ...row })),

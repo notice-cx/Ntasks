@@ -1177,6 +1177,8 @@ export interface TaskClosing {
    * except on a decision or an approval. One left out comes from the task's
    * work details, unless the close names only a link (closeProof). */
   readonly commit?: string;
+  /** False when the commit is only on the sender's machine: the delivery then starts at committed. */
+  readonly pushed?: false;
   readonly pullRequest?: string;
   /** With done: a URL that shows work no commit or pull request shows. */
   readonly link?: string;

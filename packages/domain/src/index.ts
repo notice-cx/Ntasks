@@ -151,6 +151,7 @@ export {
   guardRefusalOf,
   IDEMPOTENCY_KEY,
   MAINTENANCE_OUTCOMES,
+  SIGNAL_STAGES,
   TASK_REFUSALS,
   TaskRefused,
 } from './engine.ts';

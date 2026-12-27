@@ -472,8 +472,10 @@ describe('what a closed task’s change waits for', () => {
     'status' | 'delivery'
   >;
 
-  it('waits for a merge while built, but never for a decision or an approval', () => {
+  it('waits for a push while committed and a merge while built, but never for a decision or an approval', () => {
     expect(deliveryWait({ ...built, issueType: 'task' }, true)).toBe('merge');
+    const committed = { ...built, delivery: { ...built.delivery!, stage: 'committed' } };
+    expect(deliveryWait({ ...committed, issueType: 'task' }, false)).toBe('push');
     expect(deliveryWait({ ...built, issueType: 'decision' }, true)).toBeNull();
     expect(deliveryWait({ ...built, issueType: 'gate' }, true)).toBeNull();
   });

@@ -109,6 +109,23 @@ function mergedPullRequest(number: number, mergeCommit: string, options: { repo?
   };
 }
 
+/** A `pull_request` delivery for one opened at `head` into main, from a branch of the same repository, unless named. */
+function openedPullRequest(number: number, head: string, options: { from?: string; base?: string } = {}) {
+  return {
+    action: 'opened',
+    number,
+    pull_request: {
+      number,
+      html_url: `https://github.com/${REPOSITORY}/pull/${number}`,
+      merged: false,
+      merge_commit_sha: null,
+      head: { sha: head, repo: { full_name: options.from ?? REPOSITORY } },
+      base: { ref: options.base ?? 'main' },
+    },
+    repository: repository(),
+  };
+}
+
 /** A completed `check_run` delivery, a success on main unless the options say otherwise. */
 function checkRun(name: string, sha: string, options: { branch?: string; conclusion?: string } = {}) {
   return {
@@ -126,14 +143,18 @@ function checkRun(name: string, sha: string, options: { branch?: string; conclus
 
 /** A `push` delivery of `commits`, oldest first, to `branch`, main unless named; its newest commit is the last. */
 function push(
-  commits: readonly { id: string; message?: string }[],
+  commits: readonly { id: string; message?: string; distinct?: boolean }[],
   options: { branch?: string; deleted?: boolean } = {},
 ) {
   return {
     ref: `refs/heads/${options.branch ?? 'main'}`,
     after: commits.at(-1)?.id ?? '0'.repeat(40),
     deleted: options.deleted ?? false,
-    commits: commits.map((commit) => ({ id: commit.id, message: commit.message ?? 'Change it' })),
+    commits: commits.map((commit) => ({
+      id: commit.id,
+      message: commit.message ?? 'Change it',
+      distinct: commit.distinct ?? true,
+    })),
     repository: repository(),
   };
 }
@@ -387,13 +408,123 @@ describe('the GitHub receiver', () => {
     expect((await taskOf(projectId, oldest)).delivery).toMatchObject({ mergeCommit: commits[149]!.id });
   });
 
-  it('moves nothing for a push to another branch, a deleted branch or a push with no commits', async () => {
+  it('moves a task whose commit was not pushed to built when a branch brings it, by its commit or its Refs: line', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const [commit, renamed, held] = [newCommit(), newCommit(), newCommit()];
+    const first = await closedWith(owner, projectId, { commit, pushed: false });
+    const rebased = await closedWith(owner, projectId, { commit: renamed, pushed: false });
+    const elsewhere = await closedWith(owner, projectId, { commit: held, pushed: false });
+
+    // The last commit reached GitHub earlier, by a merge from the default branch, so its line says nothing new.
+    const answer = await deliver(
+      'push',
+      push(
+        [
+          { id: newCommit(), message: `Fix a link\n\nRefs: ${rebased}` },
+          { id: newCommit(), message: `Add a page\n\nRefs: ${elsewhere}`, distinct: false },
+          { id: commit },
+        ],
+        { branch: 'feature' },
+      ),
+    );
+    expect(answer.status).toBe(200);
+    expect(answer.body.moved).toHaveLength(2);
+    expect(answer.body.moved).toEqual(
+      expect.arrayContaining([
+        { id: first, stage: 'built' },
+        { id: rebased, stage: 'built' },
+      ]),
+    );
+    expect((await taskOf(projectId, first)).delivery).toMatchObject({ stage: 'built', commit, repository: null });
+    expect((await taskOf(projectId, elsewhere)).delivery?.stage).toBe('committed');
+  });
+
+  it('moves a task whose commit was not pushed to merged when it lands on the default branch, before or after the close', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const [before, after] = [newCommit(), newCommit()];
+    const waiting = await closedWith(owner, projectId, { commit: before, pushed: false });
+    const answer = await deliver('push', push([{ id: after }, { id: before }]));
+    expect(answer.body.moved).toEqual([{ id: waiting, stage: 'merged' }]);
+    // The store already knows this commit is on the default branch, whatever its closer says.
+    const late = await closedWith(owner, projectId, { commit: after, pushed: false });
+    expect((await taskOf(projectId, late)).delivery).toMatchObject({ stage: 'merged', mergeCommit: before });
+  });
+
+  it('records the pull request that shows a pushed commit, whose squash merge then moves the task', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const commit = newCommit();
+    const number = newNumber();
+    const id = await closedWith(owner, projectId, { commit, pushed: false });
+    const pullRequest = `https://github.com/${REPOSITORY}/pull/${number}`;
+
+    for (const other of [
+      openedPullRequest(number, commit, { from: 'visitor/app' }),
+      openedPullRequest(number, commit, { base: 'release' }),
+    ]) {
+      const answer = await deliver('pull_request', other);
+      expect(answer.body.moved).toEqual([]);
+      expect(answer.body.ignored).toMatch(/moves no task/u);
+    }
+    expect((await deliver('push', push([{ id: commit }], { branch: 'feature' }))).body.moved).toEqual([
+      { id, stage: 'built' },
+    ]);
+    const opened = await deliver('pull_request', openedPullRequest(number, commit));
+    expect(opened.body.moved).toEqual([{ id, stage: 'built' }]);
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'built', commit, pullRequest });
+    // Another pull request with the same commit replaces nothing.
+    const second = await deliver('pull_request', openedPullRequest(newNumber(), commit));
+    expect(second.body.moved).toEqual([]);
+
+    const merge = newCommit();
+    expect((await deliver('pull_request', mergedPullRequest(number, merge))).body.moved).toEqual([
+      { id, stage: 'merged' },
+    ]);
+  });
+
+  it('follows a commit that a rebase renamed before its first push to its pull request and merge', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const [local, earlier, renamed] = [newCommit(), newCommit(), newCommit()];
+    const number = newNumber();
+    const id = await closedWith(owner, projectId, { commit: local, pushed: false });
+
+    const message = `Add a page\n\nRefs: ${id}`;
+    const commits = [
+      { id: earlier, message },
+      { id: renamed, message },
+    ];
+    expect((await deliver('push', push(commits, { branch: 'feature' }))).body.moved).toEqual([{ id, stage: 'built' }]);
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'built', commit: renamed });
+
+    // A pull request names only its newest commit, and its squash merge names neither commit nor task.
+    expect((await deliver('pull_request', openedPullRequest(number, renamed))).body.moved).toEqual([
+      { id, stage: 'built' },
+    ]);
+    expect((await deliver('pull_request', mergedPullRequest(number, newCommit()))).body.moved).toEqual([
+      { id, stage: 'merged' },
+    ]);
+  });
+
+  it('keeps the commit a task closed with when the push brings it, whichever commit names the task', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const commit = newCommit();
+    const id = await closedWith(owner, projectId, { commit, pushed: false });
+    const later = { id: newCommit(), message: `Fix a typo\n\nRefs: ${id}` };
+    await deliver('push', push([{ id: commit }, later], { branch: 'feature' }));
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'built', commit });
+  });
+
+  it('moves no built task for a push to another branch, and nothing for a tag, a deleted branch or a push with no commits', async () => {
     const owner = await ownerWithWebhook();
     const projectId = await deployingProject();
     const commit = newCommit();
     const id = await closedWith(owner, projectId, { commit });
     for (const [delivery, reason] of [
-      [push([{ id: commit }], { branch: 'feature' }), /feature, not the default branch/u],
+      [{ ...push([{ id: commit }]), ref: 'refs/tags/v1' }, /push to a branch/u],
       [push([{ id: commit }], { deleted: true }), /deleted branch/u],
       [push([]), /no commits/u],
     ] as const) {
@@ -402,6 +533,8 @@ describe('the GitHub receiver', () => {
       expect(answer.body.moved).toEqual([]);
       expect(answer.body.ignored).toMatch(reason);
     }
+    const branch = await deliver('push', push([{ id: commit }], { branch: 'feature' }));
+    expect(branch).toMatchObject({ status: 200, body: { moved: [] } });
     expect((await taskOf(projectId, id)).delivery?.stage).toBe('built');
   });
 
@@ -472,7 +605,7 @@ describe('the GitHub receiver', () => {
 
     for (const [event, payload, reason] of [
       ['ping', { zen: 'Keep it logically awesome.', hook_id: 1 }, /reaches Ntasks/u],
-      ['pull_request', unmerged, /only a merged pull request/u],
+      ['pull_request', unmerged, /updated or merged pull request/u],
       ['pull_request', mergedPullRequest(number, newCommit(), { base: 'release' }), /release, not the default branch/u],
       ['issues', { action: 'opened', repository: repository() }, /not issues/u],
     ] as const) {

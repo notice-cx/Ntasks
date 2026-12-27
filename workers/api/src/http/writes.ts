@@ -531,16 +531,17 @@ export async function createAreaRoute(context: WriteContext, url: URL, request: 
 }
 
 /** POST /api/tasks/:id/close: closes a task with its reason, and with
- * `commit`, `pullRequest` or `link` records what proves it. */
+ * `commit`, `pullRequest` or `link` records what proves it, and with
+ * `pushed: false` that the commit is only on the sender's machine. */
 export async function closeRoute(context: WriteContext, url: URL, request: Request, taskId: string): Promise<Response> {
   const { body, retry } = await writeOf(request, url, 'close_task', { task: taskId });
-  only(body, ['projectId', 'reason', 'resolution', 'duplicateOf', 'commit', 'pullRequest', 'link', 'checks']);
+  only(body, ['projectId', 'reason', 'resolution', 'duplicateOf', 'commit', 'pushed', 'pullRequest', 'link', 'checks']);
   const namedArea = projectArg(body, 'projectId', 'http');
   const duplicateOf = await currentTaskArg(context, body, 'duplicateOf');
   const given = closingArgs({ ...body, duplicateOf }, taskId, 'duplicateOf');
   const closing = {
     ...given,
-    ...shippedArgs(body, { commit: 'commit', pr: 'pullRequest', link: 'link' }, given.resolution),
+    ...shippedArgs(body, { commit: 'commit', pushed: 'pushed', pr: 'pullRequest', link: 'link' }, given.resolution),
   };
   const { result } = await closeTask(context, namedArea, taskId, closing, undefined, retry(body));
   const [task] = await webTasks([(await linksSeenBy(context)).task(result.task)], context.now());

@@ -1,0 +1,4 @@
+{
+  "added": "`pushed: false` on `POST /api/tasks/:id/close` and in `close_task` and `create_task`: the commit is only on its author's machine. The task's delivery then has the stage `committed`, `GET /api/tasks?stage=committed` lists it, and `stage: built` on `POST /api/delivery` moves it once the commit is pushed, as a push or an opened pull request from GitHub does. `unpushedWork: true` in `GET /api/tasks/capabilities` says a server lists it",
+  "routes": { "GET /api/tasks/capabilities": { "unpushedWork": "boolean" } }
+}

@@ -264,7 +264,7 @@ export function webTask(task: Task, now: string) {
     changeClass: changeClassOf(task.metadata),
     resolution: task.close?.resolution ?? null,
     duplicateOf: task.close?.duplicateOf ?? null,
-    /** Where a closed task's change is: built, merged or live; null when it has no delivery. */
+    /** Where a closed task's change is: committed, built, merged or live; null when it has no delivery. */
     delivery: task.delivery,
   };
 }
@@ -491,6 +491,7 @@ export function parentView(parent: ParentContext) {
       closedBy: sibling.closedBy,
       closeReason: sibling.reason,
       commit: sibling.commit,
+      ...(sibling.pushed ? {} : { pushed: false }),
       pullRequest: sibling.pullRequest,
       closeLink: sibling.link,
     })),
