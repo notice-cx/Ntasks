@@ -132,6 +132,8 @@ export type GitHubEvent =
       readonly pullRequestHead?: string;
       /** With a push: the tasks its commit messages name on a `Refs:` line. */
       readonly taskIds?: readonly string[];
+      /** With a push to another branch: the newest commit that names each of those tasks. */
+      readonly taskCommits?: Readonly<Record<string, string>>;
       readonly newDeploy?: string;
       readonly mergedBy?: string;
       readonly at?: string;
@@ -252,12 +254,16 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
         // Its commits are now on GitHub. A branch made at a commit lists none, and is at that commit all the same. A
         // rebase before the push gives a task's commit another name, which its Refs: line still ties to the task; a
         // commit GitHub had already says nothing new, such as one a merge from the default branch brings along.
-        const taskIds = [...new Set(pushed.flatMap((commit) => (commit.distinct ? refsOf(commit.message) : [])))];
+        // GitHub lists the oldest commit first, so the newest one that names a task is the one kept.
+        const taskCommits = Object.fromEntries(
+          pushed.flatMap(({ id, message, distinct }) => (distinct ? refsOf(message).map((task) => [task, id]) : [])),
+        ) as Record<string, string>;
+        const taskIds = Object.keys(taskCommits);
         const commits = [...new Set([...(head === undefined ? [] : [head]), ...pushed.map((commit) => commit.id)])];
         if (commits.length === 0) return { ignored: 'a push with no commits moves no task' };
         return {
           signal: { repository, stage: 'built', commits },
-          ...(taskIds.length === 0 ? {} : { taskIds }),
+          ...(taskIds.length === 0 ? {} : { taskIds, taskCommits }),
         };
       }
       if (pushed.length === 0 || head === undefined) return { ignored: 'a push with no commits moves no task' };
@@ -457,6 +463,9 @@ export async function githubReceiver(request: Request, env: Env, workspaceId: st
       ...(event.at === undefined ? {} : { at: event.at }),
       ...(event.mergeCommit === undefined ? {} : { mergeCommit: event.mergeCommit }),
       ...(part.taskIds.length === 0 ? {} : { taskIds: part.taskIds }),
+      ...(event.taskCommits === undefined
+        ? {}
+        : { taskCommits: Object.fromEntries(part.taskIds.map((id) => [id, event.taskCommits![id]!])) }),
     }));
   } catch (error) {
     if (error instanceof Refused) return json({ error: 'invalid_request', detail: error.detail }, 400);

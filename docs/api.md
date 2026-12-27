@@ -1343,7 +1343,7 @@ of the workspace:
 
 | GitHub event | Signal |
 |---|---|
-| `push` to another branch | `built`, naming each commit pushed and each task id on a `Refs:` line of the commits new to the repository, which moves the tasks at `committed`. One that deletes the branch, or pushes a tag, moves nothing |
+| `push` to another branch | `built`, naming each commit pushed and each task id on a `Refs:` line of the commits new to the repository, which moves the tasks at `committed`. A task found by that line alone records the commit that names it, since a rebase renamed its own. One that deletes the branch, or pushes a tag, moves nothing |
 | `pull_request`, opened, reopened or pushed to, from a branch of the same repository into its default branch | `built`, naming the pull request and its newest commit |
 | `pull_request`, closed and merged into the repository's default branch | `merged`, naming the pull request and its merge commit |
 | `push` to the repository's default branch | `merged`, naming each commit pushed (GitHub lists up to 2,048) and each task id on a `Refs:` line of their messages (`taskIds`), with the push's newest commit as each task's merge commit until its own pull request names another; the deploy check on that newest commit then moves the tasks of the whole push. A push longer than one signal takes is sent as several, of up to 100 commits and 100 tasks each. The task store keeps the pushed commits for 28 days: a task closed as done with one of them and no pull request after the push moves to `merged` at its close, as the push would have moved it, and the store's check of GitHub then reads that newest commit's deploy. |

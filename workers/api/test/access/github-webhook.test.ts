@@ -484,6 +484,40 @@ describe('the GitHub receiver', () => {
     ]);
   });
 
+  it('follows a commit that a rebase renamed before its first push to its pull request and merge', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const [local, earlier, renamed] = [newCommit(), newCommit(), newCommit()];
+    const number = newNumber();
+    const id = await closedWith(owner, projectId, { commit: local, pushed: false });
+
+    const message = `Add a page\n\nRefs: ${id}`;
+    const commits = [
+      { id: earlier, message },
+      { id: renamed, message },
+    ];
+    expect((await deliver('push', push(commits, { branch: 'feature' }))).body.moved).toEqual([{ id, stage: 'built' }]);
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'built', commit: renamed });
+
+    // A pull request names only its newest commit, and its squash merge names neither commit nor task.
+    expect((await deliver('pull_request', openedPullRequest(number, renamed))).body.moved).toEqual([
+      { id, stage: 'built' },
+    ]);
+    expect((await deliver('pull_request', mergedPullRequest(number, newCommit()))).body.moved).toEqual([
+      { id, stage: 'merged' },
+    ]);
+  });
+
+  it('keeps the commit a task closed with when the push brings it, whichever commit names the task', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const commit = newCommit();
+    const id = await closedWith(owner, projectId, { commit, pushed: false });
+    const later = { id: newCommit(), message: `Fix a typo\n\nRefs: ${id}` };
+    await deliver('push', push([{ id: commit }, later], { branch: 'feature' }));
+    expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'built', commit });
+  });
+
   it('moves no built task for a push to another branch, and nothing for a tag, a deleted branch or a push with no commits', async () => {
     const owner = await ownerWithWebhook();
     const projectId = await deployingProject();

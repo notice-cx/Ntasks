@@ -329,6 +329,11 @@ function deliveryJson(delivery: TaskDelivery): JsonObject {
   };
 }
 
+/** Whether two commits are one: either may be written short. */
+function sameCommit(a: string, b: string): boolean {
+  return a.startsWith(b) || b.startsWith(a);
+}
+
 /** The repository a task's change reached: the one its delivery records, or else the one its GitHub pull request is in. */
 function repositoryOf(delivery: TaskDelivery): string | null {
   if (delivery.repository !== null) return delivery.repository;
@@ -346,7 +351,7 @@ const STAGE_ORDER: Readonly<Record<DeliveryStage, number>> = Object.freeze({
 /**
  * The columns that hold a task's delivery, which `deliveryOf` in rows.ts
  * reads back; null clears them all, as a reopen does. A commit that is not
- * pushed has a column of its own (store migration 0026).
+ * pushed has a column of its own (store migration 0025).
  */
 function deliveryColumns(delivery: TaskDelivery | null) {
   const pushed = delivery?.stage === 'committed' ? null : delivery;
@@ -1644,6 +1649,12 @@ export class Writes {
         const pullRequest =
           current.pullRequest ??
           (signal.stage === 'built' && signal.pullRequests.length === 1 ? signal.pullRequests[0]! : null);
+        // A task found by a Refs: line alone: a rebase renamed its commit before the push, and the repository, its pull
+        // request included, knows only the new name. The close's history event keeps the old one.
+        const renamed =
+          row.unpushed_commit !== null && !commits.some((commit) => sameCommit(commit, row.unpushed_commit!))
+            ? signal.taskCommits?.[row.id]
+            : undefined;
         const opens = stage === 'built' && current.stage === 'built' && pullRequest !== current.pullRequest;
         // A merge reported before GitHub's own word, such as by an agent naming only its pull request, records no
         // merge commit for a deploy to name: a later merge that names one completes it, with the earlier time.
@@ -1671,6 +1682,7 @@ export class Writes {
             : {
                 ...current,
                 stage,
+                commit: renamed ?? current.commit,
                 pullRequest,
                 mergeCommit: current.mergeCommit ?? mergeCommit,
                 // The repository is where a merge or a deploy reached, so a built task names none.
@@ -3069,7 +3081,7 @@ export class Writes {
           reported !== null &&
           commit !== null &&
           ![reported.head, reported.headCommit, reported.workCommit].some(
-            (recorded) => recorded !== null && (recorded.startsWith(commit) || commit.startsWith(recorded)),
+            (recorded) => recorded !== null && sameCommit(recorded, commit),
           )
         ) {
           refuse(

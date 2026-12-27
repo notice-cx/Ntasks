@@ -532,7 +532,7 @@ test('a store that holds delivered tasks lists their repositories, each with its
 test('a store that holds tasks keeps every row, index and trigger when a close can name a commit that is not pushed', () => {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  const index = ALL_FILES.indexOf('0026_unpushed_commits.sql');
+  const index = ALL_FILES.indexOf('0025_unpushed_commits.sql');
   assert.ok(index > 0, 'the unpushed commits migration is among the files');
   migrated(db, ALL_FILES.slice(0, 1));
   heldRows(db);

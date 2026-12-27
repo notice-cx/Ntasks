@@ -1002,6 +1002,10 @@ export function deliverySignal(value: DeliverySignal): DeliverySignal {
   const pullRequests = list(value.pullRequests, 'pullRequests', externalUrl);
   const commits = list(value.commits, 'commits', commitSha);
   const taskIds = list(value.taskIds ?? [], 'taskIds', taskId);
+  const taskCommits = Object.entries(value.taskCommits ?? {}).map(([id, commit]) => {
+    if (!taskIds.includes(id)) invalid('taskCommits names only tasks in taskIds');
+    return [id, commitSha(commit, `taskCommits.${id}`)];
+  });
   if (pullRequests.length === 0 && commits.length === 0 && taskIds.length === 0)
     invalid('a signal names a pull request, a commit or a task');
   if (value.mergedBy !== undefined && value.stage !== 'live') invalid('mergedBy goes with stage live');
@@ -1013,6 +1017,7 @@ export function deliverySignal(value: DeliverySignal): DeliverySignal {
     ...(value.mergeCommit === undefined ? {} : { mergeCommit: commitSha(value.mergeCommit, 'mergeCommit') }),
     ...(value.repository === undefined ? {} : { repository: repositoryName(value.repository) }),
     ...(taskIds.length === 0 ? {} : { taskIds }),
+    ...(taskCommits.length === 0 ? {} : { taskCommits: Object.fromEntries(taskCommits) as Record<string, string> }),
     ...(value.mergedBy === undefined ? {} : { mergedBy: instant(value.mergedBy, 'mergedBy') }),
     ...(value.at === undefined ? {} : { at: instant(value.at, 'at') }),
   };
