@@ -683,7 +683,10 @@ describe('list_tasks', () => {
     expect(idsOf(await listed({ labels }))).toEqual([]);
     const oneWord = idsOf(await listed({ query: 'g' }));
     expect(oneWord.length).toBeGreaterThan(0);
-    expect(idsOf(await listed({ query: Array.from({ length: 200 }, () => 'g').join(' ') }))).toEqual(oneWord);
+    // The most words 512 characters hold, the same one and then each its own.
+    expect(idsOf(await listed({ query: Array.from({ length: 256 }, () => 'g').join(' ') }))).toEqual(oneWord);
+    const distinct = Array.from({ length: 256 }, (_, index) => String.fromCodePoint(0x4e00 + index)).join(' ');
+    expect(idsOf(await listed({ query: distinct }))).toEqual([]);
   });
 
   it('pages with limit and offset', async () => {

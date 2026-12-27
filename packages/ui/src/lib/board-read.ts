@@ -231,7 +231,7 @@ export function keptByFilters(
   task: BoardTask,
   filters: BoardFilters,
   status: string | null,
-  found: ReadonlySet<string> = NONE,
+  found: { has(id: string): boolean } = NONE,
 ): boolean {
   return (
     (found.has(task.id) || matchesSearch(task, filters.q)) &&
@@ -244,10 +244,11 @@ export function keptByFilters(
 
 /**
  * The board from every project's read, with the filters applied. `found` is
- * what the server's search of every project found for `filters.q`: each such
- * task holds the search, and one no board in view holds (closed before the
- * board's week, or in a project whose board has not arrived) is a row too,
- * though no count includes it. `now` decides which decisions set aside for later are back.
+ * what the server's search of every project found for `filters.q`, best match
+ * first: each such task holds the search and is listed in that order, before
+ * the rows only this page matched. One no board in view holds (closed before
+ * the board's week, or in a project whose board has not arrived) is a row
+ * too, though no count includes it. `now` decides which decisions set aside for later are back.
  * `keep` names rows that stay, as the project last answered, when its latest read failed; no count includes them.
  */
 export function readBoard(
@@ -281,8 +282,13 @@ export function readBoard(
   );
   const filterStatus = (task: BoardTask) => statusKey(isWork(task) ? workStatus(task, statuses) : task.status);
 
-  const hits = new Set(found.map((task) => task.id));
+  const hits = new Map(found.map((task, place) => [task.id, place]));
   const matches = (task: BoardTask) => keptByFilters(task, filters, filterStatus(task), hits);
+  // A request that is part of a task is as good a match as the better of the two.
+  const placeOf = (task: BoardTask) =>
+    Math.min(hits.get(task.id) ?? hits.size, hits.get(task.partOfTask?.id ?? '') ?? hits.size);
+  const byMatch = (order: (a: BoardTask, b: BoardTask) => number) => (a: BoardTask, b: BoardTask) =>
+    placeOf(a) - placeOf(b) || order(a, b);
 
   const statusCounts = new Map<string, number>();
   const priorityCounts = new Map<string, number>();
@@ -302,7 +308,7 @@ export function readBoard(
   // A request that is part of a task is that task's row, so either one holding the filters keeps it.
   const inbox = [...projects.flatMap((project) => project.waiting), ...keptWaiting]
     .filter((task) => matches(task) || (task.partOfTask !== undefined && matches(task.partOfTask)))
-    .sort(inboxOrder);
+    .sort(byMatch(inboxOrder));
   const laterUntil = new Map(projects.flatMap((project) => [...project.laterUntil]));
   const later = projects
     .flatMap((project) => project.later)
@@ -333,7 +339,7 @@ export function readBoard(
      * only ever a decision; one the search found beyond the boards is a row. */
     rows: [...allTasks, ...keptTasks, ...beyond]
       .filter((task) => (!isGate(task) || beyondIds.has(task.id)) && matches(task) && !waitingIds.has(task.id))
-      .sort(boardOrder),
+      .sort(byMatch(boardOrder)),
     /** Every task's status by id, for `statusMarkFor` and `groupRows`. */
     statuses,
     /** The tasks a pending approval holds, for `statusMarkFor` and `groupRows`. */

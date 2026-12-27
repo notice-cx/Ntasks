@@ -182,7 +182,7 @@ those tools, give identical values if you send both names.
 | `list_areas` | `{ areas }` with each Area's `areaId`, `key`, `name`, `prefix`, `deploys`, `disabled` and `websiteUrl` | `workspace` |
 | `list_projects` | Legacy `{ projects }` with the same Area fields and `projectId` in place of `areaId` | `workspace` |
 | `get_agent_stats` | Agent statistics: `readAt`, `projects` (how many Areas were read), `broken` (always empty because one store answers for every Area of a workspace) and `stats` ([below](#agent-statistics)) | `workspace`, and optionally `area` (without it, every Area the sender can reach) |
-| `list_tasks` | Tasks most urgent first, or in the order `sort` names: by default, open work and tasks closed in the last 7 days. [Closed children](#what-a-parent-holds-for-its-tasks) and searches by delivery stage can include older work. | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
+| `list_tasks` | Tasks most urgent first, with `query` [best match first](#searching-tasks), or in the order `sort` names: by default, open work and tasks closed in the last 7 days. [Closed children](#what-a-parent-holds-for-its-tasks) and searches by delivery stage can include older work. | `workspace`, and optionally `area`, `query`, `status`, `ready`, `assignee` (`"me"` for your own), `parent`, `labels`, `type`, `created_after`, `created_before`, `updated_after`, `updated_before`, `closed_days` (1 to 56), `stage`, `stalled` (`true` for only [stalled](#work-in-hand) tasks), `activity` (one or more of `active`, `quiet` and `stalled`: tasks in progress by [how recently their holder worked on them](#work-in-hand)), `limit` (1 to 200, default 50), `offset`, `sort` (`priority`, `created`, `updated`, `closed` or `title`), `direction` (`asc` or `desc`; left out, priority reads most urgent first, title A to Z and the dates newest first) and `fields` (with `area`), and `changed_by` (a name, `"me"` for your own), `changed_for` (a helper agent) and `changed_in` (a session): only the tasks with a change in their history by that name, through that helper or in that session ([below](#who-changed-a-task)) |
 | `get_task` | One task in full, with its recorded `answer`; its comments; its `proposal`, the text a person answers, and `proposalVersion`, which an answer names ([below](#recording-an-owner-answer)); for an epic, also `openChildren`; for a task with a parent, also `parent` ([below](#what-a-parent-holds-for-its-tasks)). A single read includes `planning` for a Project or Goal. Without either, `planning.rootEpic` gives the ID and title of the active top-level epic, when present. With `tasks`, `tasks`: the same for each, without `parent` or `planning`, or `{ id, error }` for one it cannot read. Use `detail: "summary"` with `tasks` for compact results. | `workspace`, `task` or `tasks` (1 to 50 task IDs), and optionally `area`, `detail` or `include_project` |
 | `get_decision_impact` | The work directly blocked by a decision as `{ tasks: [{ id, title, ready }], next }`. The preview treats the decision as closed. With `answered: true`, the same read reports current readiness, including when a relayed answer leaves the decision open. The first answered page includes the current [review result](#decision-reviews) when one exists. Use `next` as `after` on the next page. | `workspace`, `task`, and optionally `area`, `after`, `limit` (1 to 200, default 6) and `answered` |
 | `list_maintenance_reviews` | Pending answers and Goal changes as `{ reviews, next }`, with possible `approvalConflicts`, `nextApproval`, `unclassifiedDiscoveries` and `recheck`. [Review changes when you reconnect](agents.md#review-changes-when-you-reconnect). | `workspace`, and optionally `area`, `after` or `after_approval`, and `limit` (1 to 200, default 10) |
@@ -1762,7 +1762,7 @@ misspelt filter fails instead of being ignored.
 | `GET /api/tasks` with `label` | `area` and `label` (one label), optionally `limit` (1 to 200, default 100) and `after` | Every task in the Area carrying the label, in every status and closed at any time, ordered by id, with `label` and `next`. `next` is the last task's id when more remain, and null on the last page; ask again with `after` set to it. `status`, `closedDays`, `field.<key>` and `externalLinks` are refused with `label`, and `limit` and `after` without it. |
 | `GET /api/tasks` with `stage` | `area` and `stage`, a comma-separated list of `built`, `merged` and `live`; optionally `status=closed` and `closedDays` | The board's answer, holding the Area's closed tasks at those stages, whenever they closed unless `closedDays` is given ([delivery](#delivery)) |
 | `GET /api/tasks` with `activity` | `area` and `activity`, a comma-separated list of `active`, `quiet` and `stalled`; optionally `status` naming `in_progress` and `field.<key>` | The board's answer, holding the Area's tasks in progress in those groups of [activity](#work-in-hand), and `activities`, which counts the tasks in progress in each group. A board read with `status` naming `in_progress` answers `activities` too. `stage` is refused with `activity`. |
-| `GET /api/tasks/search` | `q`, 1 to 512 characters. Give `area` an Area ID to narrow matches before paging. Optionally give `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks in the selected Area or all accessible Areas whose id, title, description, acceptance or labels hold every word of `q`, ignoring case, among the open ones and those closed in the last 7 days, most urgent first, as `list_tasks` searches with `query`. When `q` is a task id whose prefix names an Area the sender can reach, that task comes first, closed at any time. Each task carries `project`, its Area's key; `total` counts every match, and `tasks` holds the first `limit`. |
+| `GET /api/tasks/search` | `q`, 1 to 512 characters. Give `area` an Area ID to narrow matches before paging. Optionally give `limit` (1 to 200, default 100) | `{ readAt, closedSince, total, tasks }`: the tasks in the selected Area or all accessible Areas that hold every word of `q`, among the open ones and those closed in the last 7 days, [best match first](#searching-tasks), as `list_tasks` searches with `query`. When `q` is a task id whose prefix names an Area the sender can reach, that task comes first, closed at any time. Each task carries `project`, its Area's key; `total` counts every match, and `tasks` holds the first `limit`. |
 | `GET /api/tasks/:id` | `area`. Omit it only when following a former task ID whose destination the sender can read. | The task, its comments, its `proposal` and its `proposalVersion`, as `get_task` returns them ([recording an owner answer](#recording-an-owner-answer)), and `parent`: what its parent holds for it, or null when it has none ([above](#what-a-parent-holds-for-its-tasks)), and `planning`: the Project and Goal inherited from the current root. With neither link, an open, in-progress or blocked root epic gives `planning.rootEpic` with its `id` and `title` and null `project` and `goal`. Otherwise `planning` is null. When the task has completed children, `closedChildren` contains their first page. |
 | `GET /api/tasks/:id/closed-children` | `area`, optionally `after` | The first 8 completed direct children in `items`, then up to 25 per page, newest first by closure time and descending ID. Pass `nextCursor` as `after` for older entries. A null cursor ends the list. |
 | `GET /api/tasks/:id/decision-impact` | `area` (Area ID), optionally `after`, `limit` (1 to 200, default 6) and `answered=true` | `{ tasks: [{ id, title, ready }], next }` for work directly waiting on a decision through a blocking link. Before the answer, `ready` applies the same rule as the board with that decision treated as closed. With `answered=true`, it reports current readiness and the [review result](#decision-reviews) for the answer. `next` is the id to send as `after` on the next page, or null on the last page. |
@@ -2627,6 +2627,30 @@ free plan's 100,000 a day. Such a one-time load fits the paid plan.
 `load` command checks the rows in a local copy first, sends the pages,
 commits, and reads the store back to verify it.
 
+## Searching tasks
+
+`list_tasks` with `query` and `GET /api/tasks/search` find the tasks that hold
+every word given, and only in the Areas the sender can read: a task in another
+Area is neither listed nor counted in `total`.
+
+A search looks in a task's id, title, labels, description, acceptance, notes,
+design and comments. It ignores case and accents. A word also finds longer
+words that start with it: `export` finds `exporter`, and `port` does not find
+`export`. A word with punctuation, such as `web-a1b2` or `src/app.ts`, finds
+its parts next to each other in that order. Punctuation alone finds nothing,
+and no character is an operator.
+
+The best match comes first. A word counts most in the id and the title, then
+in the labels, then in the description and the acceptance, and least in the
+notes, the design and the comments. The whole word counts more than a longer
+word that starts with it, and a rare word more than a common one. Tasks that
+match equally well are listed most urgent first. `list_tasks` with `sort`
+uses that order instead, and every other filter narrows a search as it
+narrows a list.
+
+A write is in the next search. The store keeps its search index in the same
+transaction as the change ([Word search](task-store.md#word-search)).
+
 ## What a read costs
 
 Cloudflare counts every row a query reads, and its free plan allows the task
@@ -2650,9 +2674,12 @@ query:
   entry for each other closed child, never the parent's other comments or
   its open children;
 - a list or a board reads about ten rows for each task it returns;
-- `list_tasks` and `GET /api/tasks/search` read the external links of the
-  tasks on the page they return, in one statement after the board, and no
-  other task's;
+- a [search](#searching-tasks) reads a few rows for each task that holds its
+  words, and about ten for each task on the page it returns, in one
+  statement. Among 7,200 tasks, a search for words three open tasks hold
+  reads about 100 rows, and one for a word in every task about 9,000;
+- `list_tasks` reads the external links of the tasks on the page it returns,
+  in one statement after the board, and no other task's;
 - a board read with `externalLinks=none` reads no external links on the
   board, and then the pull-request links of its open approvals alone, in one
   statement; so its answer's size does not grow with any other link: a project of 200 tasks that are not approvals, with 32

@@ -204,6 +204,34 @@ export interface FixtureOptions {
   rules?: boolean;
 }
 
+/** The words of a text as the server's search compares them: letters and digits, without case or accents. */
+function spaced(text: string): string {
+  const words =
+    text
+      .normalize('NFD')
+      .replaceAll(/\p{M}/gu, '')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words.map((word) => ` ${word}`).join('');
+}
+
+/** How good a match a task is for a search, 0 the best, in the order the server ranks the texts it looks in; null when
+ * some word starts no word of any of them, or there is none to look for. */
+function matchPlace(
+  task: FixtureTask,
+  comments: readonly { readonly text: string }[],
+  words: readonly string[],
+): number | null {
+  const texts = [
+    [task.id, task.title],
+    task.labels,
+    [task.description, task.acceptance],
+    [task.notes ?? '', task.design ?? '', ...comments.map(({ text }) => text)],
+  ].map((group) => group.map(spaced));
+  const places = words.map((word) => texts.findIndex((group) => group.some((text) => text.includes(spaced(word)))));
+  return places.length === 0 || places.includes(-1) ? null : Math.max(...places);
+}
+
 export function createFixtureTasksApi({
   actor: sender = FIXTURE_ACTOR,
   onTaskChange,
@@ -1699,14 +1727,15 @@ export function createFixtureTasksApi({
       const query = text.trim().toLowerCase();
       if (query === '' || query.length > SEARCH_TEXT)
         invalid(`q must hold 1 to ${SEARCH_TEXT} characters besides spaces`);
-      const words = query.split(/\s+/u);
+      const words = query.split(/\s+/u).filter((word) => spaced(word) !== '');
       const since = now() - CLOSED_DAYS * DAY;
       const named = isTaskId(query) ? state.tasks.find((task) => task.id === query) : undefined;
-      const matched = state.tasks.filter((task) => {
-        if (task === named || (task.status === 'closed' && !(Date.parse(task.closedAt ?? '') >= since))) return false;
-        const searched = [task.id, task.title, task.description, task.acceptance, ...task.labels].join('\n');
-        return words.every((word) => searched.toLowerCase().includes(word));
-      });
+      const matched = state.tasks
+        .filter((task) => task !== named && (task.status !== 'closed' || Date.parse(task.closedAt ?? '') >= since))
+        .map((task) => ({ task, place: matchPlace(task, state.comments.get(task.id) ?? [], words) }))
+        .filter(({ place }) => place !== null)
+        .sort((a, b) => a.place! - b.place! || a.task.priority - b.task.priority)
+        .map(({ task }) => task);
       const found = [...(named === undefined ? [] : [named]), ...matched];
       return copy({
         readAt: new Date(now()).toISOString(),
