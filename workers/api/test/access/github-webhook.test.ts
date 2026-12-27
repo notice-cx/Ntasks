@@ -60,11 +60,15 @@ async function deployingProject(): Promise<AreaId> {
   return projectId;
 }
 
-/** A task closed as done with this proof, through the API as the owner. */
-async function closedWith(owner: Browser, projectId: AreaId, proof: Body): Promise<string> {
+/** A task closed as done with this proof, through the API as the owner, whose work named `branch` while in progress. */
+async function closedWith(owner: Browser, projectId: AreaId, proof: Body, branch?: string): Promise<string> {
   const created = await asOwner(owner, 'POST', '/api/tasks', { projectId, title: 'Ship it' });
   expect(created.status).toBe(200);
   const id = created.body.id as string;
+  if (branch !== undefined) {
+    const claimed = await asOwner(owner, 'PATCH', `/api/tasks/${id}`, { projectId, claim: true, work: { branch } });
+    expect(claimed.status).toBe(200);
+  }
   const closed = await asOwner(owner, 'POST', `/api/tasks/${id}/close`, { projectId, reason: 'Shipped.', ...proof });
   expect(closed.status).toBe(200);
   return id;
@@ -144,7 +148,7 @@ function checkRun(name: string, sha: string, options: { branch?: string; conclus
 /** A `push` delivery of `commits`, oldest first, to `branch`, main unless named; its newest commit is the last. */
 function push(
   commits: readonly { id: string; message?: string; distinct?: boolean }[],
-  options: { branch?: string; deleted?: boolean } = {},
+  options: { branch?: string; deleted?: boolean; repo?: string } = {},
 ) {
   return {
     ref: `refs/heads/${options.branch ?? 'main'}`,
@@ -155,7 +159,7 @@ function push(
       message: commit.message ?? 'Change it',
       distinct: commit.distinct ?? true,
     })),
-    repository: repository(),
+    repository: repository(options.repo),
   };
 }
 
@@ -413,8 +417,8 @@ describe('the GitHub receiver', () => {
     const projectId = await deployingProject();
     const [commit, renamed, held] = [newCommit(), newCommit(), newCommit()];
     const first = await closedWith(owner, projectId, { commit, pushed: false });
-    const rebased = await closedWith(owner, projectId, { commit: renamed, pushed: false });
-    const elsewhere = await closedWith(owner, projectId, { commit: held, pushed: false });
+    const rebased = await closedWith(owner, projectId, { commit: renamed, pushed: false }, 'feature');
+    const elsewhere = await closedWith(owner, projectId, { commit: held, pushed: false }, 'feature');
 
     // The last commit reached GitHub earlier, by a merge from the default branch, so its line says nothing new.
     const answer = await deliver(
@@ -489,7 +493,7 @@ describe('the GitHub receiver', () => {
     const projectId = await deployingProject();
     const [local, earlier, renamed] = [newCommit(), newCommit(), newCommit()];
     const number = newNumber();
-    const id = await closedWith(owner, projectId, { commit: local, pushed: false });
+    const id = await closedWith(owner, projectId, { commit: local, pushed: false }, 'feature');
 
     const message = `Add a page\n\nRefs: ${id}`;
     const commits = [
@@ -508,14 +512,61 @@ describe('the GitHub receiver', () => {
     ]);
   });
 
+  it('leaves a task at not pushed when only another commit that names it is pushed', async () => {
+    const owner = await ownerWithWebhook();
+    const projectId = await deployingProject();
+    const [commit, number] = [newCommit(), newNumber()];
+    const named = await closedWith(owner, projectId, { commit, pushed: false }, 'feature');
+    const unnamed = await closedWith(owner, projectId, { commit: newCommit(), pushed: false });
+
+    const message = `Fix a link\n\nRefs: ${named}, ${unnamed}`;
+    for (const options of [
+      { branch: 'other' },
+      { branch: 'other', repo: 'example/site' },
+      { branch: 'main' },
+      { branch: 'main', repo: 'example/site' },
+    ])
+      expect((await deliver('push', push([{ id: newCommit(), message }], options))).body.moved).toEqual([]);
+    for (const id of [named, unnamed])
+      expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'committed', mergeCommit: null });
+
+    // Its own commit's pull request and merge still reach it.
+    await deliver('pull_request', openedPullRequest(number, commit));
+    expect((await deliver('pull_request', mergedPullRequest(number, newCommit()))).body.moved).toEqual([
+      { id: named, stage: 'merged' },
+    ]);
+  });
+
+  it('follows a renamed commit that names the task by the id it had in another Area', async () => {
+    const owner = await ownerWithWebhook();
+    const [from, to] = [await deployingProject(), await deployingProject()];
+    const former = await closedWith(owner, from, { commit: newCommit(), pushed: false }, 'feature');
+    const moved = await asOwner(owner, 'POST', '/api/tasks/move', { tasks: [former], projectId: to });
+    expect(moved.status).toBe(200);
+    const id = (moved.body.moved as Record<string, string>)[former]!;
+    const renamed = newCommit();
+
+    const pushed = push([{ id: renamed, message: `Add a page\n\nRefs: ${former}` }], { branch: 'feature' });
+    expect((await deliver('push', pushed)).body.moved).toEqual([{ id, stage: 'built' }]);
+    expect((await taskOf(to, id)).delivery).toMatchObject({ stage: 'built', commit: renamed });
+  });
+
   it('keeps the commit a task closed with when the push brings it, whichever commit names the task', async () => {
     const owner = await ownerWithWebhook();
     const projectId = await deployingProject();
     const commit = newCommit();
-    const id = await closedWith(owner, projectId, { commit, pushed: false });
+    const id = await closedWith(owner, projectId, { commit, pushed: false }, 'feature');
     const later = { id: newCommit(), message: `Fix a typo\n\nRefs: ${id}` };
     await deliver('push', push([{ id: commit }, later], { branch: 'feature' }));
     expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'built', commit });
+
+    // Also in a push longer than one signal takes, where the two commits are in different parts.
+    const first = newCommit();
+    const long = await closedWith(owner, projectId, { commit: first, pushed: false }, 'feature');
+    const rest = Array.from({ length: 149 }, () => ({ id: newCommit(), message: `Fix a typo\n\nRefs: ${long}` }));
+    const answer = await deliver('push', push([{ id: first }, ...rest], { branch: 'feature' }));
+    expect(answer.body.moved).toEqual([{ id: long, stage: 'built' }]);
+    expect((await taskOf(projectId, long)).delivery).toMatchObject({ stage: 'built', commit: first });
   });
 
   it('moves no built task for a push to another branch, and nothing for a tag, a deleted branch or a push with no commits', async () => {

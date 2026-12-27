@@ -193,6 +193,15 @@ async function closedWithPullRequest(
   return id;
 }
 
+/** A task of `projectId` closed with a commit that is not pushed; answers its id. */
+async function closedUnpushed(owner: Browser, projectId: AreaId, commit: string): Promise<string> {
+  const { body } = await inWorkspace(owner, 'POST', '/api/tasks', { projectId, title: 'Ship the page' });
+  const id = body.id as string;
+  const proof = { projectId, reason: 'Done.', commit, pushed: false };
+  expect((await inWorkspace(owner, 'POST', `/api/tasks/${id}/close`, proof)).status).toBe(200);
+  return id;
+}
+
 const FILER: Principal = Object.freeze({
   id: 'person:filer',
   name: 'filer',
@@ -535,6 +544,47 @@ describe('the app’s deliveries', () => {
     expect((await deliver('check_run', passed(mine, 'Workers Builds: app', merge))).body).toEqual({
       moved: [{ id, stage: 'live' }],
     });
+  });
+
+  it('records an opened pull request on every task whose commit is in it, and their squash merge moves them all', async () => {
+    const owner = await connected();
+    const mine = newInstallation();
+    await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID));
+    const projectId = await createProject('Site');
+    const commits = Array.from({ length: 130 }, () => newCommit());
+    const [first, last] = [
+      await closedUnpushed(owner, projectId, commits[0]!),
+      await closedUnpushed(owner, projectId, commits.at(-1)!),
+    ];
+    const pull = (number: number, count = commits.length) => ({
+      action: 'opened',
+      installation: { id: mine },
+      pull_request: {
+        number,
+        commits: count,
+        html_url: `https://github.com/${REPOSITORY}/pull/${number}`,
+        head: { sha: commits.at(-1), repo: { full_name: REPOSITORY } },
+        base: { ref: 'main' },
+      },
+      repository,
+    });
+
+    // GitHub does not answer for the first event: the newest commit still finds its task, and the next event the other.
+    expect((await deliver('pull_request', pull(45))).body.moved).toEqual([{ id: last, stage: 'built' }]);
+    github.pullCommits.set(`${REPOSITORY}#45`, commits);
+    const updated = { ...pull(45), action: 'synchronize' };
+    expect((await deliver('pull_request', updated)).body.moved).toEqual([{ id: first, stage: 'built' }]);
+    const pullRequest = `https://github.com/${REPOSITORY}/pull/45`;
+    for (const id of [first, last]) expect((await taskOf(projectId, id)).delivery).toMatchObject({ pullRequest });
+
+    const answer = await deliver('pull_request', merged(mine, 45, newCommit()));
+    expect(answer.body.moved).toHaveLength(2);
+    for (const id of [first, last]) expect((await taskOf(projectId, id)).delivery?.stage).toBe('merged');
+
+    // One commit is the one the event names, so nothing is read.
+    const reads = github.installationTokens.length;
+    await deliver('pull_request', pull(46, 1));
+    expect(github.installationTokens).toHaveLength(reads);
   });
 
   it('never moves a merge to live once a deploy check on its commit failed, whatever the others do', async () => {

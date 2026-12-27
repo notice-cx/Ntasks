@@ -1248,7 +1248,8 @@ Areas of the workspace the sender may change, to its stage:
   a deploy by hand, an app-store release, or a commit that a rebase renamed
   before its push. Each moves to
   the signal's stage by the same rules, and a signal that names only tasks
-  needs no `repository`. The web app sends one from a closed task at
+  needs no `repository`. A `built` signal that names tasks and exactly one
+  commit records that commit on those at `committed`. The web app sends one from a closed task at
   Built, or at Merged in an Area that deploys. Its action reads **Mark as live**
   in Areas that deploy and **Mark as merged** in other Areas.
 
@@ -1343,10 +1344,10 @@ of the workspace:
 
 | GitHub event | Signal |
 |---|---|
-| `push` to another branch | `built`, naming each commit pushed and each task id on a `Refs:` line of the commits new to the repository, which moves the tasks at `committed`. A task found by that line alone records the commit that names it, since a rebase renamed its own. One that deletes the branch, or pushes a tag, moves nothing |
-| `pull_request`, opened, reopened or pushed to, from a branch of the same repository into its default branch | `built`, naming the pull request and its newest commit |
+| `push` to another branch | `built`, naming each commit pushed and each task id on a `Refs:` line of the commits new to the repository, which moves the tasks at `committed`. A task found by that line alone moves only when its work named this branch, since another commit may name it too, and then records the commit that names it: a rebase renamed its own. One that deletes the branch, or pushes a tag, moves nothing |
+| `pull_request`, opened, reopened or pushed to, from a branch of the same repository into its default branch | `built`, naming the pull request and its commits. The event names the newest one, and the receiver reads the others through the app, up to the 250 GitHub lists |
 | `pull_request`, closed and merged into the repository's default branch | `merged`, naming the pull request and its merge commit |
-| `push` to the repository's default branch | `merged`, naming each commit pushed (GitHub lists up to 2,048) and each task id on a `Refs:` line of their messages (`taskIds`), with the push's newest commit as each task's merge commit until its own pull request names another; the deploy check on that newest commit then moves the tasks of the whole push. A push longer than one signal takes is sent as several, of up to 100 commits and 100 tasks each. The task store keeps the pushed commits for 28 days: a task closed as done with one of them and no pull request after the push moves to `merged` at its close, as the push would have moved it, and the store's check of GitHub then reads that newest commit's deploy. |
+| `push` to the repository's default branch | `merged`, naming each commit pushed (GitHub lists up to 2,048) and each task id on a `Refs:` line of their messages (`taskIds`), which moves a task at `committed` by the same rule as above, with the push's newest commit as each task's merge commit until its own pull request names another; the deploy check on that newest commit then moves the tasks of the whole push. A push longer than one signal takes is sent as several, of up to 100 commits and 100 tasks each. The task store keeps the pushed commits for 28 days: a task closed as done with one of them and no pull request after the push moves to `merged` at its close, as the push would have moved it, and the store's check of GitHub then reads that newest commit's deploy. |
 | `check_run`, completed with `success` on the default branch, when it is a deploy | `live`, naming the commit the check ran on, once every other deploy check on that commit passed too ([below](#more-than-one-deploy-on-a-commit)). A commit the merge queue landed counts too: GitHub names its check suite for the queue's branch, `gh-readonly-queue/<default branch>/…`, and a build there counts only for tasks merged before it started, since one that started earlier was a preview |
 | `deployment_status` with `success`, when it is a deploy | `live`, naming the deployed commit |
 

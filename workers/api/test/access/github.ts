@@ -149,6 +149,8 @@ export interface GitHubCalls {
   readonly installationTokens: number[];
   /** The repositories an installation reaches, by its id, which a test sets; without one, every repository of `pulls`. */
   readonly repositories: Map<number, string[]>;
+  /** The commits of a pull request, oldest first, by `owner/name#number`, which a test sets; GitHub does not answer for one not set. */
+  readonly pullCommits: Map<string, string[]>;
   /** Each pull request the Worker read, as `owner/name#number`. */
   readonly pullReads: string[];
   /** The check runs of each commit, which a test sets; a commit not set has none. */
@@ -270,6 +272,7 @@ export function standInForGitHub(): GitHubCalls {
     pulls: new Map<string, StandInPull>(),
     installationTokens: [] as number[],
     repositories: new Map<number, string[]>(),
+    pullCommits: new Map<string, string[]>(),
     pullReads: [] as string[],
     checkRuns: new Map<string, StandInCheckRun[]>(),
     deployments: new Map<string, StandInDeployment[]>(),
@@ -299,6 +302,7 @@ export function standInForGitHub(): GitHubCalls {
     calls.pulls.clear();
     calls.installationTokens.length = 0;
     calls.repositories.clear();
+    calls.pullCommits.clear();
     calls.pullReads.length = 0;
     calls.checkRuns.clear();
     calls.deployments.clear();
@@ -414,6 +418,17 @@ export function standInForGitHub(): GitHubCalls {
           merged_at: found.mergedAt ?? null,
           base: { ref: found.base, repo: { full_name: pull[1], default_branch: 'main' } },
         });
+      }
+      const listed = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/commits$/u.exec(
+        url.origin + url.pathname,
+      );
+      if (listed) {
+        if (reading === undefined) return Response.json({ message: 'Bad credentials' }, { status: 401 });
+        const commits = calls.pullCommits.get(`${listed[1]}#${listed[2]}`);
+        if (commits === undefined) return new Response('Bad gateway', { status: 502 });
+        const perPage = Number(url.searchParams.get('per_page') ?? '30');
+        const page = Number(url.searchParams.get('page') ?? '1');
+        return Response.json(commits.slice((page - 1) * perPage, page * perPage).map((sha) => ({ sha })));
       }
       // GitHub's REST API for a comment on a pull request, which is an issue's comment there.
       const comment = /^https:\/\/api\.github\.com\/repos\/([^/]+\/[^/]+)\/issues\/(\d+)\/comments$/u.exec(

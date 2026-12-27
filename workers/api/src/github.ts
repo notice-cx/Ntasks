@@ -19,7 +19,9 @@
  *   the answer lists the tasks it closed and the ones it kept, with why;
  * - `push` to any other branch, and `pull_request` opened, reopened or pushed
  *   to from a branch of the same repository: `built`, naming the commits, so
- *   a task closed with a commit that was not pushed yet moves on;
+ *   a task closed with a commit that was not pushed yet moves on. A pull
+ *   request's event names only its newest commit, so the receiver reads the
+ *   others through the app;
  * - `check_run` completed with success on the default branch, when it is a
  *   deploy: `live`, naming its commit, once every other deploy check on that
  *   commit passed too, which the receiver reads through the app (heldBy);
@@ -44,7 +46,7 @@
  * that GitHub sends again moves and closes nothing twice.
  * docs/api.md#from-github describes the setup.
  */
-import { appToken, checksOf, installationToken, RETRY } from './access/github-api.ts';
+import { appToken, checksOf, installationToken, pullRequestCommits, RETRY } from './access/github-api.ts';
 import {
   addInstallation,
   deployBranchOf,
@@ -132,8 +134,11 @@ export type GitHubEvent =
       readonly pullRequestHead?: string;
       /** With a push: the tasks its commit messages name on a `Refs:` line. */
       readonly taskIds?: readonly string[];
-      /** With a push to another branch: the newest commit that names each of those tasks. */
+      /** With those tasks: the newest commit that names each, and the branch pushed to. */
       readonly taskCommits?: Readonly<Record<string, string>>;
+      readonly branch?: string;
+      /** The number of an opened or updated pull request with more commits than the event names. */
+      readonly openedPull?: number;
       readonly newDeploy?: string;
       readonly mergedBy?: string;
       readonly at?: string;
@@ -168,19 +173,23 @@ type Kept = MergeCloses['kept'][number];
  * An event's signal in parts that each name at most SIGNAL_ITEMS commits and
  * tasks, as one signal takes: a push lists up to 2,048 commits. Each part
  * names at least one commit, the push's newest or its first when its share of
- * commits ran out, and every part records the same merge commit.
+ * commits ran out, and every part records the same merge commit. The tasks
+ * start at the last share of commits, so a task whose own commit is in the
+ * push has moved by it before a commit message names it.
  */
 function signalParts(event: Extract<GitHubEvent, { signal: Args }>): { signal: Args; taskIds: readonly string[] }[] {
   const commits = Array.isArray(event.signal.commits) ? (event.signal.commits as unknown[]) : [];
   const again = event.mergeCommit ?? commits[0];
   const taskIds = event.taskIds ?? [];
-  const count = Math.max(1, Math.ceil(commits.length / SIGNAL_ITEMS), Math.ceil(taskIds.length / SIGNAL_ITEMS));
+  const before = Math.max(0, Math.ceil(commits.length / SIGNAL_ITEMS) - 1);
+  const count = before + Math.max(1, Math.ceil(taskIds.length / SIGNAL_ITEMS));
   return Array.from({ length: count }, (_, index) => {
     const share = commits.slice(index * SIGNAL_ITEMS, (index + 1) * SIGNAL_ITEMS);
     const named = share.length > 0 || index === 0 || again === undefined ? share : [again];
     return {
-      signal: index === 0 ? { ...event.signal, commits: named } : { ...event.signal, pullRequests: [], commits: named },
-      taskIds: taskIds.slice(index * SIGNAL_ITEMS, (index + 1) * SIGNAL_ITEMS),
+      signal: { ...event.signal, commits: named },
+      taskIds:
+        index < before ? [] : taskIds.slice((index - before) * SIGNAL_ITEMS, (index - before + 1) * SIGNAL_ITEMS),
     };
   });
 }
@@ -213,7 +222,12 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
         const shown = textAt(payload, 'pull_request', 'html_url');
         if (from !== repository || base !== defaultBranch || head === undefined || shown === undefined)
           return { ignored: 'a pull request from another repository or into another branch moves no task' };
-        return { signal: { repository, stage: 'built', pullRequests: [shown], commits: [head] } };
+        const number = numberAt(payload, 'pull_request', 'number');
+        const several = (numberAt(payload, 'pull_request', 'commits') ?? 1) > 1;
+        return {
+          signal: { repository, stage: 'built', pullRequests: [shown], commits: [head] },
+          ...(several && number !== undefined ? { openedPull: number } : {}),
+        };
       }
       if (action !== 'closed' || at(payload, 'pull_request', 'merged') !== true)
         return { ignored: 'only an opened, updated or merged pull request moves a task' };
@@ -250,28 +264,31 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
         return [{ id: id.toLowerCase(), message: textAt(commit, 'message') ?? '', distinct }];
       });
       const head = textAt(payload, 'after')?.toLowerCase();
+      const branch = ref.slice('refs/heads/'.length);
+      // GitHub lists the oldest commit first, so the newest one that names a task is the one kept.
+      const naming = (commits: typeof pushed) => {
+        const taskCommits = Object.fromEntries(
+          commits.flatMap(({ id, message }) => refsOf(message).map((task) => [task, id])),
+        ) as Record<string, string>;
+        const taskIds = Object.keys(taskCommits);
+        return taskIds.length === 0 ? {} : { taskIds, taskCommits, branch };
+      };
       if (ref !== `refs/heads/${defaultBranch}`) {
         // Its commits are now on GitHub. A branch made at a commit lists none, and is at that commit all the same. A
         // rebase before the push gives a task's commit another name, which its Refs: line still ties to the task; a
         // commit GitHub had already says nothing new, such as one a merge from the default branch brings along.
-        // GitHub lists the oldest commit first, so the newest one that names a task is the one kept.
-        const taskCommits = Object.fromEntries(
-          pushed.flatMap(({ id, message, distinct }) => (distinct ? refsOf(message).map((task) => [task, id]) : [])),
-        ) as Record<string, string>;
-        const taskIds = Object.keys(taskCommits);
         const commits = [...new Set([...(head === undefined ? [] : [head]), ...pushed.map((commit) => commit.id)])];
         if (commits.length === 0) return { ignored: 'a push with no commits moves no task' };
         return {
           signal: { repository, stage: 'built', commits },
-          ...(taskIds.length === 0 ? {} : { taskIds, taskCommits }),
+          ...naming(pushed.filter((commit) => commit.distinct)),
         };
       }
       if (pushed.length === 0 || head === undefined) return { ignored: 'a push with no commits moves no task' };
-      const taskIds = [...new Set(pushed.flatMap((commit) => refsOf(commit.message)))];
       return {
         signal: { repository, stage: 'merged', commits: pushed.map((commit) => commit.id) },
         mergeCommit: head,
-        ...(taskIds.length === 0 ? {} : { taskIds }),
+        ...naming(pushed),
       };
     }
     case 'check_run': {
@@ -349,6 +366,23 @@ async function heldDeploys(
   if (checks === RETRY) return RETRY;
   if (checks === null) return unread;
   return heldBy(checks.runs, names, checks.defaultBranch, check);
+}
+
+/**
+ * The commits of an opened pull request, read through the workspace's GitHub
+ * App. None without the app or an answer from GitHub: the event's own commit
+ * still finds its task, and the pull request's next event reads them again.
+ */
+async function commitsOfPull(
+  app: GitHubApp | null,
+  installationId: number | undefined,
+  repository: string,
+  number: number,
+): Promise<readonly string[]> {
+  if (app === null || installationId === undefined) return [];
+  const jwt = await appToken(app.appId, app.privateKey);
+  const token = jwt === null ? null : await installationToken(jwt, installationId);
+  return token === null ? [] : pullRequestCommits(token, repository, number);
 }
 
 /**
@@ -455,9 +489,20 @@ export async function githubReceiver(request: Request, env: Env, workspaceId: st
     if (event.recheck === true) await workspaceStore(env, workspaceId).checkGitHub();
     return json({ moved: [], ignored: event.ignored }, 200);
   }
+  const repository = String(event.signal.repository);
+  const installationId = async () =>
+    fromApp
+      ? numberAt(payload, 'installation', 'id')
+      : (await installationsByAccount(env.DB, workspaceId)).get(repository.split('/')[0]!.toLowerCase());
+  // The event names the pull request's newest commit, and a task on its branch may have closed with an earlier one.
+  const earlier =
+    event.openedPull === undefined
+      ? []
+      : await commitsOfPull(app, await installationId(), repository, event.openedPull);
+  const signal = { ...event.signal, commits: [...(event.signal.commits as readonly string[]), ...earlier] };
   let signals;
   try {
-    signals = signalParts(event).map((part) => ({
+    signals = signalParts({ ...event, signal }).map((part) => ({
       ...signalArgs(part.signal, { pullRequests: 'pullRequests', commits: 'commits' }),
       ...(event.mergedBy === undefined ? {} : { mergedBy: event.mergedBy }),
       ...(event.at === undefined ? {} : { at: event.at }),
@@ -466,6 +511,7 @@ export async function githubReceiver(request: Request, env: Env, workspaceId: st
       ...(event.taskCommits === undefined
         ? {}
         : { taskCommits: Object.fromEntries(part.taskIds.map((id) => [id, event.taskCommits![id]!])) }),
+      ...(event.branch === undefined ? {} : { branch: event.branch }),
     }));
   } catch (error) {
     if (error instanceof Refused) return json({ error: 'invalid_request', detail: error.detail }, 400);
@@ -474,11 +520,8 @@ export async function githubReceiver(request: Request, env: Env, workspaceId: st
   // Recorded before the move, so a delivery GitHub sends again finds it listed whatever happens after.
   if (event.newDeploy !== undefined) await recordDetected(env.DB, workspaceId, { checks: [event.newDeploy] });
   if (event.check !== undefined) {
-    const repository = String(event.signal.repository);
-    const installationId = fromApp
-      ? numberAt(payload, 'installation', 'id')
-      : (await installationsByAccount(env.DB, workspaceId)).get(repository.split('/')[0]!.toLowerCase());
-    const installation = installationId === undefined ? undefined : { id: installationId, sentEvent: fromApp };
+    const id = await installationId();
+    const installation = id === undefined ? undefined : { id, sentEvent: fromApp };
     const held = await heldDeploys(app, installation, repository, event.check, names);
     if (held === RETRY) {
       // The store's check reads the commit's deploys again, and tries again while GitHub does not answer.

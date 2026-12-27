@@ -47,7 +47,7 @@ export const REPORT_DELIVERY: TaskTool = Object.freeze({
         items: { type: 'string' },
         maxItems: SIGNAL_ITEMS,
         description:
-          'Closed tasks by id, whose change reached the stage where no pull request or commit signal reached Ntasks.',
+          'Closed tasks by id, whose change reached the stage where no pull request or commit signal reached Ntasks. With built, one commit named beside them replaces the one they closed with as not pushed, such as after a rebase.',
       },
       model: MODEL,
     },

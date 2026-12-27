@@ -40,14 +40,14 @@ If a task closes after its pull request merged, the app checks the pull request 
 
 For work pushed straight to the default branch, close each task with its commit. The push moves matching tasks from Not pushed or Built to Merged. A passing deployment of the newest commit can move tasks from the whole push to Live. GitHub provides up to 2,048 commits per push.
 
-If you rebase before pushing, add a `Refs:` line to the commit message, for example `Refs: web-a1b2`. Ntasks can match the task by that line when the commit SHA changes, and a task that was Not pushed then shows the new SHA. [Update an older app](#update-an-app-connected-earlier) to subscribe to push events.
+If you rebase before pushing, add a `Refs:` line to the commit message, for example `Refs: web-a1b2`. Ntasks can match the task by that line when the commit SHA changes. A task at Not pushed moves by that line only when the push is to the branch the task’s work named, because the line may name the task for other work. It then shows the new SHA. [Update an older app](#update-an-app-connected-earlier) to subscribe to push events.
 
 ## When a task stays at a stage
 
 | What you see | What to check |
 |---|---|
-| **Not pushed** after a push | Ntasks matches the task’s commit, or its id on a `Refs:` line. If a rebase renamed the commit, send a `built` signal that names the task. |
-| **Built** after a pull request merged | If the task closed with a commit from the branch, the webhook may only have the pull request and its merge commit. An opened pull request is recorded only on the task whose commit is its newest one. For other tasks on the branch, close them with the pull request, add a `Refs:` line for each to the merge commit, or send a `built` signal that names the tasks and the pull request. |
+| **Not pushed** after a push | Ntasks matches the task’s commit, or its id on a `Refs:` line in a push to the branch the task’s work named. If a rebase renamed the commit and the task named no branch, send a `built` signal with the task and its new commit. |
+| **Built** after a pull request merged | If the task closed with only a commit after the last push to the pull request, or the webhook was set up without the app, GitHub’s events may not name that commit. Close tasks with the pull request, or add a `Refs:` line to the merge commit. |
 | **Built** after a direct push | Ntasks matches tasks closed within 28 days of the push. For a later close, send a `merged` signal for its commit. |
 | **Built** while many newer tasks are waiting | Each app check reads about 40 pull requests at most, newest waiting tasks first. Check the task’s pull request and send the result if needed. |
 | **Merged** after one of several deploy checks failed | Rerun the failed check in GitHub. A later deployment can also count when GitHub confirms the earlier merge is in the deployed commit’s history. |

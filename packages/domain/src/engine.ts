@@ -682,6 +682,13 @@ export interface DeliverySignal {
    * a rebase before the push renamed it, and the repository has only this one.
    */
   readonly taskCommits?: Readonly<Record<string, string>>;
+  /**
+   * With a push whose commit messages name `taskIds`: its branch. A message
+   * can name a task for another commit than its own, so a task whose commit
+   * was not pushed moves by its id only when its work named this branch. Left
+   * out, the sender names the tasks itself, and each moves.
+   */
+  readonly branch?: string;
 }
 
 /**

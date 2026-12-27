@@ -315,6 +315,12 @@ describe('a close whose commit is not pushed', () => {
     const renamed = await closedWith(project, { commit: 'e000004dddd', pushed: false });
     const named = await write(target, 'report_delivery', { stage: 'built', tasks: [renamed] });
     expect(named).toEqual({ moved: [{ id: renamed, stage: 'built' }] });
+
+    // The one commit named beside the task is what its pull request will show.
+    const rebased = await closedWith(project, { commit: 'e00000aaaaa', pushed: false });
+    const replaced = { repository: 'example/app', stage: 'built', tasks: [rebased], commits: ['e00000bbbbb'] };
+    expect(await write(target, 'report_delivery', replaced)).toEqual({ moved: [{ id: rebased, stage: 'built' }] });
+    expect(await deliveryOf(project, rebased)).toMatchObject({ stage: 'built', commit: 'e00000bbbbb' });
   });
 
   it('takes the commit its holder recorded, without the pull request, and a reopen clears it', async () => {

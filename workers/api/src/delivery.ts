@@ -184,6 +184,10 @@ export function signalArgs(
     commits: [...new Set(commits)],
     ...(typeof repository === 'string' ? { repository: repository.toLowerCase() } : {}),
     ...(tasks.length === 0 ? {} : { taskIds: [...new Set(tasks)] }),
+    // The one commit a sender names with the tasks it was pushed for is theirs, whatever name they closed with.
+    ...(stage === 'built' && commits.length === 1 && tasks.length > 0
+      ? { taskCommits: Object.fromEntries(tasks.map((task) => [task, commits[0]!])) }
+      : {}),
   } satisfies DeliverySignal;
 }
 

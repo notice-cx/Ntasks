@@ -199,6 +199,35 @@ export async function pullRequestState(
   };
 }
 
+/** GitHub lists the first 250 commits of a pull request, 100 to a page. */
+const PULL_COMMIT_PAGES = 3;
+
+/** The commits of the pull request `number` of `repository` (owner/name), oldest first: the ones read before GitHub stopped answering, or none. */
+export async function pullRequestCommits(token: string, repository: string, number: number): Promise<string[]> {
+  const commits: string[] = [];
+  for (let page = 1; page <= PULL_COMMIT_PAGES; page += 1) {
+    const response = await fetch(`${API}/repos/${repository}/pulls/${number}/commits?per_page=100&page=${page}`, {
+      headers: { ...HEADERS, authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(ANSWER_DEADLINE_MS),
+    }).catch(() => null);
+    if (response === null) break;
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      break;
+    }
+    const body: unknown = await response.json().catch(() => null);
+    if (!Array.isArray(body)) break;
+    commits.push(
+      ...body.flatMap((commit: unknown) => {
+        const sha = at(commit, 'sha');
+        return typeof sha === 'string' ? [sha] : [];
+      }),
+    );
+    if (body.length < 100) break;
+  }
+  return commits;
+}
+
 /** A time GitHub gives, as UTC ISO 8601 text, or null when it gives none that reads as one. */
 function timeOf(value: unknown): string | null {
   const parsed = typeof value === 'string' ? Date.parse(value) : Number.NaN;
