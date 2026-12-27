@@ -379,7 +379,8 @@ const DELIVERY_COLUMNS = Object.keys(deliveryColumns(null));
  * request in ?2 comes too while its merge commit is ?5, the newest commit of
  * the push that brought the merge, which the merge's own commit replaces.
  * Each comes with its former ids in ?4, as a JSON array, and a committed one with
- * the branch its work last named, which its close cleared from the task.
+ * the branch its work named since it was last reopened, which its close cleared
+ * from the task.
  */
 const DELIVERY_CANDIDATES = `WITH by_commit(id) AS (
   ${['delivery_commit', 'unpushed_commit', 'delivery_merge_commit']
@@ -408,7 +409,8 @@ SELECT t.*, p.deploys AS deploys,
     WHERE a.task_id = t.id AND a.alias IN (SELECT value FROM json_each(?4))) AS former_ids,
   CASE WHEN t.unpushed_commit IS NOT NULL THEN (
     SELECT json_extract(e.changes, '$.work.branch') FROM task_events e INDEXED BY task_events_by_task
-    WHERE e.task_id = t.id AND e.kind <> 'closed' AND json_type(e.changes, '$.work') IS NOT NULL
+    WHERE e.task_id = t.id
+      AND (e.kind = 'reopened' OR (e.kind <> 'closed' AND json_type(e.changes, '$.work') IS NOT NULL))
     ORDER BY e.seq DESC LIMIT 1) END AS work_branch
 FROM matched CROSS JOIN tasks t ON t.id = matched.id JOIN areas p ON p.id = t.area_id
 WHERE t.area_id IN (SELECT value FROM json_each(?1))
@@ -1673,7 +1675,7 @@ export class Writes {
         // The commit that names the task is its own under a new name, which is the only one the repository and its pull
         // request know. The close's history event keeps the old one.
         const ids = [row.id, ...(JSON.parse(row.former_ids) as string[])];
-        const named = byIdAlone ? signal.taskIds?.findLast((id) => ids.includes(id)) : undefined;
+        const named = byIdAlone ? signal.taskIds?.find((id) => ids.includes(id)) : undefined;
         const renamed = named === undefined ? undefined : signal.taskCommits?.[named];
         const opens = stage === 'built' && current.stage === 'built' && pullRequest !== current.pullRequest;
         // A merge reported before GitHub's own word, such as by an agent naming only its pull request, records no

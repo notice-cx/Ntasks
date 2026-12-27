@@ -269,15 +269,12 @@ export function readEvent(event: string | null, payload: unknown, names: DeployN
       });
       const head = textAt(payload, 'after')?.toLowerCase();
       const branch = ref.slice('refs/heads/'.length);
-      // GitHub lists the oldest commit first, so the newest one that names a task is the one kept, and the tasks are in
-      // the order of those commits.
+      // GitHub lists the oldest commit first. The newest one that names a task is the one kept, and its tasks come first:
+      // a task named by two of its ids then moves with the newest commit, also when the ids are in different parts.
       const naming = (commits: typeof pushed) => {
         const newest = new Map<string, string>();
-        for (const { id, message } of commits)
-          for (const task of refsOf(message)) {
-            newest.delete(task);
-            newest.set(task, id);
-          }
+        for (const { id, message } of commits.toReversed())
+          for (const task of refsOf(message)) if (!newest.has(task)) newest.set(task, id);
         return newest.size === 0
           ? {}
           : { taskIds: [...newest.keys()], taskCommits: Object.fromEntries(newest) as Record<string, string>, branch };

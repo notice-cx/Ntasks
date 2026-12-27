@@ -530,6 +530,15 @@ describe('the GitHub receiver', () => {
     for (const id of [named, unnamed])
       expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'committed', mergeCommit: null });
 
+    // Nor on the branch of its work before a reopen: the commit it closed with since then may be from anywhere.
+    const reopened = await asOwner(owner, 'PATCH', `/api/tasks/${named}`, { projectId, status: 'open' });
+    expect(reopened.status).toBe(200);
+    const again = { projectId, reason: 'Shipped.', commit, pushed: false };
+    expect((await asOwner(owner, 'POST', `/api/tasks/${named}/close`, again)).status).toBe(200);
+    const onOld = push([{ id: newCommit(), message }], { branch: 'feature' });
+    expect((await deliver('push', onOld)).body.moved).toEqual([]);
+    expect((await taskOf(projectId, named)).delivery).toMatchObject({ stage: 'committed', commit });
+
     // Its own commit's pull request and merge still reach it.
     await deliver('pull_request', openedPullRequest(number, commit));
     expect((await deliver('pull_request', mergedPullRequest(number, newCommit()))).body.moved).toEqual([
@@ -559,9 +568,12 @@ describe('the GitHub receiver', () => {
     const twice = await move(once, to);
     const last = await move(twice, from);
     const newest = newCommit();
+    // The push names more tasks than one signal takes, so the two ids are in different parts of it.
+    const others = Array.from({ length: 120 }, (_, index) => `web-${(1000 + index).toString(36)}`);
     const [early, late] = [once, twice].sort();
     const both = [
       { id: newCommit(), message: `Add a page\n\nRefs: ${late}, ${early}` },
+      { id: newCommit(), message: `Add the other pages\n\nRefs: ${others.join(', ')}` },
       { id: newest, message: `Fix the page\n\nRefs: ${late}` },
     ];
     expect((await deliver('push', push(both, { branch: 'feature' }))).body.moved).toEqual([
