@@ -535,6 +535,11 @@ function libraryRevocationBody(text: string, headers: Headers): string {
  * token, since a client that stops at an error leaves its other token working;
  * the library answers 400. Its other refusals, such as of an unknown
  * client or a request without a token, stay as they are.
+ *
+ * A refresh token the client already used or ended here is answered the same.
+ * By then the library has taken it for a stolen copy, as RFC 9700 section
+ * 4.14.2 describes, and has ended every sign-in the client can renew for that
+ * person.
  */
 async function revocationAnswer(answer: Response): Promise<Response> {
   if (answer.status !== 200) {

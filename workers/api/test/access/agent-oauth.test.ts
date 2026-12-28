@@ -808,6 +808,44 @@ describe('revoking an agent', () => {
     expect((await other.client.refresh(other.tokens.refresh_token ?? '')).status).toBe(200);
   });
 
+  // Whoever sends a refresh token that no longer works may hold a stolen copy, and so may whoever renewed with it.
+  it.each([
+    ['used, with no hint', 'used', {}],
+    ['used, with the hint access_token', 'used', { token_type_hint: 'access_token' }],
+    ['used, with the hint refresh_token', 'used', { token_type_hint: 'refresh_token' }],
+    ['ended, with no hint', 'ended', {}],
+  ])('ends the newer sign-in of the client that sends a refresh token already %s', async (_, how, hint) => {
+    const project = await createProject('SentAgain');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project]);
+    const other = await connectAgent(browser, [project], undefined, 'Other Agent');
+    const old = tokens.refresh_token ?? '';
+    let newer: { access_token: string; refresh_token?: string };
+    if (how === 'used') {
+      newer = await (await client.refresh(old)).json();
+    } else {
+      expect((await signOut({ client_id: client.clientId, token: old })).status).toBe(200);
+      // The person still allows the client, so it gets a code without the approval page.
+      const { landing, verifier } = await client.authorize(browser, 'tasks:read tasks:write offline_access');
+      newer = await client.exchange(landing.searchParams.get('code') ?? '', verifier);
+    }
+
+    const unknown = await signOut({ client_id: client.clientId, token: 'unknown', ...hint });
+    const plain = [unknown.status, await unknown.text(), [...unknown.headers]];
+    const send = async (clientId: string) => {
+      const answer = await signOut({ client_id: clientId, token: old, ...hint });
+      expect([answer.status, await answer.text(), [...answer.headers]]).toEqual(plain);
+    };
+    expect(plain[0]).toBe(200);
+    await send(other.client.clientId);
+    expect((await meWithToken(newer.access_token)).status).toBe(200);
+    await send(client.clientId);
+    expect((await meWithToken(newer.access_token)).status).toBe(401);
+    expect((await client.refresh(newer.refresh_token ?? '')).status).toBe(400);
+    expect((await meWithToken(other.tokens.access_token)).status).toBe(200);
+  });
+
   it('still refuses to end a token for an unknown client, with a wrong secret, or when none is sent', async () => {
     const client = new McpClient('client_secret_post');
     await client.register();

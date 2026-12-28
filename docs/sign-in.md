@@ -274,8 +274,9 @@ again after its access ended first ends every token and sign-in code left
 from before. Allowing it again while it is still allowed ends nothing: its
 earlier tokens keep working and reach the Areas chosen last. To cut off a
 token that may have leaked, end the access first, then allow the agent again.
-A device that still holds a token from before access ended is refused when it
-renews or signs out, and the sign-in allowed after it keeps working.
+A device that still holds a token from before access ended cannot renew with
+it. Whether that device tries to renew or signs out, the sign-in allowed after
+it keeps working.
 
 ### Additional Area access
 
@@ -712,7 +713,7 @@ Each of these takes effect at the caller's next request.
 | A service                        | Revoke on the Services tab of Settings, as an owner of the credential's workspace; or `POST /api/access/services/<credential id>/revoke`, naming that workspace when they belong to several.                                                                                                                                                                                                                                                   |
 | A person, from one workspace     | `POST /api/access/members/<user id>/remove`, signed in as an owner of the workspace ([above](#members-and-invitations)). Their session and their agents stop reaching it.                                                                                                                                                                                                                                                                      |
 | A person, from all of Ntasks     | Remove them from each of their workspaces, and their GitHub id from `OWNER_GITHUB_IDS` when it is there. When they are the admin the setup page recorded and sign-in uses the stored app, [change `AUTH_SECRET`](#changing-auth_secret) and run the setup page again with another GitHub account; on a deployment that sets the GitHub secrets, only `OWNER_GITHUB_IDS` names admins. Their sessions and the agents they approved are refused. |
-| One token, from the agent itself | `POST /api/auth/oauth2/revoke` ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)). The answer is the same empty `200` when Ntasks does not know the token or another client holds it, so it does not say whether a token exists.                                                                                                                                                                                                             |
+| One token, from the agent itself | `POST /api/auth/oauth2/revoke` ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)). The answer is the same empty `200` when Ntasks does not know the token or another client holds it, so it does not say whether a token exists. A refresh token the agent already used or ended this way gets it too, and sending one ends every sign-in the agent can renew for that person, since someone else may hold a copy.                           |
 
 ## Routes
 
