@@ -153,8 +153,12 @@ const LINKS = Object.freeze([
 ] as const);
 /** The links update_task adds besides related: none holds the task out of ready work. */
 const CHANGE_LINKS = Object.freeze(['related', 'duplicates', 'supersedes'] as const);
+/** What `pushed` says of the commit a close names. */
+const PUSHED =
+  'false when the commit is only on your machine. The task then shows as not pushed until GitHub or report_delivery with stage built says it is. Push first when you can.';
+
 /** The names close_task gives the proof of a close as done. */
-const PROOF: ProofNames = Object.freeze({ commit: 'commit', pr: 'pr', link: 'link' });
+const PROOF: ProofNames = Object.freeze({ commit: 'commit', pushed: 'pushed', pr: 'pr', link: 'link' });
 
 /** Optional on every write: the change is credited to this model as well as to the agent. */
 export const MODEL = Object.freeze({
@@ -498,6 +502,7 @@ const NEW_TASK = Object.freeze({
         description: 'What shipped and how you know: the reason close_task takes.',
       },
       commit: { type: 'string', description: 'The commit that holds the change.' },
+      pushed: { type: 'boolean', description: PUSHED },
       pr: { type: 'string', description: "The pull request's URL." },
       link: { type: 'string', description: 'For work no commit shows: a URL that shows it, such as a document.' },
     },
@@ -643,13 +648,13 @@ function doneArg(args: Args): NewTask['done'] {
   if (value === null || typeof value !== 'object' || Array.isArray(value))
     refuse('invalid arguments: done (an object: evidence, and optionally commit, pr and link)');
   const done = value as Args;
-  const unknown = Object.keys(done).filter((name) => !['evidence', 'commit', 'pr', 'link'].includes(name));
+  const unknown = Object.keys(done).filter((name) => !['evidence', 'commit', 'pushed', 'pr', 'link'].includes(name));
   if (unknown.length > 0)
-    refuse(`invalid arguments: done (evidence, commit, pr and link only; not ${unknown.join(', ')})`);
+    refuse(`invalid arguments: done (evidence, commit, pushed, pr and link only; not ${unknown.join(', ')})`);
   const named = Object.fromEntries(Object.entries(done).map(([name, entry]) => [`done.${name}`, entry]));
   return {
     reason: textArg(named, 'done.evidence', TASK_LIMITS.reason, true)!,
-    ...shippedArgs(named, { commit: 'done.commit', pr: 'done.pr', link: 'done.link' }, 'done'),
+    ...shippedArgs(named, { commit: 'done.commit', pushed: 'done.pushed', pr: 'done.pr', link: 'done.link' }, 'done'),
   };
 }
 
@@ -1955,6 +1960,7 @@ export const WRITE_TOOLS: readonly TaskTool[] = Object.freeze([
           description:
             "With done: the commit that holds the change; left out, the commit your work details name, unless you name only link. The task's delivery starts at built, and report_delivery moves it to merged and live. A decision or an approval ships no code and records no delivery.",
         },
+        pushed: { type: 'boolean', description: PUSHED },
         pr: {
           type: 'string',
           description:

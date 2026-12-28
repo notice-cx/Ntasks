@@ -103,7 +103,8 @@ describe('the schema accepts exactly the task model vocabulary', () => {
     ['task_external_links', 'kind', EXTERNAL_LINK_KINDS],
     ['custom_fields', 'type', FIELD_TYPES],
     ['task_events', 'kind', TASK_EVENT_KINDS],
-    ['tasks', 'delivery_stage', DELIVERY_STAGES],
+    // A commit that is not pushed has a column of its own, so the stage column never says committed.
+    ['tasks', 'delivery_stage', DELIVERY_STAGES.filter((stage) => stage !== 'committed')],
   ] as const)('%s.%s allows the domain list and nothing else', async (table, column, domainList) => {
     expect((await checkList(table, column)).sort()).toEqual([...domainList].sort());
   });
@@ -359,6 +360,19 @@ describe('rules the database keeps whatever code writes to it', () => {
         .bind(taskId)
         .run(),
     ).rejects.toThrow(/CHECK/u);
+  });
+
+  it('keeps a commit that is not pushed on a task closed as done with no other delivery', async () => {
+    const unpushed = { ...CLOSED, unpushed_commit: 'abc1234' };
+    await expect(newTask(unpushed)).resolves.toBeDefined();
+    const wrongs: Row[] = [
+      { unpushed_commit: 'ABC1234' },
+      { unpushed_commit: 'abc12' },
+      { resolution: 'wont-do' },
+      { delivery_stage: 'built', delivery_commit: 'abc1234', built_at: LATER },
+    ];
+    for (const wrong of wrongs) await expect(newTask({ ...unpushed, ...wrong })).rejects.toThrow(/CHECK/u);
+    await expect(newTask({ unpushed_commit: 'abc1234' })).rejects.toThrow(/CHECK/u);
   });
 
   it('refuses a duplicate close left on a task that is not closed', async () => {

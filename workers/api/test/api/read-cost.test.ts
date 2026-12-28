@@ -176,8 +176,10 @@ async function costOf(work: () => Promise<unknown>): Promise<Meter> {
  * task costs what that task and its links cost, and one statement more for
  * its parent's pinned comments and closed children; a list costs about ten rows
  * for each task it returns. The statements do not grow with the number of
- * projects. list_tasks reads the external links of the page it returns in a
- * statement of its own, after the board. Agent statistics read one row for
+ * projects. A search reads a few rows for each task that holds its words,
+ * and the page it returns in full, so only a word in every task costs about
+ * what a list does. list_tasks reads the external links of the page it returns
+ * in a statement of its own, after the board. Agent statistics read one row for
  * each task in progress, blocked or closed in the last eight weeks. The wins
  * feed reads one row for each task not closed and each closed in the last
  * five weeks, and the children of the epics it finds finished. The burn-down
@@ -195,8 +197,10 @@ const BUDGETS: Record<string, { readonly statements: number; readonly rowsRead: 
   list_projects: { statements: 1, rowsRead: 20 },
   'list_tasks ready, every project': { statements: 2, rowsRead: 8_000 },
   'list_tasks, every project': { statements: 4, rowsRead: 16_000 },
-  'list_tasks search, every project': { statements: 4, rowsRead: 22_000 },
-  'HTTP search, every project': { statements: 4, rowsRead: 22_000 },
+  'list_tasks search, every project': { statements: 2, rowsRead: 400 },
+  'HTTP search, every project': { statements: 2, rowsRead: 400 },
+  'list_tasks search for a word in every task': { statements: 2, rowsRead: 10_000 },
+  'HTTP search for a word in every task': { statements: 2, rowsRead: 10_000 },
   'list_tasks, largest project': { statements: 4, rowsRead: 6_000 },
   'list_tasks by a field, largest project': { statements: 5, rowsRead: 4_000 },
   'HTTP board by a field, largest project': { statements: 6, rowsRead: 5_000 },
@@ -274,8 +278,10 @@ describe('the cost of each read', () => {
       list_projects: () => read(target, 'list_projects'),
       'list_tasks ready, every project': () => read(target, 'list_tasks', { ready: true }),
       'list_tasks, every project': () => read(target, 'list_tasks', {}),
-      'list_tasks search, every project': () => read(target, 'list_tasks', { query: 'seeded indexing' }),
-      'HTTP search, every project': () => get(target, '/api/tasks/search?q=seeded%20indexing'),
+      'list_tasks search, every project': () => read(target, 'list_tasks', { query: 'indexing 42' }),
+      'HTTP search, every project': () => get(target, '/api/tasks/search?q=indexing%2042'),
+      'list_tasks search for a word in every task': () => read(target, 'list_tasks', { query: 'seeded indexing' }),
+      'HTTP search for a word in every task': () => get(target, '/api/tasks/search?q=seeded%20indexing'),
       'list_tasks, largest project': () => read(target, 'list_tasks', { project: big.id }),
       'list_tasks by a field, largest project': () =>
         read(target, 'list_tasks', { project: big.id, fields: { severity: 'high' } }),
@@ -445,8 +451,8 @@ describe('the cost of each read', () => {
       },
       'list_tasks, every project': () => read(target, 'list_tasks', {}),
       'list_tasks ready, every project': () => read(target, 'list_tasks', { ready: true }),
-      'list_tasks search, every project': () => read(target, 'list_tasks', { query: 'seeded indexing' }),
-      'HTTP search, every project': () => get(target, '/api/tasks/search?q=seeded%20indexing'),
+      'list_tasks search for a word in every task': () => read(target, 'list_tasks', { query: 'seeded indexing' }),
+      'HTTP search for a word in every task': () => get(target, '/api/tasks/search?q=seeded%20indexing'),
       'list_tasks, largest project': () => read(target, 'list_tasks', { project: big.id }),
       'HTTP wins, every project': () => get(target, '/api/tasks/wins'),
       'HTTP burn-down, every project': () => get(target, '/api/tasks/burndown'),

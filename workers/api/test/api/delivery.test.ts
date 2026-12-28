@@ -6,7 +6,7 @@ import type { Area, Task, TaskDelivery, TaskEngine } from '@ntasks/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { SCOPES, type Principal } from '../../src/auth.ts';
 import { clock, newProject, OWNER } from '../engine/helpers.ts';
-import { api, get, granted, read, send, write, WRITER, type TestApi } from './helpers.ts';
+import { api, get, granted, read, refusal, send, write, WRITER, type TestApi } from './helpers.ts';
 
 const time = clock('2026-11-07T12:00:00.000Z');
 const OWNER_SENDER: Principal = Object.freeze({
@@ -26,7 +26,7 @@ beforeAll(() => {
 
 const key = () => `key-${crypto.randomUUID()}`;
 
-async function closedWith(project: Area, shipped: Record<string, string>): Promise<string> {
+async function closedWith(project: Area, shipped: Record<string, string | boolean>): Promise<string> {
   const { task } = await engine.createTask(project.id, { title: 'Ship it' }, OWNER);
   await write(target, 'close_task', {
     project: project.id,
@@ -265,11 +265,125 @@ describe('a closed task’s delivery', () => {
   });
 });
 
+describe('a close whose commit is not pushed', () => {
+  it('starts at committed, moves on by each later signal, and never back', async () => {
+    const project = await deployingProject();
+    const commit = 'e000001aaaa';
+    const id = await closedWith(project, { commit, pushed: false });
+    const unpushed = {
+      stage: 'committed',
+      commit,
+      pullRequest: null,
+      mergeCommit: null,
+      repository: null,
+      builtAt: time.now(),
+      mergedAt: null,
+      liveAt: null,
+    };
+    expect(await deliveryOf(project, id)).toEqual(unpushed);
+
+    time.advance(5);
+    const pushedAt = time.now();
+    const pushed = { repository: 'example/app', stage: 'built', commits: [commit], pull_requests: [51] };
+    expect(await write(target, 'report_delivery', pushed)).toEqual({ moved: [{ id, stage: 'built' }] });
+    const pullRequest = 'https://github.com/example/app/pull/51';
+    const built = { ...unpushed, stage: 'built', pullRequest, builtAt: pushedAt };
+    expect(await deliveryOf(project, id)).toEqual(built);
+    expect(await write(target, 'report_delivery', pushed)).toEqual({ moved: [] });
+
+    time.advance(5);
+    const merge = 'e000002bbbb';
+    const merged = { repository: 'example/app', stage: 'merged', pullRequests: [51], commits: [merge] };
+    expect((await signal(target, merged)).body).toEqual({ moved: [{ id, stage: 'merged' }] });
+    expect(await write(target, 'report_delivery', pushed)).toEqual({ moved: [] });
+    expect(await deliveryOf(project, id)).toMatchObject({ stage: 'merged', builtAt: pushedAt, mergeCommit: merge });
+
+    const events = await engine.listHistory(project.id, id, { limit: 10 });
+    expect(events.flatMap((event) => (event.changes.delivery as TaskDelivery | undefined)?.stage ?? [])).toEqual([
+      'merged',
+      'built',
+      'committed',
+    ]);
+  });
+
+  it('goes straight to the stage a signal names, and is found by task id when a rebase renamed the commit', async () => {
+    const project = await deployingProject();
+    const commit = 'e000003cccc';
+    const first = await closedWith(project, { commit, pushed: false });
+    const live = { repository: 'example/app', stage: 'live', commits: [commit] };
+    expect((await signal(target, live)).body).toEqual({ moved: [{ id: first, stage: 'live' }] });
+    const renamed = await closedWith(project, { commit: 'e000004dddd', pushed: false });
+    const named = await write(target, 'report_delivery', { stage: 'built', tasks: [renamed] });
+    expect(named).toEqual({ moved: [{ id: renamed, stage: 'built' }] });
+
+    // The one commit named beside the task, however often, is what its pull request will show.
+    const rebased = await closedWith(project, { commit: 'e00000aaaaa', pushed: false });
+    const replaced = {
+      repository: 'example/app',
+      stage: 'built',
+      tasks: [rebased],
+      commits: ['e00000bbbbb', 'e00000bbbbb'],
+    };
+    expect(await write(target, 'report_delivery', replaced)).toEqual({ moved: [{ id: rebased, stage: 'built' }] });
+    expect(await deliveryOf(project, rebased)).toMatchObject({ stage: 'built', commit: 'e00000bbbbb' });
+  });
+
+  it('takes the commit its holder recorded, without the pull request, and a reopen clears it', async () => {
+    const project = await newProject(engine);
+    const { task } = await engine.createTask(project.id, { title: 'Follow up' }, OWNER);
+    const named = { project: project.id, task: task.id };
+    const pr = 'https://github.com/example/app/pull/52';
+    await write(target, 'claim_task', { ...named, pr, commit: 'e000005', idempotency_key: key() });
+    await write(target, 'close_task', { ...named, reason: 'Done here.', pushed: false, idempotency_key: key() });
+    expect(await deliveryOf(project, task.id)).toMatchObject({
+      stage: 'committed',
+      commit: 'e000005',
+      pullRequest: null,
+    });
+    await write(target, 'update_task', { ...named, status: 'open', idempotency_key: key() });
+    expect(await deliveryOf(project, task.id)).toBeUndefined();
+  });
+
+  it('is filed so by create_task, and shown as not pushed to work under the same epic', async () => {
+    const project = await newProject(engine);
+    const { task: epic } = await engine.createTask(project.id, { title: 'Ship pages', type: 'epic' }, OWNER);
+    const under = { project: project.id, parent: epic.id };
+    const done = { evidence: 'Added it.', commit: 'e000006', pushed: false };
+    const filed = await write<{ id: string }>(target, 'create_task', {
+      ...under,
+      title: 'Add the page',
+      done,
+      idempotency_key: key(),
+    });
+    expect(await deliveryOf(project, filed.id)).toMatchObject({ stage: 'committed', commit: 'e000006' });
+    const { task: next } = await engine.createTask(project.id, { title: 'Link it', parentId: epic.id }, OWNER);
+    const { parent } = await read<{ parent: { closed: unknown[] } }>(target, 'get_task', {
+      project: project.id,
+      task: next.id,
+    });
+    expect(JSON.stringify(parent)).toContain('"commit":"e000006","pushed":false');
+  });
+
+  it('refuses pushed: false without a commit, with a pull request or on a close that ships nothing', async () => {
+    const project = await newProject(engine);
+    const { task } = await engine.createTask(project.id, { title: 'Ship it' }, OWNER);
+    const close = { project: project.id, task: task.id, reason: 'Done here.', pushed: false };
+    for (const [args, why] of [
+      [{}, /name it in commit/u],
+      [{ commit: 'e000007', pr: 'https://github.com/example/app/pull/53' }, /shows pushed work/u],
+      [{ commit: 'e000007', resolution: 'wont-do' }, /go with resolution done/u],
+      [{ commit: 'e000007', pushed: 'no' }, /pushed \(false when/u],
+    ] as const)
+      expect(await refusal(target, 'close_task', { ...close, ...args, idempotency_key: key() })).toMatch(why);
+  });
+});
+
 describe('list_tasks by stage', () => {
   it('counts the closed tasks at each stage as the tasks it lists', async () => {
     const project = await newProject(engine);
     const built = [await closedWith(project, { commit: 'b000001' }), await closedWith(project, { commit: 'b000002' })];
     const merged = await closedWith(project, { commit: 'c000003' });
+    const committed = await closedWith(project, { commit: 'd000004', pushed: false });
     await closedWith(project, {});
     await engine.createTask(project.id, { title: 'Still open' }, OWNER);
     await signal(target, { repository: 'example/app', stage: 'merged', commits: ['c000003'] });
@@ -281,18 +395,29 @@ describe('list_tasks by stage', () => {
     };
     const closed = await read<Listed>(target, 'list_tasks', { project: project.id, status: ['closed'] });
     const counted = (stage: string) => closed.tasks.filter((task) => task.delivery?.stage === stage).length;
-    expect(closed.stages).toEqual({ built: counted('built'), merged: counted('merged'), live: counted('live') });
-    expect(closed.stages).toEqual({ built: 2, merged: 1, live: 0 });
+    const none = { committed: 0, built: 0, merged: 0, live: 0 };
+    expect(closed.stages).toEqual({
+      committed: counted('committed'),
+      built: counted('built'),
+      merged: counted('merged'),
+      live: counted('live'),
+    });
+    expect(closed.stages).toEqual({ ...none, committed: 1, built: 2, merged: 1 });
 
     const waiting = await read<Listed>(target, 'list_tasks', { project: project.id, stage: 'built' });
     expect(waiting.tasks.map((task) => task.id).sort()).toEqual([...built].sort());
-    expect(waiting.stages).toEqual({ built: 2, merged: 0, live: 0 });
+    expect(waiting.stages).toEqual({ ...none, built: 2 });
+    const unpushed = await read<Listed>(target, 'list_tasks', { project: project.id, stage: 'committed' });
+    expect(unpushed.tasks.map((task) => task.id)).toEqual([committed]);
+    expect(unpushed.stages).toEqual({ ...none, committed: 1 });
     expect((await read<Listed>(target, 'list_tasks', { stage: 'merged' })).tasks.map((task) => task.id)).toContain(
       merged,
     );
     // The board reads the same tasks over HTTP.
     const board = await get(target, `/api/tasks?project=${project.id}&stage=built`);
     expect((board.body.tasks as Task[]).map((task) => task.id).sort()).toEqual([...built].sort());
+    const both = await get(target, `/api/tasks?project=${project.id}&stage=committed,built`);
+    expect((both.body.tasks as Task[]).map((task) => task.id).sort()).toEqual([committed, ...built].sort());
   });
 });
 

@@ -197,6 +197,7 @@ export interface CreateTaskInput {
   readonly close?: {
     readonly reason: string;
     readonly commit?: string;
+    readonly pushed?: boolean;
     readonly pullRequest?: string;
     readonly link?: string;
   };
@@ -275,13 +276,16 @@ export interface TaskWrite {
   readonly requestAction?: ActionRequest;
   /** Closes the task, recording the actor as the closer. Refused on a task
    * that is already closed. A close as done with a commit or a pull request
-   * URL starts the task's delivery at built. */
+   * URL starts the task's delivery at built, or at committed with `pushed: false`. */
   readonly close?: {
     readonly reason: string;
     readonly resolution: TaskResolution;
     readonly duplicateOf?: string;
     /** 7 to 64 lowercase hexadecimal characters (COMMIT_SHA). */
     readonly commit?: string;
+    /** With a commit and no pull request, false: the commit is only on the machine that made it. One the store knows a
+     * push brought onto a default branch starts where that push left it all the same. */
+    readonly pushed?: boolean;
     /** An http or https URL. */
     readonly pullRequest?: string;
     /** With done: an http or https URL that shows the work, such as a document or a dashboard. */
@@ -406,8 +410,10 @@ export interface TaskFilters {
   readonly assignee?: string;
   /** Only tasks carrying every one of these labels. */
   readonly labels?: readonly string[];
-  /** Only tasks whose id, title, description, acceptance or labels hold every
-   * one of these words, ignoring case. */
+  /** Only tasks that hold every one of these words, in their id, title,
+   * labels, description, acceptance, notes, design or comments, ignoring
+   * case. A word also finds the longer words that start with it. The answer
+   * is then the best match first. */
   readonly words?: readonly string[];
   /** Only tasks of these types. */
   readonly types?: readonly TaskType[];
@@ -447,6 +453,16 @@ export interface BoardQuery extends TaskFilters {
 /** A page of ready tasks, with unassigned Next work first and urgency within each group. */
 export interface ReadyTaskPageQuery extends Omit<TaskFilters, 'ready'> {
   readonly limit: number;
+  readonly offset: number;
+}
+
+/** A page of the tasks that hold every one of `words`, best match first. */
+export interface SearchQuery extends BoardQuery {
+  readonly words: readonly string[];
+  /** Leaves out a gate that is part of a task (`Task.partOf`), which that task lists as its request. */
+  readonly standalone?: true;
+  /** At most this many, or null for every match. */
+  readonly limit: number | null;
   readonly offset: number;
 }
 
@@ -630,9 +646,13 @@ export interface WinsRead {
   readonly shippedBefore: boolean;
 }
 
+/** The stages a signal says a change reached: built once its commit is pushed. Only a close starts a task at committed. */
+export const SIGNAL_STAGES = ['built', 'merged', 'live'] as const satisfies readonly DeliveryStage[];
+export type SignalStage = (typeof SIGNAL_STAGES)[number];
+
 /** A repository's word that pull requests or commits reached a stage. */
 export interface DeliverySignal {
-  readonly stage: Exclude<DeliveryStage, 'built'>;
+  readonly stage: SignalStage;
   /** Pull request URLs, written as the task's delivery records them. */
   readonly pullRequests: readonly string[];
   /** Commits, each 7 to 64 lowercase hexadecimal characters (COMMIT_SHA). */
@@ -668,6 +688,21 @@ export interface DeliverySignal {
    * finds its task.
    */
   readonly taskIds?: readonly string[];
+  /**
+   * For a task in `taskIds`, the commit that names it. A task whose commit was
+   * not pushed records this one instead, unless the signal names its own too:
+   * a rebase before the push renamed it, and the repository has only this one.
+   * A task named by several of its ids records the commit of the first in
+   * `taskIds`.
+   */
+  readonly taskCommits?: Readonly<Record<string, string>>;
+  /**
+   * With a push whose commit messages name `taskIds`: its branch. A message
+   * can name a task for another commit than its own, so a task whose commit
+   * was not pushed moves by its id only when its work named this branch. Left
+   * out, the sender names the tasks itself, and each moves.
+   */
+  readonly branch?: string;
 }
 
 /**
@@ -828,6 +863,11 @@ export interface TaskEngine extends RuleEngine, ReviewTimeEngine {
     scope: AreaId | readonly AreaId[] | null,
     query: ReadyTaskPageQuery,
   ): Promise<{ readonly tasks: readonly Task[]; readonly total: number }>;
+  /** The tasks that hold a search's words, in the Areas `scope` names as readyTaskPage reads it. */
+  searchTasks(
+    scope: AreaId | readonly AreaId[] | null,
+    query: SearchQuery,
+  ): Promise<{ readonly tasks: readonly Task[]; readonly total: number }>;
   listEpics(areaId: AreaId): Promise<readonly EpicProgress[]>;
   /** Work in this Area directly waiting on its decision, using the same readiness rule as the board. */
   decisionImpact(areaId: AreaId, taskId: string, query: DecisionImpactQuery): Promise<DecisionImpactPage | null>;
@@ -961,8 +1001,10 @@ export interface TaskEngine extends RuleEngine, ReviewTimeEngine {
   retireField(areaId: AreaId, key: string, actor: Actor, retry?: Retry): Promise<FieldResult>;
   /**
    * Moves the closed tasks of these Areas that a signal names to its
-   * stage: each built or merged task whose pull request, commit or merge
-   * commit matches one the signal names. Two commits match when one is a
+   * stage: each committed, built or merged task whose pull request, commit or
+   * merge commit matches one the signal names. A built signal moves only
+   * committed tasks, and one that names a single pull request records it on
+   * each task it names that has none. Two commits match when one is a
    * prefix of the other. An Area that does not deploy stops its tasks at
    * merged, and a repository whose merges go live moves its tasks to live on
    * either signal. A task never moves back, so a repeated signal moves nothing. A

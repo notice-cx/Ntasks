@@ -14,6 +14,7 @@ import {
   isTaskStatus,
   isTaskType,
   markdownParts,
+  SIGNAL_STAGES,
   TASK_LIMITS,
   TASK_PRIORITY,
   TaskRefused,
@@ -470,7 +471,10 @@ export interface CreateFields {
   readonly requestApproval: CheckedApproval | null;
   readonly claim: boolean;
   /** A close as done the task is filed with. */
-  readonly close: { reason: string; commit: string | null; pullRequest: string | null; link: string | null } | null;
+  readonly close: Pick<
+    NonNullable<CheckedWrite['close']>,
+    'reason' | 'commit' | 'pushed' | 'pullRequest' | 'link'
+  > | null;
 }
 
 export function createInput(input: CreateTaskInput): CreateFields {
@@ -516,8 +520,8 @@ function filedAs(input: CreateTaskInput): Pick<CreateFields, 'claim' | 'close'> 
   if (input.close === undefined) return { claim, close: null };
   if (claim) invalid('a new task is filed claimed or closed, not both');
   if (input.requestApproval !== undefined) invalid('a new task that waits on an approval is not filed closed');
-  const { reason, commit, pullRequest, link } = closing({ ...input.close, resolution: 'done' });
-  return { claim, close: { reason, commit, pullRequest, link } };
+  const { reason, commit, pushed, pullRequest, link } = closing({ ...input.close, resolution: 'done' });
+  return { claim, close: { reason, commit, pushed, pullRequest, link } };
 }
 
 /** One line of text: no line break, tab or control character, nor spaces around it. */
@@ -653,6 +657,8 @@ export interface CheckedWrite {
     resolution: TaskResolution;
     duplicateOf: string | null;
     commit: string | null;
+    /** False when the commit is only on the machine that made it. */
+    pushed: boolean;
     pullRequest: string | null;
     link: string | null;
     acceptance: TaskAcceptance | null;
@@ -892,6 +898,10 @@ function closing(value: NonNullable<TaskWrite['close']>): NonNullable<CheckedWri
   const commit = value.commit === undefined ? null : commitSha(value.commit, 'close.commit');
   const pullRequest = value.pullRequest === undefined ? null : externalUrl(value.pullRequest, 'close.pullRequest');
   const link = value.link === undefined ? null : externalUrl(value.link, 'close.link');
+  if (value.pushed !== undefined && typeof value.pushed !== 'boolean') invalid('close.pushed must be true or false');
+  const pushed = value.pushed !== false;
+  if (!pushed && (commit === null || pullRequest !== null))
+    invalid('close.pushed is false for a commit that no pull request holds, so it takes a commit and no pullRequest');
   if ((commit !== null || pullRequest !== null || link !== null) && value.resolution !== 'done')
     invalid('close.commit, close.pullRequest and close.link show what shipped, so they close a task as done');
   const acceptance = value.acceptance === undefined ? null : accepted(value.acceptance);
@@ -906,6 +916,7 @@ function closing(value: NonNullable<TaskWrite['close']>): NonNullable<CheckedWri
       resolution: value.resolution,
       duplicateOf: taskId(value.duplicateOf, 'close.duplicateOf'),
       commit,
+      pushed,
       pullRequest,
       link,
       acceptance,
@@ -913,7 +924,17 @@ function closing(value: NonNullable<TaskWrite['close']>): NonNullable<CheckedWri
     };
   }
   if (value.duplicateOf !== undefined) invalid('close.duplicateOf is only for a close as duplicate');
-  return { reason, resolution: value.resolution, duplicateOf: null, commit, pullRequest, link, acceptance, test };
+  return {
+    reason,
+    resolution: value.resolution,
+    duplicateOf: null,
+    commit,
+    pushed,
+    pullRequest,
+    link,
+    acceptance,
+    test,
+  };
 }
 
 /** A person's acceptance of a task as done, as a close records it. Each
@@ -972,7 +993,7 @@ export function repositoryName(value: unknown): string {
 
 export function deliverySignal(value: DeliverySignal): DeliverySignal {
   if (value === null || typeof value !== 'object') invalid('the signal must be an object');
-  if (value.stage !== 'merged' && value.stage !== 'live') invalid('stage must be merged or live');
+  if (!SIGNAL_STAGES.includes(value.stage)) invalid('stage must be built, merged or live');
   const list = <T>(items: unknown, field: string, each: (item: unknown, at: string) => T): T[] => {
     if (!Array.isArray(items) || items.length > SIGNAL_ITEMS)
       invalid(`${field} must be a list of at most ${SIGNAL_ITEMS}`);
@@ -981,8 +1002,14 @@ export function deliverySignal(value: DeliverySignal): DeliverySignal {
   const pullRequests = list(value.pullRequests, 'pullRequests', externalUrl);
   const commits = list(value.commits, 'commits', commitSha);
   const taskIds = list(value.taskIds ?? [], 'taskIds', taskId);
+  const taskCommits = Object.entries(value.taskCommits ?? {}).map(([id, commit]) => {
+    if (!taskIds.includes(id)) invalid('taskCommits names only tasks in taskIds');
+    return [id, commitSha(commit, `taskCommits.${id}`)];
+  });
   if (pullRequests.length === 0 && commits.length === 0 && taskIds.length === 0)
     invalid('a signal names a pull request, a commit or a task');
+  if (value.branch !== undefined && (typeof value.branch !== 'string' || value.branch === ''))
+    invalid('branch must be the name of the pushed branch');
   if (value.mergedBy !== undefined && value.stage !== 'live') invalid('mergedBy goes with stage live');
   if (value.mergeCommit !== undefined && value.stage !== 'merged') invalid('mergeCommit goes with stage merged');
   return {
@@ -992,6 +1019,8 @@ export function deliverySignal(value: DeliverySignal): DeliverySignal {
     ...(value.mergeCommit === undefined ? {} : { mergeCommit: commitSha(value.mergeCommit, 'mergeCommit') }),
     ...(value.repository === undefined ? {} : { repository: repositoryName(value.repository) }),
     ...(taskIds.length === 0 ? {} : { taskIds }),
+    ...(taskCommits.length === 0 ? {} : { taskCommits: Object.fromEntries(taskCommits) as Record<string, string> }),
+    ...(value.branch === undefined ? {} : { branch: value.branch }),
     ...(value.mergedBy === undefined ? {} : { mergedBy: instant(value.mergedBy, 'mergedBy') }),
     ...(value.at === undefined ? {} : { at: instant(value.at, 'at') }),
   };

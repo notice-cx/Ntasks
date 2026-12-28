@@ -57,6 +57,7 @@ or prefix, since no query reads across stores.
 | `write_receipts` | Retry records: a write's idempotency key, its request and its answer |
 | `pushed_commits` | Each commit a push brought onto a repository's default branch in the last 28 days, with the repository, the push's newest commit and its time, so a task closed with that commit after the push moves to merged at its close, and a deploy of the newest commit moves the tasks of the others to live. Older rows are removed as each push is recorded, and a backup leaves them out |
 | `review_times` | Each person's time to review a request again ([Review later](concepts.md#review-later)): the person's id, the task, the time, and the request's proposal version and priority when they set it aside. The triggers `review_times_return` and `review_times_return_on_handback` delete a time once a change to the request's proposal, status or due date, a higher priority, or its `human` label taken off brings it back. A backup leaves them out |
+| `task_search` | The index [word search](#word-search) reads: one entry for each task. It is made from the tables above, so a backup leaves it out |
 | `store_loads`, `store_load_pages` | A load into the empty store that waits to be committed, and its pages of rows. They hold nothing once a load ends, and a backup leaves them out. |
 
 The `parent_id` column holds a task's parent. Sign-in, workspaces
@@ -135,14 +136,17 @@ writes them, so one page has one URL and a task links to it once. The
 database allows URLs of at most 2,048 characters; a new write through the API
 also takes at most 32 links on a task and 512 characters in a title.
 
-A task's delivery ([concepts](concepts.md#where-a-change-is)) is eight
+A task's delivery ([concepts](concepts.md#where-a-change-is)) is nine
 columns of `tasks`: `delivery_stage` (`built`, `merged` or `live`),
 `delivery_commit`, `delivery_pull_request`, `delivery_merge_commit`,
 `delivery_repository` (the repository the change reached, which the store's
 check of GitHub reads a commit's deploy checks through), and `built_at`,
-`merged_at` and `live_at`. A signal names pull requests and
+`merged_at` and `live_at`, and `unpushed_commit`. While a commit is not
+pushed, `unpushed_commit` holds it and the other eight are empty, which the
+engine reads as the stage `committed`; the signal that moves the task on
+clears it and fills them. A signal names pull requests and
 commits, and reaches the tasks carrying them through one index on each of the
-three, never through an Area's history: a commit matches by prefix, so it
+four columns that hold one, never through an Area's history: a commit matches by prefix, so it
 reads the range of the index that shares its first 7 characters.
 `tasks_by_area_stage` reaches an Area's tasks at a stage, whenever they
 closed. A close as done may also name a link, a URL that shows work no commit
@@ -180,7 +184,7 @@ and review history. A workspace owner must send the rule for review again.
 Restrictions and approval requirements survive the restore, including the
 last approved restriction while a replacement permission is paused.
 
-A backup holds every row of one workspace's store, in the tables above but the two a load waits in, in
+A backup holds every row of one workspace's store, in the tables above but the search index and the two a load waits in, in
 their order, as stored ([API](api.md#backing-up-the-whole-store)). An import
 or a backup loads into an empty store in one transaction: through
 `importRows`, with the statements an import uses, or through
@@ -193,6 +197,41 @@ new task's id in every column that names a task. Each of those columns has an
 index, `tasks_by_duplicate_of` among them, so a commit reads a few rows for
 each row it writes rather than the whole table for each task.
 
+### Word search
+
+`task_search` is an [FTS5](https://www.sqlite.org/fts5.html) table with one
+entry for each task, holding the words of its id, title, labels, description,
+acceptance, notes, design and comments, and no copy of the text. The
+`task_search_text` view says what an entry holds. The `task_search_follows`
+trigger writes a task's entry when a history event records a new task, a change
+to that text, a comment, a close or a reopen, in the transaction that makes the
+change.
+
+Cloudflare counts an entry as one row written, whatever the length of its
+text. Each of those writes that one row more, and a claim, a hand-over or a
+new priority writes none.
+
+An entry's `scope` column holds its task's Area and whether the task is open
+or the day it closed, so a search reads no entry of an Area or a day it leaves
+out. That only narrows what is read: the query checks each match's Area,
+status and other filters on the task's own row.
+
+The order of the matches never uses FTS5's scores, `bm25()` and `rank`. They
+weigh a word by how many entries of the whole index hold it, so their order
+would tell a sender which words stand in tasks of Areas they cannot read. A
+search asks instead which of a task's own texts hold every word
+([Searching tasks](api.md#searching-tasks)).
+
+An entry takes a limited part of a task: the first 20,000 characters of each
+text, 100 labels and the newest 200 comments, the first 4,096 characters of
+each. Every write to the task builds the entry, so without a limit a very long
+discussion would pass the 8 MB Cloudflare allows one value, and the task would
+take no more comments and could not be closed.
+
+An import or a load writes each task's entry once, after its rows. A
+migration that rebuilds `tasks` gives its rows new row ids, which name the
+entries, so it must also empty and fill the index.
+
 ## Rules the database enforces
 
 These hold whatever code writes to the database. Each has a test in
@@ -204,7 +243,9 @@ These hold whatever code writes to the database. Each has a test in
 - A task is closed exactly when it records when and how it closed, and close
   details are empty while it is not closed.
 - Only a task closed as done with a commit or a pull request has a delivery,
-  and a task without a stage records no delivery at all. A commit is 7 to 64
+  and a task without a stage fills none of the other seven `delivery` and time
+  columns. A commit that is not pushed is on a task closed as done that has no
+  stage and no person's acceptance. A commit is 7 to 64
   lowercase hexadecimal characters; a merged task records when it merged,
   and only a live one when it went live.
 - A task's helper and work details are empty while nobody holds it, and once
@@ -250,7 +291,7 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
 `TaskEngine` in `engine.ts` has three kinds of methods:
 
 - **Reads:** `getTask`, `getTasks`, `findTasks`, `formerIds`, `listUnder`,
-  `listBoard`,
+  `listBoard`, `readyTaskPage`, `searchTasks`,
   `listEpics`, `listLabelled`, `listExternalLinks`, `listFields`, `listWork`,
   `listComments`, `parentContext`, `listHistory`, `listChanges`, `lint` and
   `recordedWrite`. `listBoard` takes filters by custom field values. `parentContext` reads, in one statement, a task's parent, the
@@ -265,6 +306,10 @@ The guard reports `not_found`, `version_conflict` and `cycle`.
   one round trip. A caller that returns a page of it, as `list_tasks` does,
   reads the board with `withoutExternalLinks: true`, then the page's external
   links with `listExternalLinks`.
+  `searchTasks` finds the tasks that hold every word of a search, best match
+  first, through the [search index](#word-search), and reads in full only the
+  page asked for. `listBoard` and `readyTaskPage` answer a query with `words`
+  through it.
   `formerIds` reads which of some ids are moved tasks' former ids, through
   the table's key, and `listUnder` every task under some tasks, at any depth,
   through `tasks_by_parent`.

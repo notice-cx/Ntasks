@@ -14,10 +14,11 @@ Use the same GitHub account you sign in to Ntasks with. Ntasks accepts events fr
 
 ## What moves a task
 
-A task closed with a pull request or commit starts at **Built**. The next stage depends on what GitHub records and how the Area is configured. [Delivery stages](concepts.md#where-a-change-is)
+A task closed with a pull request or commit starts at **Built**, or at **Not pushed** when its closer says the commit is only on their machine. The next stage depends on what GitHub records and how the Area is configured. [Delivery stages](concepts.md#where-a-change-is)
 
 | On GitHub | In Ntasks |
 |---|---|
+| A commit that was not pushed arrives on a branch other than the default one, or in a pull request from a branch of the same repository | **Built** |
 | The pull request merges into the default branch, or its commit is pushed directly there | **Merged** |
 | A qualifying deployment of the merge or push passes | **Live** |
 | A merge lands in a repository selected under **Merges go live** | **Live** |
@@ -37,15 +38,16 @@ If a task closes after its pull request merged, the app checks the pull request 
 
 ## Projects without pull requests
 
-For work pushed straight to the default branch, close each task with its commit. The push moves matching tasks from Built to Merged. A passing deployment of the newest commit can move tasks from the whole push to Live. GitHub provides up to 2,048 commits per push.
+For work pushed straight to the default branch, close each task with its commit. The push moves matching tasks from Not pushed or Built to Merged. A passing deployment of the newest commit can move tasks from the whole push to Live. GitHub provides up to 2,048 commits per push.
 
-If you rebase before pushing, add a `Refs:` line to the commit message, for example `Refs: web-a1b2`. Ntasks can match the task by that line when the commit SHA changes. [Update an older app](#update-an-app-connected-earlier) to subscribe to push events.
+If you rebase before pushing, add a `Refs:` line to the commit message, for example `Refs: web-a1b2`. Ntasks can match the task by that line when the commit SHA changes. A task at Not pushed moves by that line only when the push is to the branch the task’s work named, because the line may name the task for other work. It then shows the new SHA. [Update an older app](#update-an-app-connected-earlier) to subscribe to push events.
 
 ## When a task stays at a stage
 
 | What you see | What to check |
 |---|---|
-| **Built** after a pull request merged | If the task closed with a commit from the branch, the webhook may only have the pull request and its merge commit. Close tasks with the pull request, or add a `Refs:` line to the merge commit. |
+| **Not pushed** after a push | Ntasks matches the task’s commit, or its id on a `Refs:` line in a push to the branch the task’s work named. If a rebase renamed the commit and the task named no branch, send a `built` signal with the task and its new commit. |
+| **Built** after a pull request merged | Ntasks matches the task’s pull request, its commit among those the pull request merged with, or its id on a `Refs:` line of the merge commit. It reads the merged commits through the app, so a webhook set up without the app needs one of the other two. If GitHub did not answer that read, use **Recent Deliveries** in GitHub to redeliver the `pull_request` event. |
 | **Built** after a direct push | Ntasks matches tasks closed within 28 days of the push. For a later close, send a `merged` signal for its commit. |
 | **Built** while many newer tasks are waiting | Each app check reads about 40 pull requests at most, newest waiting tasks first. Check the task’s pull request and send the result if needed. |
 | **Merged** after one of several deploy checks failed | Rerun the failed check in GitHub. A later deployment can also count when GitHub confirms the earlier merge is in the deployed commit’s history. |

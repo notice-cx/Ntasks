@@ -145,7 +145,7 @@ export interface StepsRequest {
 }
 
 export interface Delivery {
-  readonly stage: 'built' | 'merged' | 'live';
+  readonly stage: 'committed' | 'built' | 'merged' | 'live';
   readonly commit?: string | null;
   readonly pullRequest?: string | null;
   readonly mergeCommit?: string | null;

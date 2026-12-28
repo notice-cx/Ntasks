@@ -220,6 +220,7 @@ describe('an import into the task store', () => {
         close_acceptance: null,
         close_test: null,
         delivery_repository: null,
+        unpushed_commit: null,
         ...row,
       })),
       task_comments: ROWS.task_comments.map((row) => ({ pinned: 0, test: null, ...row })),
@@ -262,10 +263,13 @@ describe('an import into the task store', () => {
       task: closed,
       history,
       written,
+      found,
     } = await runInDurableObject(stub, async (instance: TaskStore) => ({
       task: await instance.tasks.getTask(PROJECT, 'acme-e1.1'),
       history: await instance.tasks.listHistory(PROJECT, 'acme-e1.1', { limit: 10 }),
       written: await instance.tasks.writeTask(PROJECT, 'acme-e1.1', { expectedVersion: 2, reopen: true }, AGENT),
+      // The search index holds what the import wrote, and follows the write after it: the task is open now.
+      found: await instance.tasks.searchTasks(PROJECT, { words: ['later'], statuses: ['open'], limit: 5, offset: 0 }),
     }));
     expect(closed).toMatchObject({
       version: 2,
@@ -281,6 +285,7 @@ describe('an import into the task store', () => {
       [2, 'created'],
     ]);
     expect(written.task).toMatchObject({ version: 3, status: 'open', close: null });
+    expect(found).toMatchObject({ total: 1, tasks: [{ id: 'acme-e1.1', status: 'open' }] });
   });
 
   it('refuses a store that already holds tasks, and changes nothing', async () => {

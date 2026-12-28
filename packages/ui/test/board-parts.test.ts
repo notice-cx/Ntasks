@@ -100,6 +100,32 @@ describe('the board groups', () => {
     expect(statusMarkFor(held, read.statuses, read.held)).toBe('blocked');
   });
 
+  it('list what a search found best match first, then what only the page matched by its own order', () => {
+    const tasks = [
+      task({ id: 'web-1', title: 'Export now', priority: 0 }),
+      task({ id: 'web-2', title: 'Plan', priority: 1 }),
+      task({ id: 'web-3', title: 'Export', priority: 3 }),
+      task({ id: 'web-4', title: 'Reexport', priority: 2 }),
+      task({ id: 'web-5', title: 'Which export?', priority: 0, labels: ['human'] }),
+      task({ id: 'web-6', title: 'Export how?', priority: 4, labels: ['human'] }),
+    ];
+    const project = { areaId: 'p-web', key: 'web', name: 'Example web app', prefix: 'web' };
+    const payload = { project: 'web', prefix: 'web', repo: '', readAt: '2026-11-06T00:00:00Z', tasks, epics: [] };
+    const reads = new Map([['web', { data: payload, error: null }]]);
+    const found = ['web-6', 'web-3', 'web-5', 'web-1', 'web-2'].map((id) => ({
+      ...tasks.find((row) => row.id === id)!,
+      project: 'web',
+    }));
+    const filters = { ...NO_FILTERS, q: 'export' };
+    const read = readBoard([project], reads, filters, found);
+    expect(read.rows.map((row) => row.id)).toEqual(['web-3', 'web-1', 'web-2', 'web-4']);
+    expect(read.inbox.map((row) => row.id)).toEqual(['web-6', 'web-5']);
+    // Until the server answers, the page's own matches keep the board's order.
+    const typed = readBoard([project], reads, filters);
+    expect(typed.rows.map((row) => row.id)).toEqual(['web-1', 'web-4', 'web-3']);
+    expect(typed.inbox.map((row) => row.id)).toEqual(['web-5', 'web-6']);
+  });
+
   it('put each row in the group its status mark names, keeping their order', () => {
     const rows = [
       task({ id: 'web-1', status: 'in_progress' }),

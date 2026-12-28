@@ -534,7 +534,7 @@ on an open task that relies on a dropped one `Relies on dropped web-h1z8`
 after a `circle-alert` icon, each id a link to its task,
 `Until 11 Nov`, an estimate when recorded on a ready task other than an epic
 from 1024 px wide, on a held task `Active 12m ago`, and on a closed task how a close where nothing shipped
-ended, or where its change is: Built, Merged or Live, and `No proof` on work
+ended, or where its change is: Not pushed, Built, Merged or Live, and `No proof` on work
 done without a commit, pull request or link) and badges,
 `RowSpacer`, then `RowActions`, the assignee's `Avatar` and `RowAge` (34 px,
 right-aligned), how long since the task last changed. In Waiting for you and
@@ -673,7 +673,8 @@ title in `text-task-title`, the form an action opened (in a Surface panel),
 for an open task each dropped task it relies on (a Surface block, one line
 each after a `circle-alert` icon in Text 3: Check:, the dropped task's title
 as a link, which this relies on, closed as won't do or no longer needed),
-how a closed task ended (with where its change is: Built, Merged or Live,
+how a closed task ended (with where its change is: Not pushed after a
+`laptop` icon, Built, Merged or Live,
 its pull request as a link and its commit, or the link that shows the work,
 or No proof), blockers or a pending choice, the next step and check
 summary when available, the description, any recorded choice, Done when,
@@ -822,13 +823,20 @@ days unless the address says `?shipped=day`.
 | Column | Holds | Order | Shows |
 |---|---|---|---|
 | In progress | tasks in progress that have yet to record a pull request, and decisions and approvals in progress | Active, then Quiet, then Stalled, each the latest activity first | 6, 3 on a phone |
-| Waiting to ship | tasks in progress with a pull request recorded on their work, closed tasks waiting for a merge, and merged tasks waiting for a deploy, whenever they closed | latest activity for tasks still in progress or latest delivery time for closed tasks, newest first | 5, 3 on a phone |
+| Waiting to ship | closed tasks whose commit is not pushed, tasks in progress with a pull request recorded on their work, closed tasks waiting for a merge, and merged tasks waiting for a deploy, whenever they closed | work that is not pushed first, in its own group, then the rest; in each, latest activity for tasks still in progress, or latest delivery time for closed tasks and the close for work that is not pushed, newest first | 5 in each group, 3 on a phone |
 | Delivered | closed tasks whose change went live, and merged tasks of an Area that does not deploy, that reached that stage in the last 24 hours or 7 days | latest stage reached first | 4, 2 on a phone |
 
-A neutral card in Waiting to ship gives the missing evidence in Text 3.
-It says Push not recorded for a commit without a pull request, Merge not
-recorded for a pull request or Deploy not recorded for merged work.
-A recorded merge or push moves a card within the column. A deploy, or a
+Work that is not pushed can be lost with the machine that holds it, so
+Waiting to ship shows it apart: a heading in Text 2 with a `laptop` icon, Not
+pushed and its count, its cards, then a Border strong line before the rest.
+The group is left out when it is empty. Each of its cards shows the commit's
+first 7 characters in place of the missing evidence.
+
+A neutral card in the rest of Waiting to ship gives the missing evidence in
+Text 3. It says Merge not recorded for a commit or a pull request, or Deploy
+not recorded for merged work.
+A recorded push moves a card out of Not pushed, and a recorded merge keeps it
+in the column of an Area that deploys. A deploy, or a
 merge in an Area that does not deploy, moves it to Delivered. The card identifies Merged or Live and
 shows the recorded pull request or commit when available.
 
@@ -836,7 +844,7 @@ A decision or an approval ships no code and has no card in the closed
 columns. A board with no card in any column shows `EmptyState`'s No tasks in
 progress or shipped this week; one the 24-hour window leaves empty stays, so
 its switch can widen it again. Agent activity includes every task in
-progress, including tasks waiting on a pull request. When the read of an Area's work waiting for a merge or a deploy fails, a banner over the board names the Area, with
+progress, including tasks waiting on a pull request. When the read of an Area's work waiting to ship fails, a banner over the board names the Area, with
 Retry, as the Tasks board does for an Area it could not read; a task the
 board read itself holds is placed by that read, never by an older read of
 waiting work. A closed card names who closed it only when the close records

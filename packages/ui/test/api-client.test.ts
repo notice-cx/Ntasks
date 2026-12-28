@@ -182,6 +182,7 @@ describe('the HTTP Tasks API client', () => {
           live: true,
           writable: upgraded,
           areas: upgraded,
+          unpushedWork: upgraded,
           operations: upgraded ? ['create'] : [],
         });
       }
@@ -199,6 +200,9 @@ describe('the HTTP Tasks API client', () => {
       expect.objectContaining({ writable: false, operations: [] }),
     ]);
     await api.board('web');
+    // An older server refuses a read that names a stage it does not know.
+    await api.delivery('web');
+    expect(taskPath).toContain('stage=built%2Cmerged');
     await api.task('web-a1b2', 'web');
     expect(capabilityRequests).toBe(1);
 
@@ -210,6 +214,8 @@ describe('the HTTP Tasks API client', () => {
       expect.objectContaining({ writable: true, operations: ['create'] }),
     ]);
     await api.board('web');
+    await api.delivery('web');
+    expect(taskPath).toContain('stage=committed%2Cbuilt%2Cmerged');
     await api.task('web-a1b2', 'web');
     expect(capabilityRequests).toBe(2);
     expect(taskPath).toBe('/api/tasks/web-a1b2?area=a-web');

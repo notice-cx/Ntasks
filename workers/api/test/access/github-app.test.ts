@@ -193,6 +193,15 @@ async function closedWithPullRequest(
   return id;
 }
 
+/** A task of `projectId` closed with a commit that is not pushed; answers its id. */
+async function closedUnpushed(owner: Browser, projectId: AreaId, commit: string): Promise<string> {
+  const { body } = await inWorkspace(owner, 'POST', '/api/tasks', { projectId, title: 'Ship the page' });
+  const id = body.id as string;
+  const proof = { projectId, reason: 'Done.', commit, pushed: false };
+  expect((await inWorkspace(owner, 'POST', `/api/tasks/${id}/close`, proof)).status).toBe(200);
+  return id;
+}
+
 const FILER: Principal = Object.freeze({
   id: 'person:filer',
   name: 'filer',
@@ -535,6 +544,62 @@ describe('the app’s deliveries', () => {
     expect((await deliver('check_run', passed(mine, 'Workers Builds: app', merge))).body).toEqual({
       moved: [{ id, stage: 'live' }],
     });
+  });
+
+  it('moves every task whose commit was in a pull request when it merged, and none whose commit had left it', async () => {
+    const owner = await connected();
+    const mine = newInstallation();
+    await deliver('installation', installation(mine, 'created', OWNER_GITHUB_ID));
+    const projectId = await createProject('Site');
+    const commits = Array.from({ length: 130 }, () => newCommit());
+    const [first, last, dropped] = [
+      await closedUnpushed(owner, projectId, commits[0]!),
+      await closedUnpushed(owner, projectId, commits.at(-1)!),
+      await closedUnpushed(owner, projectId, newCommit()),
+    ];
+    const pullRequest = `https://github.com/${REPOSITORY}/pull/45`;
+    const opened = {
+      action: 'opened',
+      installation: { id: mine },
+      pull_request: {
+        number: 45,
+        commits: commits.length + 1,
+        html_url: pullRequest,
+        head: { sha: commits.at(-1), repo: { full_name: REPOSITORY } },
+        base: { ref: 'main' },
+      },
+      repository,
+    };
+    const merge = (number: number, count: number) => {
+      const event = merged(mine, number, newCommit());
+      return { ...event, pull_request: { ...event.pull_request, number, commits: count } };
+    };
+
+    // Until it merges, a push can still take a commit out of it, so only its newest commit counts and nothing is read.
+    const reads = github.installationTokens.length;
+    expect((await deliver('pull_request', opened)).body.moved).toEqual([{ id: last, stage: 'built' }]);
+    expect(github.installationTokens).toHaveLength(reads);
+
+    // GitHub does not answer the read at the merge: the merge still moves the task that names the pull request.
+    const event = merge(45, commits.length);
+    expect((await deliver('pull_request', event)).body.moved).toEqual([{ id: last, stage: 'merged' }]);
+    expect((await taskOf(projectId, first)).delivery?.stage).toBe('committed');
+
+    // The same delivery, sent again, reads the commits it merged with.
+    github.pullCommits.set(`${REPOSITORY}#45`, commits);
+    expect((await deliver('pull_request', event)).body.moved).toEqual([
+      { id: first, stage: 'built' },
+      { id: first, stage: 'merged' },
+    ]);
+    const mergeCommit = event.pull_request.merge_commit_sha;
+    for (const id of [first, last])
+      expect((await taskOf(projectId, id)).delivery).toMatchObject({ stage: 'merged', pullRequest, mergeCommit });
+    expect((await taskOf(projectId, dropped)).delivery).toMatchObject({ stage: 'committed', pullRequest: null });
+
+    // One commit is the one its earlier events named, so nothing is read.
+    const after = github.installationTokens.length;
+    await deliver('pull_request', merge(46, 1));
+    expect(github.installationTokens).toHaveLength(after);
   });
 
   it('never moves a merge to live once a deploy check on its commit failed, whatever the others do', async () => {

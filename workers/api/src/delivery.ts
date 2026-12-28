@@ -7,6 +7,7 @@ import {
   COMMIT_SHA,
   isTaskId,
   REPOSITORY_NAME,
+  SIGNAL_STAGES,
   TaskRefused,
   type DeliveryMove,
   type DeliveryOptions,
@@ -73,21 +74,28 @@ function commitOf(value: unknown, name: string): string {
 /** The names a call gives the proof of a close as done. */
 export interface ProofNames {
   readonly commit: string;
+  readonly pushed: string;
   readonly pr: string;
   readonly link: string;
+}
+
+/** What proves a close as done, as its sender names it or a delivery starts from it. */
+export interface Proof {
+  readonly commit?: string;
+  /** False when the commit is only on the sender's machine. */
+  readonly pushed?: false;
+  readonly pullRequest?: string;
+  readonly link?: string;
 }
 
 /**
  * What a close as done records of what proves it: a commit and a pull
  * request, either of which starts the task's delivery at built where
- * closeProof says it ships code, and a link, a URL that shows work neither
- * shows. They go with a close as done alone.
+ * closeProof says it ships code, or at committed when the commit is not
+ * pushed, and a link, a URL that shows work neither shows. They go with a
+ * close as done alone.
  */
-export function shippedArgs(
-  args: Args,
-  names: ProofNames,
-  resolution: TaskResolution | undefined,
-): { readonly commit?: string; readonly pullRequest?: string; readonly link?: string } {
+export function shippedArgs(args: Args, names: ProofNames, resolution: TaskResolution | undefined): Proof {
   const commit = args[names.commit] === undefined ? undefined : commitOf(args[names.commit], names.commit);
   const pullRequest =
     args[names.pr] === undefined
@@ -99,12 +107,23 @@ export function shippedArgs(
       ? undefined
       : (httpUrl(args[names.link]) ??
         refuse(`invalid arguments: ${names.link} (an http or https URL that shows the work)`));
-  if ((commit !== undefined || pullRequest !== undefined || link !== undefined) && (resolution ?? 'done') !== 'done')
+  const pushed = args[names.pushed];
+  if (pushed !== undefined && typeof pushed !== 'boolean')
+    refuse(`invalid arguments: ${names.pushed} (false when the commit is only on your machine)`);
+  if (
+    (commit !== undefined || pushed === false || pullRequest !== undefined || link !== undefined) &&
+    (resolution ?? 'done') !== 'done'
+  )
     refuse(
-      `invalid arguments: ${names.commit}, ${names.pr} and ${names.link} show what shipped, so they go with resolution done`,
+      `invalid arguments: ${names.commit}, ${names.pushed}, ${names.pr} and ${names.link} show what shipped, so they go with resolution done`,
+    );
+  if (pushed === false && pullRequest !== undefined)
+    refuse(
+      `invalid arguments: ${names.pushed} (false goes with ${names.commit} alone: a pull request shows pushed work)`,
     );
   return {
     ...(commit === undefined ? {} : { commit }),
+    ...(pushed === false ? { pushed } : {}),
     ...(pullRequest === undefined ? {} : { pullRequest }),
     ...(link === undefined ? {} : { link }),
   };
@@ -114,8 +133,9 @@ export function shippedArgs(
  * A signal's arguments: the repository, the stage, and the pull requests
  * (URLs, or numbers in the repository), commits and tasks it names, under
  * the names its caller uses for the three lists. Naming a task by id is for
- * a change that went live where no signal reached Ntasks, such as a deploy
- * by hand; a signal that names only tasks needs no repository.
+ * a change that no signal reached Ntasks for, such as a deploy by hand or a
+ * commit rewritten before its push; a signal that names only tasks needs no
+ * repository.
  */
 export function signalArgs(
   args: Args,
@@ -127,8 +147,8 @@ export function signalArgs(
   const repository = args.repository;
   if (!(onlyTasks && repository === undefined) && (typeof repository !== 'string' || !REPOSITORY_NAME.test(repository)))
     refuse('invalid arguments: repository (owner/name, such as example/app)');
-  const stage = args.stage;
-  if (stage !== 'merged' && stage !== 'live') refuse('invalid arguments: stage (merged or live)');
+  const stage = SIGNAL_STAGES.find((name) => name === args.stage);
+  if (stage === undefined) refuse('invalid arguments: stage (built, merged or live)');
   const list = (name: string): unknown[] => {
     const value = args[name] ?? [];
     if (!Array.isArray(value) || value.length > SIGNAL_ITEMS)
@@ -145,7 +165,9 @@ export function signalArgs(
       pullRequestUrl(entry) ?? refuse(`invalid arguments: ${at} (a pull request's URL, or its number in repository)`)
     );
   });
-  const commits = list(names.commits).map((entry, index) => commitOf(entry, `${names.commits}[${index}]`));
+  const commits = [
+    ...new Set(list(names.commits).map((entry, index) => commitOf(entry, `${names.commits}[${index}]`))),
+  ];
   const tasks =
     names.tasks === undefined
       ? []
@@ -161,9 +183,13 @@ export function signalArgs(
   return {
     stage,
     pullRequests: [...new Set(pullRequests)],
-    commits: [...new Set(commits)],
+    commits,
     ...(typeof repository === 'string' ? { repository: repository.toLowerCase() } : {}),
     ...(tasks.length === 0 ? {} : { taskIds: [...new Set(tasks)] }),
+    // The one commit a sender names with the tasks it was pushed for is theirs, whatever name they closed with.
+    ...(stage === 'built' && commits.length === 1 && tasks.length > 0
+      ? { taskCommits: Object.fromEntries(tasks.map((task) => [task, commits[0]!])) }
+      : {}),
   } satisfies DeliverySignal;
 }
 
@@ -195,17 +221,22 @@ const SHIPS_NO_CODE: ReadonlySet<TaskType> = new Set(['decision', 'gate']);
  * request either names becomes the close's link when it names none. A close
  * that names a link, and neither a commit nor a pull request, shows its work
  * by that link, so the work details' commit and pull request start no
- * delivery either. Any other close records the commit and pull request it
- * names or its holder recorded (shippedWith), and its link.
+ * delivery either. A close that says its commit is not pushed records that
+ * commit, the one it names or its holder recorded, and leaves out the work
+ * details' pull request, whose merge would not bring the commit in. Any other
+ * close records the commit and pull request it names or its holder recorded
+ * (shippedWith), and its link.
  */
-export function closeProof(
-  given: { readonly commit?: string; readonly pullRequest?: string; readonly link?: string },
-  type: TaskType,
-  work: TaskWork,
-): { readonly commit?: string; readonly pullRequest?: string; readonly link?: string } {
+export function closeProof(given: Proof, type: TaskType, work: TaskWork): Proof {
   if (SHIPS_NO_CODE.has(type)) {
     const link = given.link ?? given.pullRequest;
     return link === undefined ? {} : { link };
+  }
+  if (given.pushed === false) {
+    const { commit } = shippedWith(given, work);
+    if (commit === undefined)
+      refuse('invalid arguments: pushed (false says a commit is only on your machine: name it in commit)');
+    return { commit, pushed: false, ...(given.link === undefined ? {} : { link: given.link }) };
   }
   if (given.link !== undefined && given.commit === undefined && given.pullRequest === undefined) {
     return { link: given.link };

@@ -59,6 +59,7 @@ export function changeWords(change: TaskChange, before?: Pick<LiveTask, 'work'> 
   if (delivery !== null) {
     const pr = text(delivery.pullRequest);
     const what = pr === null ? 'it' : pullRequestLabel(pr);
+    if (delivery.stage === 'built') return `pushed ${what}`;
     if (delivery.stage === 'merged') return `merged ${what}`;
     if (delivery.stage === 'live') return `deployed ${what}`;
   }

@@ -2,7 +2,7 @@
  * The Live page's board: work in progress, waiting to ship or delivered, in
  * three columns. Between two reads a card travels to its new column.
  */
-import { GitMerge, GitPullRequest } from 'lucide-react';
+import { GitMerge, GitPullRequest, Laptop } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { AreaIcon } from '../../components/AreaIcon';
@@ -147,9 +147,10 @@ function Column({
   end: ReactNode;
 }) {
   const label = STAGE_LABELS[stage];
-  const [all, setAll] = useState(false);
-  const visible = all ? tasks : tasks.slice(0, shown);
-  const more = tasks.length - visible.length;
+  // Work that exists only on the machine that made it can be lost, so it never waits under the rest's Show more.
+  const unpushed = tasks.filter((task) => task.delivery?.stage === 'committed');
+  const rest = unpushed.length === 0 ? tasks : tasks.filter((task) => task.delivery?.stage !== 'committed');
+  const cards = { stage, shown, nowMs, recent, projects };
   return (
     <section
       aria-label={label}
@@ -165,6 +166,46 @@ function Column({
         {end}
       </div>
       {tasks.length === 0 ? <p className="px-1 pb-1 text-meta text-ink-3">None</p> : null}
+      {unpushed.length > 0 ? (
+        <section
+          aria-label={stageLabel('committed')}
+          data-live-unpushed=""
+          className={cn('flex min-w-0 flex-col gap-2', rest.length > 0 && 'border-b border-border-strong pb-3 mb-1')}
+        >
+          <h3 className="flex items-center gap-2 px-1 text-label font-medium text-ink-2">
+            <Laptop aria-hidden size={14} className="shrink-0" />
+            {stageLabel('committed')}
+            <span className="nums text-ink-3">{formatInt(unpushed.length)}</span>
+          </h3>
+          <Cards tasks={unpushed} {...cards} />
+        </section>
+      ) : null}
+      <Cards tasks={rest} {...cards} />
+    </section>
+  );
+}
+
+/** A column's cards, the first `shown` of them until someone asks for the rest. */
+function Cards({
+  tasks,
+  stage,
+  shown,
+  nowMs,
+  recent,
+  projects,
+}: {
+  tasks: readonly BoardTask[];
+  stage: Stage;
+  shown: number;
+  nowMs: number;
+  recent: ReadonlyMap<string, RecentChange>;
+  projects: ReadonlyMap<string, BoardArea>;
+}) {
+  const [all, setAll] = useState(false);
+  const visible = all ? tasks : tasks.slice(0, shown);
+  const more = tasks.length - visible.length;
+  return (
+    <>
       {visible.map((task) => (
         <Card
           key={task.id}
@@ -187,7 +228,7 @@ function Column({
           Show {formatInt(more)} more
         </Button>
       ) : null}
-    </section>
+    </>
   );
 }
 
@@ -239,6 +280,8 @@ function Card({
         />
       </>
     );
+  } else if (delivery?.stage === 'committed' && delivery.commit) {
+    context = <code className="font-mono">{delivery.commit.slice(0, 7)}</code>;
   } else if (stage === 'shipping') context = <span>{shippingStep(task)}</span>;
   else if (next) context = <span className="truncate">Next: {next}</span>;
   return (
@@ -311,7 +354,9 @@ function Card({
           ) : null}
           {age === null ? null : (
             <time className="nums shrink-0" dateTime={at ?? undefined}>
-              <span className="sr-only">{held ? 'Last activity ' : 'Delivery recorded '}</span>
+              <span className="sr-only">
+                {held ? 'Last activity ' : delivery?.stage === 'committed' ? 'Closed ' : 'Delivery recorded '}
+              </span>
               {formatAge(age)}
             </time>
           )}
@@ -321,14 +366,11 @@ function Card({
   );
 }
 
-/**
- * The next delivery report a waiting card lacks: a merge, a push for a
- * commit without a PR, or a deploy.
- */
+/** The next delivery report a waiting card lacks: a merge or a deploy. */
 function shippingStep(task: BoardTask): string {
-  if (task.status === 'in_progress') return 'Merge not recorded';
-  if (task.delivery?.stage !== 'built') return 'Deploy not recorded';
-  return task.delivery.pullRequest === null ? 'Push not recorded' : 'Merge not recorded';
+  return task.status === 'in_progress' || task.delivery?.stage === 'built'
+    ? 'Merge not recorded'
+    : 'Deploy not recorded';
 }
 
 /** How long a change's label stays on its card. */

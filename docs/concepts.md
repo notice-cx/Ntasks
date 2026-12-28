@@ -472,14 +472,17 @@ A task closed as done with a commit or a pull request has a **delivery**: the
 stage its change has reached. A decision or an approval ships no code, so it
 has none, and neither does a task closed with only a link.
 
-- **Built** when the task closes.
+- **Not pushed** when its closer says the commit is only on the machine that
+  made it.
+- **Built** when the task closes with a commit that is pushed, or a pull
+  request, and once a commit that was not pushed is.
 - **Merged** once the change is on the default branch: its pull request
   merged, or its commit pushed there.
 - **Live** once a deploy ships it.
 
 The workspace's [GitHub App](github.md), a GitHub webhook, the repository's
-automation, or the agent that merges or deploys, sends a signal naming the pull requests or commits that merged or
-went live, and the tasks that carry them move to that stage. A task only moves forward. An Area whose changes do not go live by a deploy, such as a library, stops at
+automation, or the agent that pushes, merges or deploys, sends a signal naming the pull requests or commits that
+were pushed, merged or went live, and the tasks that carry them move to that stage. A task only moves forward. An Area whose changes do not go live by a deploy, such as a library, stops at
 merged; the Area's owner says which kind it is, or a deploy that GitHub
 reports for one of its tasks says it the first time. In an Area whose
 repositories differ, an owner says a repository with no deploy has its
@@ -490,7 +493,8 @@ or `report_delivery` naming the task. In an Area without deploys the action
 reads **Mark as merged**.
 
 In the web app, **Activity → Live → Waiting to ship** shows work waiting
-for a merge or deploy. An explicit request for someone to approve a merge
+for a merge or deploy, with the work that is not pushed in a group of its own
+at the top. An explicit request for someone to approve a merge
 also appears in **Waiting for you** until they answer.
 [API](api.md#delivery) gives the rules.
 

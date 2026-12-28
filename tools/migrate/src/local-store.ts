@@ -34,7 +34,8 @@ export interface LocalStore {
   migrations(): string[];
   /** The bytes the database takes. */
   size(): number;
-  /** At most how many rows the store writes to hold these, as Cloudflare counts them: each row and each index entry. */
+  /** At most how many rows the store writes to hold these, as Cloudflare counts them: each row, each index entry and
+   * each task's search entry. */
   rowsWrittenAtMost(): number;
   close(): void;
   /** The database itself, for tests that change it behind the import. */
@@ -160,7 +161,8 @@ export async function openLocalStore(file: string, options: { readonly create: b
           .get(table) as { indexes: number };
         total += rows * (1 + indexes);
       }
-      return total;
+      const { entries } = db.prepare('SELECT COUNT(*) AS entries FROM tasks').get() as { entries: number };
+      return total + entries;
     },
     close() {
       db.close();

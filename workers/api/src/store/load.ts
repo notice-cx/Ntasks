@@ -19,6 +19,7 @@ import {
   type BackupTable,
 } from '@ntasks/domain';
 import { pauseRestoredRules } from './import.ts';
+import { indexOnce } from './search-index.ts';
 import type { Meter } from './sqlite.ts';
 
 /** The most rows one page holds. A page's request body holds at most 1 MB (docs/api.md). */
@@ -229,23 +230,27 @@ export function commitLoad(
       let rows = 0;
       let read = 0;
       let written = 0;
-      let statements = BACKUP_TABLES.length;
-      for (const name of BACKUP_TABLES) {
-        const columns = backupColumns(name);
-        const cursor = storage.sql.exec(
-          `INSERT INTO ${name} (${columns.join(', ')})
-           SELECT ${columns.map((column) => `json_extract(r.value, '$.${column}')`).join(', ')}
-           FROM store_load_pages p, json_each(p.rows) r
-           WHERE p.load_id = ? AND p.table_name = ?
-           ORDER BY p.page, r.key`,
-          id,
-          name,
-        );
-        cursor.toArray();
-        rows += staged.get(name) ?? 0;
-        read += cursor.rowsRead;
-        written += cursor.rowsWritten;
-      }
+      let statements = BACKUP_TABLES.length + 1;
+      const indexed = indexOnce(storage, () => {
+        for (const name of BACKUP_TABLES) {
+          const columns = backupColumns(name);
+          const cursor = storage.sql.exec(
+            `INSERT INTO ${name} (${columns.join(', ')})
+             SELECT ${columns.map((column) => `json_extract(r.value, '$.${column}')`).join(', ')}
+             FROM store_load_pages p, json_each(p.rows) r
+             WHERE p.load_id = ? AND p.table_name = ?
+             ORDER BY p.page, r.key`,
+            id,
+            name,
+          );
+          cursor.toArray();
+          rows += staged.get(name) ?? 0;
+          read += cursor.rowsRead;
+          written += cursor.rowsWritten;
+        }
+      });
+      read += indexed.rowsRead;
+      written += indexed.rowsWritten;
       if (staged.has('rules')) {
         const safe = pauseRestoredRules(storage);
         read += safe.rowsRead;

@@ -542,6 +542,27 @@ describe("the board's search", () => {
     await waitFor(() => expect(rowIds(document.body)).toEqual(['docs-m2v7']));
   });
 
+  it('lists the best match first in each group, unless the address names a sort', async () => {
+    const api = createFixtureTasksApi();
+    const open = api.state.tasks.find((task) => task.id === 'web-b2r6')!;
+    const base = { ...open, status: 'open', labels: [], dependencies: [], parent: null, assignee: null, ready: true };
+    api.state.tasks.push(
+      { ...base, id: 'web-q1', title: 'Check the sitemap', description: 'Lists each quokka page.', priority: 0 },
+      { ...base, id: 'web-q2', title: 'Draw the quokka', description: '', priority: 3 },
+      { ...base, id: 'web-q3', title: 'Feed it', description: 'Quokka food.', labels: ['ntasks:next'], priority: 0 },
+      { ...base, id: 'web-q4', title: 'Name the quokka', description: '', labels: ['ntasks:next'], priority: 3 },
+    );
+    const { unmount } = renderApp('/tasks', api);
+    await group('Open');
+    search('quokka');
+    await waitFor(async () => expect(rowIds(await group('Open'))).toEqual(['web-q2', 'web-q1']));
+    expect(rowIds(await group('Next'))).toEqual(['web-q4', 'web-q3']);
+    unmount();
+
+    renderApp('/tasks?q=quokka&sort=priority', api);
+    await waitFor(async () => expect(rowIds(await group('Open'))).toEqual(['web-q1', 'web-q2']));
+  });
+
   it('finds by its id a task closed before the board’s week, and opens Done to show it', async () => {
     const api = createFixtureTasksApi();
     const closed = api.state.tasks.find((task) => task.id === 'web-h1z8')!;

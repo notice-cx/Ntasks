@@ -36,6 +36,7 @@ import {
   type ChangePage,
   type ClosedChildrenPage,
   type ReadyTaskPageQuery,
+  type SearchQuery,
   type CustomField,
   type DecisionImpactPage,
   type DecisionImpactQuery,
@@ -84,6 +85,8 @@ import {
   toTask,
   toWin,
   toWork,
+  DELIVERY_COMMIT,
+  DELIVERY_STAGE,
   type ClosedSiblingRow,
   type CommentRow,
   type EpicRow,
@@ -104,6 +107,7 @@ import type { Goals } from './goals.ts';
 import { currentFollowUp, decisionReview } from './maintenance.ts';
 import { readHome } from './home.ts';
 import { hasOpenRequest, ownerOf, requestKind, standsAlone } from './part-of.ts';
+import { closedScopes, foundBy, OPEN_SCOPE, searchQueries } from './search.ts';
 
 /** An Area's row with the times its light and dark icons were read, as `AreaRow` holds it. */
 const AREA_SELECT = `SELECT p.*, i.read_at AS icon_at, d.read_at AS dark_icon_at FROM areas p
@@ -367,14 +371,19 @@ const TASK_PLANNING = `(
 )`;
 
 /** The index a read of closed tasks reaches them through. */
-type ClosedIndex = 'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_closed_by_parent';
+type ClosedIndex =
+  'tasks_by_area_closed' | 'tasks_by_area_stage' | 'tasks_by_unpushed_commit' | 'tasks_closed_by_parent';
+
+/** A list's columns. Without links, each task's external links are an empty list, unread. */
+function listColumns(links: boolean): string {
+  return links ? TASK_COLUMNS : `${COLUMNS_WITHOUT_LINKS}, '[]' AS external_links_json`;
+}
 
 /** Tasks in scope, for lists. A read of closed tasks reaches them through
- * the index for its close date, stage or parent.
- * Without links, each task's external links are an empty list, unread. */
+ * the index for its close date, stage or parent. */
 function tasksIn(scope: Scope, index: ClosedIndex | null, links = true): string {
   return `WITH RECURSIVE ${blockedIn(scope)}
-SELECT ${links ? TASK_COLUMNS : `${COLUMNS_WITHOUT_LINKS}, '[]' AS external_links_json`}
+SELECT ${listColumns(links)}
 FROM tasks t${index === null ? '' : ` INDEXED BY ${index}`} LEFT JOIN tasks p ON p.id = t.parent_id
 WHERE ${inScope('t.area_id', scope)}`;
 }
@@ -496,11 +505,6 @@ export function byUrgency(a: Task, b: Task): number {
   );
 }
 
-/** The text a word search looks in: id, title, description, acceptance and
- * labels, in lower case. SQLite's lower() folds ASCII letters only. */
-const SEARCHED_TEXT = `lower(t.id || char(10) || t.title || char(10) || t.description || char(10) || t.acceptance || char(10)
-  || coalesce((SELECT group_concat(l.label, char(10)) FROM task_labels l WHERE l.task_id = t.id), ''))`;
-
 /** Orders text newest or largest first. */
 function compareDesc(a: string, b: string): number {
   return a < b ? 1 : a > b ? -1 : 0;
@@ -529,11 +533,31 @@ function statusList(statuses: readonly string[]): string {
   return `(${statuses.map((status) => `'${status}'`).join(', ')})`;
 }
 
-/** Stages of delivery, written into the statement as statusList writes statuses. */
-function stageList(stages: unknown): string {
+/** What a read of closed tasks by stage selects on, and the index that reaches them in an Area. */
+interface StageRead {
+  readonly where: string;
+  readonly index: ClosedIndex;
+}
+
+/** The reads that find the tasks at these stages: a commit that is not pushed has its own column and index. The
+ * stages are written into the statement as statusList writes statuses. */
+function stageReads(stages: unknown): StageRead[] {
   if (!Array.isArray(stages) || stages.length === 0 || !stages.every(isDeliveryStage))
-    invalid('stages must be stages of delivery: built, merged or live');
-  return `(${stages.map((stage) => `'${stage}'`).join(', ')})`;
+    invalid('stages must be stages of delivery: committed, built, merged or live');
+  const pushed = stages.filter((stage) => stage !== 'committed');
+  return [
+    ...(pushed.length === stages.length
+      ? []
+      : [{ where: 't.unpushed_commit IS NOT NULL', index: 'tasks_by_unpushed_commit' } as const]),
+    ...(pushed.length === 0
+      ? []
+      : [
+          {
+            where: `t.delivery_stage IN (${pushed.map((stage) => `'${stage}'`).join(', ')})`,
+            index: 'tasks_by_area_stage',
+          } as const,
+        ]),
+  ];
 }
 
 /** A query under construction: its WHERE clauses and its values, numbered after ?1 and ?2. */
@@ -549,7 +573,19 @@ class Query {
   }
 }
 
-/** The clauses for the filters lists share. */
+/** Whether a list is a search, which finds the tasks holding its words first and then filters them (searchTasks). */
+function isSearch<Q extends TaskFilters>(query: Q): query is Q & { readonly words: readonly string[] } {
+  return query.words !== undefined && query.words.length > 0;
+}
+
+/** Refuses a page no list answers. */
+function checkPage(limit: number, offset: number): void {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > TASK_LIMITS.page)
+    invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
+  if (!Number.isSafeInteger(offset) || offset < 0) invalid('offset must be a non-negative whole number');
+}
+
+/** The clauses for the filters lists share, all but the words of a search. */
 function filter(statement: Query, query: TaskFilters): void {
   const { where } = statement;
   if (query.ready === true) where.push(READY);
@@ -567,20 +603,12 @@ function filter(statement: Query, query: TaskFilters): void {
   if (query.changedIn !== undefined)
     where.push(`EXISTS (SELECT 1 FROM task_events e INDEXED BY task_events_by_session
       WHERE e.task_id = t.id AND e.session = ${statement.param(query.changedIn)})`);
-  // Labels and words each travel as one JSON array, because a statement binds
-  // at most 100 values; a task must carry every label and hold every word.
+  // Labels travel as one JSON array, because a statement binds at most 100
+  // values; a task must carry every label.
   if (query.labels !== undefined && query.labels.length > 0) {
     if (!query.labels.every((label) => typeof label === 'string')) invalid('labels must be text');
     where.push(`NOT EXISTS (SELECT 1 FROM json_each(${statement.param(JSON.stringify(query.labels))}) wanted
       WHERE NOT EXISTS (SELECT 1 FROM task_labels l WHERE l.task_id = t.id AND l.label = wanted.value))`);
-  }
-  if (query.words !== undefined && query.words.length > 0) {
-    if (!query.words.every((word) => typeof word === 'string' && word.trim() !== ''))
-      invalid('words must be non-empty text');
-    const words = JSON.stringify(query.words.map((word) => word.toLowerCase()));
-    where.push(
-      `NOT EXISTS (SELECT 1 FROM json_each(${statement.param(words)}) word WHERE instr(${SEARCHED_TEXT}, word.value) = 0)`,
-    );
   }
   if (query.types !== undefined) {
     if (!query.types.every(isTaskType)) invalid('types must be task types');
@@ -812,7 +840,8 @@ export class Reads {
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.await_type, t.status, t.priority, t.assignee, t.assignee_model,
       t.created_at, t.started_at, t.updated_at, t.closed_at, t.closed_by, t.closed_model, t.delivery_pull_request,
-      t.delivery_commit, t.delivery_merge_commit, t.delivery_stage, t.merged_at, t.live_at`;
+      ${DELIVERY_COMMIT} AS delivery_commit, t.delivery_merge_commit, ${DELIVERY_STAGE} AS delivery_stage,
+      t.merged_at, t.live_at`;
     const { results } = await this.#db
       .prepare(
         `SELECT ${columns} FROM json_each(?1) wanted CROSS JOIN tasks t INDEXED BY tasks_by_area_status
@@ -845,8 +874,8 @@ export class Reads {
     if (areaIds.length === 0) return { items: [], shippedBefore: false };
     if (!areaIds.every((id) => typeof id === 'string')) invalid('areaIds must be Area IDs');
     const columns = `t.id, t.area_id, t.type, t.title, t.status, t.resolution, t.closed_at, t.closed_by,
-      t.closed_model, t.choice, t.delivery_pull_request, t.delivery_commit, t.delivery_merge_commit,
-      t.delivery_stage, t.merged_at, t.live_at`;
+      t.closed_model, t.choice, t.delivery_pull_request, ${DELIVERY_COMMIT} AS delivery_commit,
+      t.delivery_merge_commit, ${DELIVERY_STAGE} AS delivery_stage, t.merged_at, t.live_at`;
     const winColumns = `${columns}, NULL AS close_reason, NULL AS close_link, NULL AS close_test`;
     const answered = `(t.choice IS NOT NULL AND json_extract(t.choice, '$.at') >= ?2 AND json_extract(t.choice, '$.at') < ?3)`;
     const shipped = 'coalesce(t.merged_at, t.live_at)';
@@ -1036,27 +1065,28 @@ export class Reads {
   }
 
   /** A board's tasks: the open ones in full and the closed ones from a date,
-   * as two statements in one round trip. */
-  async listBoard(areaId: AreaId | null, query: BoardQuery): Promise<Task[]> {
+   * as two statements in one round trip, most urgent first. A search answers
+   * every match, best first. */
+  async listBoard(areaId: AreaId | null, query: BoardQuery): Promise<readonly Task[]> {
+    if (isSearch(query)) return (await this.searchTasks(areaId, { ...query, limit: null, offset: 0 })).tasks;
     const scope: Scope = areaId === null ? 'every' : 'area';
     const now = this.#now();
     const statements: Statement[] = [];
-    const add = (statuses: readonly string[], closedSince: string | null | undefined, stages?: string) => {
+    const add = (statuses: readonly string[], closedSince: string | null | undefined, stage?: StageRead) => {
       const statement = new Query(areaId, now);
       let index: ClosedIndex | null = null;
-      if (closedSince === undefined && stages === undefined)
-        statement.where.push(`t.status IN ${statusList(statuses)}`);
+      if (closedSince === undefined && stage === undefined) statement.where.push(`t.status IN ${statusList(statuses)}`);
       // Only a closed task has a closed_at or a stage (the schema checks it), so either reads closed tasks alone.
       if (typeof closedSince === 'string') {
         index = 'tasks_by_area_closed';
         statement.where.push(`t.closed_at >= ${statement.param(instant(closedSince, 'closedSince'))}`);
       } else if (closedSince === null) {
-        if (stages === undefined) index = 'tasks_by_area_closed';
+        if (stage === undefined) index = 'tasks_by_area_closed';
         statement.where.push('t.closed_at IS NOT NULL');
       }
-      if (stages !== undefined) {
-        index ??= 'tasks_by_area_stage';
-        statement.where.push(`t.delivery_stage IN ${stages}`);
+      if (stage !== undefined) {
+        index ??= stage.index;
+        statement.where.push(stage.where);
       }
       if (query.parentId !== undefined && index !== null) {
         index = 'tasks_closed_by_parent';
@@ -1071,8 +1101,8 @@ export class Reads {
       invalid('a board reads closed tasks through closedSince');
     if (query.stages !== undefined) {
       // No open task has a stage, and no closed task is ready.
-      const stages = stageList(query.stages);
-      if (query.ready !== true) add([], query.closedSince, stages);
+      const reads = stageReads(query.stages);
+      if (query.ready !== true) for (const stage of reads) add([], query.closedSince, stage);
     } else {
       if (query.statuses.length > 0) add(query.statuses, undefined);
       if (query.closedSince !== undefined && query.ready !== true) add([], query.closedSince);
@@ -1087,9 +1117,8 @@ export class Reads {
     areaScope: AreaId | readonly AreaId[] | null,
     query: ReadyTaskPageQuery,
   ): Promise<{ tasks: Task[]; total: number }> {
-    if (!Number.isSafeInteger(query.limit) || query.limit < 1 || query.limit > TASK_LIMITS.page)
-      invalid(`limit must be a whole number from 1 to ${TASK_LIMITS.page}`);
-    if (!Number.isSafeInteger(query.offset) || query.offset < 0) invalid('offset must be a non-negative whole number');
+    if (isSearch(query)) return this.searchTasks(areaScope, { ...query, ready: true, statuses: ['open'] });
+    checkPage(query.limit, query.offset);
     if (Array.isArray(areaScope) && areaScope.length === 0) return { tasks: [], total: 0 };
     const scope: Scope = areaScope === null ? 'every' : typeof areaScope === 'string' ? 'area' : 'selected';
     const statement = new Query(
@@ -1122,6 +1151,83 @@ export class Reads {
          SELECT counts.total, t.*, 1 AS ready, ${TASK_FACTS}, ${EXTERNAL_LINKS} AS external_links_json
          FROM counts LEFT JOIN page ON 1 LEFT JOIN tasks t ON t.id = page.id
          ORDER BY page.next_work DESC, page.priority, page.created_at, page.id`,
+      )
+      .bind(...statement.args)
+      .all<(TaskRow & { total: number }) | { id: null; total: number }>();
+    return { tasks: results.flatMap((row) => (row.id === null ? [] : [toTask(row)])), total: results[0]?.total ?? 0 };
+  }
+
+  /**
+   * The tasks that hold every word of a search, best match first, then most
+   * urgent, then oldest. The index finds the matches (search.ts); each is
+   * then filtered on its own row, and only the page's tasks are read in full.
+   */
+  async searchTasks(
+    areaScope: AreaId | readonly AreaId[] | null,
+    query: SearchQuery,
+  ): Promise<{ tasks: Task[]; total: number }> {
+    const nothing = { tasks: [], total: 0 };
+    if (query.limit !== null) checkPage(query.limit, query.offset);
+    if (!query.words.every((word) => typeof word === 'string' && word.trim() !== ''))
+      invalid('words must be non-empty text');
+    if ((query.statuses as readonly string[]).includes('closed'))
+      invalid('a search reads closed tasks through closedSince');
+    if (Array.isArray(areaScope) && areaScope.length === 0) return nothing;
+    const scope: Scope = areaScope === null ? 'every' : typeof areaScope === 'string' ? 'area' : 'selected';
+    const now = this.#now();
+    const statement = new Query(
+      areaScope === null || typeof areaScope === 'string' ? areaScope : JSON.stringify(areaScope),
+      now,
+    );
+    // The scope words narrow what the index answers; these clauses decide it, on each task's own row.
+    const scopes: string[] = [];
+    const states: string[] = [];
+    if (query.stages === undefined && query.statuses.length > 0) {
+      scopes.push(OPEN_SCOPE);
+      states.push(`t.status IN ${statusList(query.statuses)}`);
+    }
+    // No closed task is ready.
+    if ((query.closedSince !== undefined || query.stages !== undefined) && query.ready !== true) {
+      const since = typeof query.closedSince === 'string' ? instant(query.closedSince, 'closedSince') : null;
+      const closed = [since === null ? 't.closed_at IS NOT NULL' : `t.closed_at >= ${statement.param(since)}`];
+      if (query.stages !== undefined)
+        closed.push(
+          `(${stageReads(query.stages)
+            .map(({ where }) => where)
+            .join(' OR ')})`,
+        );
+      scopes.push(...closedScopes(since, now));
+      states.push(`(${closed.join(' AND ')})`);
+    }
+    const searches = searchQueries(query.words, scopes);
+    if (states.length === 0 || searches === null) return nothing;
+    const params = searches.map((search) => statement.param(search));
+    const found = foundBy(params, scope === 'every' ? null : inScope('id', scope));
+    statement.where.push(`(${states.join(' OR ')})`);
+    if (query.standalone === true) statement.where.push(standsAlone('t'));
+    filter(statement, query);
+    const limit = statement.param(query.limit ?? -1);
+    const offset = statement.param(query.offset);
+    // A filter by readiness needs to know which matches are blocked; otherwise only the page's tasks show it.
+    const wanted =
+      query.ready === undefined
+        ? 'SELECT id FROM page'
+        : 'SELECT t.id FROM found CROSS JOIN tasks t ON t.rowid = found.doc';
+    const { results } = await this.#db
+      .prepare(
+        `WITH RECURSIVE ${found},
+         wanted(id) AS (${wanted}),
+         ${blockedAmong('wanted', undefined, scope)},
+         matched AS MATERIALIZED (
+           SELECT t.id, t.priority, t.created_at, found.place
+           FROM found CROSS JOIN tasks t ON t.rowid = found.doc LEFT JOIN tasks p ON p.id = t.parent_id
+           WHERE ${inScope('t.area_id', scope)} AND ${statement.where.join(' AND ')}
+         ), page AS MATERIALIZED (
+           SELECT * FROM matched ORDER BY place, priority, created_at, id LIMIT ${limit} OFFSET ${offset}
+         ), counts AS (SELECT count(*) AS total FROM matched)
+         SELECT counts.total, ${listColumns(query.withoutExternalLinks !== true)}
+         FROM counts LEFT JOIN page ON 1 LEFT JOIN tasks t ON t.id = page.id LEFT JOIN tasks p ON p.id = t.parent_id
+         ORDER BY page.place, page.priority, page.created_at, page.id`,
       )
       .bind(...statement.args)
       .all<(TaskRow & { total: number }) | { id: null; total: number }>();
@@ -1677,7 +1783,8 @@ export class Reads {
            (SELECT count(*) ${closedFrom}) AS closed_total,
            (SELECT json_group_array(json_object('id', id, 'title', title, 'resolution', resolution,
                'closed_at', closed_at, 'closed_by', closed_by, 'close_reason', close_reason,
-               'delivery_commit', delivery_commit, 'delivery_pull_request', delivery_pull_request,
+               'delivery_commit', delivery_commit, 'unpushed_commit', unpushed_commit,
+               'delivery_pull_request', delivery_pull_request,
                'close_link', close_link))
               FROM (SELECT s.* ${closedFrom} ORDER BY s.closed_at DESC, s.id LIMIT ?4)) AS closed_json
          FROM tasks t CROSS JOIN tasks p ON p.id = t.parent_id

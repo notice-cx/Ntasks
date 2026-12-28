@@ -128,9 +128,11 @@ test('every later migration applies to a store that holds rows, and keeps them',
   assert.deepEqual(rowsOf('projects'), []);
 
   for (const [table, rows] of Object.entries(before)) {
-    const expected = rows.map(({ project_id, ...held }) =>
-      project_id === undefined ? held : { ...held, area_id: project_id },
-    );
+    const expected = rows.map(({ project_id, ...held }) => ({
+      ...held,
+      ...(project_id === undefined ? {} : { area_id: project_id }),
+      ...(table === 'tasks' ? { unpushed_commit: null } : {}),
+    }));
     assert.deepEqual(
       rowsOf(renames.get(table) ?? table).map((row) => ({ ...row })),
       expected,
@@ -524,5 +526,195 @@ test('a store that holds delivered tasks lists their repositories, each with its
     'a name that is not in lowercase',
   );
   assert.throws(() => insert(db, 'repositories', { name: 'example/site' }), /UNIQUE|PRIMARY KEY/u, 'a second row');
+  db.close();
+});
+
+test('a store that holds tasks keeps every row, index and trigger when a close can name a commit that is not pushed', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  const index = ALL_FILES.indexOf('0025_unpushed_commits.sql');
+  assert.ok(index > 0, 'the unpushed commits migration is among the files');
+  migrated(db, ALL_FILES.slice(0, 1));
+  heldRows(db);
+  migrated(db, ALL_FILES.slice(1, index));
+
+  // Every table holds a row, so a change that lost some would show: the tables that point to a task most of all, since
+  // some of them delete their rows with it.
+  const closed = (id: string, fields: Row = {}) =>
+    insert(db, 'tasks', {
+      id,
+      area_id: 'p1',
+      type: 'task',
+      status: 'closed',
+      priority: 2,
+      title: `Task ${id}`,
+      resolution: 'done',
+      closed_at: LATER,
+      created_at: AT,
+      updated_at: LATER,
+      ...fields,
+    });
+  const pull = 'https://github.com/example/site/pull/';
+  closed('web-d1', { delivery_stage: 'built', delivery_commit: 'abcdef1', built_at: LATER });
+  closed('web-d2', {
+    delivery_stage: 'merged',
+    delivery_pull_request: `${pull}2`,
+    delivery_merge_commit: 'abcdef2',
+    delivery_repository: 'example/site',
+    built_at: LATER,
+    merged_at: LATER,
+  });
+  closed('web-d3', { delivery_stage: 'live', delivery_pull_request: `${pull}3`, built_at: LATER, live_at: LATER });
+  closed('web-d4', { close_link: 'https://example.com/report' });
+  insert(db, 'task_aliases', { alias: 'old-a1', task_id: 'web-a1' });
+  db.exec(`INSERT INTO area_icons (area_id, scheme, source_url, content_type, bytes, read_at)
+    VALUES ('p1', 'light', 'https://example.com/icon.png', 'image/png', X'0102', '${AT}')`);
+  insert(db, 'pushed_commits', {
+    commit_sha: 'abcdef2',
+    repository: 'example/site',
+    head: 'abcdef2',
+    pushed_at: LATER,
+  });
+  insert(db, 'projects', { root_task_id: 'web-a1' });
+  const criterion = {
+    goal_id: 'g1',
+    criterion_version: 1,
+    version: 1,
+    measure: 'Sign-ups',
+    population: 'New visitors',
+    unit: 'people',
+    comparison: 'gte',
+    target: 10,
+    actor: 'owner',
+    recorded_at: AT,
+  };
+  db.exec('BEGIN');
+  insert(db, 'goals', {
+    id: 'g1',
+    area_id: 'p1',
+    title: 'More sign-ups',
+    version: 1,
+    criterion_version: 1,
+    created_at: AT,
+    updated_at: AT,
+  });
+  insert(db, 'goal_criteria', criterion);
+  db.exec('COMMIT');
+  db.exec(`UPDATE goals SET version = 2, updated_at = '${LATER}' WHERE id = 'g1'`);
+  insert(db, 'goal_observations', {
+    goal_id: 'g1',
+    version: 2,
+    criterion_version: 1,
+    value: 4,
+    source: 'https://example.com/report',
+    observed_at: LATER,
+    actor: 'owner',
+    recorded_at: LATER,
+  });
+  insert(db, 'goal_placements', { root_task_id: 'web-a1', goal_id: 'g1' });
+  insert(db, 'maintenance_reviews', { area_id: 'p1', decision_event_seq: 1 });
+  insert(db, 'rules', {
+    id: 1,
+    version: 1,
+    status: 'active',
+    action: 'guidance',
+    task_id: 'web-b2',
+    area_ids: '["p1"]',
+    definition: '{"effect":"ask"}',
+  });
+  insert(db, 'rule_events', { rule_id: 1, version: 1, kind: 'created', actor: 'owner', at: AT, detail: 'Filed.' });
+  insert(db, 'review_times', {
+    person: 'person:1',
+    task_id: 'web-a1.1',
+    at: LATER,
+    proposal_version: '0'.repeat(32),
+    priority: 2,
+    set_at: AT,
+  });
+  insert(db, 'store_loads', { id: 'waiting', started_at: AT, started_by: 'owner' });
+  insert(db, 'store_load_pages', { load_id: 'waiting', page: 1, table_name: 'areas', rows: '[]' });
+
+  const rows = () =>
+    Object.fromEntries(
+      Object.keys(rowCounts(db)).map((table) => [
+        table,
+        db
+          .prepare(`SELECT * FROM ${table}`)
+          .all()
+          .map((row) => ({ ...row })),
+      ]),
+    );
+  const parts = () =>
+    new Map(
+      db
+        .prepare("SELECT name, sql FROM sqlite_master WHERE type IN ('index', 'trigger') ORDER BY name")
+        .all()
+        .map((row) => [row.name, row.sql]),
+    );
+  const before = { rows: rows(), parts: parts() };
+  for (const [table, held] of Object.entries(before.rows)) assert.ok(held.length > 0, `${table} holds a row`);
+
+  migrated(db, ALL_FILES.slice(index, index + 1));
+
+  const tasks = before.rows.tasks!.map((task) => ({ ...task, unpushed_commit: null }));
+  assert.deepEqual(rows(), { ...before.rows, tasks }, 'every row, with no commit that waits for its push');
+  const after = parts();
+  assert.ok(after.delete('tasks_by_unpushed_commit'), 'the new index');
+  assert.deepEqual(after, before.parts, 'every index and trigger');
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  assert.deepEqual(
+    db
+      .prepare('PRAGMA integrity_check')
+      .all()
+      .map((row) => ({ ...row })),
+    [{ integrity_check: 'ok' }],
+  );
+
+  closed('web-e1', { unpushed_commit: 'abcdef3' });
+  assert.throws(
+    () => closed('web-e2', { delivery_stage: 'built', built_at: LATER, unpushed_commit: 'abcdef4' }),
+    /CHECK constraint/u,
+    'a commit both pushed and not',
+  );
+  assert.throws(
+    () => db.exec("UPDATE tasks SET unpushed_commit = 'abcdef5', version = version + 1 WHERE id = 'web-a1'"),
+    /CHECK constraint/u,
+    'on a task that is not closed',
+  );
+  db.close();
+});
+
+test('a store that holds tasks gets each one in the search index, and no row of its own changed', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys = ON');
+  const index = ALL_FILES.indexOf('0026_task_search.sql');
+  assert.ok(index > 0, 'the search migration is among the files');
+  migrated(db, FILES.slice(0, 1));
+  heldRows(db);
+  migrated(db, ALL_FILES.slice(1, index));
+  const held = () =>
+    ['tasks', 'task_labels', 'task_comments', 'task_events'].map((table) =>
+      db
+        .prepare(`SELECT * FROM ${table}`)
+        .all()
+        .map((row) => ({ ...row })),
+    );
+  const before = held();
+
+  migrated(db, ALL_FILES.slice(index));
+
+  assert.deepEqual(held(), before, 'every task, label, comment and change it held');
+  const finds = (query: string) =>
+    db
+      .prepare(
+        `SELECT t.id FROM task_search s JOIN tasks t ON t.rowid = s.rowid WHERE task_search MATCH ? ORDER BY t.id`,
+      )
+      .all(query)
+      .map((row) => row.id);
+  assert.deepEqual(finds('title : task'), ['web-a1', 'web-a1.1', 'web-b2']);
+  assert.deepEqual(finds('labels : backend'), ['web-a1.1']);
+  assert.deepEqual(finds('comments : started'), ['web-a1.1']);
+  assert.deepEqual(finds('scope : (areaweb AND open)'), ['web-a1', 'web-a1.1']);
+  assert.deepEqual(finds('scope : (areaweb AND closed20261106)'), ['web-b2']);
   db.close();
 });
