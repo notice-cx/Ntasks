@@ -380,18 +380,22 @@ async function library(request: Request, env: AccessEnv, config: SignInConfig, u
   }
   if (method === 'GET') return createAuth(env.DB, config).handler(request);
   const text = await boundedText(request);
-  const body = url.pathname === TOKEN_PATH ? libraryTokenBody(text, request.headers, config.origin) : text;
+  let body = text;
+  if (url.pathname === TOKEN_PATH) body = libraryTokenBody(text, request.headers, config.origin);
+  if (url.pathname === REVOKE_PATH) body = libraryRevocationBody(text, request.headers);
   if (url.pathname === REGISTER_PATH && namesReturnAddress(text, config.origin)) {
     return registrationRefused(400, 'invalid_redirect_uri', `${APP_RETURN_PATH} is not a redirect address`);
   }
   const headers = new Headers(request.headers);
   headers.delete('content-length');
   const answer = await createAuth(env.DB, config).handler(new Request(request.url, { method, headers, body }));
-  return url.pathname === TOKEN_PATH ? tokenAnswer(env.DB, new URLSearchParams(body), answer) : answer;
+  if (url.pathname === TOKEN_PATH) return tokenAnswer(env.DB, new URLSearchParams(body), answer);
+  return url.pathname === REVOKE_PATH ? revocationAnswer(answer) : answer;
 }
 
 const AUTHORIZE_PATH = `${AUTH_BASE_PATH}/oauth2/authorize`;
 const TOKEN_PATH = `${AUTH_BASE_PATH}/oauth2/token`;
+const REVOKE_PATH = `${AUTH_BASE_PATH}/oauth2/revoke`;
 
 /**
  * An authorization request as the library takes it. A home-network redirect
@@ -434,6 +438,11 @@ async function libraryAuthorization(
   return new Request(target, request);
 }
 
+/** Whether the body is a form, by the library's own rule: it reads every body this holds for, and refuses any other. */
+function isForm(headers: Headers): boolean {
+  return headers.get('content-type')?.toLowerCase().split(';')[0]?.trim() === 'application/x-www-form-urlencoded';
+}
+
 /**
  * A token request's form as the library takes it; the library refuses any
  * other body. A home-network redirect address takes its library form, as the
@@ -444,7 +453,7 @@ async function libraryAuthorization(
  * invalid_scope, as any request for a scope the refresh token lacks is.
  */
 function libraryTokenBody(text: string, headers: Headers, origin: string): string {
-  if (headers.get('content-type')?.split(';')[0]?.trim() !== 'application/x-www-form-urlencoded') return text;
+  if (!isForm(headers)) return text;
   const form = new URLSearchParams(text);
   const address = form.get('redirect_uri');
   if (address !== null && isHomeNetworkHttp(address)) form.set('redirect_uri', libraryAddress(origin, address));
@@ -504,6 +513,43 @@ async function keepRenewalScopes(db: D1Database, form: URLSearchParams, answer: 
   } catch (error) {
     console.error('a renewed sign-in kept only the scopes its renewal named', error);
   }
+}
+
+/**
+ * A revocation request's form as the library takes it, without its
+ * token_type_hint. Given one, the library looks for the token under that kind
+ * alone, and a token sent with the wrong hint would keep working. Without
+ * one it looks under both, as RFC 7009 section 2.1 requires.
+ */
+function libraryRevocationBody(text: string, headers: Headers): string {
+  if (!isForm(headers)) return text;
+  const form = new URLSearchParams(text);
+  form.delete('token_type_hint');
+  return form.toString();
+}
+
+/**
+ * The answer to a revocation request: the same for a token that was ended,
+ * one Ntasks does not know and one another client holds, so it never says
+ * whether a token exists. RFC 7009 section 2.2 asks for a 200 for an unknown
+ * token, since a client that stops at an error leaves its other token working;
+ * the library answers 400. Its other refusals, such as of an unknown
+ * client or a request without a token, stay as they are.
+ *
+ * A refresh token the client already used or ended here is answered the same.
+ * By then the library has taken it for a stolen copy, as RFC 9700 section
+ * 4.14.2 describes, and has ended every sign-in the client can renew for that
+ * person.
+ */
+async function revocationAnswer(answer: Response): Promise<Response> {
+  if (answer.status !== 200) {
+    const refusal: unknown = await answer
+      .clone()
+      .json()
+      .catch(() => null);
+    if (answer.status !== 400 || !isRecord(refusal) || refusal.error_description !== 'token not found') return answer;
+  }
+  return new Response(null, { status: 200, headers: { 'cache-control': 'no-store' } });
 }
 
 /** Whether an agent's registration body names APP_RETURN_PATH as a redirect address: only Ntasks gives the library that page. */

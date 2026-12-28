@@ -755,23 +755,113 @@ describe('revoking an agent', () => {
     },
   );
 
-  it('refuses a token the client revoked itself (RFC 7009)', async () => {
+  /** Asks Ntasks to end a token, as an agent that signs out does (RFC 7009). */
+  function signOut(form: Record<string, string>, type = 'application/x-www-form-urlencoded'): Promise<Response> {
+    return call('/api/auth/oauth2/revoke', {
+      method: 'POST',
+      headers: { 'content-type': type },
+      body: new URLSearchParams(form).toString(),
+    });
+  }
+
+  it.each([
+    ['no hint', {}, undefined],
+    ['the hint access_token', { token_type_hint: 'access_token' }, undefined],
+    ['the hint refresh_token', { token_type_hint: 'refresh_token' }, undefined],
+    ['a hint and a type in capitals', { token_type_hint: 'refresh_token' }, 'Application/X-WWW-Form-Urlencoded'],
+  ])('refuses both tokens after the client ended each itself, with %s', async (_, hint, type) => {
     const project = await createProject('SelfRevoked');
     const browser = new Browser();
     await browser.signInAsOwner();
     const { client, tokens } = await connectAgent(browser, [project]);
+    const named = { client_id: client.clientId, ...hint };
 
-    const response = await call('/api/auth/oauth2/revoke', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        token: tokens.access_token,
-        token_type_hint: 'access_token',
-        client_id: client.clientId,
-      }).toString(),
-    });
-    expect(response.status).toBe(200);
+    expect((await signOut({ ...named, token: tokens.access_token }, type)).status).toBe(200);
     expect((await meWithToken(tokens.access_token)).status).toBe(401);
+    expect((await signOut({ ...named, token: tokens.refresh_token ?? '' }, type)).status).toBe(200);
+    expect((await client.refresh(tokens.refresh_token ?? '')).status).toBe(400);
+  });
+
+  it('answers alike for a token it ended, does not know or another client holds, and leaves that one working', async () => {
+    const project = await createProject('SignedOut');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project]);
+    const other = await connectAgent(browser, [project], undefined, 'Other Agent');
+
+    const answers: unknown[] = [];
+    for (const token of [
+      tokens.access_token,
+      tokens.access_token,
+      tokens.refresh_token,
+      tokens.refresh_token,
+      'unknown',
+      other.tokens.access_token,
+      other.tokens.refresh_token,
+    ]) {
+      const answer = await signOut({ client_id: client.clientId, token: token ?? '' });
+      answers.push([answer.status, await answer.text(), [...answer.headers]]);
+    }
+    expect(answers[0]).toEqual([200, '', expect.anything()]);
+    for (const answer of answers) expect(answer).toEqual(answers[0]);
+    expect((await meWithToken(other.tokens.access_token)).status).toBe(200);
+    expect((await other.client.refresh(other.tokens.refresh_token ?? '')).status).toBe(200);
+  });
+
+  // Whoever sends a refresh token that no longer works may hold a stolen copy, and so may whoever renewed with it.
+  it.each([
+    ['used, with no hint', 'used', {}],
+    ['used, with the hint access_token', 'used', { token_type_hint: 'access_token' }],
+    ['used, with the hint refresh_token', 'used', { token_type_hint: 'refresh_token' }],
+    ['ended, with no hint', 'ended', {}],
+  ])('ends the newer sign-in of the client that sends a refresh token already %s', async (_, how, hint) => {
+    const project = await createProject('SentAgain');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project]);
+    const other = await connectAgent(browser, [project], undefined, 'Other Agent');
+    const old = tokens.refresh_token ?? '';
+    let newer: { access_token: string; refresh_token?: string };
+    if (how === 'used') {
+      newer = await (await client.refresh(old)).json();
+    } else {
+      expect((await signOut({ client_id: client.clientId, token: old })).status).toBe(200);
+      // The person still allows the client, so it gets a code without the approval page.
+      const { landing, verifier } = await client.authorize(browser, 'tasks:read tasks:write offline_access');
+      newer = await client.exchange(landing.searchParams.get('code') ?? '', verifier);
+    }
+
+    const unknown = await signOut({ client_id: client.clientId, token: 'unknown', ...hint });
+    const plain = [unknown.status, await unknown.text(), [...unknown.headers]];
+    const send = async (clientId: string) => {
+      const answer = await signOut({ client_id: clientId, token: old, ...hint });
+      expect([answer.status, await answer.text(), [...answer.headers]]).toEqual(plain);
+    };
+    expect(plain[0]).toBe(200);
+    await send(other.client.clientId);
+    expect((await meWithToken(newer.access_token)).status).toBe(200);
+    await send(client.clientId);
+    expect((await meWithToken(newer.access_token)).status).toBe(401);
+    expect((await client.refresh(newer.refresh_token ?? '')).status).toBe(400);
+    expect((await meWithToken(other.tokens.access_token)).status).toBe(200);
+  });
+
+  it('still refuses to end a token for an unknown client, with a wrong secret, or when none is sent', async () => {
+    const client = new McpClient('client_secret_post');
+    await client.register();
+    const known = { client_id: client.clientId, client_secret: client.clientSecret };
+
+    for (const [form, error] of [
+      [known, 'invalid_request'],
+      [{ ...known, token: '' }, 'invalid_request'],
+      [{ client_id: 'nobody', token: 'unknown' }, 'invalid_client'],
+      [{ ...known, client_secret: 'wrong', token: 'unknown' }, 'invalid_client'],
+    ] as const) {
+      const refused = await signOut(form);
+      expect(refused.status).toBe(400);
+      expect(await refused.json()).toMatchObject({ error });
+    }
+    expect((await signOut({ ...known, token: 'unknown' })).status).toBe(200);
   });
 
   it('refuses the agent of a person who is no longer an admin or a member of any workspace', async () => {
