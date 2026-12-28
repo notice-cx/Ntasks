@@ -47,6 +47,7 @@ export function useAskActions({
   chooseDisabledReason = disabledReason,
   performedDisabledReason = disabledReason,
   canDecline = false,
+  approveVariant = 'primary',
 }: {
   ask: InboxAsk | null;
   id: string;
@@ -65,6 +66,8 @@ export function useAskActions({
   chooseDisabledReason?: string | null;
   performedDisabledReason?: string | null;
   canDecline?: boolean;
+  /** A list of requests outlines every Approve but one, so one filled button leads it. */
+  approveVariant?: 'primary' | 'secondary';
 }): { buttons: ReactNode; box: ReactNode } {
   const [answering, setAnswering] = useState(false);
   const [performing, setPerforming] = useState(false);
@@ -146,7 +149,7 @@ export function useAskActions({
         describedBy={performedDisabledReason ? reasonId : undefined}
       />
       <Button
-        variant="primary"
+        variant={approveVariant}
         type="button"
         size="sm"
         disabled={disabled}

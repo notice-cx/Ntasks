@@ -225,6 +225,11 @@ describe('a task page', () => {
     expect(within(request).getByText(/Switch \/sign-in to the new page for every visitor/)).toBeTruthy();
     expect(within(request).getByRole('link', { name: 'example/web#57' })).toBeTruthy();
     expect(await enabledButton('Approve', request)).toBeTruthy();
+    // Approve is the page's one filled button; Add to Next in the top bar is outlined beside it.
+    expect(await enabledButton('Add to Next')).toBeTruthy();
+    expect([...document.querySelectorAll('main .bg-accent:is(a, button)')].map((button) => button.textContent)).toEqual(
+      ['Approve'],
+    );
     expect(within(request).getByRole('button', { name: 'Decline' })).toBeTruthy();
     expect(within(request).getByRole('button', { name: /Did it myself/ })).toBeTruthy();
     expect(

@@ -382,7 +382,11 @@ async function library(request: Request, env: AccessEnv, config: SignInConfig, u
   const text = await boundedText(request);
   let body = text;
   if (url.pathname === TOKEN_PATH) body = libraryTokenBody(text, request.headers, config.origin);
-  if (url.pathname === REVOKE_PATH) body = libraryRevocationBody(text, request.headers);
+  if (url.pathname === REVOKE_PATH) {
+    const revocation = libraryRevocationBody(text, request.headers);
+    if (revocation instanceof Response) return revocation;
+    body = revocation;
+  }
   if (url.pathname === REGISTER_PATH && namesReturnAddress(text, config.origin)) {
     return registrationRefused(400, 'invalid_redirect_uri', `${APP_RETURN_PATH} is not a redirect address`);
   }
@@ -519,11 +523,17 @@ async function keepRenewalScopes(db: D1Database, form: URLSearchParams, answer: 
  * A revocation request's form as the library takes it, without its
  * token_type_hint. Given one, the library looks for the token under that kind
  * alone, and a token sent with the wrong hint would keep working. Without
- * one it looks under both, as RFC 7009 section 2.1 requires.
+ * one it looks under both, as RFC 7009 section 2.1 requires. A form that
+ * names token more than once is refused, in the library's words for a
+ * repeated client_id: the library would end the last one alone, and the
+ * client would take the 200 to mean all of them.
  */
-function libraryRevocationBody(text: string, headers: Headers): string {
+function libraryRevocationBody(text: string, headers: Headers): string | Response {
   if (!isForm(headers)) return text;
   const form = new URLSearchParams(text);
+  if (form.getAll('token').length > 1) {
+    return json({ error: 'invalid_request', error_description: 'token must not be repeated' }, 400);
+  }
   form.delete('token_type_hint');
   return form.toString();
 }

@@ -383,10 +383,13 @@ export const WaitingRow = memo(function WaitingRow({
   task,
   context,
   writable,
+  lead,
 }: {
   task: BoardTask;
   context: RowContext;
   writable: boolean;
+  /** Its Approve is the board's one filled button. */
+  lead: boolean;
 }) {
   const { capabilities } = context;
   const paths = usePaths();
@@ -408,6 +411,7 @@ export const WaitingRow = memo(function WaitingRow({
     steps: task.steps ?? null,
     pullRequest: task.pullRequest ?? null,
     canDecline: writable && capabilities.operations?.includes('decline') === true,
+    approveVariant: lead ? 'primary' : 'secondary',
     disabledReason:
       ask === 'done'
         ? null

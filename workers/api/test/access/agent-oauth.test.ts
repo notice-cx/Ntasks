@@ -756,7 +756,10 @@ describe('revoking an agent', () => {
   );
 
   /** Asks Ntasks to end a token, as an agent that signs out does (RFC 7009). */
-  function signOut(form: Record<string, string>, type = 'application/x-www-form-urlencoded'): Promise<Response> {
+  function signOut(
+    form: Record<string, string> | [string, string][],
+    type = 'application/x-www-form-urlencoded',
+  ): Promise<Response> {
     return call('/api/auth/oauth2/revoke', {
       method: 'POST',
       headers: { 'content-type': type },
@@ -862,6 +865,23 @@ describe('revoking an agent', () => {
       expect(await refused.json()).toMatchObject({ error });
     }
     expect((await signOut({ ...known, token: 'unknown' })).status).toBe(200);
+  });
+
+  it('refuses a request that names two tokens, and ends neither', async () => {
+    const project = await createProject('SignedOutTwice');
+    const browser = new Browser();
+    await browser.signInAsOwner();
+    const { client, tokens } = await connectAgent(browser, [project]);
+
+    const refused = await signOut([
+      ['client_id', client.clientId],
+      ['token', tokens.refresh_token ?? ''],
+      ['token', tokens.access_token],
+    ]);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: 'invalid_request' });
+    expect((await meWithToken(tokens.access_token)).status).toBe(200);
+    expect((await client.refresh(tokens.refresh_token ?? '')).status).toBe(200);
   });
 
   it('refuses the agent of a person who is no longer an admin or a member of any workspace', async () => {
