@@ -224,6 +224,84 @@ describe('a service registering its own connected app', () => {
     expect((task.choice as { by: string }).by).not.toMatch(/^service:/u);
   });
 
+  it('gives its app a new name without a second app, and nobody has to allow it again', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const service = await serviceOf(owner);
+    const origin = newOrigin();
+    const addresses = [`${origin}/tasks/signed-in`, `${origin}/signed-in`];
+    const register = async (name: string, redirectUris: readonly string[]) => {
+      const answer = await registerAsService(service.token, { client_name: name, redirect_uris: redirectUris });
+      return { status: answer.status, app: await answer.json<{ client_id: string; client_name: string }>() };
+    };
+    const { app: before } = await register('NoticeOS Tower', addresses);
+    const elsewhere = await register('NoticeOS Tower', [`${newOrigin()}/tasks/signed-in`]);
+    const tokens = await connectApp(owner, { clientId: before.client_id, redirect: addresses[0]! });
+
+    const renamed = await register('Notice', [...addresses].reverse());
+    expect(renamed).toMatchObject({ status: 200, app: { client_id: before.client_id, client_name: 'Notice' } });
+    expect((await appsSeenBy(owner)).filter((listed) => listed.redirectUris.includes(addresses[0]!))).toEqual([
+      expect.objectContaining({
+        clientId: before.client_id,
+        name: 'Notice',
+        connectedAt: expect.any(String) as unknown,
+      }),
+    ]);
+    expect((await meWithToken(tokens.access_token)).status).toBe(200);
+    // Another installation's app under the earlier name is not this one.
+    expect((await appsSeenBy(owner)).find((listed) => listed.clientId === elsewhere.app.client_id)?.name).toBe(
+      'NoticeOS Tower',
+    );
+    // One of its addresses alone is another registration.
+    const partly = await register('Notice', addresses.slice(0, 1));
+    expect(partly.status).toBe(201);
+    expect(partly.app.client_id).not.toBe(before.client_id);
+  });
+
+  it('leaves an app of another workspace at the same address its name', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const service = await serviceOf(owner);
+    await addMember(OTHER_WORKSPACE, (await userIdOf(OWNER_GITHUB_ID))!, 'owner');
+    const app = await registerApp(owner, OTHER_WORKSPACE.id);
+    const own = await registerAsService(service.token, { client_name: 'Notice', redirect_uris: [app.redirect] });
+    expect(own.status).toBe(201);
+    expect((await own.json<{ client_id: string }>()).client_id).not.toBe(app.clientId);
+    const listed = await env.DB.prepare('SELECT name FROM auth_oauth_client WHERE client_id = ?')
+      .bind(app.clientId)
+      .first<{ name: string }>();
+    expect(listed?.name).toBe('Example Tower');
+  });
+
+  it('registers a second app for a new name with other scopes, and later renames the one with the same scopes', async () => {
+    const owner = new Browser();
+    await owner.signInAsOwner();
+    const service = await serviceOf(owner);
+    const redirect = `${newOrigin()}/tasks/signed-in`;
+    const reader = await registerAsService(service.token, {
+      client_name: 'Reading Tower',
+      redirect_uris: [redirect],
+      scope: 'tasks:read offline_access',
+    });
+    const whole = await registerAsService(service.token, { client_name: 'Notice', redirect_uris: [redirect] });
+    expect([reader.status, whole.status]).toEqual([201, 201]);
+    const renamed = await registerAsService(service.token, {
+      client_name: 'Reading Tower 2',
+      redirect_uris: [redirect],
+      scope: 'offline_access tasks:read',
+    });
+    expect(renamed.status).toBe(200);
+    expect((await renamed.json<{ client_id: string }>()).client_id).toBe(
+      (await reader.json<{ client_id: string }>()).client_id,
+    );
+    expect(
+      (await appsSeenBy(owner))
+        .filter((listed) => listed.redirectUris.includes(redirect))
+        .map((listed) => listed.name)
+        .sort(),
+    ).toEqual(['Notice', 'Reading Tower 2']);
+  });
+
   it('stores only the scopes a registration asked for, so its app cannot later ask to decide', async () => {
     const owner = new Browser();
     await owner.signInAsOwner();

@@ -224,34 +224,51 @@ export interface RegisteredClient {
   readonly held_redirect_uris: readonly string[];
 }
 
+/** SQL for whether two JSON arrays, each without repeats, hold the same strings in any order. */
+const sameStrings = (column: string, given: string) =>
+  `json_array_length(${column}) = json_array_length(${given}) AND NOT EXISTS (
+     SELECT 1 FROM json_each(${given}) g WHERE g.value NOT IN (SELECT r.value FROM json_each(${column}) r))`;
+
 /**
- * The workspace's enabled app with this name and these redirect addresses,
- * in any order, as a registration answers it, or null: a service that
- * registers its app again, such as after it lost the answer, gets the same one.
+ * The workspace's enabled app with these redirect addresses, as a
+ * registration answers it, or null: a service that registers its app again,
+ * such as after it lost the answer or changed the app's name, gets the same
+ * one. The addresses are the app's own page, so an app that has them and the
+ * same scopes under another name is this app: it takes the registration's
+ * name and keeps its client id, and with it each person's approval. An app
+ * that has the name already is this one whatever its scopes.
  */
 export async function registeredApp(
   db: D1Database,
   workspaceId: string,
-  registration: AppRegistration,
+  registration: ServiceAppRegistration,
 ): Promise<RegisteredClient | null> {
-  const { results } = await db
+  const reference = appReference(workspaceId);
+  const row = await db
     .prepare(
-      `SELECT client_id, redirect_uris, scopes, grant_types, response_types, metadata FROM auth_oauth_client
-       WHERE reference_id = ? AND name = ? AND coalesce(disabled, 0) = 0
-       ORDER BY created_at DESC LIMIT 50`,
+      `SELECT client_id, name, redirect_uris, scopes, grant_types, response_types, metadata FROM auth_oauth_client c
+       WHERE c.reference_id = ?1 AND coalesce(c.disabled, 0) = 0
+         AND ${sameStrings('c.redirect_uris', '?2')}
+         AND (c.name = ?3 OR (${sameStrings('c.scopes', '?4')}))
+       ORDER BY c.name IS ?3 DESC, c.created_at DESC LIMIT 1`,
     )
-    .bind(appReference(workspaceId), registration.name)
-    .all<{
+    .bind(reference, JSON.stringify(registration.redirectUris), registration.name, JSON.stringify(registration.scope))
+    .first<{
       client_id: string;
+      name: string | null;
       redirect_uris: string;
       scopes: string | null;
       grant_types: string | null;
       response_types: string | null;
       metadata: string | null;
     }>();
-  const wanted = [...registration.redirectUris].sort().join('\n');
-  const row = results.find((found) => stringsOf(found.redirect_uris).sort().join('\n') === wanted);
   if (!row) return null;
+  if (row.name !== registration.name) {
+    await db
+      .prepare('UPDATE auth_oauth_client SET name = ?, updated_at = ? WHERE client_id = ? AND reference_id = ?')
+      .bind(registration.name, new Date().toISOString(), row.client_id, reference)
+      .run();
+  }
   const redirectUris = stringsOf(row.redirect_uris);
   const allowed = allowedOf(row.metadata);
   return {

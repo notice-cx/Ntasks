@@ -309,10 +309,11 @@ function registrationRefused(status: number, error: string, description: string)
 /**
  * POST /api/auth/oauth2/register with a service credential as RFC 7591's
  * initial access token: registers a connected app of the credential's
- * workspace, such as a NoticeOS Tower's page, from client metadata for a
- * public PKCE client. The same name and redirect addresses again answer the
- * app already registered. Each person still allows the app on the approval
- * page before it acts as them; the credential itself never acts as a person.
+ * workspace, such as a Notice installation's page, from client metadata for a
+ * public PKCE client. The same redirect addresses again answer the app
+ * already registered, under the name sent last. Each person still allows the
+ * app on the approval page before it acts as them; the credential itself never
+ * acts as a person.
  */
 async function serviceRegistration(
   request: Request,

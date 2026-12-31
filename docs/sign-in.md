@@ -347,14 +347,14 @@ credential is always an agent, and its registration is refused if it asks for
 
 ### Registering an app from a service
 
-A service that runs the app, such as a NoticeOS installation whose Tower page
+A service that runs the app, such as a Notice installation whose own page
 signs people in, registers the app itself at `POST /api/auth/oauth2/register`
 with its service credential as the bearer token, RFC 7591's initial access
 token. The app becomes a connected app of the credential's workspace, and no
 owner copies a client id from one product to the other:
 
 ```json
-{ "client_name": "NoticeOS Tower", "redirect_uris": ["https://tower.example.com/tasks/signed-in"] }
+{ "client_name": "Notice", "redirect_uris": ["https://tower.example.com/tasks/signed-in"] }
 ```
 
 - `client_name` and `redirect_uris` follow the rules of `name` and
@@ -366,10 +366,14 @@ owner copies a client id from one product to the other:
 - The answer is `201` with `client_id`, `client_name`, `redirect_uris`,
   `token_endpoint_auth_method`, `grant_types`, `response_types`, `scope` and
   `held_redirect_uris`, the home-network addresses no owner has allowed yet
-  ([below](#an-app-on-a-home-network)). The same request again, from any of
-  the workspace's services, answers `200` with the app already registered
-  under that name and those addresses, so a service that lost the answer
-  registers no second app.
+  ([below](#an-app-on-a-home-network)). A request with the same name and
+  addresses again, from any of the workspace's services, answers `200` with
+  the app already registered and the scopes it has, so a service that lost the
+  answer registers no second app.
+- A request with the same addresses and scopes under another `client_name`
+  answers `200` with that app too. The app takes the new name and keeps its
+  `client_id`, so nobody has to allow it again. With other scopes, a new name
+  registers a second app.
 - A refusal is RFC 7591's: `400` with `invalid_redirect_uri` or
   `invalid_client_metadata` and an `error_description`, or `401` with
   `invalid_token` for a credential that is unknown or revoked.
@@ -382,7 +386,7 @@ endpoint registers agents only.
 ### An app on a home network
 
 An app whose page runs at an `http` address on a home network, such as a
-NoticeOS Tower opened at `http://tower.local:5173` from another device, may
+Notice installation opened at `http://tower.local:5173` from another device, may
 register that address. A home-network host is a name under `.local`, a
 private IPv4 address (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`) or an
 IPv6 unique-local address (`fc00::/7`). Over `http`, the sign-in code and
