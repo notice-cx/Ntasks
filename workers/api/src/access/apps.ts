@@ -225,24 +225,31 @@ export interface RegisteredClient {
 }
 
 /**
- * The workspace's enabled app with this name and these redirect addresses,
- * in any order, as a registration answers it, or null: a service that
- * registers its app again, such as after it lost the answer, gets the same one.
+ * The workspace's enabled app with these redirect addresses, in any order,
+ * as a registration answers it, or null: a service that registers its app
+ * again, such as after it lost the answer or changed the app's name, gets the
+ * same one. The addresses are the app's own page, so an app that has them
+ * under another name is this app: it takes the registration's name and keeps
+ * its client id, and with it each person's approval. One that may not ask for
+ * every scope registered here stays as it is.
  */
 export async function registeredApp(
   db: D1Database,
   workspaceId: string,
-  registration: AppRegistration,
+  registration: ServiceAppRegistration,
 ): Promise<RegisteredClient | null> {
+  const reference = appReference(workspaceId);
   const { results } = await db
     .prepare(
-      `SELECT client_id, redirect_uris, scopes, grant_types, response_types, metadata FROM auth_oauth_client
-       WHERE reference_id = ? AND name = ? AND coalesce(disabled, 0) = 0
-       ORDER BY created_at DESC LIMIT 50`,
+      `SELECT client_id, name, redirect_uris, scopes, grant_types, response_types, metadata FROM auth_oauth_client c
+       WHERE c.reference_id = ?1 AND coalesce(c.disabled, 0) = 0
+         AND EXISTS (SELECT 1 FROM json_each(c.redirect_uris) r WHERE r.value = ?2)
+       ORDER BY c.name IS ?3 DESC, c.created_at DESC LIMIT 50`,
     )
-    .bind(appReference(workspaceId), registration.name)
+    .bind(reference, registration.redirectUris[0] ?? '', registration.name)
     .all<{
       client_id: string;
+      name: string | null;
       redirect_uris: string;
       scopes: string | null;
       grant_types: string | null;
@@ -250,8 +257,18 @@ export async function registeredApp(
       metadata: string | null;
     }>();
   const wanted = [...registration.redirectUris].sort().join('\n');
-  const row = results.find((found) => stringsOf(found.redirect_uris).sort().join('\n') === wanted);
+  const row = results.find((found) => {
+    if (stringsOf(found.redirect_uris).sort().join('\n') !== wanted) return false;
+    const scopes = stringsOf(found.scopes ?? '[]');
+    return found.name === registration.name || registration.scope.every((scope) => scopes.includes(scope));
+  });
   if (!row) return null;
+  if (row.name !== registration.name) {
+    await db
+      .prepare('UPDATE auth_oauth_client SET name = ?, updated_at = ? WHERE client_id = ? AND reference_id = ?')
+      .bind(registration.name, new Date().toISOString(), row.client_id, reference)
+      .run();
+  }
   const redirectUris = stringsOf(row.redirect_uris);
   const allowed = allowedOf(row.metadata);
   return {

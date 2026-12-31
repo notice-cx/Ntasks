@@ -1,0 +1,3 @@
+{
+  "added": "`POST /api/auth/oauth2/register` with a service credential answers the app already registered at the same redirect addresses under another name too, and gives it the name sent, with the same `client_id`"
+}
