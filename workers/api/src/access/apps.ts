@@ -243,10 +243,12 @@ export async function registeredApp(
     .prepare(
       `SELECT client_id, name, redirect_uris, scopes, grant_types, response_types, metadata FROM auth_oauth_client c
        WHERE c.reference_id = ?1 AND coalesce(c.disabled, 0) = 0
-         AND EXISTS (SELECT 1 FROM json_each(c.redirect_uris) r WHERE r.value = ?2)
+         AND json_array_length(c.redirect_uris) = json_array_length(?2)
+         AND NOT EXISTS (SELECT 1 FROM json_each(?2) w
+           WHERE w.value NOT IN (SELECT r.value FROM json_each(c.redirect_uris) r))
        ORDER BY c.name IS ?3 DESC, c.created_at DESC LIMIT 50`,
     )
-    .bind(reference, registration.redirectUris[0] ?? '', registration.name)
+    .bind(reference, JSON.stringify(registration.redirectUris), registration.name)
     .all<{
       client_id: string;
       name: string | null;
@@ -256,9 +258,7 @@ export async function registeredApp(
       response_types: string | null;
       metadata: string | null;
     }>();
-  const wanted = [...registration.redirectUris].sort().join('\n');
   const row = results.find((found) => {
-    if (stringsOf(found.redirect_uris).sort().join('\n') !== wanted) return false;
     const scopes = stringsOf(found.scopes ?? '[]');
     return found.name === registration.name || registration.scope.every((scope) => scopes.includes(scope));
   });
