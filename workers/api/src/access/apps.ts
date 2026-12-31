@@ -224,14 +224,19 @@ export interface RegisteredClient {
   readonly held_redirect_uris: readonly string[];
 }
 
+/** SQL for whether two JSON arrays, each without repeats, hold the same strings in any order. */
+const sameStrings = (column: string, given: string) =>
+  `json_array_length(${column}) = json_array_length(${given}) AND NOT EXISTS (
+     SELECT 1 FROM json_each(${given}) g WHERE g.value NOT IN (SELECT r.value FROM json_each(${column}) r))`;
+
 /**
- * The workspace's enabled app with these redirect addresses, in any order,
- * as a registration answers it, or null: a service that registers its app
- * again, such as after it lost the answer or changed the app's name, gets the
- * same one. The addresses are the app's own page, so an app that has them
- * under another name is this app: it takes the registration's name and keeps
- * its client id, and with it each person's approval. One that may not ask for
- * every scope registered here stays as it is.
+ * The workspace's enabled app with these redirect addresses, as a
+ * registration answers it, or null: a service that registers its app again,
+ * such as after it lost the answer or changed the app's name, gets the same
+ * one. The addresses are the app's own page, so an app that has them and the
+ * same scopes under another name is this app: it takes the registration's
+ * name and keeps its client id, and with it each person's approval. An app
+ * that has the name already is this one whatever its scopes.
  */
 export async function registeredApp(
   db: D1Database,
@@ -239,17 +244,16 @@ export async function registeredApp(
   registration: ServiceAppRegistration,
 ): Promise<RegisteredClient | null> {
   const reference = appReference(workspaceId);
-  const { results } = await db
+  const row = await db
     .prepare(
       `SELECT client_id, name, redirect_uris, scopes, grant_types, response_types, metadata FROM auth_oauth_client c
        WHERE c.reference_id = ?1 AND coalesce(c.disabled, 0) = 0
-         AND json_array_length(c.redirect_uris) = json_array_length(?2)
-         AND NOT EXISTS (SELECT 1 FROM json_each(?2) w
-           WHERE w.value NOT IN (SELECT r.value FROM json_each(c.redirect_uris) r))
-       ORDER BY c.name IS ?3 DESC, c.created_at DESC LIMIT 50`,
+         AND ${sameStrings('c.redirect_uris', '?2')}
+         AND (c.name = ?3 OR (${sameStrings('c.scopes', '?4')}))
+       ORDER BY c.name IS ?3 DESC, c.created_at DESC LIMIT 1`,
     )
-    .bind(reference, JSON.stringify(registration.redirectUris), registration.name)
-    .all<{
+    .bind(reference, JSON.stringify(registration.redirectUris), registration.name, JSON.stringify(registration.scope))
+    .first<{
       client_id: string;
       name: string | null;
       redirect_uris: string;
@@ -258,10 +262,6 @@ export async function registeredApp(
       response_types: string | null;
       metadata: string | null;
     }>();
-  const row = results.find((found) => {
-    const scopes = stringsOf(found.scopes ?? '[]');
-    return found.name === registration.name || registration.scope.every((scope) => scopes.includes(scope));
-  });
   if (!row) return null;
   if (row.name !== registration.name) {
     await db

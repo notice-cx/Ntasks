@@ -366,12 +366,13 @@ owner copies a client id from one product to the other:
 - The answer is `201` with `client_id`, `client_name`, `redirect_uris`,
   `token_endpoint_auth_method`, `grant_types`, `response_types`, `scope` and
   `held_redirect_uris`, the home-network addresses no owner has allowed yet
-  ([below](#an-app-on-a-home-network)). A request with the same addresses
-  again, from any of the workspace's services, answers `200` with the app
-  already registered at them, so a service that lost the answer registers no
-  second app. When its `client_name` is another one, the app takes that name
-  and keeps its `client_id`, so nobody has to allow it again. An app that may
-  not ask for every scope the request lists keeps its name, and the request
+  ([below](#an-app-on-a-home-network)). A request with the same name and
+  addresses again, from any of the workspace's services, answers `200` with
+  the app already registered and the scopes it has, so a service that lost the
+  answer registers no second app.
+- A request with the same addresses and scopes under another `client_name`
+  answers `200` with that app too. The app takes the new name and keeps its
+  `client_id`, so nobody has to allow it again. With other scopes, a new name
   registers a second app.
 - A refusal is RFC 7591's: `400` with `invalid_redirect_uri` or
   `invalid_client_metadata` and an `error_description`, or `401` with

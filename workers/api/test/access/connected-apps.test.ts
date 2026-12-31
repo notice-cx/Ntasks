@@ -273,7 +273,7 @@ describe('a service registering its own connected app', () => {
     expect(listed?.name).toBe('Example Tower');
   });
 
-  it('registers a second app when the one at its address may not ask for every scope', async () => {
+  it('registers a second app for a new name with other scopes, and later renames the one with the same scopes', async () => {
     const owner = new Browser();
     await owner.signInAsOwner();
     const service = await serviceOf(owner);
@@ -285,12 +285,21 @@ describe('a service registering its own connected app', () => {
     });
     const whole = await registerAsService(service.token, { client_name: 'Notice', redirect_uris: [redirect] });
     expect([reader.status, whole.status]).toEqual([201, 201]);
+    const renamed = await registerAsService(service.token, {
+      client_name: 'Reading Tower 2',
+      redirect_uris: [redirect],
+      scope: 'offline_access tasks:read',
+    });
+    expect(renamed.status).toBe(200);
+    expect((await renamed.json<{ client_id: string }>()).client_id).toBe(
+      (await reader.json<{ client_id: string }>()).client_id,
+    );
     expect(
       (await appsSeenBy(owner))
         .filter((listed) => listed.redirectUris.includes(redirect))
         .map((listed) => listed.name)
         .sort(),
-    ).toEqual(['Notice', 'Reading Tower']);
+    ).toEqual(['Notice', 'Reading Tower 2']);
   });
 
   it('stores only the scopes a registration asked for, so its app cannot later ask to decide', async () => {
